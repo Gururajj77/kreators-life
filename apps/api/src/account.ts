@@ -99,6 +99,7 @@ export async function deleteAccount(db: D1Database, userId: string, env: { CLICK
     db.prepare('DELETE FROM page_events WHERE owner_id = ?').bind(userId),
     db.prepare('DELETE FROM session_evictions WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM subtasks WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM task_dumps WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM nodes WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM media_files WHERE owner_id = ?').bind(userId),
     db.prepare('DELETE FROM water_logs WHERE user_id = ?').bind(userId),

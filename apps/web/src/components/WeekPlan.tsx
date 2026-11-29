@@ -69,6 +69,8 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
   const q = useAuthed(['weekPlan', date, hours], () => api.weekPlan(date, hours), open);
   const plan = q.data?.plan;
   const blocks = q.data?.blocks ?? [];
+  // The Brain dump's open tasks and the projects to sort them into (2026-11-29), from the same read.
+  const dumps = q.data?.dumps;
   const [draftHours, setDraftHours] = useState(hours);
   const setH = (n: number) => {
     const next = Math.max(1, Math.min(12, n));
@@ -76,9 +78,13 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
     setDraftHours(next);
     saveHours(next);
   };
-  const done = (kept: number, failed: number) => {
+  const done = (kept: number, failed: number, sorted = 0) => {
     setOpen(false);
-    setSaid(kept === 0 && failed === 0 ? '' : failed > 0 ? `${kept} ${kept === 1 ? 'task now has' : 'tasks now have'} a day. ${failed} did not save.` : `${kept} ${kept === 1 ? 'task now has' : 'tasks now have'} a day.`);
+    // A task sorted out of the brain dump counts apart, since it may have no day.
+    const days = kept === 0 ? '' : `${kept} ${kept === 1 ? 'task now has' : 'tasks now have'} a day.`;
+    const out = sorted === 0 ? '' : `${sorted} left your brain dump for a project.`;
+    const missed = failed > 0 ? `${failed} did not save.` : '';
+    setSaid([days, out, missed].filter(Boolean).join(' '));
   };
   return (
     <>
@@ -140,7 +146,7 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
               </p>
             )}
             <ErrorLine e={q.isError ? COPY.failed : null} />
-            {plan && plan.suggestions.length === 0 && plan.days.every((d) => d.tasks === 0) && plan.noRoom.length === 0 ? (
+            {plan && plan.suggestions.length === 0 && plan.days.every((d) => d.tasks === 0) && plan.noRoom.length === 0 && !(dumps && dumps.total > 0) ? (
               <p className="m-0 text-subhead text-ink-soft">{COPY.empty}</p>
             ) : (
               plan && (
@@ -151,7 +157,7 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
                     </p>
                   }
                 >
-                  <PlanBody key={`${hours}:${plan.suggestions.map((s) => `${s.id}${s.day}${s.blockId ?? ''}`).join()}`} plan={plan} blocks={blocks} onDone={done} />
+                  <PlanBody key={`${hours}:${plan.suggestions.map((s) => `${s.id}${s.day}${s.blockId ?? ''}`).join()}:${(dumps?.items ?? []).map((d) => d.id).join()}`} plan={plan} blocks={blocks} dumps={dumps} onDone={done} />
                 </Suspense>
               )
             )}

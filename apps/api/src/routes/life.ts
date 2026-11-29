@@ -199,13 +199,32 @@ export async function lifeSummary(db: D1Database, userId: string, day?: string, 
     { label: '', value: '', score: floorScore(['guru', 'divine']), path: '', hint: '' },
   ]);
 
+  // How many parts of each area hold what the person logged lately (2026-11-29, read by the life plan's ranking): a log or an entry this
+  // week, money, a budget or a goal this month, a course, a tick, a small act or a tagged task. Never a pillar's xp, which every account has.
+  // Each part that can hold what was logged, by its label, with how much it holds; `logged` counts those over zero and `loggedScore` is the
+  // mean of their scores only (`liveMean`), so the count and the score always read the same parts (Invoices, People pillars and Teachers and
+  // faith never count: they hold a default, not a log).
+  const tagged = (key: LifeAreaKey) => (usesArea(key) ? areaCount(key, since7, '9999') : 0);
+  const AREA_TASKS = 'Tasks for this area';
+  const loggedParts: Record<LifeAreaKey, Record<string, number>> = {
+    physical: { Sleep: sleepNow.length, Movement: moveNow.length, Breath: mindfulNow.length, Eating: eatNow.length, [AREA_TASKS]: tagged('physical') },
+    financial: { 'This month': income + expense, Budgets: budgets.results.length, Goals: goals.results.length, [AREA_TASKS]: tagged('financial') },
+    mental: { Stress: stressNow.length, Focus: tasksThisWeek, Learning: cohorts.results.length, [AREA_TASKS]: tagged('mental') },
+    emotional: { Mood: moodNow.length, Journal: journalNow.length, [AREA_TASKS]: tagged('emotional') },
+    spiritual: { Stillness: mindfulNow.length, 'Small acts': sparksThisWeek, [AREA_TASKS]: tagged('spiritual') },
+  };
+  const logged = (key: LifeAreaKey) => Object.values(loggedParts[key]).filter((n) => n > 0).length;
+  const liveMean = (key: LifeAreaKey, parts: LifePart[]): number | null => {
+    const xs = parts.filter((p) => (loggedParts[key][p.label] ?? 0) > 0).map((p) => p.score).filter((x): x is number => x !== null);
+    return xs.length ? clamp(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+  };
   // Built in the one order of the five areas (`LIFE_AREA_ORDER`), never by hand.
   const byArea: Record<LifeAreaKey, Omit<LifeArea, 'key'>> = {
-    physical: { score: mean(physical), trend: mean(physical) - physicalBefore, parts: physical },
-    financial: { score: mean(financial), trend: 0, parts: financial },
-    mental: { score: mean(mental), trend: mean(mental) - mentalBefore, parts: mental },
-    emotional: { score: mean(emotional), trend: mean(emotional) - emotionalBefore, parts: emotional },
-    spiritual: { score: mean(spiritual), trend: mean(spiritual) - spiritualBefore, parts: spiritual },
+    physical: { score: mean(physical), trend: mean(physical) - physicalBefore, parts: physical, logged: logged('physical'), loggedScore: liveMean('physical', physical) },
+    financial: { score: mean(financial), trend: 0, parts: financial, logged: logged('financial'), loggedScore: liveMean('financial', financial) },
+    mental: { score: mean(mental), trend: mean(mental) - mentalBefore, parts: mental, logged: logged('mental'), loggedScore: liveMean('mental', mental) },
+    emotional: { score: mean(emotional), trend: mean(emotional) - emotionalBefore, parts: emotional, logged: logged('emotional'), loggedScore: liveMean('emotional', emotional) },
+    spiritual: { score: mean(spiritual), trend: mean(spiritual) - spiritualBefore, parts: spiritual, logged: logged('spiritual'), loggedScore: liveMean('spiritual', spiritual) },
   };
   const areas: LifeArea[] = LIFE_AREA_ORDER.map((key) => ({ key, ...byArea[key] }));
   const overall = clamp(areas.reduce((a, x) => a + x.score, 0) / areas.length);

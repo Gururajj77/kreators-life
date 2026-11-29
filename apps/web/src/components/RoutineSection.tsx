@@ -134,8 +134,12 @@ export function RoutineSection({ date }: { date: string }) {
       }
     },
     onSettled: (_r, _e, body) => {
-      // Other screens that read the session (the life map, Pillars) catch up once the last save is in.
-      if (body.n === latest.current) void qc.invalidateQueries({ queryKey: ['session'], predicate: (x) => x.queryKey[1] !== date });
+      // Other screens that read the session (the life map, Pillars) catch up once the last save is in; so does Journal's day in your apps,
+      // whose Daily card says the morning is done (Daily's own strip leaves Daily out, so nothing here reads again).
+      if (body.n === latest.current) {
+        void qc.invalidateQueries({ queryKey: ['session'], predicate: (x) => x.queryKey[1] !== date });
+        void qc.invalidateQueries({ queryKey: ['day-links', date], refetchType: 'none' });
+      }
     },
   });
   const save = (dayType: DayType, steps: string[], blocks: BlockKey[]) => mark.mutate({ dayType, steps, blocks, n: ++latest.current });

@@ -148,6 +148,18 @@ export function taskDayProblem(body: NodeBody): string | null {
  * student's pyramid (`addedBy` is the coach), so a coach's task waits, pays and ticks exactly like the student's own.
  */
 export async function createNode(db: D1Database, ownerId: string, body: NodeBody, addedBy: string | null = null): Promise<{ row: NodeRow } | Refused> {
+  const made = await nodeInsert(db, ownerId, body, addedBy);
+  if ('error' in made) return made;
+  const row = await made.stmt.first<NodeRow>();
+  return row ? { row } : { error: 'not found', status: 404 };
+}
+
+/**
+ * createNode's checks and its one INSERT … RETURNING *, unsent, so a caller can put the insert in a batch beside its own guarded write (the
+ * Brain dump's sort, 2026-11-29: the task and the dump's claim land together or not at all). `guard` is a condition the row needs to be made,
+ * SQL over the binds ?23 and up (?2 is the owner), never typed words; without it the insert always runs, exactly as createNode always did.
+ */
+export async function nodeInsert(db: D1Database, ownerId: string, body: NodeBody, addedBy: string | null = null, guard?: { sql: string; binds: readonly unknown[] }): Promise<{ stmt: D1PreparedStatement; id: string } | Refused> {
   if (!isNodeKind(body.kind)) return { error: 'bad kind', status: 400 };
   if (!isRelationshipKey(body.relationship)) return { error: 'bad relationship', status: 400 };
   const kind = body.kind;
@@ -196,15 +208,15 @@ export async function createNode(db: D1Database, ownerId: string, body: NodeBody
   const openKind = kind === 'task' ? parseOpenKind(body.openKind) : null;
   // One statement: the next place in the pillar (read through the pillar's own index, so never every task the person ever had), the row with
   // its plan, and the row back. A plan column left unset holds the column's own default (null, or 0 for Remember and For review).
-  const row = await db
+  // A SELECT rather than VALUES, so a guard can hold the row back; with none it makes the row exactly as VALUES did.
+  const stmt = db
     .prepare(
       `INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, note, status, xp, due_date, completed_at, ready_at, sort_order, created_at, updated_at, due_time, estimate_min, added_by, do_date, repeat_json, priority, remind, for_review, habit, life_area, time_block_id, open_kind)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', 0, ?8, NULL, ?9, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM nodes INDEXED BY idx_nodes_user_rel WHERE user_id = ?2 AND kind = ?3 AND relationship = ?5), ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', 0, ?8, NULL, ?9, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM nodes INDEXED BY idx_nodes_user_rel WHERE user_id = ?2 AND kind = ?3 AND relationship = ?5), ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22${guard ? ` WHERE ${guard.sql}` : ''}
        RETURNING *`,
     )
-    .bind(id, ownerId, kind, parentId, body.relationship, title, note, dueDate, kind === 'task' ? readyFromNow() : null, now, dueTime, estimateMin, addedBy, doDate, repeat ? JSON.stringify(repeat) : null, priority, remind, forReview, habit, lifeArea, timeBlockId, openKind)
-    .first<NodeRow>();
-  return row ? { row } : { error: 'not found', status: 404 };
+    .bind(id, ownerId, kind, parentId, body.relationship, title, note, dueDate, kind === 'task' ? readyFromNow() : null, now, dueTime, estimateMin, addedBy, doDate, repeat ? JSON.stringify(repeat) : null, priority, remind, forReview, habit, lifeArea, timeBlockId, openKind, ...(guard?.binds ?? []));
+  return { stmt, id };
 }
 
 /**

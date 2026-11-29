@@ -214,6 +214,7 @@ const COVERAGE = [
   ['supplement_days', 'supplementDays', 'goes'],
   ['supplements', 'supplements', 'goes'],
   ['support_tickets', 'supportTickets', 'goes'],
+  ['task_dumps', 'brainDump', 'goes', 'The Brain dump (2026-11-29). It goes with an erase of progress too, like the tasks it would have become.'],
   ['invite_codes', 'inviteCodes', 'wiped', 'A code they made that nobody used is taken back and every label they gave is cleared; a used code stays under the "Deleted member" row so it can never be used again. The code itself is never exported (a live key).'],
   ['waitlist', 'waitlist', 'both', 'Their row (by their email) goes; a decision they made as an admin stays without who made it.'],
   ['team_connections', 'teamConnections', 'both', 'A connection the team made with them goes; one they made as staff stays without who made it.'],

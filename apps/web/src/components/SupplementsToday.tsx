@@ -19,7 +19,9 @@ import { Icon } from './Icon';
 export function SupplementsToday({ date }: { date: string }) {
   const qc = useQueryClient();
   const q = useAuthed(['supplements-today', date], () => api.supplementsToday(date));
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['supplements-today'] }), qc.invalidateQueries({ queryKey: ['supplements'] })]);
+  // Journal's day in your apps counts supplements too (Daily's strip leaves them out, so nothing on this screen reads again): marked stale.
+  const refresh = () =>
+    Promise.all([qc.invalidateQueries({ queryKey: ['supplements-today'] }), qc.invalidateQueries({ queryKey: ['supplements'] }), qc.invalidateQueries({ queryKey: ['day-links'], refetchType: 'none' })]);
   const tick = useMutation({ mutationFn: (v: { id: string; taken: boolean }) => api.tickSupplement(v.id, date, v.taken), onSuccess: refresh });
   const group = useMutation({ mutationFn: (t: SupplementTime) => api.tickSupplementGroup(date, t), onSuccess: refresh });
   const d = q.data;

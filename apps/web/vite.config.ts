@@ -165,6 +165,11 @@ export default defineConfig({
           if (id.includes('/packages/shared/src/fitness.ts')) return 'shared-fitness';
           // Close the unfinished's words (a subpath export and a leaf: it imports only types), read only by the lazy Unfinished business tab and task form.
           if (id.includes('/packages/shared/src/openBusiness.ts')) return 'shared-open';
+          // The Brain dump's readers and words (2026-11-29; a subpath export and a leaf: it imports only types), read by Daily's lazy Brain dump block and Plan my week's body.
+          if (id.includes('/packages/shared/src/brainDump.ts')) return 'shared-brain-dump';
+          // The day in your apps' words and links (2026-11-29; a subpath export and a leaf: it imports only formatCount from core.ts, a shared-base
+          // file), read only by the lazy strip on Journal and Daily (components/DayLinks.tsx).
+          if (id.includes('/packages/shared/src/dayLinks.ts')) return 'shared-day-links';
           // A coach's report (a subpath export and a leaf: the section switches and the rules behind suggestions), read by the Coaching screens, both lazy.
           if (id.includes('/packages/shared/src/coachReport.ts')) return 'shared-coach';
           // Connect people's kinds and words (a subpath export and a leaf: it imports nothing), read by Admin's lazy Connect tab and the Profile card.
@@ -200,6 +205,15 @@ export default defineConfig({
           if (id.includes('/packages/shared/src/tipPlace.ts')) return 'tip-place';
           // What each map level sounds like in each relationship (2026-11-17; a leaf, a type import only), read by the session's map card.
           if (id.includes('/packages/shared/src/levelLines.ts')) return 'shared-level-lines';
+          // The life plan's rules (2026-11-29; a subpath export that imports the rest of shared and that nothing in the barrel imports, like
+          // blockHints, so no cycle): the area ranking, the scale, the examples rule and movement, read by the session and Life's lazy screens.
+          if (id.includes('/packages/shared/src/lifePlan.ts')) return 'shared-life-plan';
+          // The session's new answer cards' rules (2026-11-29; a subpath export that reads the engine and the rest of shared, and that nothing in
+          // the barrel imports), always loaded with the engine, so they share its chunk.
+          if (id.includes('/packages/shared/src/lifePlanCards.ts')) return 'shared-life-plan';
+          // The three examples for each high level in each relationship (2026-11-29; a leaf, it imports nothing), fetched through import() by the
+          // session's examples card (components/session/ExampleCheck.tsx) only when someone places a relationship that high.
+          if (id.includes('/packages/shared/src/levelExamples.ts')) return 'shared-level-examples';
           // The change log's and the growth funnel's shape and words (2026-11-29; a leaf, it imports only a type), read only by Dev Tools' two lazy blocks. The log's entries never come here: the Worker serves them to a super admin.
           if (id.includes('/packages/shared/src/changeLog.ts')) return 'shared-changelog';
           // The glossary (TERMS, about 20 kB of text) left the barrel on 2026-11-29: terms.ts is the subpath @kreators/shared/terms and a leaf (it imports nothing), read only by How it works, a glossary word on a lesson, lib/explain, Help and a feature page's How it works, all lazy.

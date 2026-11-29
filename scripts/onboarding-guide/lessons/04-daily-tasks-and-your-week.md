@@ -6,6 +6,7 @@ In this lesson you'll learn:
 - How to check in and do your small act.
 - How to plan a task with a do date, a due date, a priority and an area of life.
 - How to sort the list, add a task, and use the month calendar.
+- How the Brain dump holds a task before you know where it belongs.
 - How Plan my week spreads your tasks so no day is too full, and gives each one a block.
 
 ## The top of Daily
@@ -58,6 +59,19 @@ Under **Your day**, a line says how many of today's tasks with no block or time 
 
 Under the list, open **Add a task**. Type the task, pick which project it holds up, and add it. A line under it says where it went. A task always hangs from a project, so it always has a reason.
 
+## Brain dump
+
+Some tasks come to you before you know where they belong. Right under **Add a task** is a line for them, **Brain dump**. Type a task and press Enter. It saves at once, and the line is ready for the next one. Paste a list, and each line becomes its own task, up to twenty at a time.
+
+A dumped task has no pillar and no project yet. It waits in the **Brain dump** fold under the line, with the count beside it.
+
+- **Tick the box** when it is done. It pays no xp, since xp belongs to a pillar. For about ten seconds, **Undo** brings it back.
+- **Tap the task** to sort it. Pick a **Project** and, if you like, a **Do date**, then tap **Make it a task**. It takes the project's pillar and becomes a task like any other. With no do date, it waits under Not scheduled yet.
+- **The trash** removes it on a second tap.
+- **Done**, a fold inside, holds the ones you ticked off. **Bring back** puts one back to sort.
+
+Nothing picks a project for you. A dumped task stays out of the tabs above and sends no reminder. On Home, the Daily card shows **Brain dump** with how many wait to sort, and opens it here. In **All tables**, the Brain dump table sits under Daily.
+
 ## The lists below
 
 - **Not scheduled yet:** tasks with no do date and no due date. They stay out of Tasks until you pick a day. Then they move up.
@@ -83,6 +97,7 @@ Open **Month calendar** under the Tasks heading.
 - Each day shows how many tasks are still to do, or a tick when all are done.
 - Tap a day to see its tasks, tick them, or **Add a task on this day**.
 - Each day wears a small mark in its kind of day's colour. In the day's sheet, **Kind of day** sets the kind for that date, past or future. **Follow your week** puts it back.
+- A day gone by ends its sheet with **This day in your apps**: one card for each of your other apps, with what it held that day. Journal, Mood and Fitness open on that day.
 - **Print this month** gives you a clean paper copy.
 
 ## Plan my week
@@ -97,7 +112,9 @@ Beside the Tasks heading sits **Plan my week**. It looks at your open tasks with
 6. **Add your own** finds any open task by name and plans it here too.
 7. The gear at the top opens **Time blocks**, where you shape your days.
 
-Nothing changes until you tap **Keep what fits**. **Skip them all** leaves your week as it was.
+When your Brain dump holds anything, **From your brain dump** comes first, with your newest dumped tasks. Pick a project for any you want to plan, and a day if you like. The rest stay on **Leave it in the dump**.
+
+Nothing changes until you tap **Keep what fits**. It also makes each dumped task you gave a project into a task. **Skip them all** leaves your week as it was.
 
 ## Why it works this way
 

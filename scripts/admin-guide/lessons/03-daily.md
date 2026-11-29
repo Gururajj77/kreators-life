@@ -5,8 +5,8 @@ In this lesson you'll learn:
 
 - How Riya checks in and does her small act.
 - How she plans a task: do date, due date, repeat, priority and area of life.
-- How the month calendar, Plan my week and time blocks help.
-- How the not to do list and Habits work, and what an admin can do.
+- How the month calendar, the Brain dump, Plan my week and time blocks help.
+- How the not to do list, Habits and Today in your apps work, and what an admin can do.
 
 ## Step one: show up
 
@@ -50,10 +50,11 @@ Riya plans "Edit the brand reel": do date Thursday, due Friday, P1, Financial, 9
 
 ## Step five: the month and the week
 
-1. **Month calendar** opens a month grid. Each day shows how many tasks are left. She taps a day to see its tasks, or to **Add a task on this day**. Each day wears its kind of day's colour, and in a day's sheet she can set that date's Kind of day, past or future, or pick Follow your week to clear it. **Print this month** gives a clean paper page.
+1. **Month calendar** opens a month grid. Each day shows how many tasks are left. She taps a day to see its tasks, or to **Add a task on this day**. Each day wears its kind of day's colour, and in a day's sheet she can set that date's Kind of day, past or future, or pick Follow your week to clear it. A day gone by ends its sheet with **This day in your apps**, whose cards open that day in her Journal, Mood and Fitness. **Print this month** gives a clean paper page.
 2. **Add a task**, under the list, asks "What is the task?" and "Which project does it hold up?".
-3. **Plan my week**, beside the Tasks heading, gives each task with no day a suggested day in the next seven, and a time block. She sets **Hours of planned work a day**. **Worth a look** lists problems, each with a **Fix**. **Add your own** finds any open task. Nothing changes until she taps **Keep what fits**.
-4. **Time blocks**, beside Plan my week, opens the page where she shapes her days. On Daily, the **Your day** fold shows each block of her day as a band, with its tasks inside, the free time left and any block that runs over.
+3. **Brain dump**, right under Add a task, is for a task with no home yet. Riya types "Call the printer about the poster" and presses Enter. It saves at once, with no pillar or project, and waits in the **Brain dump** fold with the count beside it. Later she taps it, picks a **Project** and a **Do date**, and taps **Make it a task**. A dumped task she just ticks off pays no xp, and the trash removes one on a second tap. **Done**, inside the fold, keeps the ticked ones with **Bring back**. On Home, the Daily card shows **Brain dump** with how many wait to sort.
+4. **Plan my week**, beside the Tasks heading, gives each task with no day a suggested day in the next seven, and a time block. She sets **Hours of planned work a day**. **Worth a look** lists problems, each with a **Fix**. **Add your own** finds any open task. While her Brain dump holds anything, **From your brain dump** comes first: she picks a project, and a day if she likes, for the ones to plan. Nothing changes until she taps **Keep what fits**, which also makes those dumped tasks into tasks.
+5. **Time blocks**, beside Plan my week, opens the page where she shapes her days. On Daily, the **Your day** fold shows each block of her day as a band, with its tasks inside, the free time left and any block that runs over.
 
 ## Step six: the lists below
 
@@ -71,11 +72,13 @@ Riya keeps thinking about a course she stopped and a talk she put off with her s
 
 The kind is a tag like the area: it never changes what a tick pays, and **By context** puts these tasks after every priority. Letting go is the archive a task already had, so nothing new is stored but the kind.
 
-## Step eight: not to do and Habits
+## Step eight: not to do, Habits and her other apps
 
 **Not to do** is the list of things she stays away from, up to seven. Riya adds "No phone in bed" and taps **Add**. Each day she ticks the ones she kept. A kept day pays 5 xp and grows the streak. The three-dot button opens **I slipped today** and **Remove from the list**. A quiet line under the list, **Yesterday: 2 not marked**, marks yesterday in place, and never an earlier day.
 
 **Habits** sits under it. When a task she ticked on three or more days in eight weeks lines up with better or worse days, it shows as a **Good habit** or a **Bad habit**. A line says what went together, never what caused what. A bad one can go to the not to do list.
+
+**Today in your apps** comes next: one card for each app she has not hidden, Journal among them, with one fact about today, like "Slept 7 h 30 m". A tap opens that app. The cards hold numbers and counts only, never her words, and **View** can hide them.
 
 > **Result:** Riya opens Daily, ticks the check-in, her routine, her small act and her edit task. Her week is planned, and her phone stays out of bed.
 
@@ -83,7 +86,7 @@ The kind is a tag like the area: it never changes what a tick pays, and **By con
 
 Daily is core and always on. You cannot switch it off for anyone.
 
-1. **Privacy:** her tasks, not to do list, habits and unfinished business are hers. Only **Tables** in **People** shows them to a super admin, read only, and each table you open goes in the audit log.
+1. **Privacy:** her tasks, brain dump, not to do list, habits and unfinished business are hers. Only **Tables** in **People** shows them to a super admin, read only, and each table you open goes in the audit log.
 2. **Coaches:** a coach sees Daily and streaks only if Riya shares it on their link, or switches its tables on for them.
 3. **XP by hand:** in **Admin**, **People**, tap her row. Under **XP**, add or take away xp with a note. The note and your name go to the audit log.
 4. **Reviews:** Reviews starts hidden. Riya unhides it herself under **Apps** (Reflection). **What does this person see?** only allows or blocks an app; it never unhides one for her.

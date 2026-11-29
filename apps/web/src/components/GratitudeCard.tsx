@@ -100,6 +100,8 @@ function GratitudeBody({ day, editable }: { day: string; editable: boolean }) {
       const r = await api.saveGratitude(day, value, version);
       // The day panel reads the same day.
       remember({ gratitude: r.gratitude, ...(r.prompts ? { prompts: r.prompts } : {}) });
+      // Daily's day in your apps counts this day's gratitude lines (Journal's own strip leaves Journal out): marked stale, read when shown.
+      void qc.invalidateQueries({ queryKey: ['day-links', day], refetchType: 'none' });
       if (held.current !== Boolean(r.gratitude)) {
         held.current = Boolean(r.gratitude);
         void qc.invalidateQueries({ queryKey: ['journal-days'] });

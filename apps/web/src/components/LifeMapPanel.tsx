@@ -1,4 +1,4 @@
-import { addDays, BREATHING, mantraLine, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, routineStreakLine, routineTimes, routineWeekWords, SCORE_LABEL, SCORECARD, TARGET_SLEEP, TARGET_WAKE, weightWord, type RelationshipKey } from '@kreators/shared';
+import { addDays, BREATHING, idealDayMoves, mantraLine, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, routineStreakLine, routineTimes, routineWeekWords, SCORE_LABEL, SCORECARD, TARGET_SLEEP, TARGET_WAKE, weightWord, type RelationshipKey } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
@@ -124,6 +124,8 @@ export function LifeMapPanel() {
         <MapLadder placements={a.placements} />
       </Section>
 
+      {/* The star ratings belong to a session before the new order (2026-11-29): a map walked as a scale rates nothing, so it has no such section. */}
+      {Object.keys(a.scores).length > 0 && (
       <Section id="scores-heading" title="Day zero scores" lede="In stars, as you rated them. A high score over a low floor was settled by what you did last week.">
         <div className="grid grid-cols-3 gap-xs">
           <GaugeStars value={avg(SCORECARD.health.map((k) => a.scores[k]))} label="Health" color="var(--deep-self)" />
@@ -142,6 +144,7 @@ export function LifeMapPanel() {
           ))}
         </ul>
       </Section>
+      )}
 
       <Section id="fears-heading" title="What gets in the way" lede={a.fears.length + a.insecurities.length ? 'Named early, so the plan answers them.' : 'Nothing named. That is a fine answer.'}>
         {a.fears.length > 0 && (
@@ -186,7 +189,12 @@ export function LifeMapPanel() {
             {d.routine.practices.reading && <li>One page a morning from {d.routine.practices.reading}.</li>}
           </ul>
           <p className="mt-sm m-0 text-caption text-ink-soft">
-            Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too. For every week you keep the deal, wake-up and lights-out move thirty minutes earlier, until {clockOf(TARGET_WAKE)} and {clockOf(TARGET_SLEEP)}.
+            Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too.{' '}
+            {a.idealDay
+              ? idealDayMoves(a.realDay, a.idealDay)
+                ? `For every week you keep the deal, wake-up and lights-out move thirty minutes toward your ideal day, ${clockOf(a.idealDay.wake)} and ${clockOf(a.idealDay.sleep)}.`
+                : 'Your ideal day matches your last day, so wake-up and lights-out stay where they are. Run the session again to aim for new times.'
+              : `For every week you keep the deal, wake-up and lights-out move thirty minutes earlier, until ${clockOf(TARGET_WAKE)} and ${clockOf(TARGET_SLEEP)}.`}
           </p>
         </Section>
       )}

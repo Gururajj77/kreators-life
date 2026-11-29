@@ -40,7 +40,12 @@ function useReminders(on = true) {
   const qc = useQueryClient();
   const day = todayLocal();
   const q = useQuery({ queryKey: ['reminders', day], queryFn: () => api.reminders(day), enabled: Boolean(token) && on });
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['reminders'] });
+  // The day in your apps (2026-11-29) shows water only for a day gone by (Daily and Journal carry this section for today), so a glass marks
+  // today's strip stale and reads nothing now; a new goal changes every day's line, so `settle` reads the strips on screen again.
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['reminders'] });
+    void qc.invalidateQueries({ queryKey: ['day-links', day], refetchType: 'none' });
+  };
   return { q, day, refresh };
 }
 
@@ -85,7 +90,13 @@ export function useWaterActions() {
       refresh();
     },
   });
-  const settle = useMutation({ mutationFn: (s: Parameters<typeof api.waterSettings>[1]) => api.waterSettings(day, s), onSuccess: refresh });
+  const settle = useMutation({
+    mutationFn: (s: Parameters<typeof api.waterSettings>[1]) => api.waterSettings(day, s),
+    onSuccess: () => {
+      refresh();
+      void qc.invalidateQueries({ queryKey: ['day-links'] });
+    },
+  });
   return { q, day, refresh, touchDaily, drink, undo, settle };
 }
 

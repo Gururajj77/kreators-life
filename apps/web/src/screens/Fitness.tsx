@@ -29,6 +29,7 @@ import { StickyClose, useTallOpen } from '../components/StickyClose';
 import { SupplementsSection } from '../components/Supplements';
 import { api } from '../lib/api';
 import { dayLabel, lastDays, shortDay, todayLocal, weekday } from '../lib/date';
+import { useDayParam } from '../lib/dayParam';
 import { focusHeadingAfter } from '../lib/focusHeading';
 import { barWords, lineWords } from '../lib/chartWords';
 import { useAuthed, useRefreshAll } from '../lib/queries';
@@ -73,6 +74,11 @@ export function Fitness() {
   const water = useAuthed(['reminders', today], () => api.reminders(today));
   const [eatDay, setEatDay] = useState<'today' | 'yesterday'>('today');
   const [openDay, setOpenDay] = useState<string | null>(null);
+  // A link to a day (`?date=`, the day links on Journal and Daily, 2026-11-29) opens its sheet as a tap on the month would; closing takes it off.
+  const clearDay = useDayParam((d) => {
+    setMonth(d.slice(0, 7));
+    setOpenDay(d);
+  });
   // A movement is a small personal entry: a second tap removes it (the founder, 2026-11-13), never a popup.
   const ask = useTapTwice<string>();
   const remove = useMutation({
@@ -276,7 +282,7 @@ export function Fitness() {
         <Pager page={list.data?.page} prefix="m" label="movement" />
       </Section>
 
-      <DaySheet date={openDay} loading={mq.isPending} moves={(mq.data?.moves ?? []).filter((m) => m.date === openDay)} eat={(mq.data?.eats ?? []).find((e) => e.date === openDay) ?? null} proteinGoal={proteinGoal} near={openDay === today || openDay === yesterday} onClose={() => setOpenDay(null)} onChanged={() => void refresh()} />
+      <DaySheet date={openDay} loading={mq.isPending} moves={(mq.data?.moves ?? []).filter((m) => m.date === openDay)} eat={(mq.data?.eats ?? []).find((e) => e.date === openDay) ?? null} proteinGoal={proteinGoal} near={openDay === today || openDay === yesterday} onClose={() => (setOpenDay(null), clearDay())} onChanged={() => void refresh()} />
     </Screen>
   );
 }

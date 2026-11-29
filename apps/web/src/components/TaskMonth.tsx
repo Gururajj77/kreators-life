@@ -1,6 +1,6 @@
 import { PRIORITIES, RELATIONSHIP_BY_KEY, MONTH_TASKS_MAX, isoWeekday, monthGrid, monthShift, priorityTag, timeLabel, type KindDay, type MonthProject, type MonthTask, type TodayMonthResponse, LOCALE } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { Check, EyeOff, Repeat as RepeatIcon, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -10,6 +10,7 @@ import { dueLabel, prettyDate, weekday, clockOf } from '../lib/date';
 import { printAs } from '../lib/printDoc';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { useActionQueue } from '../lib/useActionQueue';
+import { lazyNamed } from '../lib/lazy';
 import { sayStatus } from '../lib/sayStatus';
 import { tbClass, tbStyle } from '../lib/blockColor';
 import { FIELD, FIELD_LINE } from '../lib/ui';
@@ -26,6 +27,9 @@ import { OpenTag, planBody, planOf, planProblem, PriorityChip, TaskPlanFields, t
 import { FactTag } from './FactTag';
 import { StatusTag } from './StatusTag';
 import { StickyAction } from './StickyAction';
+
+/** A day gone by, opened here, ends with its other apps (2026-11-29, the founder: "allow navigation for these and for journal in daily"). */
+const DayLinks = lazyNamed(() => import('./DayLinks'), 'DayLinks');
 
 const COPY = {
   lede: 'Tap a day to see its tasks or add one. A task sits on its do date, or on its due date when it has no do date.',
@@ -240,6 +244,13 @@ function DaySheet({ day, tasks, projects, kinds, today, queue, onClose }: { day:
           <Fold key={day} title="Add a task on this day" adds defaultOpen={tasks.length === 0}>
             <AddOnDay day={day} today={today} projects={projects} />
           </Fold>
+          {/* A day gone by: its other apps, each opening that day where the app has a day view, Journal's day among them (today's are on
+              Daily itself). Daily leaves out its own card and supplements, as Daily's strip does. */}
+          {day < today && (
+            <Suspense fallback={<Skeleton className="h-[140px] w-full" />}>
+              <DayLinks key={day} date={day} place="daily" title="This day in your apps" id="month-day-links" level={3} onCard />
+            </Suspense>
+          )}
         </div>
       )}
     </Sheet>

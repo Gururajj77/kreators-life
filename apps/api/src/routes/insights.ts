@@ -126,7 +126,8 @@ insights.get('/', async (c) => {
     db.prepare('SELECT day, SUM(ml) AS ml FROM water_logs WHERE user_id = ? AND day >= ? AND day <= ? GROUP BY day').bind(uid, from, to),
     db.prepare('SELECT water_goal_ml FROM reminder_prefs WHERE user_id = ?').bind(uid),
     db.prepare('SELECT day, done FROM routine_days WHERE user_id = ? AND day >= ? AND day <= ?').bind(uid, from, to),
-    db.prepare('SELECT focus_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(uid),
+    // The focus the person confirmed (POST /session/plan writes it on the onboard map); a monthly check's focus_json is only a suggestion.
+    db.prepare("SELECT focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(uid),
   ];
   const extra: Record<string, number> = {};
   const add = (name: string, s: D1PreparedStatement) => {

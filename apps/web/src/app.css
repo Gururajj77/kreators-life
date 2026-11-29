@@ -7065,6 +7065,12 @@ body:has([data-assistant-panel]) .page-contents {
   --sticky-floor: -64px !important;
   --sticky-under: env(safe-area-inset-bottom) !important;
 }
+/* A whole-page chat (ChatScreen, components/Chat.tsx) keeps its typing box in a footer stuck to the bottom edge, painted over the turns: a
+   card's held action rests on that footer, its measured height (--chat-foot-h, the safe area inside it), never under it (2026-11-29). */
+:root .chat-page .sticky-action {
+  --sticky-floor: var(--chat-foot-h, 0px);
+  --sticky-under: 0px;
+}
 @media not all and (min-width: 48rem) and (min-height: 30rem) {
   .sticky-action {
     position: sticky;

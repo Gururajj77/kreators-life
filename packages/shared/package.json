@@ -16,6 +16,7 @@
     "./lessonResources": "./src/lessonResources.ts",
     "./fitness": "./src/fitness.ts",
     "./openBusiness": "./src/openBusiness.ts",
+    "./brainDump": "./src/brainDump.ts",
     "./help": "./src/help.ts",
     "./terms": "./src/terms.ts",
     "./coachReport": "./src/coachReport.ts",
@@ -28,7 +29,11 @@
     "./tipPlace": "./src/tipPlace.ts",
     "./dataTables": "./src/dataTables.ts",
     "./levelLines": "./src/levelLines.ts",
-    "./changeLog": "./src/changeLog.ts"
+    "./changeLog": "./src/changeLog.ts",
+    "./dayLinks": "./src/dayLinks.ts",
+    "./lifePlan": "./src/lifePlan.ts",
+    "./lifePlanCards": "./src/lifePlanCards.ts",
+    "./levelExamples": "./src/levelExamples.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

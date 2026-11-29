@@ -85,7 +85,7 @@ As you tick, things start to show.
 
 The real change is not in the app. It is in you. A strong foundation makes hard weeks easier, and a clear guiding principle makes choices faster. The pyramid simply makes that growth visible.
 
-You do not need all seven at once. Start with one or two. The others wait until you are ready.
+You do not need all seven at once. Start with the ones that need work, as many as you can carry. The others wait until you are ready.
 
 > **Result:** you know what each pillar is for, how its six layers fit, and why a small tick today makes the whole pyramid stronger.
 

@@ -4,6 +4,7 @@ You can tell when a hard week hits you. You sleep late, your mood dips and your 
 In this lesson you'll learn:
 
 - How to write in the Journal, how Prompt me helps when you are stuck, and how Gratitude for today works.
+- How Today in your apps links your day in the other apps.
 - How Mood, Sleep and Stress take a minute a day.
 - How Wellbeing turns them into one score.
 - How Life scores the five areas of life, and why they come in that order.
@@ -29,6 +30,12 @@ Your entries show under **My journals**. Once you have one, a calendar called **
 
 To change an entry, tap it and **Save changes**. To remove it, tap **Delete entry**. A box asks first, with a red yes.
 
+## Today in your apps
+
+Under **New entry** sits **Today in your apps**: one small card for each other app you have not hidden, like Daily, Mood, Sleep and Fitness. Each card gives one fact about today, like "Slept 7 h 30 m" or "No tasks ticked yet". Tap a card to open that app.
+
+Tap a past day on the calendar, and its panel ends with **This day in your apps**: the same cards for that day. Mood and Fitness open on that day. Daily's card is only a fact there, since no page shows that day's ticks. The cards show numbers and counts only, never words you wrote.
+
 ## Prompt me
 
 Some nights the box stays empty. Further down the page is **Not sure what to write?**
@@ -43,7 +50,7 @@ No prompt comes back until you have seen the whole set. The heavier categories e
 
 ## Gratitude for today
 
-Right under **New entry** sits **Gratitude for today**: three short lines on what went right. Each line has its own prompt, from one of your seven pillars or from the day itself.
+Under **Today in your apps** sits **Gratitude for today**: three short lines on what went right. Each line has its own prompt, from one of your seven pillars or from the day itself.
 
 - **It saves as you type.** There is no button to tap.
 - **Today or yesterday here.** On Journal, older days are read only. In **All tables**, you can change or clear an older day.

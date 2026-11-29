@@ -7,6 +7,7 @@ import { resolveAccess } from '../access';
 import { isCoach, LINK, type LinkRow } from '../coaching';
 import { lifeSummary } from './life';
 import { summaryFor } from './wellbeing';
+import { dumpCountStmt } from '../brainDumpRead';
 
 /**
  * One screen that answers "how am I doing" before "what do I do": the numbers and their trend,
@@ -51,7 +52,7 @@ home.get('/', async (c) => {
   const bounds = days.slice(1).map((d) => zonedToUtc(d, 0, zone).toISOString());
   const dayIndexSql = (col: string) => `CASE ${bounds.map((_, i) => `WHEN ${col} < ?${i + 3} THEN ${i}`).join(' ')} ELSE ${bounds.length} END`;
 
-  const [xpRows, taskRows, floors, pillars, sparkDone, waiting, doneRecently, unread, fin, dues, overdue, dueSoon, shopCounts, orderDays, events, bookings, circles, life, wb, journalDays, chat, srcRows, reads, runs] = await Promise.all([
+  const [xpRows, taskRows, floors, pillars, sparkDone, waiting, doneRecently, unread, fin, dues, overdue, dueSoon, shopCounts, orderDays, events, bookings, circles, life, wb, journalDays, chat, srcRows, reads, runs, dumps] = await Promise.all([
     db.prepare(`SELECT ${dayIndexSql('created_at')} AS i, SUM(amount) AS xp FROM xp_events WHERE user_id = ?1 AND created_at >= ?2 GROUP BY i`).bind(user.id, sinceLocal, ...bounds).all<{ i: number; xp: number }>(),
     db.prepare(`SELECT ${dayIndexSql('completed_at')} AS i, COUNT(*) AS n FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' AND completed_at >= ?2 GROUP BY i`).bind(user.id, sinceLocal, ...bounds).all<{ i: number; n: number }>(),
     db.prepare('SELECT relationship, xp FROM relationship_scores WHERE user_id = ?').bind(user.id).all<{ relationship: RelationshipKey; xp: number }>(),
@@ -110,6 +111,8 @@ home.get('/', async (c) => {
     // From the person's clubs to each club's runs (CROSS JOIN and INDEXED BY keep that order): starting from every run still to come
     // on the platform read them all for someone in no club.
     db.prepare("SELECT r.id, r.title, r.starts_at, r.club_id FROM run_members m CROSS JOIN runs r INDEXED BY idx_runs_club ON r.club_id = m.club_id WHERE m.user_id = ? AND m.status = 'member' AND r.status = 'published' AND r.starts_at >= ? ORDER BY r.starts_at ASC LIMIT 3").bind(user.id, new Date().toISOString()).all<{ id: string; title: string; starts_at: string; club_id: string }>(),
+    // The Brain dump's open tasks (2026-11-29), for the Daily card's "N in your brain dump" line: through its partial index, at most 200.
+    dumpCountStmt(db, user.id).first<{ n: number }>(),
   ]);
 
   const xpByDay = new Map(xpRows.results.map((r) => [days[Number(r.i)] as string, r.xp]));
@@ -138,6 +141,7 @@ home.get('/', async (c) => {
     taskDone,
     tasksWaiting,
     openBusiness: Number(waiting?.open ?? 0),
+    brainDump: Number(dumps?.n ?? 0),
     streak: streakNow(user.streak, user.last_checkin, date),
     doneCount: Number(checkedIn) + Number(Boolean(sparkDone)) + Number(taskDone),
   };

@@ -71,6 +71,8 @@ export interface HomeResponse {
     tasksWaiting: number;
     /** Open tasks marked Unfinished, Unresolved or Undecided, for the count on Close the unfinished (2026-11-07). */
     openBusiness?: number;
+    /** Open tasks in the Brain dump (2026-11-29), for the Daily card's "N in your brain dump" line, shown only while over 0. */
+    brainDump?: number;
     streak: number;
     doneCount: number;
   };

@@ -998,7 +998,7 @@ export interface DataTableGroup {
  * Creation, where Finance and those apps sit; Learning, Teaching, Work, Army, Win, Agency and Agency paperwork under Contribution, where School,
  * Work, Army, Win and Agency sit; People, Community, Bond, Club, Party, Kreators Run and Circles under Connection. */
 export const DATA_TABLE_GROUPS: readonly DataTableGroup[] = [
-  { key: 'daily', name: 'Daily', blurb: 'Tasks, your not to do list, reminders and the shape of your days.', appGroup: 'core' },
+  { key: 'daily', name: 'Daily', blurb: 'Tasks, your brain dump, your not to do list, reminders and the shape of your days.', appGroup: 'core' },
   { key: 'pillars', name: 'Pillars', blurb: 'Your pyramids, scores, xp, life map, routine, vibe check answers and live call asks.', appGroup: 'core' },
   { key: 'reviews', name: 'Reviews', blurb: 'The reviews you wrote, their reminders and your own templates.', appGroup: 'wellbeing' },
   { key: 'business', name: 'Business metrics', blurb: 'The numbers you track for your business, and each period’s value.', appGroup: 'wellbeing' },
@@ -1132,6 +1132,34 @@ const SUBTASKS: DataTable = {
     c('done', 'Done', 'bool', 't.done_at IS NOT NULL', { filter: 'pick', notNull: true, edit: patch('/nodes/subtasks/:id', 'done', 'toggle') }),
     c('doneAt', 'Done at', 'datetime', 't.done_at', { sortable: true }),
     stamp('createdAt', 'Added', 't.created_at'),
+  ],
+};
+
+/** DUMP_TITLE_MAX in brainDump.ts (a subpath this leaf does not import; dataTables.essentials.test.ts holds them together). */
+const DUMP_TITLE_MOST = 140;
+const DUMP_PATH = '/today/dump/:id';
+
+// The Brain dump (2026-11-29, migration 0194): tasks typed in a line with no pillar or project, open or ticked off. A sorted one is a task now
+// and lives in Tasks, so it is never listed here. The words and the tick change through Daily's own PATCH /today/dump/:id, and a remove is
+// Daily's own second tap.
+const BRAIN_DUMP: DataTable = {
+  key: 'brainDump',
+  name: 'Brain dump',
+  blurb: 'Tasks you dumped in a line, before you gave them a project.',
+  group: 'daily',
+  sqlTable: 'task_dumps',
+  from: 'task_dumps t',
+  owner: 't.user_id = ?1',
+  where: 't.sorted_at IS NULL',
+  idSql: 't.id',
+  defaultSort: { key: 'createdAt', dir: 'desc' },
+  read: 'sql',
+  remove: { verb: 'Remove', did: 'removed', ask: 'twice', warn: 'It leaves your brain dump. It paid nothing, so nothing is taken back.', call: { method: 'DELETE', path: DUMP_PATH } },
+  columns: [
+    c('title', 'Task', 'text', 't.title', { sortable: true, searchable: true, notNull: true, edit: patch(DUMP_PATH, 'title', 'text', { minLength: 1, maxLength: DUMP_TITLE_MOST }) }),
+    c('done', 'Done', 'bool', 't.done_at IS NOT NULL', { filter: 'pick', notNull: true, edit: patch(DUMP_PATH, 'done', 'toggle', { note: 'Done pays no xp. Sort it into a project on Daily to make it a task.' }) }),
+    c('doneAt', 'Done at', 'datetime', 't.done_at', { sortable: true }),
+    stamp('createdAt', 'Dumped', 't.created_at'),
   ],
 };
 
@@ -7350,7 +7378,7 @@ const TEAM_MESSAGES: DataTable = {
 
 /** Every table, in its group's order, the groups in DATA_TABLE_GROUPS order. */
 export const DATA_TABLES: readonly DataTable[] = [
-  TASKS, SUBTASKS, NOT_TO_DO, NOT_TO_DO_DAYS, SMALL_ACTS, REMINDERS, KINDS_OF_DAY, TIME_BLOCKS, DAY_TEMPLATES,
+  TASKS, SUBTASKS, BRAIN_DUMP, NOT_TO_DO, NOT_TO_DO_DAYS, SMALL_ACTS, REMINDERS, KINDS_OF_DAY, TIME_BLOCKS, DAY_TEMPLATES,
   PYRAMIDS, PILLAR_SCORES, XP_HISTORY, LIFE_MAP, LIFE_MAP_ANSWERS, VIBE_ANSWERS, ROUTINE, ROUTINE_DAYS, CONTRACT, LIVE_CALLS,
   REVIEWS, REVIEW_REMINDERS, REVIEW_TEMPLATES,
   BUSINESS_METRICS, BUSINESS_METRIC_VALUES,

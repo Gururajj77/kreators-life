@@ -450,6 +450,17 @@ export function Home() {
                     <span className="text-subhead">{d.today.openBusiness} open</span>
                   </Link>
                 ) : null}
+                {/* The Brain dump (2026-11-29): a way in to the tasks dumped with no project yet, in Close the unfinished's look, only while one waits. */}
+                {d.today.brainDump ? (
+                  <Link
+                    to="/today#brain-dump"
+                    aria-label={`Brain dump: ${d.today.brainDump} to sort`}
+                    className="toy mt-xs inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center justify-center gap-xs rounded-pill bg-ink-fixed/20 px-md text-headline text-on-fill"
+                  >
+                    Brain dump
+                    <span className="text-subhead">{d.today.brainDump} to sort</span>
+                  </Link>
+                ) : null}
               </div>
             </div>
           </Section>

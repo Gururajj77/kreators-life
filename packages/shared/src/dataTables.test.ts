@@ -597,6 +597,8 @@ describe('All tables: the registry', () => {
       ['/fitness/supplements', 'routes/supplements.ts'],
       ['/fitness', 'routes/fitness.ts'],
       ['/nodes', 'routes/nodes.ts'],
+      // The Brain dump (2026-11-29), mounted before the rest of Daily.
+      ['/today/dump', 'routes/brainDump.ts'],
       ['/today', 'routes/today.ts'],
       ['/time-blocks', 'routes/timeBlocks.ts'],
       ['/wellbeing', 'routes/wellbeing.ts'],

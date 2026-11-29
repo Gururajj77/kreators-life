@@ -363,10 +363,14 @@ export const DAILY_SECTIONS = [
   { key: 'done', name: 'Done today', anchors: ['done-heading'] },
   { key: 'remember', name: 'To remember', anchors: ['remember-heading'] },
   { key: 'backlog', name: 'Not scheduled yet', anchors: ['backlog-heading'] },
+  // The Brain dump (2026-11-29): its one-line field and its list, under Add a task.
+  { key: 'dump', name: 'Brain dump', anchors: ['brain-dump'] },
   { key: 'yourDay', name: 'Your day', anchors: ['your-day'] },
   { key: 'month', name: 'Month calendar', anchors: ['month-calendar'] },
   { key: 'habits', name: 'Habits', anchors: ['habits-today'] },
   { key: 'notToDo', name: 'Not to do', anchors: ['ntd-heading'] },
+  // Today in your apps (2026-11-29): one link a shown app, with the day's fact, after the day's own lists and before the patterns.
+  { key: 'dayApps', name: 'Today in your apps', anchors: ['day-apps'] },
   { key: 'patterns', name: 'Patterns', anchors: ['emerging-today', 'kinds-of-day'] },
 ] as const;
 export type DailySectionKey = (typeof DAILY_SECTIONS)[number]['key'];

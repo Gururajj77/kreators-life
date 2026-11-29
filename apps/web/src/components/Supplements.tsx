@@ -160,7 +160,9 @@ export function SupplementsSection() {
   const [editing, setEditing] = useState<string | null>(null);
   const [clearAll, setClearAll] = useState(false);
   const { copy, said } = useCopy();
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['supplements'] }), qc.invalidateQueries({ queryKey: ['supplements-today'] })]);
+  // Journal's day in your apps counts supplements too, and none is on this screen: marked stale, read when Journal next shows it.
+  const refresh = () =>
+    Promise.all([qc.invalidateQueries({ queryKey: ['supplements'] }), qc.invalidateQueries({ queryKey: ['supplements-today'] }), qc.invalidateQueries({ queryKey: ['day-links'], refetchType: 'none' })]);
   const settings = useMutation({ mutationFn: (body: Partial<SupplementSettings>) => api.supplementSettings(body), onSuccess: refresh });
   const tick = useMutation({ mutationFn: (v: { id: string; taken: boolean }) => api.tickSupplement(v.id, today, v.taken), onSuccess: refresh });
   const group = useMutation({ mutationFn: (t: SupplementTime) => api.tickSupplementGroup(today, t), onSuccess: refresh });

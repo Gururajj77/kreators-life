@@ -665,13 +665,20 @@ export function ChatScreen({
 }) {
   const head = useRef<HTMLElement>(null);
   const foot = useRef<HTMLElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLElement>(null);
   const lastTurn = useRef<HTMLElement>(null);
   const [room, setRoom] = useState(220);
 
   // The last turn is at least a screen tall, less the header and the typing box, so it can always be lifted up.
   useLayoutEffect(() => {
-    const measure = () => setRoom((head.current?.offsetHeight ?? 0) + (foot.current?.offsetHeight ?? 0));
+    const measure = () => {
+      const f = foot.current?.offsetHeight ?? 0;
+      setRoom((head.current?.offsetHeight ?? 0) + f);
+      // The typing box's height is the floor a held main action rests on (StickyAction, `.chat-page` in app.css, 2026-11-29), so a card's
+      // button held on a phone sits just above the typing box, never under it.
+      page.current?.style.setProperty('--chat-foot-h', `${f}px`);
+    };
     measure();
     const ro = new ResizeObserver(measure);
     if (head.current) ro.observe(head.current);
@@ -683,7 +690,7 @@ export function ChatScreen({
   useChatMotion({ count: countTurns(log), lines: log.length, lastTurn, root: body, head, foot, settle });
 
   return (
-    <div className="min-h-dvh">
+    <div ref={page} className="chat-page min-h-dvh">
       {/* Fully opaque in both themes: the near-solid card colour laid over the page's own solid base, so no line of the
           chat shows through the header or the typing box as it scrolls under them. */}
       <header ref={head} data-top-bar="" className="safe-top sticky top-0 z-20" style={{ background: SOLID }}>

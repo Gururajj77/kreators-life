@@ -412,6 +412,8 @@ async function exportAll(c: Context<AppEnv>) {
   const tables: [string, string][] = [
     ['nodes', 'SELECT * FROM nodes WHERE user_id = ?'],
     ['subtasks', 'SELECT * FROM subtasks WHERE user_id = ?'],
+    // The Brain dump (migration 0194): open, done and lately sorted ones, with the task each sorted one became.
+    ['brainDump', 'SELECT id, title, created_at, updated_at, done_at, sorted_at, sorted_node_id FROM task_dumps WHERE user_id = ?'],
     ['wellbeing', 'SELECT * FROM wellbeing_logs WHERE user_id = ?'],
     // Supplements in Fitness (migration 0104): the list, each day one was taken, and the switches.
     ['supplements', 'SELECT id, name, kind, amount, time_of_day, days_json, position, paused_at, created_at, updated_at FROM supplements WHERE user_id = ?'],
@@ -745,6 +747,8 @@ me.post('/reset', async (c) => {
   await db.batch([
     db.prepare('DELETE FROM nodes WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM not_to_do WHERE user_id = ?').bind(user.id),
+    // The Brain dump goes with the tasks it would have become (2026-11-29).
+    db.prepare('DELETE FROM task_dumps WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM reviews WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM xp_events WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM badge_awards WHERE user_id = ?').bind(user.id),

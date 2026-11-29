@@ -65,6 +65,17 @@ export interface LifeArea {
   /** Change against the week before, in points. */
   trend: number;
   parts: LifePart[];
+  /**
+   * How many of the area's parts hold something the person logged lately (a log, an entry, money, a budget, a goal, a course, a tick, a
+   * small act or a tagged task), never a pillar's xp or a count of nothing. The life plan's ranking reads the score only when this is
+   * over zero, and fully from two (2026-11-29); an area with nothing logged reads 50 and says nothing about the person.
+   */
+  logged?: number;
+  /**
+   * The mean of only the parts `logged` counts, or null when none holds a score (2026-11-29). The ranking reads this, never `score`, whose
+   * other parts (a pillar's xp, a count of nothing, no invoices overdue) are defaults: a mood logged well must not push its area up the list.
+   */
+  loggedScore?: number | null;
 }
 
 export interface LifeSummary {

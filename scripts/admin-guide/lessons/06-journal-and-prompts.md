@@ -7,6 +7,7 @@ In this lesson you'll learn:
 - How the calendar lets her add or fix any past day.
 - How Prompt me gives her a question when she does not know what to write.
 - How Gratitude for today keeps three short lines a day.
+- How Today in your apps links her day in the other apps.
 - What an admin can and cannot do with the Journal.
 
 ## Where the Journal lives
@@ -36,7 +37,8 @@ Inside the card is **This month**, a calendar. Every day is a button.
 1. Riya taps last Tuesday. A panel opens right under the calendar, never in a popup.
 2. It lists what she wrote that day. She taps one to open it.
 3. If the day is empty, she taps **Write an entry for this day**. If it has entries, the button reads **Add another entry for this day**.
-4. She closes the day with the round close button, or with Escape.
+4. A day gone by ends its panel with **This day in your apps**, cards from her other apps for that day. Mood and Fitness open on that day.
+5. She closes the day with the round close button, or with Escape.
 
 A day in the future cannot take an entry. The server refuses it.
 
@@ -56,9 +58,13 @@ There are sixteen categories, such as Shadow work, Inner child, Gratitude and jo
 
 Which prompts she has seen stays on her own device. It is never sent to the server. The heavy categories end with a care note: stop, and talk to a professional or someone you trust.
 
+## Today in your apps
+
+Under **New entry** sits **Today in your apps**: one small card for each other app she has not hidden, like Daily, Mood and Fitness. Each card gives one fact about today, like "Slept 7 h 30 m" or "No tasks ticked yet", and a tap opens that app. Daily has the same cards, with Journal among them, saying how many entries and gratitude lines her day holds.
+
 ## Gratitude for today
 
-Right under **New entry** sits **Gratitude for today**: three short lines, each under its own prompt, from one of the seven pillars or the day itself.
+Under **Today in your apps** sits **Gratitude for today**: three short lines, each under its own prompt, from one of the seven pillars or the day itself.
 
 1. Riya types a line. It saves as she types, with no button to tap.
 2. On an empty line, she taps the pillar's name to pick another. The round arrows give her **Another prompt** from the same pillar.
@@ -88,6 +94,7 @@ A prompt she wrote under or skipped comes back only after the rest of that pilla
 The Journal is the most private part of the app. You cannot read it, and you should never try to.
 
 - **No staff view:** no admin screen shows a journal entry or a gratitude line, not even a member's tables, which leave both out. Journal data never reaches brands, staff, the leaderboard or Club picks.
+- **Counts only:** Today in your apps, here and on Daily, shows her numbers and counts, for her alone, never a word she wrote.
 - **A coach only if she shares it:** a life coach sees the journal or gratitude only as a whole table she switches on for that coach, read only. Nobody can switch it on for her.
 - **The assistant:** it reads the journal only for its owner, only when the owner asks about it, and only through a model that keeps no data. It also needs her yes: **Show to AI chat** on the Journal entries table, and on the Gratitude table for her gratitude lines. Both start off.
 - **Logs stay clean:** the Logs page never holds journal words. At most it keeps a bare error line with no person and no path.

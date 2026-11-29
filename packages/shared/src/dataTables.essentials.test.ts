@@ -20,6 +20,7 @@ import {
 } from './dataTables';
 import { NOT_TO_DO_TITLE_MAX, parseRepeat, REPEAT_KINDS } from './index';
 import { INVITE_LABEL_MAX } from './invites';
+import { DUMP_TITLE_MAX } from './brainDump';
 
 // All tables' Edit and remove for Essentials (2026-11-14, the founder: "each entry for the original user and not for coach, and not even ai, edit
 // and delete buttons should also be there in select and multi select and select all"): Daily, Pillars, Rewards, Account, and Invites and help.
@@ -37,7 +38,8 @@ const ESSENTIALS = ['daily', 'pillars', 'rewards', 'account', 'invites'];
 describe('All tables: Essentials, edited and removed by their owner (2026-11-14)', () => {
   it('says for every one of its tables how a row is edited and removed here, or why not', () => {
     const mine = DATA_TABLES.filter((x) => ESSENTIALS.includes(x.group));
-    expect(mine.length).toBe(31);
+    // The Brain dump joined Daily on 2026-11-29.
+    expect(mine.length).toBe(32);
     for (const x of mine) {
       expect(tableEditable(x) || Boolean(x.noEditWhy), `${x.key} edit`).toBe(true);
       expect(Boolean(x.remove) || Boolean(x.noRemoveWhy), `${x.key} remove`).toBe(true);
@@ -56,6 +58,7 @@ describe('All tables: Essentials, edited and removed by their owner (2026-11-14)
       // Small personal rows the person can make again: a second tap, as on Daily, Time blocks and Water and reminders.
       tasks: ['Delete', 'twice', 'DELETE /nodes/:id'],
       subtasks: ['Remove', 'twice', 'DELETE /nodes/subtasks/:id'],
+      brainDump: ['Remove', 'twice', 'DELETE /today/dump/:id'],
       notToDo: ['Remove', 'twice', 'DELETE /today/not-to-do/:id'],
       notToDoDays: ['Clear', 'twice', 'POST /today/not-to-do/:id/day'],
       reminders: ['Remove', 'twice', 'DELETE /reminders/custom/:id'],
@@ -90,6 +93,7 @@ describe('All tables: Essentials, edited and removed by their owner (2026-11-14)
   it('changes only through the app’s own routes, each field one the app takes', () => {
     expect(editable('tasks')).toContain('repeat');
     expect(editable('notToDo')).toEqual(['title', 'pillar']);
+    expect(editable('brainDump')).toEqual(['title', 'done']);
     expect(editable('timeBlocks')).toEqual(['name', 'tag', 'color', 'lifeArea', 'pillar']);
     expect(editable('dayTemplates')).toEqual(['name', 'lead', 'second', 'isDefault']);
     expect(editable('routineDays')).toEqual(['dayType', 'done']);
@@ -98,6 +102,9 @@ describe('All tables: Essentials, edited and removed by their owner (2026-11-14)
     expect(editable('teamMessages')).toEqual(['subject', 'words']);
     // The limits match the app's own (a leaf may not import the barrel's or a subpath's numbers).
     expect(col('notToDo', 'title').edit?.maxLength).toBe(NOT_TO_DO_TITLE_MAX);
+    expect(col('brainDump', 'title').edit?.maxLength).toBe(DUMP_TITLE_MAX);
+    expect(plainCall(col('brainDump', 'done'), 'd1', {}, true, today)).toEqual({ method: 'PATCH', path: '/today/dump/d1', body: { done: true } });
+    expect(t('brainDump').where).toBe('t.sorted_at IS NULL');
     expect(col('inviteCodes', 'label').edit?.maxLength).toBe(INVITE_LABEL_MAX);
     // A repeat in the plain shapes, named as REPEAT_KINDS names them, sent as JSON the route reads with parseRepeat; Once clears it.
     expect(REPEAT_OPTIONS.filter((o) => !o.isNull).map((o) => [o.value, o.label])).toEqual(REPEAT_KINDS.map((k) => [k.key, k.name]));

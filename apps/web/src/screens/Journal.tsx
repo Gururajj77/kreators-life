@@ -20,6 +20,7 @@ import { useTapTwice } from '../lib/useTapTwice';
 import { ErrorLine } from '../components/ErrorLine';
 import { todayLocal, dateTime, fullDay, inZone } from '../lib/date';
 import { lazyNamed } from '../lib/lazy';
+import { useDayParam } from '../lib/dayParam';
 import { useJournal, useMe, useRefreshAll } from '../lib/queries';
 import { useKept } from '../lib/kept';
 import { Pager, usePage } from '../components/Pager';
@@ -31,6 +32,8 @@ import { StickyClose, useTallOpen } from '../components/StickyClose';
 
 // The prompt list is a large block of text, so it downloads only when the Journal opens.
 const JournalPrompt = lazyNamed(() => import('../components/JournalPrompt'), 'JournalPrompt');
+// The day in your apps (2026-11-29): today's under New entry, and a past day's inside its panel; its own chunk and its own read.
+const DayLinks = lazyNamed(() => import('../components/DayLinks'), 'DayLinks');
 
 /** How many week rows the month calendar draws for a month (Monday first, as CalendarGrid lays it out). */
 function monthRows(month: string): number {
@@ -62,6 +65,11 @@ export function Journal() {
       gratHead.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
   };
+  // A link to a day (`?date=`, the day links on Daily and elsewhere) opens it as a tap on the calendar would; closing the day takes it off.
+  const clearDay = useDayParam((d) => {
+    setMonth(d.slice(0, 7));
+    setDay(d);
+  });
   const monthQ = useQuery({ queryKey: ['journal-days', month], queryFn: () => api.journalDays(month) });
   const gratitudeDots = Object.fromEntries((monthQ.data?.gratitude ?? []).map((d) => [d, true]));
   const marks = Object.fromEntries(
@@ -117,7 +125,10 @@ export function Journal() {
       <DayPanel
         date={day}
         calendar={calendar}
-        onClose={() => setDay(null)}
+        onClose={() => {
+          setDay(null);
+          clearDay();
+        }}
         onOpen={(e) => {
           setNewFor(undefined);
           setEditing(e);
@@ -137,6 +148,13 @@ export function Journal() {
       {/* Water and reminders comes after the journal's own number, its calendar and New entry (the hero rule: the number first). New entry
           is this screen's one solid button, so the glass tap is an outline here. */}
       <RemindersSection quiet />
+
+      {/* Today in your apps (2026-11-29, the founder: "journal should have option to navigate to other updates for the day"): near the top,
+          after the journal's own number, its calendar and New entry, and before the day's gratitude; in the column, so the water lane
+          narrows it on a laptop. A link card for each app that is on, with the day's one fact. */}
+      <Suspense fallback={<Skeleton className="mt-lg h-[180px] w-full" />}>
+        <DayLinks date={todayLocal()} place="journal" title="Today in your apps" id="journal-day-apps" className="mt-lg" />
+      </Suspense>
 
       <GratitudeCard ref={gratHead} day={gratDay} onDay={openGratitude} />
 
@@ -325,6 +343,12 @@ function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { dat
                 </Button>
               )}
             </div>
+          )}
+          {/* A past day's other apps (2026-11-29): each link opens that app on this day where it has one (`?date=`). Today's sit above. */}
+          {date < today && (
+            <Suspense fallback={<Skeleton className="mt-xs h-[140px] w-full" />}>
+              <DayLinks date={date} place="journal" title="This day in your apps" id="journal-day-links" level={3} onCard className="mt-xs" />
+            </Suspense>
           )}
         </div>
       </div>

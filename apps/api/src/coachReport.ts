@@ -141,7 +141,8 @@ async function factsFor(db: D1Database, student: UserRow, share: ReturnType<type
     read<{ id: string; title: string; relationship: string | null }>(share.daily, () => db.prepare('SELECT id, title, relationship FROM not_to_do WHERE user_id = ? ORDER BY created_at LIMIT 50').bind(uid)),
     read<{ item_id: string; day: string; status: string }>(share.daily, () => db.prepare('SELECT item_id, day, status FROM not_to_do_days WHERE user_id = ? AND day >= ?').bind(uid, from)),
     read<{ day: string; done: number }>(share.routine, () => db.prepare('SELECT day, done FROM routine_days WHERE user_id = ? AND day >= ?').bind(uid, from)),
-    read<{ focus_json: string }>(share.lifeMap, () => db.prepare('SELECT focus_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(uid)),
+    // The confirmed focus, on the onboard map as the life map card reads it; a monthly check's focus_json is only a suggestion.
+    read<{ focus_json: string }>(share.lifeMap, () => db.prepare("SELECT focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(uid)),
   ]);
   const habitOf = (v: number | null) => (v === null || v === undefined ? null : v === 1);
   const doneFacts = done.filter((r) => r.completed_at && isRelationshipKey(r.relationship)).map((r) => ({ id: r.id, title: r.title, relationship: r.relationship, parentId: r.parent_id, completedAt: r.completed_at, repeats: r.repeats === 1, habit: habitOf(r.habit), timeBlockId: null }));

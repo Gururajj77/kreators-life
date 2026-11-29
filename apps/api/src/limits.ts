@@ -427,6 +427,10 @@ export const ROUTE_LIMITS: readonly {
   /** A new friend code: the old one, and every QR code made from it, stops working. */
   { method: 'POST', path: '/me/friend-code', limit: 'prefs' },
   { method: 'PUT', path: '/session/away', limit: 'prefs' },
+  // A check of the life map (2026-11-29, the life plan): the strategy session's and each monthly one. Each reads Life's summary and writes a
+  // row a placement, so it shares the setup chat's budget; the history reads a year of checks, so it shares Emerging's.
+  { method: 'POST', path: '/session/assessment', limit: 'setup' },
+  { method: 'GET', path: '/session/progress', limit: 'insights' },
   // A yes to the live call: a paid service, so it shares the checkout budget (a provider order is made only while payments are live).
   { method: 'POST', path: '/session/call', limit: 'checkout' },
   { method: 'POST', path: '/session/call/:id/withdraw', limit: 'checkout' },
@@ -623,6 +627,11 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/nodes/:id/subtasks', limit: 'task' },
   { method: 'PATCH', path: '/nodes/subtasks/:sid', limit: 'task' },
   { method: 'DELETE', path: '/nodes/subtasks/:sid', limit: 'task' },
+  // The Brain dump (2026-11-29): a dump, its words, its tick, its remove and its sort into a project are task writes like the rest.
+  { method: 'POST', path: '/today/dump', limit: 'task' },
+  { method: 'PATCH', path: '/today/dump/:id', limit: 'task' },
+  { method: 'DELETE', path: '/today/dump/:id', limit: 'task' },
+  { method: 'POST', path: '/today/dump/:id/sort', limit: 'task' },
   { method: 'POST', path: '/today/checkin', limit: 'prefs' },
   { method: 'POST', path: '/today/spark', limit: 'prefs' },
   { method: 'POST', path: '/today/not-to-do', limit: 'prefs' },

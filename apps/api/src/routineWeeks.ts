@@ -2,6 +2,7 @@ import {
   DATE_PATTERN,
   DEFAULT_ZONE,
   judgeRoutineWeek,
+  parseIdealDay,
   parseRoutineWeek,
   PENALTIES,
   rampRoutineBlocks,
@@ -22,9 +23,9 @@ import type { Turn } from './cronTick';
  *
  * Once a person's Sunday is over in their zone (`contracts.ramp_at`), the week to it, Monday to Sunday, is read: the days the morning routine
  * was done (`routine_days.done`, every step ticked) against the contract's days. `judgeRoutineWeek` in shared is the one rule. A kept week
- * moves wake-up and lights-out thirty minutes toward 6:30am and 11:30pm on both kinds of day (`rampRoutineBlocks`, never past them) and adds
- * one to the routine streak; a short week moves nothing and costs what its choice says (`PENALTIES`: the streak back to zero, or nothing
- * more; a coach's list reads it in coaching.ts). The contract keeps what was found (`last_week_json`) and the next Sunday.
+ * moves wake-up and lights-out thirty minutes toward the person's own ideal day (2026-11-29; 6:30am and 11:30pm when they gave none) on both kinds
+ * of day (`rampRoutineBlocks`, never past them) and adds one to the routine streak; a short week moves nothing and costs what its choice
+ * says (`PENALTIES`: the streak back to zero, or nothing more; a coach's list reads it in coaching.ts). The contract keeps what was found (`last_week_json`) and the next Sunday.
  *
  * One batch a person, each statement safe to run twice: the routine moves only from the exact words that were read and only while the
  * contract still waits on that week, the contract moves on only from the `ramp_at` it was read with (the claim, so a week is read once),
@@ -76,6 +77,11 @@ interface Due {
   routine_id: string | null;
   general_json: string | null;
   exceptional_json: string | null;
+  /**
+   * The ideal day in force (2026-11-29), the ramp's target: the newest any check gave, the onboard assessment or a monthly one, through
+   * assessments_user (user_id, created_at), the rule GET /session and the plan read too; NULL when no check asked it.
+   */
+  ideal_day_json: string | null;
   /** The days the morning routine was done in the stored week (the seven days to `next_weekly`), read with the row. */
   kept_stored: number;
   /** The person's latest contract, and its weekly day: another one when this row was replaced without its ramp_at cleared. */
@@ -91,6 +97,7 @@ export async function judgeRoutineWeeks(db: D1Database, now: Date, turn: Turn): 
     .prepare(
       `SELECT c.id, c.user_id, c.min_days, c.penalty, c.next_weekly, c.ramp_at, c.weeks_kept, c.last_week_json, c.signed_at, u.timezone,
               r.id AS routine_id, r.general_json, r.exceptional_json, l.id AS latest_id, l.next_weekly AS latest_next,
+              (SELECT a.ideal_day_json FROM assessments a WHERE a.user_id = c.user_id AND a.ideal_day_json IS NOT NULL ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS ideal_day_json,
               (SELECT COUNT(*) FROM routine_days d WHERE d.user_id = c.user_id AND d.done = 1 AND d.day >= date(c.next_weekly, '-6 days') AND d.day <= c.next_weekly) AS kept_stored
        FROM contracts c JOIN users u ON u.id = c.user_id
        LEFT JOIN routines r ON r.id = (SELECT r2.id FROM routines r2 WHERE r2.user_id = c.user_id ORDER BY r2.created_at DESC LIMIT 1)
@@ -144,8 +151,10 @@ export async function judgeRoutineWeeks(db: D1Database, now: Date, turn: Turn): 
     const verdict = judgeRoutineWeek({ kept: days, minDays: r.min_days, penalty, weeksKept: r.weeks_kept, whole });
     const general = blocksOf(r.general_json);
     const exceptional = blocksOf(r.exceptional_json);
-    const g = verdict.ramp && r.routine_id ? rampRoutineBlocks(general, 'general') : null;
-    const x = verdict.ramp && r.routine_id ? rampRoutineBlocks(exceptional, 'exceptional') : null;
+    // Toward the person's own ideal wake-up and lights out when they gave an ideal day, else toward 6:30am and 11:30pm.
+    const ideal = parseIdealDay(r.ideal_day_json);
+    const g = verdict.ramp && r.routine_id ? rampRoutineBlocks(general, 'general', ideal) : null;
+    const x = verdict.ramp && r.routine_id ? rampRoutineBlocks(exceptional, 'exceptional', ideal) : null;
     const moved = Boolean(g && x && (g.blocks !== general || x.blocks !== exceptional));
     const week: RoutineWeek = { end, kept: days, minDays: r.min_days, outcome: verdict.outcome, penalty, weeksKept: verdict.weeksKept, wake: g?.wake ?? x?.wake ?? null, sleep: g?.sleep ?? x?.sleep ?? null };
     // The person changed their routine between the read and the write: the edit stays, and the week says so (never "at their goal").

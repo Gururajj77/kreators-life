@@ -67,6 +67,7 @@ import {
 } from '@kreators/shared';
 import { gratitudePromptByKey, gratitudePromptsForDay, GRATITUDE_LINE_MAX, GRATITUDE_LINES, type GratitudeDay } from '@kreators/shared/gratitude';
 import { EAT_FRUIT_MAX, EAT_FULLNESS, EAT_MOMENTS, EAT_PACKAGED, EAT_VEG_MAX, EFFORT_LEVELS, mealLabel, MOVE_KIND_META, MOVE_KINDS, MOVE_MINUTES_MAX, typedMetres, type EatLog, type FitnessResponse, type MoveLog } from '@kreators/shared/fitness';
+import { DUMP_TITLE_MAX, type BrainDumpAddResponse } from '@kreators/shared/brainDump';
 import { shiftDate } from '../db';
 import { must, seg, ToolError, type Answer, type Req } from './dispatch';
 import { aiPrivateOnly, cellText, DATA_TABLES, dataTableByKey, visibleColumns, type TablePageResponse, type TablesListResponse } from '@kreators/shared/dataTables';
@@ -783,6 +784,21 @@ export const TOOLS: readonly Tool[] = [
     run: async (a, io) => {
       const r = must(await io.call({ method: 'POST', path: '/today/not-to-do', body: { title: str(a.title), relationship: a.pillar ?? null } })) as { item: NotToDo };
       return { label: `Added ${quote(r.item.title)} to your not to do list`, undo: { method: 'DELETE', path: `/today/not-to-do/${seg(r.item.id)}` }, data: { id: r.item.id, title: r.item.title } };
+    },
+  },
+  {
+    // The Brain dump (2026-11-29): a task in a line, with no pillar or project, kept on Daily until it is ticked off or sorted into a project.
+    name: 'add_to_brain_dump',
+    risk: 'write',
+    needs: null,
+    refresh: R.day,
+    title: 'Add to the brain dump',
+    description: `Put one task in the brain dump on Daily, in a few words (up to ${DUMP_TITLE_MAX} letters), when the person wants it noted now and sorted later ("dump: call the bank"). It needs no pillar, project or day, and pays no xp until it is sorted into a project and ticked. Use add_to_pyramid instead when they name a project or a pillar.`,
+    params: { type: 'object', properties: { title: { type: 'string', maxLength: DUMP_TITLE_MAX } }, required: ['title'] },
+    run: async (a, io) => {
+      const r = must(await io.call({ method: 'POST', path: '/today/dump', body: { title: str(a.title) } })) as BrainDumpAddResponse;
+      const d = r.added[0]!;
+      return { label: `Added ${quote(d.title)} to your brain dump`, undo: { method: 'DELETE', path: `/today/dump/${seg(d.id)}` }, data: { id: d.id, title: d.title, inBrainDump: r.openTotal } };
     },
   },
   {

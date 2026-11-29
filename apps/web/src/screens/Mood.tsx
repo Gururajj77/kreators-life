@@ -15,6 +15,7 @@ import { focusHeading } from '../lib/focusHeading';
 import { sayStatus } from '../lib/sayStatus';
 import { useTapTwice } from '../lib/useTapTwice';
 import { lastDays, shortDay, todayLocal, dayLabel, fullDay } from '../lib/date';
+import { useDayParam } from '../lib/dayParam';
 import { useLogs, useRefreshAll, useWellbeing } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
 import { ErrorLine } from '../components/ErrorLine';
@@ -30,6 +31,11 @@ export function Mood() {
   const year = useLogs('mood', 365);
   const [month, setMonth] = useState(todayLocal().slice(0, 7));
   const [day, setDay] = useState<string | null>(null);
+  // A link to a day (`?date=`, the day links on Journal, 2026-11-29) opens its sheet as a tap on the calendar would; closing it takes it off.
+  const clearDay = useDayParam((d) => {
+    setMonth(d.slice(0, 7));
+    setDay(d);
+  });
   const today = todayLocal();
   const current = logs.data?.logs.find((l) => l.date === today) ?? null;
   const [value, setValue] = useState<number>(3);
@@ -185,7 +191,7 @@ export function Mood() {
         </div>
       </section>
 
-      <MoodDaySheet date={day} existing={(year.data?.logs ?? []).find((l) => l.date === day) ?? null} onClose={() => setDay(null)} onChanged={refresh} />
+      <MoodDaySheet date={day} existing={(year.data?.logs ?? []).find((l) => l.date === day) ?? null} onClose={() => (setDay(null), clearDay())} onChanged={refresh} />
 
       <PeriodPanel id="mood-period" parts={['wellbeing']} />
       <EmergenceSlot app="mood" max={2} />

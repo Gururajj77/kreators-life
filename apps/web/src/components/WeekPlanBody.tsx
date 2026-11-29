@@ -1,7 +1,10 @@
 import { FOCUS_TAG, RELATIONSHIP_BY_KEY, minutesLabel2, type FocusTask, type TimeBlock, type Node, type PlanAttention, type PlanStrength, type RelationshipKey, type WeekPlan as WeekPlanData, type WeekPlanSuggestion } from '@kreators/shared';
 import { tbClass, tbStyle } from '../lib/blockColor';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, type TaskPlanBody } from '../lib/api';
+import { api, ApiError, type TaskPlanBody } from '../lib/api';
+import { dumpApi } from '../lib/brainDumpApi';
+import { dumpCountLine, type WeekPlanDumps } from '@kreators/shared/brainDump';
+import { DumpProjectSelect } from './DumpProjectSelect';
 import { prettyDate, todayLocal, weekday, dayLabel } from '../lib/date';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { tie } from '../lib/text';
@@ -51,6 +54,13 @@ const COPY = {
   allPlaced: 'Every open task already has a day.',
   over: 'Over',
   noneKept: 'Nothing to keep yet. Tick a suggestion or make a change.',
+  dump: 'From your brain dump',
+  dumpLede: 'Pick a project for any you want to plan, and a day if you like. Keep makes each one a task.',
+  // As short as "No day yet" beside it, so the 148px picker shows it whole (2026-11-29, the probe pass: "Leave it in th…").
+  dumpProject: 'No project',
+  dumpNoDay: 'No day yet',
+  dumpNoProject: 'A task needs a project. Set up a pillar first, then sort these.',
+  dumpMore: 'The newest are shown. The rest wait on Daily.',
 } as const;
 
 const dayOption = dayLabel;
@@ -302,7 +312,7 @@ function LookLine({ open, onClose, label, title, toggleId, head, children }: { o
 }
 
 /** The sheet's body. It is made again whenever a new plan arrives, so the ticks and days start from what the plan suggested. */
-export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /** The person's time blocks, for the block each suggestion goes in. */ blocks?: readonly TimeBlock[]; onDone: (kept: number, failed: number) => void }) {
+export function PlanBody({ plan, blocks = [], dumps, onDone }: { plan: WeekPlanData; /** The person's time blocks, for the block each suggestion goes in. */ blocks?: readonly TimeBlock[]; /** The Brain dump's open tasks and the projects to sort them into (2026-11-29). */ dumps?: WeekPlanDumps; onDone: (kept: number, failed: number, sorted?: number) => void }) {
   // Keep can give a task a day, a repeat or a habit pick, which decide what an Emerging card offers, so it is read again at once.
   const refresh = useRefreshAll({ insights: true });
   const today = todayLocal();
@@ -318,6 +328,11 @@ export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /*
   const [ownDay, setOwnDay] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The Brain dump's rows (2026-11-29): a project picked for one sorts it on Keep, with its day if one is picked; the rest stay in the dump.
+  const [dumpProject, setDumpProject] = useState<Record<string, string>>({});
+  const [dumpDay, setDumpDay] = useState<Record<string, string>>({});
+  const dumpRows = dumps?.items ?? [];
+  const sorts = dumpRows.filter((d) => dumpProject[d.id]);
   const kept = plan.suggestions.filter((s) => on[s.id]);
   const stage = (id: string, c: Change) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...c } }));
   // The lightest day, where a task you add yourself starts when you have not picked one.
@@ -342,13 +357,14 @@ export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /*
   const peak = Math.max(plan.capacityMin, ...plan.days.map((d) => d.plannedMin + (added.get(d.date) ?? 0)));
 
   const keep = async () => {
-    if (changes.size === 0) {
+    if (changes.size === 0 && sorts.length === 0) {
       setError(COPY.noneKept);
       return;
     }
     setBusy(true);
     setError('');
     let ok = 0;
+    let sorted = 0;
     // One at a time through the ordinary edit, so every rule on a task still applies.
     for (const [id, body] of changes) {
       try {
@@ -358,14 +374,64 @@ export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /*
         // counted below
       }
     }
+    // Then the brain dump's picks, each through Daily's own sort, so each becomes a task exactly as it would there.
+    for (const d of sorts) {
+      try {
+        await dumpApi.sort(d.id, dumpProject[d.id]!, dumpDay[d.id] || null);
+        sorted += 1;
+      } catch (e) {
+        // Sorted already, in another tab or on another device (409 with the task it became): it left the dump, so it never reads as one
+        // that did not save (2026-11-29). Anything else is counted below.
+        if (e instanceof ApiError && e.status === 409 && e.data.node) sorted += 1;
+      }
+    }
     refresh();
     setBusy(false);
-    onDone(ok, changes.size - ok);
+    onDone(ok, changes.size - ok + sorts.length - sorted, sorted);
   };
   const handled = (a: PlanAttention, i: number) => Boolean(checked[i]) || (a.tasks.length > 0 && a.tasks.every((t) => edits[t.id]));
 
   return (
     <div className="flex flex-col gap-md">
+      {dumpRows.length > 0 && (
+        <section aria-labelledby="plan-dump-heading">
+          <div className="flex items-baseline justify-between gap-sm">
+            <h3 id="plan-dump-heading" className="text-headline">
+              {COPY.dump}
+            </h3>
+            <span className="shrink-0 text-subhead text-ink-soft">{dumps!.total}</span>
+          </div>
+          <p className="mt-xs m-0 text-caption text-ink-soft">{COPY.dumpLede}</p>
+          {dumps!.projects.length === 0 ? (
+            <p className="mt-xs m-0 text-subhead text-ink-soft">{COPY.dumpNoProject}</p>
+          ) : (
+            // Like a suggestion's row (the founder, 2026-11-08): stacked under 32rem, the words then the two pickers side by side at 148px;
+            // from 32rem one line, the pickers at the row's right end, so the title keeps the rest of the line.
+            <ul className="@container mt-xs flex list-none flex-col gap-xs p-0 m-0">
+              {dumpRows.map((d) => (
+                <li key={d.id} className="flex flex-col items-start gap-sm rounded-tile bg-card p-sm shadow-toy-soft @lg:flex-row @lg:items-center">
+                  <p className="m-0 w-full min-w-0 text-row-title @lg:w-auto @lg:flex-1">
+                    <Inert text={d.title} />
+                  </p>
+                  <div className="flex flex-wrap gap-xs @lg:w-[148px] @lg:shrink-0 @lg:flex-col">
+                    <DumpProjectSelect projects={dumps!.projects} value={dumpProject[d.id] ?? ''} onChange={(v) => setDumpProject((o) => ({ ...o, [d.id]: v }))} label={`Project for ${d.title}`} none={COPY.dumpProject} className={`${selectBase} w-[148px] @lg:w-full`} />
+                    <select value={dumpDay[d.id] ?? ''} onChange={(e) => setDumpDay((o) => ({ ...o, [d.id]: e.target.value }))} disabled={!dumpProject[d.id]} aria-label={`Day for ${d.title}`} className={`${selectBase} w-[148px] @lg:w-full disabled:opacity-50`}>
+                      <option value="">{COPY.dumpNoDay}</option>
+                      {plan.days.map((day) => (
+                        <option key={day.date} value={day.date}>
+                          {dayOption(day.date)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {dumps!.total > dumpRows.length && <p className="mt-xs m-0 text-caption text-ink-soft">{`${COPY.dumpMore} ${dumpCountLine(dumps!.total)}.`}</p>}
+        </section>
+      )}
+
       <section aria-labelledby="plan-strength-heading">
         <h3 id="plan-strength-heading" className="text-headline">
           {COPY.strength}
@@ -556,13 +622,13 @@ export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /*
 
       <ErrorLine e={error} />
       <div className="flex flex-wrap gap-xs">
-        {(plan.suggestions.length > 0 || changes.size > 0) && (
+        {(plan.suggestions.length > 0 || changes.size > 0 || sorts.length > 0) && (
           <Button onClick={keep} disabled={busy} className="flex-1">
-            {busy ? 'Keeping' : `${COPY.keep} (${changes.size})`}
+            {busy ? 'Keeping' : `${COPY.keep} (${changes.size + sorts.length})`}
           </Button>
         )}
         <Button variant="outline" onClick={() => onDone(0, 0)} disabled={busy}>
-          {plan.suggestions.length > 0 || changes.size > 0 ? COPY.skip : 'Close'}
+          {plan.suggestions.length > 0 || changes.size > 0 || sorts.length > 0 ? COPY.skip : 'Close'}
         </Button>
       </div>
     </div>

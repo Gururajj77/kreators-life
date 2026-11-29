@@ -54,9 +54,10 @@ describe('Daily’s task tabs', () => {
 });
 
 describe('Daily’s View menu', () => {
-  it('names the eight sections in plain words, each with the heading a link lands on', () => {
-    expect(DAILY_SECTIONS.map((s) => s.key)).toEqual(['done', 'remember', 'backlog', 'yourDay', 'month', 'habits', 'notToDo', 'patterns']);
-    expect(DAILY_SECTIONS.map((s) => s.name)).toEqual(['Done today', 'To remember', 'Not scheduled yet', 'Your day', 'Month calendar', 'Habits', 'Not to do', 'Patterns']);
+  it('names the ten sections in plain words, each with the heading a link lands on', () => {
+    // The Brain dump joined on 2026-11-29: its field and its list hide together. Today in your apps joined the same day.
+    expect(DAILY_SECTIONS.map((s) => s.key)).toEqual(['done', 'remember', 'backlog', 'dump', 'yourDay', 'month', 'habits', 'notToDo', 'dayApps', 'patterns']);
+    expect(DAILY_SECTIONS.map((s) => s.name)).toEqual(['Done today', 'To remember', 'Not scheduled yet', 'Brain dump', 'Your day', 'Month calendar', 'Habits', 'Not to do', 'Today in your apps', 'Patterns']);
     const anchors = DAILY_SECTIONS.flatMap((s) => s.anchors);
     expect(new Set(anchors).size).toBe(anchors.length);
   });

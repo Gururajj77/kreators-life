@@ -2371,6 +2371,228 @@ section('Strategy session');
   }
 }
 
+// ---------------------------------------------------------------- the life plan's engine (2026-11-29, the founder): the scale picks the
+// relationships to work on, three examples in place of one question, the last day against an ideal day, the five areas ranked by what
+// matters and where the person struggles, and what moved between two checks. The rules are @kreators/shared/lifePlan; screens come later.
+section('Life plan engine: areas, the scale, examples, ideal day, movement');
+{
+  const LP = await signup(`lifeplan-${stamp}@smoke.test`, `Life-plan-${stamp}-Kept9`, 'Life plan person');
+  const LO = await signup(`lifeplan-old-${stamp}@smoke.test`, `Life-plan-old-${stamp}-Kept9`, 'Life plan older client');
+  const tripsOf = (r) => (r.headers.has('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const placedBy = (r) => Object.fromEntries((r.json?.assessment?.placements ?? []).map((p) => [p.relationship, p]));
+  // An older client: seven placements, no new inputs. Kept exactly as before, with the plan beside it.
+  const OLD = { self: [310, 250], lover_partner: [350, 100], friendship: [310, 250], parent_child: [310, 310], servant_leader: [250, 200], guru: [350, 350], divine: [250, 250] };
+  const oldA = await api('POST', '/session/assessment', { placements: Object.entries(OLD).map(([relationship, [core, floor]]) => ({ relationship, core, floor, evidence: '' })), realDay: { wake: '08:00', sleep: '00:30', workStart: '10:00', workEnd: '18:00' } }, LO.token);
+  check('life plan: an older client’s seven placements are kept as before, with no ideal day', oldA.status === 201 && oldA.json.assessment?.placements?.length === 7 && oldA.json.assessment?.idealDay === null && oldA.json.suggestedFocus?.[0] === 'lover_partner', [oldA.status, oldA.json?.error, oldA.json?.assessment?.placements?.length]);
+  const oldRanks = oldA.json.plan?.areas ?? [];
+  check('life plan: and the answer carries the five areas ranked, with no inputs yet, Love the one below Courage', oldRanks.length === 5 && JSON.stringify(oldRanks.map((r) => r.rank)) === '[1,2,3,4,5]' && oldA.json.plan?.inputs?.areas === null && JSON.stringify(oldA.json.plan?.problems?.map((p) => p.relationship)) === '["lover_partner"]' && oldRanks[0]?.area === 'emotional', [oldRanks.map((r) => r.area), oldA.json.plan?.problems]);
+  const plain = await api('GET', `/session?date=${today}`, undefined, LO.token);
+  check('life plan: GET /session without ?plan=1 answers as before, with no plan', plain.status === 200 && plain.json.assessment && !('plan' in plain.json), Object.keys(plain.json ?? {}));
+  // What is refused, out loud, before anything is kept.
+  const refused = [
+    ['a feeling that is not on the map', { scale: { 99: ['self'] } }, /feelings on the map/],
+    ['a relationship that is not one of the seven', { scale: { 100: ['boss'] } }, /seven relationships/],
+    ['a scale with nothing ticked', { scale: { 20: [] } }, /Tick at least one feeling/],
+    ['an area twice in the order', { scale: { 100: ['self'] }, areas: { order: ['physical', 'physical', 'mental', 'emotional', 'spiritual'] } }, /once/],
+    ['a struggle past 5', { scale: { 100: ['self'] }, areas: { struggle: { physical: 6 } } }, /1 to 5/],
+    ['an ideal day without real times', { scale: { 100: ['self'] }, idealDay: { wake: '7am', sleep: '23:00' } }, /ideal day/],
+    ['an ideal day with lights out typed for the morning', { scale: { 100: ['self'] }, idealDay: { wake: '06:30', sleep: '11:00' } }, /12 to 20 hours/],
+    ['an example with two marks', { scale: { 400: ['self'] }, examples: { self: { 400: ['often', 'often'] } } }, /three examples/],
+  ];
+  for (const [what, body, why] of refused) {
+    const r = await api('POST', '/session/assessment', body, LP.token);
+    check(`life plan: ${what} is refused in words`, r.status === 400 && why.test(r.json?.error ?? ''), [r.status, r.json?.error]);
+  }
+  check('life plan: and nothing was kept from them', (await api('GET', `/session?date=${today}`, undefined, LP.token)).json.assessment === null);
+  check('life plan: a check and the history are rate limited', ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/session/assessment' && r.limit === 'setup') && ROUTE_LIMITS.some((r) => r.method === 'GET' && r.path === '/session/progress' && r.limit === 'insights'), '');
+  // The new shape: the map walked once, the examples, the five areas and the ideal day.
+  const scale = { 20: ['friendship'], 100: ['parent_child', 'friendship'], 150: ['servant_leader'], 200: ['parent_child'], 310: ['servant_leader'], 350: ['friendship'], 400: ['self'], 440: ['self'], 500: ['guru'] };
+  const examples = { self: { 440: ['often', 'sometimes', 'not_really'] }, guru: { 500: ['not_really', 'sometimes', 'not_really'] }, parent_child: { courage: ['not_really', 'not_really', 'often'] }, friendship: { courage: ['often', 'sometimes', 'often'] } };
+  const areas = { order: ['financial', 'physical', 'mental', 'emotional', 'spiritual'], struggle: { financial: 5, emotional: 4 } };
+  const idealDay = { wake: '06:30', sleep: '23:00', workStart: '09:30', workEnd: '18:00' };
+  const realDay = { wake: '05:00', sleep: '22:00', workStart: '09:30', workEnd: '18:00', evening: '', gym: '' };
+  const n1 = await api('POST', '/session/assessment', { scale, examples, areas, idealDay, realDay, scores: { parent_child: 9, friendship: 8 }, insecurities: [{ text: 'money talk', weight: 8, relationship: 'servant_leader' }] }, LP.token);
+  const by = placedBy(n1);
+  check('life plan: a relationship with no tick has no placement', n1.status === 201 && Object.keys(by).sort().join() === 'friendship,guru,parent_child,self,servant_leader', [n1.status, n1.json?.error, Object.keys(by)]);
+  check('life plan: the ticks become a core and a floor by the one rule', by.parent_child?.core === 200 && by.parent_child?.floor === 100 && by.friendship?.core === 100 && by.friendship?.floor === 20 && by.servant_leader?.core === 310 && by.servant_leader?.floor === 150, [by.parent_child, by.friendship, by.servant_leader]);
+  check('life plan: two of three examples happening keep a high placement; fewer cap it at Acceptance', by.self?.core === 440 && by.self?.capped === false && by.guru?.core === 350 && by.guru?.capped === true, [by.self, by.guru]);
+  check('life plan: a high rating over a floor under Courage is settled by its three examples', n1.json.assessment?.scores?.parent_child === 6 && n1.json.assessment?.scores?.friendship === 8, n1.json?.assessment?.scores);
+  check('life plan: the ideal day is kept beside the last day', JSON.stringify(n1.json.assessment?.idealDay) === JSON.stringify(idealDay) && n1.json.assessment?.realDay?.wake === '05:00', n1.json?.assessment?.idealDay);
+  const plan1 = n1.json.plan ?? {};
+  check('life plan: every relationship below Courage is a problem, more than two, in the order of the areas they hold up, then lowest first', JSON.stringify(plan1.problems?.map((p) => p.relationship)) === '["servant_leader","friendship","parent_child"]' && /^Drops to Anger.*holds up Financial, your first area\./.test(plan1.problems?.[0]?.reason ?? ''), plan1.problems);
+  check('life plan: what matters most and the biggest struggle put Financial first, Emotional next', plan1.areas?.[0]?.area === 'financial' && plan1.areas?.[1]?.area === 'emotional' && plan1.areas?.every((r) => r.reasons?.length > 0 && r.points === r.parts.matters + r.parts.struggle + r.parts.live + r.parts.problems), plan1.areas?.map((r) => [r.area, r.points]));
+  check('life plan: the suggested pillars start with the problems, the suggested apps with Finance', JSON.stringify(plan1.suggested?.pillars?.slice(0, 3)) === '["servant_leader","friendship","parent_child"]' && plan1.suggested?.apps?.[0] === 'finance', plan1.suggested);
+  // The focus suggested is every relationship that needs work, any number (2026-11-29, the cap of two lifted), else the plan's first two.
+  const focusRule = (plan) => (plan?.problems?.length ? plan.problems.map((p) => p.relationship) : (plan?.suggested?.pillars ?? []).slice(0, 2));
+  check('life plan: the focus suggested is every relationship that needs work, more than two, one rule', JSON.stringify(n1.json.suggestedFocus) === JSON.stringify(focusRule(plan1)) && n1.json.suggestedFocus?.length === 3, [n1.json?.suggestedFocus, plan1.problems?.map((p) => p.relationship)]);
+  const g0 = await api('GET', `/session?date=${today}`, undefined, LP.token);
+  const g1 = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token);
+  check('life plan: GET /session?plan=1 answers the live ranking from the newest inputs', g1.status === 200 && g1.json.plan?.areas?.[0]?.area === 'financial' && JSON.stringify(g1.json.plan?.inputs?.areas?.order) === JSON.stringify(areas.order) && g1.json.plan?.movement === null && g1.json.plan?.checks === 1, g1.json?.plan?.inputs);
+  check('life plan: and costs at most one more round trip than GET /session', tripsOf(g1) === null || tripsOf(g1) <= tripsOf(g0) + 1, [tripsOf(g0), tripsOf(g1)]);
+  const p1 = await api('POST', '/session/plan', { focus: ['friendship'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'unlock', signedName: 'Life plan person' }, date: today }, LP.token);
+  const timesOf = (list) => ({ wake: (list ?? []).find((b) => b.key === 'morning')?.start, sleep: (list ?? []).find((b) => b.key === 'sleep')?.start });
+  check('life plan: the routine starts from the last day as it went', p1.status === 201 && JSON.stringify(timesOf(p1.json.routine?.general)) === JSON.stringify({ wake: '05:00', sleep: '22:00' }), [p1.status, timesOf(p1.json.routine?.general)]);
+  // A monthly check: Family came up to Courage and the struggles moved, so the ranking moves with them.
+  const scale2 = { ...scale, 100: ['friendship'], 200: ['parent_child'], 310: ['servant_leader', 'parent_child'] };
+  const n2 = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale2, examples: { self: examples.self, guru: examples.guru }, areas: { order: areas.order, struggle: { financial: 1, emotional: 5 } } }, LP.token);
+  const texts = (n2.json.plan?.movement?.events ?? []).map((e) => e.text);
+  check('life plan: a second check ranks again from what changed', n2.status === 201 && n2.json.plan?.areas?.[0]?.area === 'emotional', [n2.status, n2.json?.error, n2.json?.plan?.areas?.map((r) => r.area)]);
+  check('life plan: and says what moved, in level names', texts.includes('Family: Fear to Courage') && texts.includes('Emotional: second to first of your areas') && JSON.stringify(n2.json.plan?.movement?.cleared) === '["parent_child"]', texts);
+  check('life plan: a monthly check leaves the onboard map the session reads', placedBy(n2).parent_child?.floor === 100, placedBy(n2).parent_child);
+  const g2 = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token);
+  check('life plan: the live ranking follows the newest check', g2.json.plan?.areas?.[0]?.area === 'emotional' && g2.json.plan?.checks === 2 && g2.json.plan?.movement?.cleared?.includes('parent_child') && JSON.stringify(g2.json.plan?.problems?.map((p) => p.relationship)) === '["friendship","servant_leader"]' && /^\d{4}-\d{2}-\d{2}$/.test(g2.json.plan?.nextCheck ?? ''), [g2.json?.plan?.areas?.[0], g2.json?.plan?.problems]);
+  check('life plan: the next check is the contract’s monthly review, one date with the life map', Boolean(g2.json.contract?.nextMonthly) && g2.json.plan?.nextCheck === g2.json.contract.nextMonthly, [g2.json?.plan?.nextCheck, g2.json?.contract?.nextMonthly]);
+  check('life plan: a monthly check that did not ask what weighs carries the last answer forward', /weighs here/.test(g2.json.plan?.problems?.find((p) => p.relationship === 'servant_leader')?.reason ?? ''), g2.json?.plan?.problems);
+  const pr = await api('GET', '/session/progress', undefined, LP.token);
+  const [c0, c1] = pr.json.checks ?? [];
+  check('life plan: the progress lists each check, newest first, with its levels, its ranks and what moved', pr.status === 200 && pr.json.checks?.length === 2 && pr.json.more === false && c0?.kind === 'monthly' && c1?.kind === 'onboard' && c0.moved.some((e) => e.text === 'Family: Fear to Courage') && c1.moved.length === 0 && c0.ranks?.[0]?.area === 'emotional' && c1.ranks?.[0]?.area === 'financial' && c0.levels.find((l) => l.relationship === 'guru')?.capped === true, [pr.status, pr.json?.checks?.map((c) => [c.kind, c.ranks?.[0]?.area, c.moved.length])]);
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+  const aiPlan = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token, asAi);
+  const aiProgress = await api('GET', '/session/progress', undefined, LP.token, asAi);
+  check('life plan: a call the assistant makes never gets the plan or the progress, which hold Life’s area scores', aiPlan.status === 200 && !('plan' in aiPlan.json) && aiProgress.status === 403, [aiPlan.status, Object.keys(aiPlan.json ?? {}), aiProgress.status]);
+  const prOther = await api('GET', '/session/progress', undefined, LO.token);
+  check('life plan: the progress is the owner’s own', prOther.status === 200 && prOther.json.checks?.length === 1 && !prOther.json.checks.some((c) => [c0?.id, c1?.id].includes(c.id)), prOther.json?.checks?.length);
+  const lpExport = await api('GET', '/me/export', undefined, LP.token);
+  const rows = lpExport.json?.assessments ?? [];
+  check('life plan: the inputs and the ranks are in the export', rows.length === 2 && rows.every((r) => typeof r.area_rank_json === 'string') && rows.some((r) => typeof r.scale_json === 'string' && typeof r.ideal_day_json === 'string' && typeof r.examples_json === 'string' && typeof r.areas_json === 'string'), rows.map((r) => Object.keys(r).length));
+  // The fixes of 2026-11-29 (round 5): a third check, monthly, that names nothing weighing and brings a new ideal day, then Faith set aside
+  // from the life map, which reaches the newest check too.
+  const ideal3 = { wake: '04:30', sleep: '21:30', workStart: '09:30', workEnd: '18:00' };
+  const n3 = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale2, examples: { self: examples.self, guru: examples.guru }, insecurities: [], idealDay: ideal3 }, LP.token);
+  check('life plan: a check that names nothing weighing clears it, never brings the old one back', n3.status === 201 && !/weighs here/.test(n3.json.plan?.problems?.find((p) => p.relationship === 'servant_leader')?.reason ?? 'weighs here'), [n3.status, n3.json?.error, n3.json?.plan?.problems]);
+  check('life plan: the newest ideal day is the one in force, for the life map and the plan', JSON.stringify(n3.json.assessment?.idealDay) === JSON.stringify(ideal3) && JSON.stringify(n3.json.plan?.inputs?.idealDay) === JSON.stringify(ideal3), [n3.json?.assessment?.idealDay, n3.json?.plan?.inputs?.idealDay]);
+  check('life plan: a monthly check’s focus follows the same rule', JSON.stringify(n3.json.suggestedFocus) === JSON.stringify(focusRule(n3.json.plan)), [n3.json?.suggestedFocus, n3.json?.plan?.problems]);
+  const faith = await api('PUT', '/session/away', { relationship: 'divine', away: true, date: today }, LP.token);
+  const faithPlaced = (faith.json?.assessment?.placements ?? []).find((p) => p.relationship === 'divine');
+  check('life plan: setting aside a pillar the scale never ticked still places it at Neutrality', faith.status === 200 && faithPlaced?.core === 250 && faithPlaced?.floor === 250 && faith.json.assessment?.away?.includes('divine'), [faith.status, faithPlaced]);
+  const g3 = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token);
+  const moved3 = g3.json.plan?.movement?.events ?? [];
+  check('life plan: and the plan, which reads the newest check, never suggests it and never reads it as progress', g3.status === 200 && !g3.json.plan?.suggested?.pillars?.includes('divine') && moved3.some((e) => e.text === 'Faith: set aside') && !moved3.some((e) => e.relationship === 'divine' && (e.kind === 'floor' || e.kind === 'core')) && !(g3.json.plan?.movement?.cleared ?? []).includes('divine'), [g3.json?.plan?.suggested?.pillars, moved3.map((e) => e.text)]);
+  // Logging a good mood must not push Emotional up the ranking: the ranking reads only the parts that were logged, never the people pillars'
+  // xp, which is 0 on a new account (Life's emotional score is then 50; the logged part alone is 100).
+  await api('POST', '/wellbeing/mood', { date: today, value: 5 }, LO.token);
+  const loLife = await api('GET', `/life?day=${today}`, undefined, LO.token);
+  const loEmotional = (loLife.json?.areas ?? []).find((x) => x.key === 'emotional');
+  const loPlan = await api('GET', `/session?date=${today}&plan=1`, undefined, LO.token);
+  const loRank = (loPlan.json?.plan?.areas ?? []).find((r) => r.area === 'emotional');
+  check('life plan: an area logged well counts by its logged parts only, so it never climbs the ranking for it', loEmotional?.loggedScore === 100 && loEmotional?.score < 100 && loRank?.score === 100 && loRank?.parts?.live < 10, [loEmotional?.score, loEmotional?.loggedScore, loRank?.parts]);
+  // The weekly ramp heads for the ideal day in force, the newest any check gave (round 5): up at 5:00 and in bed at 10pm, the onboard map
+  // said 6:30 and 11pm, and the third check (monthly) says 4:30 and 9:30pm, so a kept week moves both thirty minutes earlier, toward the
+  // newest. Before, it kept heading for the onboard map's and moved them later. Planted, on 8788 only.
+  const lpState = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(lpState) && /^[\w-]+$/.test(LP.user?.id ?? '')) {
+    const lpSql = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', lpState, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const lastSunday = rulesWeekSunday(rulesAddDays(today, -7));
+    const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const due = new Date(Date.now() - 60_000).toISOString();
+    const keptDays = [0, 1, 2, 3, 4].map((i) => rulesAddDays(lastSunday, -6 + i));
+    lpSql(`UPDATE contracts SET signed_at = '${monthAgo}', next_weekly = '${lastSunday}', ramp_at = '${due}' WHERE user_id = '${LP.user.id}'`);
+    lpSql(`INSERT OR REPLACE INTO routine_days (user_id, day, day_type, steps_json, blocks_json, done, updated_at) VALUES ${keptDays.map((d) => `('${LP.user.id}', '${d}', 'general', '[]', '[]', 1, '${monthAgo}')`).join(', ')}`);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const ramped = (await api('GET', `/session?date=${today}`, undefined, LP.token)).json;
+    check('life plan: a kept week moves wake-up and lights out toward the ideal day in force, the newest one given', JSON.stringify(timesOf(ramped.routine?.general)) === JSON.stringify({ wake: '04:30', sleep: '21:30' }) && JSON.stringify(timesOf(ramped.routine?.exceptional)) === JSON.stringify({ wake: '04:30', sleep: '21:30' }) && ramped.contract?.lastWeek?.wake?.to === '04:30', [timesOf(ramped.routine?.general), ramped.contract?.lastWeek]);
+  } else console.log('  (skipped the planted week: it needs the smoke database on 8788)');
+}
+
+// The session's new order (2026-11-29, step 2 of the life plan): the setup chat's answers as the areas card's suggestions, a pillar set aside
+// and one never ticked kept out of the focus, and the order to work through. The flow itself is the section after this one.
+import { areaSuggestions as orderAreaSuggestions, workOrder as orderWorkOrder } from '../../packages/shared/src/lifePlan.ts';
+section('Strategy session, new order: the setup’s suggestions, pillars set aside or not placed, the order to work through');
+{
+  const NS = await signup(`neworder-${stamp}@smoke.test`, `New-order-${stamp}-Kept9`, 'New order suggestions');
+  // The setup chat first: what it heard comes back to the session's areas card as suggestions, worked out by the one rule.
+  await api('POST', '/onboarding/setup', { identities: ['student'], goals: ['money', 'health'], blockers: ['sleep'] }, NS.token);
+  const u = await me(NS.token);
+  const hints = orderAreaSuggestions({ goals: u?.intake?.goals, blockers: u?.intake?.blockers, identities: u?.identities });
+  check('new order: the setup chat’s goals, blockers and tags reach the areas card as suggestions, in their own words', hints.any && hints.order[0] === 'financial' && hints.areas.find((a) => a.area === 'physical')?.struggle === 3 && hints.areas.find((a) => a.area === 'financial')?.matters?.[0] === 'In setup you said you want to sort out your money.', [u?.intake, hints.order]);
+  // One walk: four relationships drop below Courage, Teachers is placed high, Love has no tick and Faith is set aside.
+  const scale = { 50: ['friendship'], 100: ['parent_child', 'servant_leader'], 150: ['self'], 250: ['parent_child'], 310: ['self', 'friendship'], 400: ['guru'] };
+  const areas = { order: ['financial', 'physical', 'mental', 'emotional', 'spiritual'], struggle: { financial: 5, physical: 4 } };
+  const realDay = { wake: '08:30', sleep: '00:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a = await api('POST', '/session/assessment', { scale, away: ['divine'], examples: { guru: { 400: ['often', 'often', 'not_really'] } }, areas, idealDay: { wake: '06:30', sleep: '23:00', workStart: '09:30', workEnd: '18:00' }, realDay, fears: [], insecurities: [] }, NS.token);
+  const by = Object.fromEntries((a.json?.assessment?.placements ?? []).map((p) => [p.relationship, p]));
+  const needs = (a.json?.plan?.problems ?? []).map((p) => p.relationship);
+  check('new order: a pillar set aside sits at Neutrality and one never ticked is unplaced, neither of them needing work', a.status === 201 && !by.lover_partner && by.divine?.core === 250 && needs.length === 4 && !needs.includes('divine') && !needs.includes('lover_partner'), [a.status, a.json?.error, Object.keys(by), needs]);
+  const contract = { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'New order suggestions' };
+  const none = await api('POST', '/session/plan', { focus: ['lover_partner', 'divine'], contract, date: today }, NS.token);
+  check('new order: a focus of only an unplaced or set-aside relationship is refused', none.status === 400, [none.status, none.json?.error]);
+  const plan = await api('POST', '/session/plan', { focus: [...needs, 'self', 'lover_partner', 'divine'], contract, date: today }, NS.token);
+  check('new order: a focus of four is kept whole, repeats, the unplaced and the set aside left out', plan.status === 201 && JSON.stringify(plan.json.assessment?.focus) === JSON.stringify(needs), [plan.status, plan.json?.error, plan.json?.assessment?.focus]);
+  // What comes next: the order to work through, from the plan the chat reads.
+  const next = await api('GET', `/session?date=${today}&plan=1`, undefined, NS.token);
+  const p = next.json?.plan;
+  const order = p ? orderWorkOrder(p, Object.keys(by).filter((k) => k !== 'divine')) : [];
+  check('new order: What comes next ranks Financial first and suggests Finance first', next.status === 200 && p?.areas?.[0]?.area === 'financial' && p?.suggested?.apps?.[0] === 'finance', [p?.areas?.map((r) => r.area), p?.suggested?.apps]);
+  check('new order: the order to work through puts the four first, never Faith, and says Love is not on the map', order.slice(0, 4).every((s) => s.needsWork) && !order.some((s) => s.relationship === 'divine') && /^Not on your map this time\./.test(order.find((s) => s.relationship === 'lover_partner')?.why ?? ''), order.map((s) => [s.relationship, s.needsWork]));
+  const modsAfter = (await me(NS.token))?.modules ?? {};
+  check('new order: the session switches no app on or off by itself; a suggested app waits for its Show', JSON.stringify(modsAfter) === JSON.stringify(u?.modules ?? {}), [u?.modules, modsAfter]);
+}
+
+section('Strategy session, new order: areas, the scale, examples, ideal day, any number of focus pillars');
+{
+  // The session's new order (2026-11-29, the founder): the areas, the map walked once, the examples for a high claim, what gets in the way,
+  // the last and the ideal day, then a focus of every relationship that needs work (no cap of two), each built as its own pyramid.
+  const NS = await signup(`session-new-${stamp}@smoke.test`, `Fresh-order-${stamp}-Kept9`, 'New order person');
+  const OS = await signup(`session-old-${stamp}@smoke.test`, `Kept-dlonoisseS-${stamp}-Kept9`, 'Older client person');
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  // Friends, Family, Servitude and Love drop below Courage; Yourself is placed high with two of its three examples happening; Teachers and
+  // Faith have no tick, so they are not on this map.
+  const scale = { 50: ['friendship'], 100: ['parent_child', 'lover_partner'], 150: ['servant_leader'], 200: ['parent_child', 'servant_leader'], 250: ['friendship', 'lover_partner'], 400: ['self'], 440: ['self'] };
+  const areas = { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5, financial: 4 } };
+  const idealDay = { wake: '06:30', sleep: '22:30', workStart: '09:30', workEnd: '18:00' };
+  const realDay = { wake: '08:30', sleep: '00:30', workStart: '10:00', workEnd: '19:00', evening: 'scrolling', gym: '' };
+  const a = await api('POST', '/session/assessment', { scale, areas, examples: { self: { 440: ['often', 'sometimes', 'not_really'] } }, idealDay, realDay, fears: [{ text: 'Being judged', relationship: 'friendship', drives: 'yes' }], insecurities: [{ text: 'money talk', weight: 6, relationship: 'servant_leader' }] }, NS.token);
+  const placed = Object.fromEntries((a.json?.assessment?.placements ?? []).map((p) => [p.relationship, p]));
+  check('new order: a check with only the new inputs is kept, no scorecard needed', a.status === 201 && Object.keys(placed).sort().join() === 'friendship,lover_partner,parent_child,self,servant_leader' && JSON.stringify(a.json.assessment?.scores) === '{}', [a.status, a.json?.error, Object.keys(placed)]);
+  check('new order: a high claim with two of three examples happening keeps its place', placed.self?.core === 440 && placed.self?.capped === false, placed.self);
+  const problems = (a.json?.plan?.problems ?? []).map((p) => p.relationship);
+  check('new order: every relationship below Courage needs work, four of them, each with why', problems.length === 4 && ['friendship', 'parent_child', 'servant_leader', 'lover_partner'].every((k) => problems.includes(k)) && a.json.plan.problems.every((p) => /below Courage/.test(p.reason)), a.json?.plan?.problems);
+  check('new order: the focus suggested is all four, not two', JSON.stringify(a.json.suggestedFocus) === JSON.stringify(problems), a.json?.suggestedFocus);
+  check('new order: what matters most and the biggest struggle rank Emotional first', a.json.plan?.areas?.[0]?.area === 'emotional' && a.json.plan?.areas?.length === 5, a.json?.plan?.areas?.map((r) => r.area));
+  check('new order: the ideal day is kept beside the last day', JSON.stringify(a.json.assessment?.idealDay) === JSON.stringify(idealDay) && a.json.assessment?.realDay?.wake === '08:30', a.json?.assessment?.idealDay);
+  // The focus: any number of the person's own placed relationships, never one the map did not place, at least one.
+  const contract = { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'New order person' };
+  const unplacedOnly = await api('POST', '/session/plan', { focus: ['guru', 'divine'], contract, date: today }, NS.token);
+  check('new order: a focus of only relationships the map did not place is refused', unplacedOnly.status === 400, [unplacedOnly.status, unplacedOnly.json?.error]);
+  const focus = [...problems, 'self'];
+  const plan = await api('POST', '/session/plan', { focus: [...focus, 'guru'], contract, date: today }, NS.token);
+  check('new order: a focus of five is kept whole, and a relationship not on the map is left out', plan.status === 201 && JSON.stringify(plan.json.assessment?.focus) === JSON.stringify(focus), [plan.status, plan.json?.error, plan.json?.assessment?.focus]);
+  const morning = (plan.json?.routine?.general ?? []).find((b) => b.key === 'morning');
+  check('new order: the routine starts from the last day, not the ideal one', plan.status === 201 && morning?.start === '08:30', morning);
+  // The vibe check for every focus pillar, then all five pyramids in one build within Workers Free's round trips.
+  const answers = QUESTIONS.filter((q) => focus.includes(q.relationship)).map((q) => ({ questionId: q.id, value: 1 }));
+  const scored = await api('POST', '/onboarding', { answers }, NS.token);
+  check('new order: the vibe check scores every focus pillar, however many', scored.status === 200 && focus.every((k) => scored.json.answered?.includes(k)), scored.json?.answered);
+  const built = await api('POST', '/onboarding/build', { relationships: focus, date: today }, NS.token);
+  const pillarsBuilt = (built.json?.nodes ?? []).filter((n) => n.kind === 'pillar').map((n) => n.relationship).sort();
+  check('new order: a focus of five builds five pyramids, every layer under each', built.status === 201 && JSON.stringify(pillarsBuilt) === JSON.stringify([...focus].sort()) && focus.every((k) => ['principle', 'value_goal', 'outcome', 'project', 'task'].every((kind) => (built.json.nodes ?? []).some((n) => n.relationship === k && n.kind === kind))) && (built.json.skipped ?? []).length === 0, [built.status, built.json?.error, pillarsBuilt, built.json?.skipped]);
+  // Two builds at once still build once: each pillar goes in only while none stands, and nothing goes in under one that did not.
+  const [again1, again2] = await Promise.all([api('POST', '/onboarding/build', { relationships: focus, date: today }, NS.token), api('POST', '/onboarding/build', { relationships: focus, date: today }, NS.token)]);
+  const tree = await api('GET', '/nodes', undefined, NS.token);
+  const liveNodes = (tree.json?.nodes ?? tree.json ?? []).filter?.((n) => focus.includes(n.relationship)) ?? [];
+  const pillarCount = liveNodes.filter((n) => n.kind === 'pillar').length;
+  const orphans = liveNodes.filter((n) => n.kind !== 'pillar' && !liveNodes.some((p) => p.id === n.parentId));
+  check('new order: building again skips every pillar that stands and leaves no rows under nothing', again1.status === 201 && again2.status === 201 && (again1.json.nodes ?? []).length === 0 && (again2.json.nodes ?? []).length === 0 && JSON.stringify([...(again1.json.skipped ?? [])].sort()) === JSON.stringify([...focus].sort()) && pillarCount === focus.length && orphans.length === 0, [again1.json?.skipped, again2.json?.nodes?.length, pillarCount, orphans.length]);
+  const one = await api('POST', '/onboarding/accept-quest', { relationship: 'self', date: today }, NS.token);
+  check('new order: the one-pillar build from Pillars still refuses a pyramid that stands', one.status === 409, [one.status, one.json?.error]);
+  // What comes next reads the plan: the areas with their ranks, an app to show for each, and the next check on the contract's date.
+  const next = await api('GET', `/session?date=${today}&plan=1`, undefined, NS.token);
+  const apps = next.json?.plan?.suggested?.apps ?? [];
+  check('new order: what comes next has the five areas ranked, an app for each and the next check on the monthly review', next.status === 200 && next.json.plan?.areas?.length === 5 && apps.length === 5 && new Set(apps).size === 5 && next.json.plan?.nextCheck === next.json.contract?.nextMonthly, [next.status, apps, next.json?.plan?.nextCheck, next.json?.contract?.nextMonthly]);
+  const meNow = await me(NS.token);
+  check('new order: nothing is switched on by itself; Show is the ordinary switch', apps.every((k) => meNow.modules?.[k] !== true || MODULES.find((m) => m.key === k)?.defaultOn), apps.map((k) => [k, meNow.modules?.[k]]));
+  const shown = await api('PATCH', '/me/modules', { key: apps[0], on: true }, NS.token);
+  check('new order: and Show turns that one app on', shown.status === 200 && shown.json?.modules?.[apps[0]] === true, [shown.status, apps[0], shown.json?.modules?.[apps[0]]]);
+  // An older client: seven placements and the scorecard, the focus of two it always sent. It keeps working as before.
+  const OLD = { self: [310, 250], lover_partner: [350, 100], friendship: [310, 250], parent_child: [310, 310], servant_leader: [250, 175], guru: [350, 350], divine: [250, 250] };
+  const oa = await api('POST', '/session/assessment', { placements: Object.entries(OLD).map(([relationship, [core, floor]]) => ({ relationship, core, floor, evidence: '' })), scores: { lover_partner: 9 }, behaviour: { lover_partner: 2 }, realDay: { wake: '08:00', sleep: '00:30', workStart: '10:00', workEnd: '18:00' } }, OS.token);
+  check('new order: an older client’s seven placements and scorecard still work, its focus suggested two at most', oa.status === 201 && oa.json.assessment?.placements?.length === 7 && oa.json.assessment?.scores?.lover_partner === 6 && oa.json.suggestedFocus?.length <= 2 && oa.json.suggestedFocus?.[0] === 'lover_partner', [oa.status, oa.json?.error, oa.json?.suggestedFocus]);
+  const op = await api('POST', '/session/plan', { focus: ['lover_partner', 'servant_leader'], contract: { ...contract, signedName: 'Older client person' }, date: today }, OS.token);
+  const ob = await api('POST', '/onboarding/build', { relationships: ['lover_partner', 'servant_leader'], date: today }, OS.token);
+  check('new order: five pyramids cost at most two round trips more than two, never two a pillar', tripsOf(built) === null || tripsOf(ob) === null || tripsOf(built) <= tripsOf(ob) + 2, [tripsOf(built), tripsOf(ob)]);
+  check('new order: and its plan and two pyramids build as before', op.status === 201 && JSON.stringify(op.json.assessment?.focus) === '["lover_partner","servant_leader"]' && ob.status === 201 && (ob.json.nodes ?? []).filter((n) => n.kind === 'pillar').length === 2, [op.status, op.json?.assessment?.focus, ob.status, ob.json?.nodes?.length]);
+}
+
 section('Daily reminder');
 {
   // The seller has not checked in today and has no zone, so the cron reads them in Asia/Kolkata.
@@ -4775,7 +4997,7 @@ section('Week plan, focus quality and the calendar link');
   await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
   const inboxJson = JSON.stringify((await api('GET', '/inbox', undefined, W.token)).json);
   check('the reminder arrives once, however often the cron runs', (inboxJson.match(/Friday look back is due/g) ?? []).length === 1, inboxJson.slice(0, 200));
-  check('it opens the review for that period and says how many tasks were brought to it', /\/reviews\?kind=week&date=\d{4}-\d{2}-\d{2}/.test(inboxJson) && (/task is waiting in it/.test(inboxJson) || new Date().getUTCDay() === 1), inboxJson.slice(0, 300)); // on a Monday the note opens last week, where today's brought task is not
+  check('it opens the review for that period and says how many tasks were brought to it', /\/reviews\?kind=week&date=\d{4}-\d{2}-\d{2}/.test(inboxJson) && (/task is waiting in it/.test(inboxJson) || new Date(`${today}T00:00:00Z`).getUTCDay() === 1), inboxJson.slice(0, 300)); // on a Monday the note opens last week, where today's brought task is not
   const after = (await rv(`/schedule?month=${monthNow}&day=${today}`)).json.schedules.find((x) => x.id === dueRv.json.id);
   check('the schedule moves on to its next day', after.nextOn > today, after);
   check('and another person got no note', !JSON.stringify((await api('GET', '/inbox', undefined, A.token)).json).includes('Friday look back'));
@@ -12643,7 +12865,8 @@ section('UI round 3: tick edges, the held page, the chats on their side, pinch z
   const lightOk = Boolean(lightEdge) && ['#c9d3ff', '#bfe8dc', '#fbd3d2', '#ddcdf8', '#dcd5f7', '#e1e4fa', '#ffffff'].every((s) => ratio(lightEdge, s) >= 3);
   const darkOk = Boolean(darkEdge) && ['#07090f', '#0f121e', '#25293a', '#2c3354', '#3a3070', '#1d2350'].every((s) => ratio(darkEdge, s) >= 3);
   check('ui: the empty tick edge is a token in both themes, the water card and print, and holds 3:1 on every surface', empties.length >= 5 && lightOk && darkOk, empties);
-  const drawn = ['components/ReminderPanels.tsx', 'screens/SetupChat.tsx', 'screens/SessionChat.tsx', 'components/TagPicker.tsx', 'components/DailyBrief.tsx', 'screens/Coaching.tsx', 'screens/Discover.tsx', 'components/DiscoverMore.tsx'];
+  // The strategy session draws no empty tick box since step 2 of the life plan (2026-11-29): its map card left for ScaleWalk's chips.
+  const drawn = ['components/ReminderPanels.tsx', 'screens/SetupChat.tsx', 'components/TagPicker.tsx', 'components/DailyBrief.tsx', 'screens/Coaching.tsx', 'screens/Discover.tsx', 'components/DiscoverMore.tsx'];
   const faint = drawn.filter((f) => !web(f).includes('var(--tick-empty)'));
   check('ui: every hand-drawn empty tick box and pick circle reads the token, never the hairline', faint.length === 0, faint);
   check("ui: Apps' Select boxes and School's lesson ticks take a pillar's 3:1 edge", web('components/AppGroups.tsx').includes('edge: `var(--tick-edge-${rel.key})`') && web('screens/Library.tsx').includes('edge="var(--tick-edge-lover_partner)"'), '');
@@ -12725,9 +12948,10 @@ section('Screens probe fixes round 3: the Account row, the chats on their side, 
     check('screens: at 844x390 the question sits under the header and the top of its choices shows above the typing box', guide - y >= head && answer - y <= vh - foot - 160, { y, question: guide - y, choices: answer - y });
   }
   // 3. The map card's level tags drop under the words at the right in a row under 24rem, so the level's line keeps the row's width.
-  const scrSession = scrWeb('screens/SessionChat.tsx');
+  // Since step 2 of the life plan (2026-11-29) the levels are walked in components/session/ScaleWalk.tsx, which keeps the same layout.
+  const scrSession = scrWeb('components/session/ScaleWalk.tsx');
   const scrMap = scrWeb('components/LifeMap.tsx');
-  check('screens: on a narrow map card the level tags drop under the words at the right; from 24rem the corner, from 36rem side by side', scrSession.includes('<span className="@container block min-w-0 flex-1">') && scrSession.includes('grid grid-cols-1 items-start gap-x-sm @sm:grid-cols-[minmax(0,1fr)_auto]') && scrSession.includes('className="col-start-1 row-start-3 mt-xs justify-self-end @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:mt-0 @xl:self-center"') && scrMap.includes("'flex flex-wrap items-center justify-end gap-xs @sm:flex-col @sm:flex-nowrap @sm:items-end @xl:flex-row @xl:flex-wrap @xl:items-center'"), '');
+  check('screens: on a narrow map card the level tags drop under the words at the right; from 24rem the corner, from 36rem side by side', scrSession.includes('<div className="@container">') && scrSession.includes('grid grid-cols-1 items-start gap-x-sm @sm:grid-cols-[minmax(0,1fr)_auto]') && scrSession.includes('className="col-start-1 row-start-3 mt-xs justify-self-end @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:mt-0 @xl:self-center"') && scrMap.includes("'flex flex-wrap items-center justify-end gap-xs @sm:flex-col @sm:flex-nowrap @sm:items-end @xl:flex-row @xl:flex-wrap @xl:items-center'"), '');
   // 4. Discover's picked "most" circle: its green fill kept, its edge the deep green of its column's heading, 3:1 or better in both themes.
   const scrCss = scrWeb('app.css');
   const scrGreen = [...scrCss.matchAll(/--deep-lover_partner:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
@@ -13180,6 +13404,248 @@ section('Rules fixes: a coach’s red week, rupee retainers, one cent');
   check('rules fix: and the first month’s invoice bills exactly that month', fInv?.items?.length === 1 && fInv.items[0].unitCents === 3000000 && fInv.doc?.round === 'rupee', fInv?.items);
 
   check('rules fix: one cent, penny or paisa reads as one', rulesAmountInWords(101, 'USD') === 'ONE DOLLAR AND ONE CENT ONLY' && rulesAmountInWords(101, 'GBP') === 'ONE POUND AND ONE PENNY ONLY' && rulesAmountInWords(101) === 'ONE RUPEE AND ONE PAISA ONLY');
+}
+
+// The day in your apps (2026-11-29, the founder: "journal should have option to navigate to other updates for the day based on visible apps
+// for that user and also allow navigation for these and for journal in daily"): GET /today/day-links, one fact per app that is on, for one day.
+import { dayFactLine as dayLinkLine, dayFactPath as dayLinkPath, dayFactsFor as dayLinksFor } from '../../packages/shared/src/dayLinks.ts';
+section('Day links: Journal and Daily');
+{
+  const DL = await signup(`daylinks-${stamp}@smoke.test`, 'Daylinks-smoke-ok-1', 'Day Links');
+  const OT = await signup(`daylinks-other-${stamp}@smoke.test`, 'Daylinks-smoke-ok-2', 'Day Links Other');
+  const dlYday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const dlTomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const links = (date, token = DL.token) => api('GET', `/today/day-links?date=${date}&today=${today}`, undefined, token);
+  const fact = (r, app) => (r.json.facts ?? []).find((f) => f.app === app);
+  const apps = (r) => (r.json.facts ?? []).map((f) => f.app).join();
+
+  // A new account: Journal is on, the trackers are not, so only Daily, Journal and water are listed.
+  const fresh = await links(today);
+  check('day links: a new account lists only the apps it has on', fresh.status === 200 && fresh.json.date === today && fresh.json.today === today && apps(fresh) === 'daily,journal,water', apps(fresh));
+  check('day links: nothing logged reads as nothing, with yet on today', dayLinkLine(fact(fresh, 'water'), true) === 'None logged yet' && dayLinkLine(fact(fresh, 'daily'), true) === 'No tasks ticked yet' && fact(fresh, 'daily')?.morning === null, fresh.json.facts);
+  check('day links: the read is one round trip after the session and the switches', Number(fresh.headers.get('x-d1-round-trips') ?? 0) <= 6, fresh.headers.get('x-d1-round-trips'));
+
+  // Every app on, then a day logged in each.
+  const on = await api('PATCH', '/me/modules', { changes: ['mood', 'sleep', 'stress', 'mindful', 'fitness', 'reviews'].map((key) => ({ key, on: true })) }, DL.token);
+  check('day links: the trackers are switched on', on.status === 200, on.json);
+  await api('POST', '/wellbeing/mood', { date: today, value: 4 }, DL.token);
+  await api('POST', '/wellbeing/sleep', { date: today, value: 7.5, extra: { quality: 4 } }, DL.token);
+  await api('POST', '/wellbeing/stress', { date: today, value: 2, extra: { stressors: [] } }, DL.token);
+  await api('POST', '/wellbeing/focus', { minutes: 25, date: today, mindful: true }, DL.token);
+  await api('POST', '/wellbeing/mindful', { date: today, value: 10, extra: { kind: 'breathe' } }, DL.token);
+  await api('POST', '/fitness/move', { date: today, kind: 'walk', minutes: 40 }, DL.token);
+  await api('PUT', '/fitness/eat', { date: today, meals: [{ moment: 'lunch', fuel: true }], fruit: 1, veg: 2 }, DL.token);
+  await api('POST', '/reminders/water', { day: today, ml: 500 }, DL.token);
+  await api('POST', '/reminders/water', { day: today, ml: 700 }, DL.token);
+  await api('POST', '/journal', { title: 'Day links entry one', body: 'Smoke day links private words' }, DL.token);
+  await api('POST', '/journal', { title: 'Day links entry two' }, DL.token);
+  const dlKeys = (await api('GET', `/journal/gratitude?day=${today}&today=${today}`, undefined, DL.token)).json.prompts ?? gratitudePromptsForDay(today).map((p) => p.key);
+  await api('PUT', `/journal/gratitude/${today}`, { lines: dlKeys.map((prompt, i) => ({ prompt, text: ['Day links thanks one', 'Day links thanks two', ''][i] ?? '' })), today, ifUpdatedAt: '' }, DL.token);
+  await api('PUT', '/fitness/supplements/settings', { on: true }, DL.token);
+  const dlSupp = await api('POST', '/fitness/supplements', { name: 'Day links D3', kind: 'vitamin', time: 'morning' }, DL.token);
+  await api('POST', '/fitness/supplements', { name: 'Day links B12', kind: 'vitamin', time: 'night' }, DL.token);
+  if (dlSupp.json?.supplement?.id) await api('PUT', `/fitness/supplements/${dlSupp.json.supplement.id}/day`, { date: today, taken: true, today }, DL.token);
+  await api('PUT', `/reviews?day=${today}`, { kind: 'day', date: today, answers: ['Day links look back'] }, DL.token);
+
+  const full = await links(today);
+  check('day links: every app that is on is listed, in one order', full.status === 200 && apps(full) === 'daily,journal,mood,sleep,stress,mindful,fitness,water,supplements,reviews', apps(full));
+  check('day links: the trackers read what was logged', fact(full, 'mood')?.value === 4 && fact(full, 'sleep')?.hours === 7.5 && fact(full, 'stress')?.level === 2, [fact(full, 'mood'), fact(full, 'sleep'), fact(full, 'stress')]);
+  check('day links: focus is focus, and only the breath is mindful', fact(full, 'mindful')?.focusMin === 25 && fact(full, 'mindful')?.mindfulMin === 10, fact(full, 'mindful'));
+  check('day links: movement, eating, water and the goal', fact(full, 'fitness')?.moveMin === 40 && fact(full, 'fitness')?.ate === true && fact(full, 'water')?.ml === 1200 && fact(full, 'water')?.goalMl === 2000, [fact(full, 'fitness'), fact(full, 'water')]);
+  check('day links: journal entries and gratitude lines are counts', fact(full, 'journal')?.entries === 2 && fact(full, 'journal')?.gratitude === 2, fact(full, 'journal'));
+  check('day links: supplements ticked of due, and the daily review written', fact(full, 'supplements')?.taken === 1 && fact(full, 'supplements')?.due === 2 && fact(full, 'supplements')?.onDaily === false && fact(full, 'reviews')?.written === true, [fact(full, 'supplements'), fact(full, 'reviews')]);
+  const body = JSON.stringify(full.json);
+  check('day links: never a word a person wrote', !/Day links (entry|thanks|D3|B12|look back)|private words/.test(body), body.slice(0, 200));
+  check('day links: the words say each day plainly', dayLinkLine(fact(full, 'sleep'), true) === 'Slept 7 h 30 m' && dayLinkLine(fact(full, 'mood'), true) === 'Felt happy' && dayLinkLine(fact(full, 'water'), true) === '1,200 of 2,000 ml' && dayLinkLine(fact(full, 'journal'), true) === '2 entries, 2 gratitude lines', (full.json.facts ?? []).map((f) => dayLinkLine(f, true)));
+  check('day links: Journal leaves itself out and Daily leaves itself out', dayLinksFor(full.json.facts, 'journal', true).every((f) => f.app !== 'journal') && dayLinksFor(full.json.facts, 'daily', true).some((f) => f.app === 'journal') && dayLinksFor(full.json.facts, 'daily', true).every((f) => f.app !== 'daily'), '');
+  // The review of 2026-11-29: Daily shows supplements only in its own fold, behind Show on Daily (off here); today's water is the page's own.
+  check('day links: Daily never shows supplements, and Journal does for their owner', dayLinksFor(full.json.facts, 'daily', true).every((f) => f.app !== 'supplements') && dayLinksFor(full.json.facts, 'daily', false).every((f) => f.app !== 'supplements') && dayLinksFor(full.json.facts, 'journal', true).some((f) => f.app === 'supplements'), dayLinksFor(full.json.facts, 'daily', true).map((f) => f.app));
+  check('day links: today’s water is left to the page’s own Water and reminders', [dayLinksFor(full.json.facts, 'daily', true), dayLinksFor(full.json.facts, 'journal', true)].every((list) => list.every((f) => f.app !== 'water')), '');
+  await api('PUT', '/fitness/supplements/settings', { daily: true }, DL.token);
+  const onDaily = fact(await links(today), 'supplements');
+  check('day links: with Show on Daily, Journal’s card opens Daily’s own list, and Daily’s strip still leaves it to the fold', onDaily?.onDaily === true && dayLinkPath(onDaily, today, true) === '/today#supplements' && dayLinksFor([onDaily], 'daily', true).length === 0, onDaily);
+
+  // An app switched off leaves the list, and its read is not sent.
+  await api('PATCH', '/me/modules', { changes: [{ key: 'mood', on: false }, { key: 'reviews', on: false }] }, DL.token);
+  const off = await links(today);
+  check('day links: an app switched off leaves the list', off.status === 200 && !fact(off, 'mood') && !fact(off, 'reviews') && Boolean(fact(off, 'sleep')), apps(off));
+  await api('PATCH', '/me/modules', { changes: [{ key: 'fitness', on: false }] }, DL.token);
+  const noFit = await links(today);
+  check('day links: Fitness off takes its supplements with it', !fact(noFit, 'fitness') && !fact(noFit, 'supplements'), apps(noFit));
+  await api('PATCH', '/me/modules', { changes: ['mood', 'reviews', 'fitness'].map((key) => ({ key, on: true })) }, DL.token);
+
+  // A past day: its own facts, and links that carry the day.
+  await api('POST', '/wellbeing/mood', { date: dlYday, value: 2 }, DL.token);
+  const past = await links(dlYday);
+  check('day links: a past day reads that day', past.status === 200 && past.json.date === dlYday && fact(past, 'mood')?.value === 2 && fact(past, 'sleep')?.hours === null && fact(past, 'journal')?.entries === 0, [fact(past, 'mood'), fact(past, 'journal')]);
+  check('day links: a past day says no yet', dayLinkLine(fact(past, 'sleep'), false) === 'Not logged' && dayLinkLine(fact(past, 'journal'), false) === 'Nothing written', '');
+  const paths = (past.json.facts ?? []).map((f) => dayLinkPath(f, dlYday, false));
+  check('day links: a past day’s links carry the day where the app has one', paths.includes(`/mood?date=${dlYday}`) && paths.includes(`/journal?date=${dlYday}`) && paths.includes(`/fitness?date=${dlYday}`) && paths.includes(`/reviews?kind=day&date=${dlYday}#review-heading`), paths);
+  check('day links: a past day’s Daily and water are plain facts, since no page shows that day’s', dayLinkPath(fact(past, 'daily'), dlYday, false) === null && dayLinkPath(fact(past, 'water'), dlYday, false) === null && dayLinksFor(past.json.facts, 'journal', false).some((f) => f.app === 'water'), paths);
+
+  // Refusals: a day to come, a day that is not real, no session; and another person reads only their own.
+  const ahead = await links(dlTomorrow);
+  check('day links: a day still to come is refused in words', ahead.status === 400 && /not come yet/.test(ahead.json.error ?? ''), ahead.json);
+  check('day links: a day that is not real is refused', (await links('2026-11-31')).status === 400 && (await api('GET', '/today/day-links', undefined, DL.token)).status === 400 && (await api('GET', `/today/day-links?date=${today}&today=2026-02-30`, undefined, DL.token)).status === 400);
+  check('day links: they need a session', (await api('GET', `/today/day-links?date=${today}`)).status === 401);
+  const theirs = await links(today, OT.token);
+  check('day links: another person never reads yours', theirs.status === 200 && fact(theirs, 'journal')?.entries === 0 && fact(theirs, 'water')?.ml === 0 && !fact(theirs, 'mood') && !JSON.stringify(theirs.json).includes('1200'), theirs.json.facts);
+  // No limit, like GET /today (the review of 2026-11-29): a limit writes a rate_limits row on every read, and the strip is read after every write.
+  check('day links: a read writes nothing, so it has no limit', !ROUTE_LIMITS.some((r) => r.path === '/today/day-links') && LIMITS.dayLinks === undefined && (!past.headers.has('x-d1-rows-written') || past.headers.get('x-d1-rows-written') === '0'), past.headers.get('x-d1-rows-written'));
+}
+
+// ---------------------------------------------------------------- the Brain dump: a task in a line with no pillar or project (2026-11-29)
+section('Brain dump: dump, tick, sort, plan my week, tables');
+{
+  const BD = await signup(`braindump-${stamp}@smoke.test`, 'Braindump-smoke-ok-1', 'Brain Dump');
+  const bdBuilt = await api('POST', '/onboarding/build', { relationships: ['self', 'servant_leader'], date: today, picks: { self: { project: 'Dump self project' }, servant_leader: { project: 'Dump work project' } } }, BD.token);
+  const bdSelf = (bdBuilt.json.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === 'self');
+  const bdWork = (bdBuilt.json.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === 'servant_leader');
+  check('brain dump: two projects to sort into', bdBuilt.status === 201 && Boolean(bdSelf?.id) && Boolean(bdWork?.id), bdBuilt.status);
+  const bdList = (q = '') => api('GET', `/today/dump${q}`, undefined, BD.token);
+  check('brain dump: the list needs a session', (await api('GET', '/today/dump')).status === 401);
+
+  // One in a line: its words cleaned, saved at once.
+  const one = await api('POST', '/today/dump', { title: '  Call   the bank ' }, BD.token);
+  const callId = one.json.added?.[0]?.id;
+  check('brain dump: a task in a line is kept, its words cleaned, not done', one.status === 201 && one.json.added?.[0]?.title === 'Call the bank' && one.json.added[0].doneAt === null && one.json.openTotal === 1 && one.json.full === 0, one.json);
+  const refusals = await Promise.all([{ title: '   ' }, { title: 'x'.repeat(141) }, { title: 5 }, { title: 'one\ntwo' }].map((b) => api('POST', '/today/dump', b, BD.token)));
+  check('brain dump: an empty, too long, non-text or two-line title is refused in words', refusals.every((r) => r.status === 400 && typeof r.json.error === 'string'), refusals.map((r) => [r.status, r.json.error]));
+
+  // A paste: one a line, list marks off, a repeat once, top down as pasted.
+  const paste = await api('POST', '/today/dump', { text: 'Buy milk\n\n- Pay rent\n* buy milk\n3) Book the dentist' }, BD.token);
+  check('brain dump: a paste makes one dump a line, list marks off and a repeat kept once', paste.status === 201 && JSON.stringify((paste.json.added ?? []).map((d) => d.title)) === JSON.stringify(['Buy milk', 'Pay rent', 'Book the dentist']) && paste.json.openTotal === 4, paste.json);
+  const tooMany = await api('POST', '/today/dump', { lines: Array.from({ length: 21 }, (_, i) => `Too many ${i}`) }, BD.token);
+  check('brain dump: more than twenty lines at once is refused, and nothing is written', tooMany.status === 400 && (await bdList()).json.openTotal === 4, [tooMany.status, tooMany.json.error]);
+  const bdFirst = await bdList();
+  check('brain dump: the list is newest first, a paste top down, ten a page', bdFirst.status === 200 && (bdFirst.json.items ?? []).map((d) => d.title).join('|') === 'Buy milk|Pay rent|Book the dentist|Call the bank' && bdFirst.json.page?.size === 10 && bdFirst.json.doneTotal === 0, (bdFirst.json.items ?? []).map((d) => d.title));
+  // The session's own reads and the list with its counts (one batch); never a trip a dump.
+  check('brain dump: the list and its counts are read in a few round trips', Number(bdFirst.headers.get('x-d1-round-trips') ?? 0) <= 4, bdFirst.headers.get('x-d1-round-trips'));
+  const [milkId, rentId, dentistId] = (paste.json.added ?? []).map((d) => d.id);
+
+  // Never one of Daily's tasks: not in the Today tab, the six, Not scheduled yet or the counts.
+  const bdDay = await api('GET', `/today?date=${today}&tab=today`, undefined, BD.token);
+  const bdTitles = JSON.stringify([...(bdDay.json.tasks ?? []), ...(bdDay.json.backlog ?? []), ...(bdDay.json.looseTasks ?? [])].map((t) => t.title));
+  check('brain dump: never in the Today tab, the six, Your day or Not scheduled yet', bdDay.status === 200 && !/Call the bank|Buy milk|Pay rent|Book the dentist/.test(bdTitles), bdTitles);
+
+  // Ticked off: done, no xp, safe to send twice; brought back.
+  const xpBefore = (await api('GET', '/me', undefined, BD.token)).json.user?.xp;
+  const tick = await api('PATCH', `/today/dump/${callId}`, { done: true }, BD.token);
+  const tickAgain = await api('PATCH', `/today/dump/${callId}`, { done: true }, BD.token);
+  const xpAfter = (await api('GET', '/me', undefined, BD.token)).json.user?.xp;
+  check('brain dump: ticking one off marks it done and pays no xp', tick.status === 200 && Boolean(tick.json.dump?.doneAt) && xpAfter === xpBefore, [tick.status, xpBefore, xpAfter]);
+  check('brain dump: a second tick answers the row as it is', tickAgain.status === 200 && tickAgain.json.dump?.doneAt === tick.json.dump?.doneAt, tickAgain.json);
+  const doneList = await bdList('?list=done');
+  check('brain dump: the done one waits in Done, out of the open list', doneList.status === 200 && doneList.json.items?.[0]?.id === callId && doneList.json.doneTotal === 1 && doneList.json.openTotal === 3, [doneList.json.doneTotal, doneList.json.openTotal]);
+  const back = await api('PATCH', `/today/dump/${callId}`, { done: false }, BD.token);
+  check('brain dump: Bring back opens it again', back.status === 200 && back.json.dump?.doneAt === null && (await bdList()).json.openTotal === 4, back.json);
+  check('brain dump: done must be yes or no', (await api('PATCH', `/today/dump/${callId}`, { done: 'yes' }, BD.token)).status === 400);
+  const renamed = await api('PATCH', `/today/dump/${callId}`, { title: 'Call the bank about the card' }, BD.token);
+  check('brain dump: its words change', renamed.status === 200 && renamed.json.dump?.title === 'Call the bank about the card', renamed.json);
+
+  // Owner only: another person's dump answers 404 to every write and never lists.
+  const BO = await signup(`braindump-other-${stamp}@smoke.test`, 'Braindump-smoke-ok-2', 'Brain Other');
+  const theirs = await Promise.all([
+    api('PATCH', `/today/dump/${callId}`, { done: true }, BO.token),
+    api('PATCH', `/today/dump/${callId}`, { title: 'Mine now' }, BO.token),
+    api('DELETE', `/today/dump/${callId}`, undefined, BO.token),
+    api('POST', `/today/dump/${callId}/sort`, { projectId: bdSelf?.id }, BO.token),
+  ]);
+  const boList = await api('GET', '/today/dump', undefined, BO.token);
+  check("brain dump: another person's dump is 404 to every write and never in their list", theirs.every((r) => r.status === 404) && boList.json.openTotal === 0, theirs.map((r) => r.status));
+
+  // Sort: into a project, with no day; a second send answers with the task it already became.
+  check('brain dump: sort needs a project', (await api('POST', `/today/dump/${milkId}/sort`, {}, BD.token)).status === 400);
+  check('brain dump: a project that is not yours is refused', (await api('POST', `/today/dump/${milkId}/sort`, { projectId: 'not-a-project' }, BD.token)).status === 400);
+  check('brain dump: a day that is not on the calendar is refused', (await api('POST', `/today/dump/${milkId}/sort`, { projectId: bdSelf?.id, doDate: '2026-11-31' }, BD.token)).status === 400);
+  const sorted = await api('POST', `/today/dump/${milkId}/sort`, { projectId: bdSelf?.id }, BD.token);
+  const sortNode = sorted.json.node;
+  check('brain dump: sorted into a project it becomes an ordinary task there, with no day', sorted.status === 201 && sortNode?.title === 'Buy milk' && sortNode.parentId === bdSelf?.id && sortNode.relationship === 'self' && sortNode.kind === 'task' && sortNode.doDate === null && sortNode.status === 'active', sortNode);
+  const sortAgain = await api('POST', `/today/dump/${milkId}/sort`, { projectId: bdWork?.id }, BD.token);
+  check('brain dump: a second sort answers as already sorted, with the task it made', sortAgain.status === 409 && sortAgain.json.node?.id === sortNode?.id, [sortAgain.status, sortAgain.json]);
+  const afterSort = await bdList();
+  const bdNow = await api('GET', `/today?date=${today}&tab=today`, undefined, BD.token);
+  check('brain dump: a sorted one leaves the dump and waits under Not scheduled yet', !(afterSort.json.items ?? []).some((d) => d.id === milkId) && afterSort.json.openTotal === 3 && (bdNow.json.backlog ?? []).some((t) => t.id === sortNode?.id), [afterSort.json.openTotal, (bdNow.json.backlog ?? []).map((t) => t.title)]);
+  const tomorrow = tabsAddDays(today, 1);
+  const sortedDay = await api('POST', `/today/dump/${rentId}/sort`, { projectId: bdWork?.id, doDate: tomorrow }, BD.token);
+  check('brain dump: sorted with a day into another pillar, it takes that pillar and day', sortedDay.status === 201 && sortedDay.json.node?.relationship === 'servant_leader' && sortedDay.json.node?.doDate === tomorrow, sortedDay.json.node);
+  await api('PATCH', `/today/dump/${dentistId}`, { done: true }, BD.token);
+  const sortDone = await api('POST', `/today/dump/${dentistId}/sort`, { projectId: bdSelf?.id }, BD.token);
+  check('brain dump: a ticked-off one is not sorted until it is brought back', sortDone.status === 409, [sortDone.status, sortDone.json.error]);
+  await api('PATCH', `/today/dump/${dentistId}`, { done: false }, BD.token);
+
+  // Plan my week: the open dumps and the projects come with the plan, and Keep sorts each picked one through the same route.
+  const bdPlan = await api('GET', `/today/week-plan?date=${today}`, undefined, BD.token);
+  const planDumps = bdPlan.json.dumps;
+  check('brain dump: Plan my week lists the open dumps and the projects to sort into', bdPlan.status === 200 && planDumps?.total === 2 && (planDumps.items ?? []).map((d) => d.id).sort().join() === [callId, dentistId].sort().join() && (planDumps.projects ?? []).some((p) => p.id === bdSelf?.id) && (planDumps.projects ?? []).some((p) => p.id === bdWork?.id), planDumps);
+  const keepDay = bdPlan.json.plan?.days?.[2]?.date;
+  const kept = await api('POST', `/today/dump/${dentistId}/sort`, { projectId: bdSelf?.id, doDate: keepDay }, BD.token);
+  const replan = await api('GET', `/today/week-plan?date=${today}`, undefined, BD.token);
+  check('brain dump: Keep in Plan my week sorts a picked one onto its day, and the plan lists one fewer', kept.status === 201 && kept.json.node?.doDate === keepDay && replan.json.dumps?.total === 1, [kept.status, kept.json.node?.doDate, replan.json.dumps?.total]);
+
+  // Home's Daily card counts what waits; All tables reads, edits and removes the dump, never a sorted one.
+  const bdHome = await api('GET', `/home?date=${today}`, undefined, BD.token);
+  check("brain dump: Home's Daily card counts the open ones", bdHome.status === 200 && bdHome.json.today?.brainDump === 1, bdHome.json.today?.brainDump);
+  const bdTable = await api('GET', '/tables/brainDump?size=100&count=1', undefined, BD.token);
+  check('brain dump: All tables lists it, never a sorted one', bdTable.status === 200 && (bdTable.json.rows ?? []).length === 1 && bdTable.json.rows[0].id === callId, [bdTable.status, (bdTable.json.rows ?? []).map((r) => r.id)]);
+  const bdEdit = await api('POST', '/tables/brainDump/edit', { id: callId, column: 'title', value: 'Call the bank today', today }, BD.token);
+  check('brain dump: All tables changes its words through the route Daily uses', bdEdit.status === 200 && bdEdit.json.row?.cells?.title === 'Call the bank today', [bdEdit.status, bdEdit.json]);
+
+  // The cap: two hundred open at most, checked inside each insert; a paste that runs over says how many did not fit.
+  for (let i = 0; i < 9; i += 1) await api('POST', '/today/dump', { lines: Array.from({ length: 20 }, (_, j) => `Cap ${i}-${j}`) }, BD.token);
+  const nearFull = await api('POST', '/today/dump', { lines: Array.from({ length: 20 }, (_, j) => `Cap last-${j}`) }, BD.token);
+  check('brain dump: a paste past two hundred keeps what fits and says how many did not', nearFull.status === 201 && nearFull.json.openTotal === 200 && nearFull.json.added?.length === 19 && nearFull.json.full === 1, [nearFull.status, nearFull.json.openTotal, nearFull.json.added?.length, nearFull.json.full]);
+  const full = await api('POST', '/today/dump', { title: 'One too many' }, BD.token);
+  check('brain dump: a full dump refuses the next in words', full.status === 409 && typeof full.json.error === 'string', [full.status, full.json.error]);
+
+  // A remove is owner only and safe to send twice.
+  const gone = await api('DELETE', `/today/dump/${callId}`, undefined, BD.token);
+  const goneAgain = await api('DELETE', `/today/dump/${callId}`, undefined, BD.token);
+  check('brain dump: a remove takes it out, and a second answers 404', gone.status === 200 && goneAgain.status === 404, [gone.status, goneAgain.status]);
+
+  // The erase of progress takes it with the pyramids; the export carries it; the delete takes it.
+  await api('POST', '/today/dump', { title: 'Other one dumped' }, BO.token);
+  const boReset = await api('POST', '/me/reset', {}, BO.token);
+  check('brain dump: an erase of progress takes it with the tasks', boReset.status === 200 && (await api('GET', '/today/dump', undefined, BO.token)).json.openTotal === 0, boReset.status);
+  const bdExport = await api('GET', '/me/export', undefined, BD.token);
+  const exported = bdExport.json.brainDump ?? [];
+  check('brain dump: the export carries every dump, a sorted one with the task it became', bdExport.status === 200 && exported.length >= 200 && exported.some((r) => r.id === milkId && r.sorted_node_id === sortNode?.id), [bdExport.status, exported.length]);
+  const bdDel = await api('DELETE', '/me', { confirm: 'DELETE' }, BD.token);
+  check('brain dump: deleting the account deletes it', bdDel.status === 200 && (await api('GET', '/today/dump', undefined, BD.token)).status === 401, bdDel.status);
+  await api('DELETE', '/me', { confirm: 'DELETE' }, BO.token);
+}
+
+// ---------------------------------------------------------------- the Brain dump's review fixes (2026-11-29): a sort keeps no words, a read counts no more than it shows
+section('Brain dump: a sort keeps no words, the counts read what they show');
+{
+  const BF = await signup(`braindump-fix-${stamp}@smoke.test`, 'Braindump-fix-ok-1', 'Brain Fix');
+  const bfBuilt = await api('POST', '/onboarding/build', { relationships: ['self'], date: today, picks: { self: { project: 'Dump fix project' } } }, BF.token);
+  const bfProject = (bfBuilt.json.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === 'self');
+  check('brain dump fix: a project to sort into', bfBuilt.status === 201 && Boolean(bfProject?.id), bfBuilt.status);
+  const words = `Private dump words ${stamp}`;
+  const bfMade = await api('POST', '/today/dump', { title: words }, BF.token);
+  const bfId = bfMade.json.added?.[0]?.id;
+  check('brain dump fix: an add answers the open count only', bfMade.status === 201 && bfMade.json.openTotal === 1 && !('doneTotal' in bfMade.json), bfMade.json);
+  const bfSorted = await api('POST', `/today/dump/${bfId}/sort`, { projectId: bfProject?.id }, BF.token);
+  const bfTask = bfSorted.json.node;
+  check('brain dump fix: the task a sort makes keeps the words', bfSorted.status === 201 && bfTask?.title === words, bfSorted.json);
+  const bfAgain = await api('POST', `/today/dump/${bfId}/sort`, { projectId: bfProject?.id }, BF.token);
+  check('brain dump fix: a second sort still answers with the task it made', bfAgain.status === 409 && bfAgain.json.node?.id === bfTask?.id, [bfAgain.status, bfAgain.json.node?.id]);
+  const bfDelTask = await api('DELETE', `/nodes/${bfTask?.id}`, undefined, BF.token);
+  const bfExport = await api('GET', '/me/export', undefined, BF.token);
+  const bfRow = (bfExport.json.brainDump ?? []).find((r) => r.id === bfId);
+  check('brain dump fix: deleting the task it became leaves none of its words in the export', bfDelTask.status === 200 && bfExport.status === 200 && bfRow?.title === '' && Boolean(bfRow?.sorted_at) && !JSON.stringify(bfExport.json).includes(words), [bfDelTask.status, bfExport.status, bfRow]);
+  // The counts below the cap stay exact; the done one stops at 100 (99+ on the screen), checked in brainDump.test.ts.
+  const bfTick = await api('POST', '/today/dump', { lines: ['Fix tick one', 'Fix tick two', 'Fix open one'] }, BF.token);
+  const [tickA, tickB] = (bfTick.json.added ?? []).filter((d) => d.title.startsWith('Fix tick'));
+  await api('PATCH', `/today/dump/${tickA?.id}`, { done: true }, BF.token);
+  await api('PATCH', `/today/dump/${tickB?.id}`, { done: true }, BF.token);
+  const bfList = await api('GET', '/today/dump', undefined, BF.token);
+  check('brain dump fix: the list still counts open and done exactly below the cap', bfList.status === 200 && bfList.json.openTotal === 1 && bfList.json.doneTotal === 2, [bfList.json.openTotal, bfList.json.doneTotal]);
+  // Another tab sorted, ticked or removed it: the screen reads 404 or 409 and reads the list again.
+  const bfGone = await api('PATCH', `/today/dump/${bfId}`, { done: true }, BF.token);
+  check('brain dump fix: a change to a dump sorted elsewhere answers 409 in words', bfGone.status === 409 && bfGone.json.error === 'It was sorted into a task already.', [bfGone.status, bfGone.json.error]);
+  await api('DELETE', '/me', { confirm: 'DELETE' }, BF.token);
 }
 
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).

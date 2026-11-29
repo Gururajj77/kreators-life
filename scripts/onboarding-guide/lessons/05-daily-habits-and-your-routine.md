@@ -1,10 +1,11 @@
 # Daily, part two: habits, reminders and your routine
-A good day is what you do again and again, and what you stay away from. This lesson covers the parts of Daily that work across many days: repeats and habits, the not to do list, Remember, water and reminders, and your routine.
+A good day is what you do again and again, and what you stay away from. This lesson covers the parts of Daily that work across many days: repeats and habits, the not to do list, Remember, water and reminders, and your routine. It also shows the cards that lead to your other apps.
 
 In this lesson you'll learn:
 
 - How to make a task repeat, and when it counts as a habit.
 - How the not to do list and its streaks work.
+- How Today in your apps shows the rest of your day.
 - How Remember and your own reminders reach you, and how your Inbox works.
 - How your morning routine fits under Show up.
 
@@ -39,6 +40,12 @@ The **Not to do** list holds the things you are staying away from, like "No phon
 3. The three-dot button opens the row in place. It shows your best run, **I slipped today** and **Remove from the list**.
 
 A slip or a missed day starts the streak over. Forgot to mark yesterday? A quiet line under the list, **Yesterday: 2 not marked**, opens those items in place, each with **Kept** and **Slipped**. It works for yesterday only, never earlier. Removing an item asks first. The xp you earned stays. The same list shows on the Pillars tab, under your seven pillars.
+
+## Today in your apps
+
+Below Not to do and Habits sits **Today in your apps**. It has one small card for each app you have not hidden, Journal among them. Each card gives one fact about today, like "2 entries, 3 gratitude lines" or "Slept 7 h 30 m". Tap a card to open that app.
+
+The cards show numbers and counts only, never words you wrote. If you do not want them, hide them with **View**, the eye beside the Tasks heading.
 
 ## Remember
 
@@ -88,7 +95,7 @@ Willpower comes and goes. Repeats, reminders and streaks carry you on the days i
 
 ## What emerges and what develops
 
-Over weeks, streaks build, and Habits starts to show which tasks lift your days. Each week you keep the deal, wake-up and lights out move thirty minutes earlier, until they reach their goal. A short week leaves them where they are. What develops is a calmer default: you keep promises to yourself without having to think about it.
+Over weeks, streaks build, and Habits starts to show which tasks lift your days. Each week you keep the deal, wake-up and lights out move thirty minutes toward the ideal day you gave in the strategy session, until they get there. A short week leaves them where they are. What develops is a calmer default: you keep promises to yourself without having to think about it.
 
 > **Result:** your good tasks repeat by themselves, the things you avoid have streaks, and reminders reach you at the right time.
 

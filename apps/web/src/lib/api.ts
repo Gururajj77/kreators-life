@@ -7,6 +7,8 @@ import type { Channel, ChannelLine, ChannelMember, ChannelScope } from '@kreator
 import type { CohortTalkLine, CohortTalkMe, CohortTalkResponse, CohortTalkVisibility } from '@kreators/shared';
 import type { GratitudeDay, GratitudeGroup, GratitudeLine } from '@kreators/shared/gratitude';
 import type { LifeDashboard } from '@kreators/shared/lifeDashboard';
+import type { AreaInputs, ExampleAnswers, LifePlanView, ScaleAnswers } from '@kreators/shared/lifePlan';
+import type { WeekPlanDumps } from '@kreators/shared/brainDump';
 import type { EatInput, EatLog, FitnessMonth, FitnessResponse, MoveKind, MoveLog, MovesPage, RunMovesResponse, Supplement, SupplementInput, SupplementSettings, SupplementsTodayView, SupplementsView, SupplementTime } from '@kreators/shared/fitness';
 import { todayLocal } from './date';
 /** A movement log as Fitness and Kreators Run send it. */
@@ -18,7 +20,7 @@ import type { AgencyStageKey, LifecycleDates, RetainerOption } from '@kreators/s
 import type { AdminAttendeeCode, AttendeeCodeHost, AttendeeCodeView, PublicEvent } from '@kreators/shared';
 import type { AssistantContext, AssistantReceipt, AssistantReply, AssistantStatus, AssistantTurn, CompanionReply, CompanionStatus, CreditEntry, CreditsResponse, FeelingsReadResult, PlanKey } from '@kreators/shared';
 import type { Brand, BrandDetail, BrandPiece, BrandSource, PieceKind, ResearchKind, ResearchRun } from '@kreators/shared';
-import type { BlockKey, Contract, DayType, Fear, Insecurity, Placement, Practices, RealDay, RoutineBlock, Scores, SessionResponse } from '@kreators/shared';
+import type { BlockKey, Contract, DayType, Fear, IdealDay, Insecurity, Placement, Practices, RealDay, RoutineBlock, Scores, SessionResponse } from '@kreators/shared';
 import type { FeedFilter, FeedSort, FeedWindow, SocialAward, TrustScore } from '@kreators/shared';
 import type { ListingDetail, MarketResponse, PreownedListing, PreownedMessage, PreownedOffer, StoreItem, StoreKit } from '@kreators/shared';
 import type { PeriodKind, Review, ReviewCalendarResponse, ReviewSummary, ReviewTemplate, ReviewTemplatesResponse, ReviewsResponse } from '@kreators/shared';
@@ -642,7 +644,7 @@ export const api = {
   focusSettings: () => request<{ settings: FocusSettings | null }>('/wellbeing/focus-settings'),
   saveFocusSettings: (settings: FocusSettings) => put<{ settings: FocusSettings }>('/wellbeing/focus-settings', { settings }),
   focusQuality: (id: string, quality: number | null) => patch<{ ok: true }>(`/wellbeing/focus/${id}`, { quality }),
-  weekPlan: (date: string, hours?: number) => request<{ plan: WeekPlan; blocks?: TimeBlock[] }>(`/today/week-plan?date=${date}${hours ? `&hours=${hours}` : ''}`),
+  weekPlan: (date: string, hours?: number) => request<{ plan: WeekPlan; blocks?: TimeBlock[]; dumps?: WeekPlanDumps }>(`/today/week-plan?date=${date}${hours ? `&hours=${hours}` : ''}`),
   calendarLink: () => request<{ enabled: boolean; token: string | null }>('/me/calendar'),
   calendarSwitch: (body: { on?: boolean; fresh?: boolean }) => post<{ enabled: boolean; token: string | null }>('/me/calendar', body),
   logFocus: (minutes: number, nodeId: string | null, date: string, more: { clientRef?: string; mode?: FocusMode; mindful?: boolean } = {}) => post<{ ok: true; id: string | null; duplicate: boolean; logged: boolean }>('/wellbeing/focus', { minutes, date, ...(nodeId ? { nodeId } : {}), ...more }),
@@ -1086,7 +1088,25 @@ export const api = {
   deleteSequence: (id: string) => del<{ ok: true }>(`/studio/sequences/${id}`),
   // the strategy session
   session: (date: string) => request<SessionResponse>(`/session?date=${date}`),
-  submitAssessment: (body: { placements: Placement[]; fears: Fear[]; insecurities: Insecurity[]; scores: Scores; behaviour: Partial<Record<RelationshipKey, number>>; realDay: RealDay; away?: RelationshipKey[] }) => post<SessionResponse & { suggestedFocus: RelationshipKey[] }>('/session/assessment', body),
+  /** The session with the life plan (`?plan=1`): the live ranking of the five areas, what needs work, the suggested pillars and apps, the next check. */
+  sessionPlan: (date: string) => request<SessionResponse & { plan: LifePlanView }>(`/session?date=${date}&plan=1`),
+  /**
+   * A check. The older shape (seven placements and the scorecard) still works; the session's new order (2026-11-29) sends the scale walked once,
+   * the examples for high claims, the five areas and the ideal day instead, and gets the plan back.
+   */
+  submitAssessment: (body: {
+    placements?: Placement[];
+    scale?: ScaleAnswers;
+    examples?: ExampleAnswers;
+    areas?: AreaInputs | null;
+    idealDay?: IdealDay | null;
+    fears: Fear[];
+    insecurities: Insecurity[];
+    scores?: Scores;
+    behaviour?: Partial<Record<RelationshipKey, number>>;
+    realDay: RealDay;
+    away?: RelationshipKey[];
+  }) => post<SessionResponse & { suggestedFocus: RelationshipKey[]; plan?: LifePlanView }>('/session/assessment', body),
   /** Set love, teachers or faith aside on the map (not part of my life right now), or bring it back. */
   setSessionAway: (relationship: RelationshipKey, away: boolean, date: string) => put<SessionResponse>('/session/away', { relationship, away, date }),
   submitPlan: (body: { focus: RelationshipKey[]; practices: Practices; contract: Pick<Contract, 'minDays' | 'checkinTime' | 'penalty' | 'signedName'>; date: string }) => post<SessionResponse>('/session/plan', body),

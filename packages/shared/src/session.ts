@@ -5,7 +5,8 @@ import { addDays, DATE_PATTERN, isoWeekday } from './dates.ts';
 // ---------------------------------------------------------------------------
 // The strategy session: onboarding as a self-serve session. A map of levels, a placement per
 // relationship (where you live, where you drop), fears and insecurities asked early, a scorecard, the
-// person's real day, up to two focus pillars, a routine ramped from that day, practices and a contract.
+// person's real day, the focus pillars, a routine ramped from that day, practices and a contract. Since 2026-11-29 the session walks
+// the map once as a scale and the focus is every relationship that needs work, any number (lifePlan.ts); the older shape still reads.
 // The map builds on Hawkins' Map of Consciousness: a shared order of levels, never a measurement.
 // ---------------------------------------------------------------------------
 
@@ -336,6 +337,106 @@ export function rampTime(real: string, target: string, weeksCompliant: number, d
   if (gap > day / 2) return toHHMM(toMin(real));
   return toHHMM(toMin(target) + Math.max(0, gap - RAMP_MINUTES * Math.max(0, weeksCompliant)));
 }
+
+/**
+ * The ideal day (2026-11-29, the founder: "its better to ask last day vs ideal day so a person can move towards it"): the session asks for
+ * the last day as it went (the real day, `RealDay`, which the routine starts from) and the day the person would like, and the weekly ramp
+ * moves wake-up and lights out toward their own ideal times instead of TARGET_WAKE and TARGET_SLEEP, which stay the fallback for an
+ * assessment with no ideal day. Work's ideal times are kept to show beside the last day; the routine keeps the person's own work hours.
+ * An empty work time means "the same as now".
+ */
+export interface IdealDay {
+  wake: string;
+  sleep: string;
+  workStart: string;
+  workEnd: string;
+}
+/**
+ * How long a day may be awake, wake-up to lights out, in minutes: 12 to 20 hours (2026-11-29, the fixer's review). An ideal day outside it
+ * is refused, and no weekly step of the ramp may leave the routine outside it, so lights out at 11:00 typed for 11pm, or the same time for
+ * both, never walks the night into the morning.
+ */
+export const AWAKE_MIN_MINUTES = 12 * 60;
+export const AWAKE_MAX_MINUTES = 20 * 60;
+/** Minutes awake from wake-up forward to lights out; the same time for both is 0. */
+export const awakeMinutes = (wake: string, sleep: string): number => (((toMin(sleep) - toMin(wake)) % (24 * 60)) + 24 * 60) % (24 * 60);
+/** How far a waking day sits outside AWAKE_MIN_MINUTES to AWAKE_MAX_MINUTES, in minutes; 0 inside it. */
+const offAwake = (wake: string, sleep: string) => {
+  const m = awakeMinutes(wake, sleep);
+  return m < AWAKE_MIN_MINUTES ? AWAKE_MIN_MINUTES - m : m > AWAKE_MAX_MINUTES ? m - AWAKE_MAX_MINUTES : 0;
+};
+const IDEAL_CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+function idealObject(raw: unknown): Record<string, unknown> | null {
+  let v: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+/** Why an ideal day cannot be kept, in words, or null: the one check, for the route and the screen. */
+export function idealDayProblem(raw: unknown): string | null {
+  const o = idealObject(raw);
+  const clock = (x: unknown) => typeof x === 'string' && IDEAL_CLOCK.test(x);
+  if (!o || !clock(o.wake) || !clock(o.sleep)) return 'Give the wake-up and lights out of your ideal day as times, like 06:30.';
+  if (offAwake(o.wake as string, o.sleep as string) > 0) return 'Your ideal day needs 12 to 20 hours between wake-up and lights out. Check AM and PM.';
+  return null;
+}
+/** The one reader of an ideal day, sent or stored: wake-up and lights out as HH:MM with 12 to 20 hours awake, else null; a work time that is not one reads as empty. */
+export function parseIdealDay(raw: unknown): IdealDay | null {
+  if (idealDayProblem(raw)) return null;
+  const o = idealObject(raw)!;
+  const clock = (x: unknown) => (typeof x === 'string' && IDEAL_CLOCK.test(x) ? x : '');
+  return { wake: o.wake as string, sleep: o.sleep as string, workStart: clock(o.workStart), workEnd: clock(o.workEnd) };
+}
+/**
+ * Thirty minutes a week from the real time toward the person's own ideal time, the shorter way round the clock, never past it: someone up
+ * at 9:00 who would like 7:00 moves earlier, someone up at 5:00 who would like 6:30 moves later. Their own ideal, so either way is toward it.
+ */
+export function rampToward(real: string, target: string, weeksCompliant: number): string {
+  const day = 24 * 60;
+  const ahead = (((toMin(target) - toMin(real)) % day) + day) % day;
+  const step = RAMP_MINUTES * Math.max(0, Math.floor(weeksCompliant) || 0);
+  if (ahead === 0) return toHHMM(toMin(real));
+  // The target is `ahead` minutes later, or `day - ahead` minutes earlier; the shorter way wins (half a day goes earlier, as the app always did).
+  if (ahead < day / 2) return toHHMM(toMin(real) + Math.min(step, ahead));
+  return toHHMM(toMin(real) - Math.min(step, day - ahead));
+}
+/**
+ * Whether kept weeks will move anything (2026-11-29, the fixer's review): with an ideal day, only while its wake-up or lights out differs from
+ * the last day's; with none, the ramp toward 6:30 and 11:30 always can. An ideal day left as the last day's copy moves nothing, so the chat,
+ * the contract and the life map say the times stay instead of promising a move.
+ */
+export function idealDayMoves(real: Pick<RealDay, 'wake' | 'sleep'> | null | undefined, ideal: Pick<IdealDay, 'wake' | 'sleep'> | null | undefined): boolean {
+  if (!ideal) return true;
+  if (!real) return true;
+  const same = (a: string, b: string) => IDEAL_CLOCK.test(a) && IDEAL_CLOCK.test(b) && toMin(a) === toMin(b);
+  return !(same(real.wake, ideal.wake) && same(real.sleep, ideal.sleep));
+}
+/**
+ * Wake-up and lights out after some kept weeks: toward the person's ideal day when there is one, else toward 6:30 and 11:30 and only earlier.
+ * Toward an ideal day it goes one week at a time, and a week's step is taken only while the waking day stays 12 to 20 hours long (or comes
+ * nearer to that than it was): both times, else wake-up alone, else lights out alone, else neither. The two times can go opposite ways round
+ * the clock, and without this a step could run lights out through the night into wake-up.
+ */
+function rampedTimes(real: Pick<RealDay, 'wake' | 'sleep'>, weeksCompliant: number, ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null): { wake: string; sleep: string } {
+  if (!ideal) return { wake: rampTime(real.wake, TARGET_WAKE, weeksCompliant, 'earlier'), sleep: rampTime(real.sleep, TARGET_SLEEP, weeksCompliant, 'earlier') };
+  let wake = toHHMM(toMin(real.wake));
+  let sleep = toHHMM(toMin(real.sleep));
+  const weeks = Math.max(0, Math.floor(weeksCompliant) || 0);
+  for (let i = 0; i < weeks; i += 1) {
+    const w = rampToward(wake, ideal.wake, 1);
+    const s = rampToward(sleep, ideal.sleep, 1);
+    const now = offAwake(wake, sleep);
+    const step = ([[w, s], [w, sleep], [wake, s]] as const).find(([a, b]) => (a !== wake || b !== sleep) && offAwake(a, b) <= now);
+    if (!step) break;
+    [wake, sleep] = step;
+  }
+  return { wake, sleep };
+}
 /**
  * The coach's template anchors (Strategy Session App Product Spec, the routine table): the last meal by eight, people until
  * nine, nine to eleven for learning and reflection. They hold whenever the person's day allows them.
@@ -417,10 +518,30 @@ export function dayLayout(day: Pick<RealDay, 'wake' | 'sleep' | 'workStart' | 'w
   return { food, ...evening, template: { food: foodHolds, evening: eveningHolds } };
 }
 
-/** The routine from the coach's template, ramped from the person's real day. Pure, so it can be tested. */
-export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[]): Routine {
-  const wake = rampTime(day.wake || DEFAULT_REAL_DAY.wake, TARGET_WAKE, weeksCompliant, 'earlier');
-  const sleep = rampTime(day.sleep || DEFAULT_REAL_DAY.sleep, TARGET_SLEEP, weeksCompliant, 'earlier');
+/**
+ * Names in words, joined the way a sentence lists them (2026-11-29, the fixer's review, now that any number of pillars can be the focus):
+ * "friends", "friends and family", "friends, family and love". Past three, a line names none and says what they are instead
+ * (`NAMES_IN_A_LINE`), so a note never reads "for friends or family or love or yourself".
+ */
+export function namesInWords(names: readonly string[], word: 'and' | 'or'): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} ${word} ${names[names.length - 1]}`;
+}
+/** The most names a routine note or the default line says one by one. */
+export const NAMES_IN_A_LINE = 3;
+/** The People block's note: the relationships below Courage first, else the focus, by name while there are few enough. */
+function peopleNote(exposure: readonly string[], focus: readonly string[]): string {
+  if (exposure.length > NAMES_IN_A_LINE) return 'One small scary thing a day in a relationship below Courage. Log it.';
+  if (exposure.length) return `One small scary thing a day for ${namesInWords(exposure, 'and')}. Log it.`;
+  if (focus.length > NAMES_IN_A_LINE) return 'One real conversation a day in a relationship you are working on.';
+  if (focus.length) return `One real conversation a day for ${namesInWords(focus, 'or')}.`;
+  return 'One real conversation a day.';
+}
+/**
+ * The routine from the coach's template, ramped from the person's real day (the last day as it went), toward their ideal day when they gave
+ * one (`ideal`), else toward 6:30 and 11:30. Pure, so it can be tested.
+ */
+export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[], ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null): Routine {
+  const { wake, sleep } = rampedTimes({ wake: day.wake || DEFAULT_REAL_DAY.wake, sleep: day.sleep || DEFAULT_REAL_DAY.sleep }, weeksCompliant, ideal);
   const w = toMin(wake);
   const workStart = day.workStart || DEFAULT_REAL_DAY.workStart;
   const workEnd = day.workEnd || DEFAULT_REAL_DAY.workEnd;
@@ -431,7 +552,7 @@ export function routineFor(day: RealDay, weeksCompliant: number, focus: Relation
     { key: 'morning', name: 'Morning routine', start: wake, end: toHHMM(w + 60), steps: morningSteps, minutes: [10, 3, 2, 10, 5], note: 'Done only when every step is ticked.' },
     { key: 'nutrition', name: 'Food and water', start: lay.food.start, end: lay.food.end, steps: [], note: foodNoteFor(lay.food.end) },
     { key: 'work', name: 'Work', start: workStart, end: workEnd, steps: [], note: day.gym ? `Gym at ${day.gym}, before dinner.` : 'Gym before dinner if you train.' },
-    { key: 'social', name: 'People', start: lay.people.start, end: lay.people.end, steps: [], note: exposure.length ? `One small scary thing a day for ${exposure.join(' and ')}. Log it.` : focus.length ? `One real conversation a day for ${focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase()).join(' or ')}.` : 'One real conversation a day.' },
+    { key: 'social', name: 'People', start: lay.people.start, end: lay.people.end, steps: [], note: peopleNote(exposure, focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())) },
     { key: 'skills', name: 'Learning and reflection', start: lay.learning.start, end: lay.learning.end, steps: [], note: 'A lesson, then the journal: mood, stress, where you were on the map today.' },
     { key: 'sleep', name: 'Lights out', start: sleep, end: wake, steps: [], note: 'Evening line on the way down.' },
   ];
@@ -634,7 +755,8 @@ export function mantraLine(p: Pick<Practices, 'mantra' | 'ownMantra'>): string {
 export function affirmationFor(focus: RelationshipKey[]): string {
   const names = focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase());
   if (names.length === 0) return 'I show up today, scared or not.';
-  return `I show up for ${names.join(' and ')} today, scared or not. Courage first; the rest follows.`;
+  if (names.length > NAMES_IN_A_LINE) return 'I show up today in every relationship I am working on, scared or not. Courage first; the rest follows.';
+  return `I show up for ${namesInWords(names, 'and')} today, scared or not. Courage first; the rest follows.`;
 }
 
 /**
@@ -744,12 +866,13 @@ const sameSpan = (b: RoutineBlock | undefined, s: DaySpan) => Boolean(b) && b!.s
  * wake-up when it ended at the old one. Food and water, People and Learning move with the day while they sit where the app laid them out
  * (`dayLayout`); a block the person moved stays theirs, unless it would now run past lights out, when it is laid out again (People and
  * Learning as a pair). Nothing else changes. Pure, so the tests read it; a routine already at its targets comes back as it was.
+ * With the person's own ideal day (`ideal`, 2026-11-29) the two times move toward their ideal wake-up and lights out instead, either way
+ * round the clock and never past them (`rampToward`); 6:30 and 11:30 stay the targets for an assessment with no ideal day.
  */
-export function rampRoutineBlocks(blocks: RoutineBlock[], dayType: DayType = 'general'): { blocks: RoutineBlock[]; wake: TimeMove | null; sleep: TimeMove | null } {
+export function rampRoutineBlocks(blocks: RoutineBlock[], dayType: DayType = 'general', ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null): { blocks: RoutineBlock[]; wake: TimeMove | null; sleep: TimeMove | null } {
   const day = Array.isArray(blocks) ? routineDayOf(blocks) : null;
   if (!day) return { blocks, wake: null, sleep: null };
-  const wakeTo = rampTime(day.wake, TARGET_WAKE, 1, 'earlier');
-  const sleepTo = rampTime(day.sleep, TARGET_SLEEP, 1, 'earlier');
+  const { wake: wakeTo, sleep: sleepTo } = rampedTimes(day, 1, ideal);
   if (wakeTo === day.wake && sleepTo === day.sleep) return { blocks, wake: null, sleep: null };
   const next = { ...day, wake: wakeTo, sleep: sleepTo };
   const before = dayLayout(day);
@@ -856,6 +979,8 @@ export interface Assessment {
   focus: RelationshipKey[];
   /** The optional pillars the person said are not part of their life right now (`OPTIONAL_PILLARS`), placed at Neutrality. */
   away?: RelationshipKey[];
+  /** The day the person would like (2026-11-29), the weekly ramp's target; `realDay` is the last day as it went. Null before it was asked. */
+  idealDay?: IdealDay | null;
   createdAt: string;
 }
 export interface RoutineDay {

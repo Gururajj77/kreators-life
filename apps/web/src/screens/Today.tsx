@@ -71,12 +71,16 @@ const TaskPanel = lazyNamed(() => import('../components/TaskPlan'), 'TaskPanel')
 const TaskGroups = lazyNamed(() => import('../components/TaskGroups'), 'TaskGroups');
 // Supplements (2026-11-07): its own small chunk, downloaded only for someone with Fitness on.
 const SupplementsToday = lazyNamed(() => import('../components/SupplementsToday'), 'SupplementsToday');
+// Today in your apps (2026-11-29): a link card a shown app with the day's fact, Journal among them; its own chunk, after the day.
+const DayLinks = lazyNamed(() => import('../components/DayLinks'), 'DayLinks');
 // Close the unfinished (2026-11-07): the Unfinished business view (its boxes, its empty line and what was let go), with the other boxes.
 const OpenBusinessView = lazyNamed(() => import('../components/TaskGroups'), 'OpenBusinessView');
 // Done today, paged (2026-11-07): its own small chunk, after the first paint.
 const DoneToday = lazyNamed(() => import('../components/DoneToday'), 'DoneToday');
 // Hidden tasks (2026-11-12): the last fold of Tasks, downloaded only while a task is hidden on the day.
 const HiddenTasks = lazyNamed(() => import('../components/HiddenTasks'), 'HiddenTasks');
+// The Brain dump (2026-11-29): its line to type in and its list, under Add a task, in a chunk of its own after the first paint.
+const BrainDump = lazyNamed(() => import('../components/BrainDump'), 'BrainDump');
 // The Past due and Upcoming tabs (2026-11-12): their paged lists download the first time either tab is picked.
 const TaskTabList = lazyNamed(() => import('../components/TaskTabList'), 'TaskTabList');
 // Below the tasks, drawn only once the day has loaded (2026-11-14, the entry trim): Agency's due list and the day's events, and Who you are
@@ -755,6 +759,14 @@ export function Today() {
             <p role="status" className={added ? 'mt-xs m-0 text-subhead text-ink-soft' : 'sr-only'}>
               {added}
             </p>
+            {/* The Brain dump (2026-11-29, the founder: "when a task is added, allow dumping task ... these are just dumps"): right where a task
+                is added, one line to type a task in with no pillar or project, then its list. Never in the tabs, the six, Sort, the tag filters,
+                reminders or Home's counts; View can hide it. A placeholder of the field's size holds its room while its chunk lands. */}
+            {view.shows('dump') && (
+              <Suspense fallback={<Skeleton className="mt-xs h-[50px] w-full rounded-tile" />}>
+                <BrainDump date={date} />
+              </Suspense>
+            )}
             {!openView && view.shows('remember') && rememberHidden && (
               <div role="group" className="mt-md" aria-labelledby="remember-heading">
                 <h3 id="remember-heading" className="text-headline">
@@ -831,6 +843,14 @@ export function Today() {
           {fitnessOn && (
             <Suspense fallback={null}>
               <SupplementsToday date={date} />
+            </Suspense>
+          )}
+          {/* Today in your apps (2026-11-29, the founder: "allow navigation for these and for journal in daily"): after the day's own lists
+              (tasks, not to do, habits, supplements) and before the patterns, as a day's numbers come before Emerging; Journal among them.
+              View can hide it; its chunk and its read come only while it shows. */}
+          {view.shows('dayApps') && (
+            <Suspense fallback={<Skeleton className="mt-lg h-[180px] w-full" />}>
+              <DayLinks date={date} place="daily" title="Today in your apps" id="day-apps" className="mt-lg" />
             </Suspense>
           )}
           {view.shows('patterns') && (

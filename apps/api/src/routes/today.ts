@@ -7,6 +7,7 @@ import { DATE_RE, dateNearToday, dayInZone, getUser, newId, noteStmt, nowIso, pa
 import { dayPlan, kindsBetween, loadBlocking } from '../timeBlocks';
 import { afterInviteActive, inviteActiveStmts } from '../invites';
 import { blockFilterSql, isBlockId, readTaskCut, tagsNeedBlocks } from '../taskCut';
+import { planDumps } from '../brainDumpRead';
 
 export const today = new Hono<AppEnv>();
 
@@ -568,12 +569,14 @@ today.get('/week-plan', async (c) => {
   const hours = Math.max(1, Math.min(12, Math.round(Number(c.req.query('hours')) || PLAN_DAY_MINUTES / 60)));
   const db = c.env.DB;
   const dates = weekDates(date).slice(0, 7);
-  const [rows, blocking] = await Promise.all([
+  // The Brain dump's open tasks and the projects to sort them into (2026-11-29) ride the same round trip.
+  const [rows, blocking, dumps] = await Promise.all([
     db
       .prepare(`SELECT id, title, relationship, estimate_min, priority, do_date, due_date, origin, time_block_id, life_area, due_time FROM nodes INDEXED BY idx_nodes_user_done WHERE user_id = ?1 AND kind = 'task' AND status = 'active'${shownOn('', '?2')} ORDER BY created_at LIMIT 600`)
       .bind(user.id, date)
       .all<{ id: string; title: string; relationship: RelationshipKey; estimate_min: number | null; priority: number | null; do_date: string | null; due_date: string | null; origin: string | null; time_block_id: string | null; life_area: string | null; due_time: string | null }>(),
     loadBlocking(db, user.id, dates),
+    planDumps(db, user.id),
   ]);
   const tasks: PlanTask[] = rows.results.map((r) => ({
     id: r.id,
@@ -590,7 +593,7 @@ today.get('/week-plan', async (c) => {
   }));
   const plans = dates.map((d) => dayPlan(blocking, d));
   const plan = planWeek(date, tasks, hours * 60, { days: plans.map((p) => ({ date: p.date, slots: slotOrder(p.slots), templateId: p.template.id, templateName: p.template.name })), blocks: blocking.blocks });
-  return c.json({ plan, blocks: blocking.blocks });
+  return c.json({ plan, blocks: blocking.blocks, dumps });
 });
 
 // The month calendar on Daily: every task whose day (do date, else due date) falls in the month, ticked ones included, and the projects a new task can go under.
