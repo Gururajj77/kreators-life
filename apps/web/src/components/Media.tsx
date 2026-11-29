@@ -50,6 +50,16 @@ export function FadeImage({ alt, frame, reserve = false, className = '', onLoad,
   return frame ? <span className={`block overflow-hidden ${frame}`}>{img}</span> : img;
 }
 
+/** Whether a file's address is on this site. A video file on another host is not asked for until it is played (preload none), so that host
+ * learns nothing about a viewer who only scrolls past. */
+function ownOrigin(src: string): boolean {
+  try {
+    return new URL(src, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** One picture, GIF or video, sized to its column. Videos play in their own player; a picture that fails to load drops out. */
 export function MediaTile({ item, className = '', reserve = false, quiet = false }: { item: MediaItem; className?: string; reserve?: boolean; /** A video that is not the first on its screen: its gate's Play is outline, so the screen keeps one solid button. */ quiet?: boolean }) {
   const frame = item.kind === 'video' ? videoEmbed(item.url) : null;
@@ -70,7 +80,7 @@ export function MediaTile({ item, className = '', reserve = false, quiet = false
             />
           </EmbedGate>
         ) : (
-          <video src={frame.src} controls preload="metadata" playsInline className="aspect-video w-full rounded-tile bg-paper" aria-label={item.caption || 'Video'} />
+          <video src={frame.src} controls preload={ownOrigin(frame.src) ? 'metadata' : 'none'} playsInline className="aspect-video w-full rounded-tile bg-paper" aria-label={item.caption || 'Video'} />
         )}
         {item.caption && <figcaption className="mt-xs text-caption text-ink-soft">{item.caption}</figcaption>}
       </figure>

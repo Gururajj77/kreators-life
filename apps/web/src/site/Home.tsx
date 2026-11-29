@@ -16,7 +16,7 @@ import { SpotlightCard } from '../components/fx/SpotlightCard';
 import { TextReveal } from '../components/fx/TextReveal';
 import { publicApi } from '../lib/api';
 import { useSession } from '../lib/store';
-import { BRAND_PITCH, FEATURES, SITE_FEATURES } from './content';
+import { BRAND_PITCH, FEATURE_TAGLINES, SITE_FEATURES } from './content';
 import { usePageMeta, useSiteMeta } from '../lib/usePageMeta';
 import { useRise } from './useRise';
 import { SiteLayout, useAppEntry } from './SiteLayout';
@@ -97,7 +97,7 @@ const ANSWERS: {
     villain: 'grind',
     pillar: 'self',
     poster: ['Keep your energy.', 'So the work lasts.'],
-    how: 'A routine built from your real day, with a wake time that moves thirty minutes a week. Sleep, mood and stress feed a daily brief that says when sleep starts to dip. Focus sessions come with breaks, a quiet sound and a rating.',
+    how: 'A routine built from your real day, with wake-up and lights-out that move thirty minutes earlier for each week you keep it. Sleep, mood and stress feed a daily brief that says when sleep starts to dip. Focus sessions come with breaks, a quiet sound and a rating.',
     apps: ['today', 'life', 'sleep', 'mindful'],
   },
   {
@@ -133,7 +133,8 @@ const ANSWERS: {
 const FIVE_WS = [
   {
     w: 'Who',
-    text: 'Anyone 18 or over building something of their own: creators, freelancers, small agencies and students.',
+    // The same people the hero's line and the About paragraph name, founders among them (2026-11-29).
+    text: 'Anyone 18 or over building something of their own: creators, freelancers, founders, small agencies and students.',
   },
   {
     w: 'What',
@@ -465,7 +466,7 @@ export function Home() {
             // The rule behind the fix, one short sentence a line, each with a tick.
             const lines = a.how.split(/(?<=\.)\s+/).filter(Boolean);
             const flip = ai % 2 === 1;
-            const apps = a.apps.filter((k) => FEATURES[k] && MODULE_BY_KEY[k]);
+            const apps = a.apps.filter((k) => FEATURE_TAGLINES[k] && MODULE_BY_KEY[k]);
             return (
               <motion.li {...rise} key={a.villain} data-pillar={a.pillar} className="grid gap-md rounded-card bg-card p-sm shadow-toy-soft md:p-md lg:grid-cols-2 lg:items-stretch">
                 {/* Side by side only from the laptop width: on a tablet the list beside it made the poster a tall, empty colour field. */}
@@ -490,7 +491,7 @@ export function Home() {
                       <li key={k} className={apps.length === 5 ? (i === 0 ? 'col-span-2 sm:col-span-3' : i === 1 ? 'sm:col-span-3' : 'sm:col-span-2') : i === apps.length - 1 && apps.length % 2 === 1 ? 'col-span-2 sm:col-span-1' : ''}>
                         <Link
                           to={`/features/${k}`}
-                          title={FEATURES[k]?.tagline}
+                          title={FEATURE_TAGLINES[k]}
                           className={`${SITE_CHIP} w-full`}
                         >
                           <AppIcon name={MODULE_BY_KEY[k]?.icon} size={16} />
@@ -667,7 +668,7 @@ export function Home() {
           {/* An odd last question takes both columns, so it is never a lone fold. */}
           <div className="mt-md grid gap-xs md:grid-cols-2 md:[&>*:last-child:nth-child(odd)]:col-span-2">
             {faq.map((f) => (
-              <Fold key={f.q} title={f.q}>
+              <Fold key={f.q} title={f.q} keep>
                 <p className="prose-long m-0 px-sm pb-sm text-prose text-ink-soft">{f.a}</p>
               </Fold>
             ))}

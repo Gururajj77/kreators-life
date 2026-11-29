@@ -1,10 +1,11 @@
 import { COURAGE, levelByValue, levelProgress, placementFlags, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type Placement, type Relationship, type RelationshipState } from '@kreators/shared';
 import { m as motion, useReducedMotion } from 'motion/react';
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Avatar } from '../components/Avatar';
 import { Ring } from '../components/Ring';
 import { Screen } from '../components/Screen';
+import { Skeleton } from '../components/Skeleton';
 import { Pyramid } from '../components/Pyramid';
 import { Fold } from '../components/Fold';
 import { XpBar } from '../components/XpBar';
@@ -77,9 +78,9 @@ function Floor({ r, state, tasks, delay, placement, focus }: { r: Relationship; 
 }
 
 /** The pillars' own setup: before the strategy session, one card that starts it. After it, the pillar cards carry the map themselves. */
-function StartSessionCard() {
+function StartSessionCard({ className = 'mt-md' }: { className?: string }) {
   return (
-    <Link to="/session" className="group toy toy-soft mt-md flex items-center gap-sm rounded-card bg-ink p-md text-on-ink">
+    <Link to="/session" className={`group toy toy-soft flex items-center gap-sm rounded-card bg-ink p-md text-on-ink ${className}`}>
       <span className="min-w-0 flex-1">
         <span className="block text-card-title">Set up your pillars: the strategy session</span>
         <span className="mt-xs block text-card-note text-on-ink/70">Leave with your map, a routine, a contract and your first pyramids.</span>
@@ -89,11 +90,61 @@ function StartSessionCard() {
   );
 }
 
+/** With a map: the line over the pillar cards that says what they show and jumps to the life map. */
+function MapSummary({ names, className = 'mt-md' }: { names: string[]; className?: string }) {
+  return (
+    <div className={`flex items-start justify-between gap-sm ${className}`}>
+      <p className="m-0 text-subhead text-ink-soft">{names.length ? `Month one: ${names.join(' and ')}. ` : ''}Each card shows where that relationship lives on the map, and where it drops.</p>
+      <a href="#life-map" className="shrink-0 text-subhead font-semibold underline underline-offset-4">
+        Life map below
+      </a>
+    </div>
+  );
+}
+
+/** While the session loads: a placeholder in the shape of what came last time (its words unseen), so the pillar cards never jump. */
+function Ghost({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div aria-hidden="true" className={`relative ${className}`}>
+      <Skeleton className="absolute inset-0 rounded-card" />
+      <div className="invisible">{children}</div>
+    </div>
+  );
+}
+
+/** What this device saw last for this person (`kreators.hasMap:<user>`): "0" no map, "1:<focus keys>" a map. Null when unknown. */
+const mapHintKey = (user: string) => `kreators.hasMap:${user}`;
+function readMapHint(user: string): { map: false } | { map: true; focus: Relationship['key'][] } | null {
+  try {
+    const v = localStorage.getItem(mapHintKey(user));
+    if (v === '0') return { map: false };
+    if (!v?.startsWith('1:')) return null;
+    const focus = v
+      .slice(2)
+      .split(',')
+      .filter((k): k is Relationship['key'] => RELATIONSHIPS.some((r) => r.key === k));
+    return { map: true, focus };
+  } catch {
+    return null;
+  }
+}
+
 export function Tower() {
   const me = useMe();
   const pillarTasks = useAuthed(['me', 'pillar-tasks'], api.pillarTasks);
   const date = todayLocal();
   const sess = useAuthed(['session', date], () => api.session(date));
+  const userId = me.data?.user.id;
+  const seen = sess.data;
+  // Remember whether there was a map (and its focus), so the next cold visit holds the right room while the session loads.
+  useEffect(() => {
+    if (!userId || !seen) return;
+    try {
+      localStorage.setItem(mapHintKey(userId), seen.assessment ? `1:${seen.assessment.focus.join(',')}` : '0');
+    } catch {
+      /* private window or blocked storage: the hint is only a convenience */
+    }
+  }, [userId, seen]);
   if (!me.data) return null;
   const { user, relationships } = me.data;
   const assessment = sess.data?.assessment ?? null;
@@ -105,6 +156,7 @@ export function Tower() {
   const builtCount = relationships.filter((r) => r.pillars > 0).length;
 
   const weakest = [...relationships].sort((a, b) => a.xp - b.xp)[0]?.key ?? 'self';
+  const hint = sess.isPending ? readMapHint(user.id) : null;
   return (
     <Screen columns={false}>
       <header className="pt-lg">
@@ -118,15 +170,19 @@ export function Tower() {
             {builtCount} of {RELATIONSHIPS.length} pillars set up.{builtCount < RELATIONSHIPS.length ? ' Setting up all seven earns the All seven badge.' : ' That earned the All seven badge.'}
           </p>
         </div>
-        {!sess.isPending && !assessment && <StartSessionCard />}
+        {/* Only once the session has answered with no assessment: a failed read never invites someone with a map to start again. */}
+        {sess.data && !assessment && <StartSessionCard />}
+        {sess.isPending && !hint?.map && (
+          <Ghost className="mt-md">
+            <StartSessionCard className="" />
+          </Ghost>
+        )}
       </header>
-      {assessment && (
-        <div className="mt-md flex items-start justify-between gap-sm">
-          <p className="m-0 text-subhead text-ink-soft">{focusNames.length ? `Month one: ${focusNames.join(' and ')}. ` : ''}Each card shows where that relationship lives on the map, and where it drops.</p>
-          <a href="#life-map" className="shrink-0 text-subhead font-semibold underline underline-offset-4">
-            Life map below
-          </a>
-        </div>
+      {assessment && <MapSummary names={focusNames} />}
+      {hint?.map && (
+        <Ghost className="mt-md">
+          <MapSummary names={hint.focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())} className="" />
+        </Ghost>
       )}
       <ol className="mt-sm flex list-none flex-col gap-xs p-0 m-0" aria-label="Pillars, top to bottom">
         {floors.map((r, i) => (

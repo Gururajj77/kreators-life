@@ -5,14 +5,14 @@ import gsap from 'gsap';
 import { PeriodPanel } from '../components/PeriodPanel';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
-import { CalendarGrid } from '../components/Charts';
+import { CalendarGrid } from '../components/ChartsMore';
 import { CloseButton } from '../components/CloseButton';
 import { Hero } from '../components/Hero';
 import { MoodFace } from '../components/MoodFace';
 import { BackLink } from '../components/PageHeader';
 import { RemindersSection } from '../components/Reminders';
 import { Screen } from '../components/Screen';
-import { SkeletonList } from '../components/Skeleton';
+import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { Sheet } from '../components/Sheet';
 import { api } from '../lib/api';
 import { FIELD, WATER_LANE } from '../lib/ui';
@@ -31,6 +31,13 @@ import { StickyClose, useTallOpen } from '../components/StickyClose';
 
 // The prompt list is a large block of text, so it downloads only when the Journal opens.
 const JournalPrompt = lazyNamed(() => import('../components/JournalPrompt'), 'JournalPrompt');
+
+/** How many week rows the month calendar draws for a month (Monday first, as CalendarGrid lays it out). */
+function monthRows(month: string): number {
+  const [y, m] = month.split('-').map(Number);
+  const lead = (new Date(y ?? 2026, (m ?? 1) - 1, 1).getDay() + 6) % 7;
+  return Math.ceil((lead + new Date(y ?? 2026, m ?? 1, 0).getDate()) / 7);
+}
 
 export function Journal() {
   const pg = usePage();
@@ -74,6 +81,9 @@ export function Journal() {
         <h1 className="text-large-title">Journal</h1>
       </header>
 
+      {/* While the journal loads, a block of the hero's height holds its place, so New entry under it never jumps (the hero is 619px at
+          390 with a six-row month and 52px less for each row fewer: one row of days and its gap). */}
+      {q.isPending && <Skeleton className="mt-md w-full rounded-card" style={{ height: 619 - (6 - monthRows(month)) * 52 }} />}
       {stats && (
         <Hero color="var(--color-r5)" deep="var(--deep-self)" className="mt-md">
           {/* The dew drop stands in front of the flower in the corner, so the calendar below can use the whole width, on a phone too. */}
@@ -147,7 +157,8 @@ export function Journal() {
           My journals
         </h2>
         {q.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Opening your journal" />}
-        {!q.isPending && entries.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">Nothing written yet. This page is only for you. Write what is on your mind.</p>}
+        {q.isError && <ErrorLine e="Could not load your journal. Try again in a moment." className="mt-sm" />}
+        {q.data && entries.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">Nothing written yet. This page is only for you. Write what is on your mind.</p>}
         <ol className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {entries.map((e) => {
             const m = e.emotion ? MOODS.find((x) => x.value === e.emotion) : null;
@@ -424,7 +435,7 @@ function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEn
             {STRESSORS.map((s) => {
               const on = stressors.includes(s);
               return (
-                <button key={s} type="button" aria-pressed={on} onClick={() => setStressors((p) => (on ? p.filter((x) => x !== s) : [...p, s]))} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+                <button key={s} type="button" aria-pressed={on} onClick={() => setStressors((p) => (on ? p.filter((x) => x !== s) : [...p, s]))} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                   {s}
                 </button>
               );
@@ -432,9 +443,7 @@ function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEn
           </div>
         </fieldset>
         {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not save.'}
-          </p>
+          <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />
         )}
         {/* The main save takes the free width, with Delete at its right on the same line (the founder's form rule, 2026-11-06). */}
         <StickyAction className="flex flex-wrap items-center gap-xs">

@@ -88,6 +88,7 @@ describe('discount arithmetic, in whole cents and basis points', () => {
     expect(typedPercentBps('100')).toBe(10_000);
     expect(typedPercentBps('0.01')).toBe(1);
     expect(typedPercentBps('1.005')).toBe(101);
+    expect(typedPercentBps('1,5')).toBe(150);
     expect(Number.isNaN(typedPercentBps('0'))).toBe(true);
     expect(Number.isNaN(typedPercentBps('100.01'))).toBe(true);
     expect(Number.isNaN(typedPercentBps('abc'))).toBe(true);

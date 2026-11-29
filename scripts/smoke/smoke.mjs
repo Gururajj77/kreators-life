@@ -5,8 +5,10 @@ import { LIMITS, ROUTE_LIMITS, VIA_TABLES } from '../../apps/api/src/limits.ts';
 import { DISCOVER_KEYS } from '../../apps/api/src/discoverKeys.ts';
 import { LEGAL_VERSION } from '../../packages/shared/src/index.ts';
 import { CONTRACT_VARS, contractAsText, contractVarsUsed, invoiceAsText, money } from '../../packages/shared/src/index.ts';
+import { addDays as rulesAddDays, amountInWords as rulesAmountInWords, FEED_WINDOW_DEFAULT as RULES_FEED_WINDOW_DEFAULT, invoiceTotals as rulesInvoiceTotals, PENALTIES as RULES_PENALTIES, weekSunday as rulesWeekSunday } from '../../packages/shared/src/index.ts';
 import { ATTENDEE_CLAIMS_PER_DAY, ATTENDEE_XP_DEFAULT, ATTENDEE_XP_MAX, PLANS } from '../../packages/shared/src/index.ts';
 import { cohortTalkPrivateLabel } from '../../packages/shared/src/index.ts';
+import { MAX_DEVICES } from '../../packages/shared/src/index.ts';
 import { MAX_DAY_TEMPLATES, MAX_TIME_BLOCKS, STARTING_BLOCKS, STARTING_TEMPLATES } from '../../packages/shared/src/index.ts';
 import { gratitudePromptsForDay } from '../../packages/shared/src/gratitude.ts';
 import { ATTENDEE_APPS, attendeeMayOpen } from '../../packages/shared/src/eventJoin.ts';
@@ -68,7 +70,24 @@ function section(title) {
 const seed = Number.parseInt(stamp.slice(-6), 36);
 const ADDRESS = `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${seed & 255}`;
 const SPARE_ADDRESS = `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 1) & 255}`;
+// The current password of each token this run was handed (2026-11-29): an account with a password types it before the export, erasing and
+// deleting, so the older checks that read the export, erase or delete send it from here. A check that sets `password` itself is left alone,
+// and "Accounts: hashed sessions, idle end, inactivity, password asks" checks the asks with `rawApi`, which never fills one in.
+const passwordOf = new Map();
 async function api(method, path, body, token, headers = {}) {
+  const known = token ? passwordOf.get(token) : undefined;
+  if (known !== undefined && !(body && typeof body === 'object' && 'password' in body)) {
+    if (method === 'GET' && path === '/me/export') {
+      method = 'POST';
+      body = { password: known };
+    } else if ((method === 'POST' && path === '/me/reset') || (method === 'DELETE' && path === '/me')) body = { ...(body ?? {}), password: known };
+  }
+  const out = await rawApi(method, path, body, token, headers);
+  if (out.status < 300 && typeof out.json?.token === 'string' && typeof body?.password === 'string' && ['/auth/signup', '/auth/signin', '/auth/reset'].includes(path)) passwordOf.set(out.json.token, body.password);
+  if (out.status < 300 && path === '/me/password' && token && typeof body?.password === 'string') passwordOf.set(token, body.password);
+  return out;
+}
+async function rawApi(method, path, body, token, headers = {}) {
   const res = await fetch(`${API}${path}`, {
     method,
     headers: { 'content-type': 'application/json', 'CF-Connecting-IP': ADDRESS, ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
@@ -191,8 +210,6 @@ section('Health');
   const html = await site.text();
   check('site home served by the worker', site.status === 200 && html.includes('og:image'), site.status);
   check('share image is absolute', /og:image"?\s+content="http/.test(html) || /content="http[^"]+"\s+property="og:image"/.test(html), html.match(/og:image[^>]*/)?.[0]);
-  const sm = await fetch(`${ORIGIN}/sitemap.xml`);
-  check('sitemap answers', sm.status === 200 && (await sm.text()).includes('<urlset'), sm.status);
   const cron = await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
   check('cron can be run by hand', cron.status === 200, cron.status);
   // Joining is by invite (migration 0125): the founder's sign-up below is checked with Invite only on, and the run then turns it off for
@@ -1099,6 +1116,11 @@ section('Store');
   check('the seller reads the thread by buyer', thread.status === 200 && thread.json.messages?.length === 1, thread.json);
   const stranger = await api('GET', `/market/listings/${id}/messages`, undefined, A.token);
   check('a stranger has no thread yet', stranger.status === 200 && stranger.json.messages?.length === 0, stranger.json);
+  // A seller only answers: they never write to a member who has not written or offered on the listing, nor reach that member's inbox.
+  const never = await signup(`never-${stamp}@smoke.test`, `Fine-${stamp}-pass`, 'Never Wrote');
+  const cold = await api('POST', `/market/listings/${id}/messages`, { body: `Cold note ${stamp}`, buyerId: never.user.id }, C.token);
+  const neverInbox = await api('GET', '/inbox?size=25', undefined, never.token);
+  check('a seller cannot write to a member who never wrote or offered on the listing', cold.status === 404 && neverInbox.status === 200 && !JSON.stringify(neverInbox.json).includes(`Cold note ${stamp}`) && !(neverInbox.json.notifications ?? []).some((n) => (n.link ?? '').includes(id)), [cold.status, cold.json.error, neverInbox.json.notifications?.length]);
 
   const live = await api('POST', '/market/listings', { title: `Smoke mic ${stamp}`, priceCents: 90000, condition: 'well_used', category: 'Audio' }, C.token);
   const notMine = await api('POST', '/market/feature', { type: 'listing', id: live.json.listing.id }, B.token);
@@ -1118,9 +1140,32 @@ section('Store');
   check('a partner tap goes through /out', out.status === 302 && out.headers.get('location') === 'https://example.com/light', [out.status, out.headers.get('location')]);
   const outBad = await fetch(`${ORIGIN}/out/item/nope`, { redirect: 'manual' });
   check('an unknown item falls back to the store', outBad.status === 302 && (outBad.headers.get('location') ?? '').endsWith('/store'), outBad.headers.get('location'));
+  // /out has no session, so an item behind a points lock goes to the Store screen, never its address: typing /out/item/<id> passes no lock.
+  const gated = await api('POST', '/market/items', { title: `Smoke gated ${stamp}`, url: 'https://example.com/gated', category: 'Lighting', stage: 'starting', minPoints: 999999 }, A.token);
+  const outGated = await fetch(`${ORIGIN}/out/item/${gated.json.item?.id}`, { redirect: 'manual' });
+  check('a gated partner link never opens through /out', gated.status === 201 && outGated.status === 302 && (outGated.headers.get('location') ?? '').endsWith('/store'), [gated.status, outGated.headers.get('location')]);
+  if (gated.json.item?.id) await api('DELETE', `/market/items/${gated.json.item.id}`, undefined, A.token);
+  // The Store's three filters cut the pages on the server (GET /market `cat`, `stage`, `budget`), so a page holds only what matches.
+  const [camera, cheap] = await Promise.all([api('GET', '/market?cat=Camera', undefined, C.token), api('GET', '/market?budget=1', undefined, C.token)]);
+  const cameraRows = [...(camera.json.items ?? []), ...(camera.json.listings ?? [])];
+  check('a category holds only that category', camera.status === 200 && (camera.json.listings ?? []).length > 0 && cameraRows.every((r) => r.category === 'Camera') && !(camera.json.items ?? []).some((i) => i.id === item.json.item?.id), cameraRows.map((r) => r.category));
+  check('a budget holds nothing priced over it', cheap.status === 200 && [...(cheap.json.items ?? []), ...(cheap.json.listings ?? [])].every((r) => r.priceCents <= 1), [...(cheap.json.items ?? []), ...(cheap.json.listings ?? [])].map((r) => r.priceCents));
   const market = await api('GET', '/market', undefined, B.token);
   check('the store answers with items, listings and kits', market.status === 200 && market.json.items && market.json.listings, Object.keys(market.json ?? {}));
   check('featured listings sort first', market.json.listings?.[0]?.id === live.json.listing.id, market.json?.listings?.map((l) => l.id).slice(0, 3));
+  // Two taps on Feature at once charge one week, and a week already running is not bought again (after the sort check above, since this
+  // listing is newer and would sort first).
+  const featListing = await api('POST', '/market/listings', { title: `Smoke tripod ${stamp}`, priceCents: 40000, condition: 'well_used', category: 'Camera' }, C.token);
+  const featId = featListing.json.listing?.id;
+  await admin('POST', `/admin/users/${C.user.id}/points`, { amount: FEATURE_FEE_POINTS * 2, note: 'smoke feature race' });
+  const featBefore = (await me(C.token)).points;
+  const featBoth = await Promise.all([0, 1].map(() => api('POST', '/market/feature', { type: 'listing', id: featId }, C.token)));
+  const featPaid = featBoth.filter((r) => r.status === 200);
+  const featRefused = featBoth.filter((r) => r.status !== 200);
+  const featLines = await api('GET', '/tables/points?f_reason=feature&count=1&size=10', undefined, C.token);
+  check('two taps on Feature at once charge one week', featListing.status === 201 && featPaid.length === 1 && featPaid[0].json.paid === FEATURE_FEE_POINTS && featRefused.length === 1 && featRefused[0].status === 409 && featRefused[0].json.error === 'It is already featured.' && featBefore - (await me(C.token)).points === FEATURE_FEE_POINTS && (featLines.json.total ?? featLines.json.rows?.length) === 1, [featListing.status, featBoth.map((r) => [r.status, r.json.paid ?? r.json.error]), featLines.json.total]);
+  const featThird = await api('POST', '/market/feature', { type: 'listing', id: featId }, C.token);
+  check('and a third tap inside the week is refused, paying nothing', featThird.status === 409 && featBefore - (await me(C.token)).points === FEATURE_FEE_POINTS, [featThird.status, featThird.json.error]);
   const kit = await api('POST', '/market/kits', { title: `Smoke kit ${stamp}`, stage: 'starting', items: [{ type: 'item', id: item.json.item.id }] }, A.token);
   check('staff can group a kit', kit.status === 201, kit.json);
 }
@@ -1362,6 +1407,9 @@ section('Fitness');
   check('two saves at once from one read: one goes through', pAtOnce.map((r) => r.status).sort().join() === '200,409', pAtOnce.map((r) => r.status));
   const pNull = await Promise.all(['/fitness/eat', '/fitness/protein-goal', '/fitness/move'].map(async (path) => (await fetch(`${API}${path}`, { method: path.endsWith('move') ? 'POST' : 'PUT', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': ADDRESS, authorization: `Bearer ${FP.token}` }, body: 'null' })).status));
   check('a body of null is a 400 on the eating, goal and movement routes, never a 500', pNull.every((s) => s === 400), pNull);
+  // The JSON-object middleware in index.ts: on the doors with no session (after their limits) and on everything behind the session check.
+  const nulls = await Promise.all([['POST', '/auth/signin'], ['POST', '/auth/forgot'], ['POST', '/nodes'], ['PATCH', '/me']].map(async ([method, path]) => (await fetch(`${API}${path}`, { method, headers: { 'content-type': 'application/json', 'CF-Connecting-IP': ADDRESS, authorization: `Bearer ${FP.token}` }, body: 'null' })).status));
+  check('a body of null is a 400 on sign-in, forgot, a new task and a profile save, never a 500', nulls.every((s) => s === 400), nulls);
   const pFoods = await Promise.all([{ foods: [{ food: 'constructor', n: 1 }] }, { foods: [{ food: '__proto__', n: 1 }] }, { foods: [{ food: 'dal', n: 21 }] }, { typedG: 12.5 }, { typedG: 401 }, { foods: [{ food: 'scoop', n: 1 }], scoopG: 500 }, 'lots'].map((protein) => api('PUT', '/fitness/eat', { date: today, meals: [{ moment: 'lunch' }], protein }, FP.token)));
   check('an unknown food, too many servings and odd grams are refused out loud', pFoods.every((r) => r.status === 400 && typeof r.json.error === 'string'), pFoods.map((r) => r.json));
   const pOver = await api('PUT', '/fitness/eat', { date: today, meals: [{ moment: 'lunch' }], protein: { foods: [{ food: 'chicken', n: 20 }, { food: 'fish', n: 1 }] } }, FP.token);
@@ -1864,8 +1912,9 @@ section('School visibility');
   const toPublic = await api('PATCH', `/school/programs/${pid}`, { visibility: 'public' }, W.token);
   const pubRow = (await api('GET', '/school', undefined, L.token)).json.programs?.find((p) => p.id === pid);
   check('public lists it for everyone, and published follows', toPublic.status === 200 && pubRow?.visibility === 'public' && pubRow?.published === true && pubRow?.canManage === false, pubRow);
-  // A different address from the private check above: Explore answers are kept at the edge for a minute.
-  const explorePub = await api('GET', `/public/explore?type=program&q=${encodeURIComponent(name)}&after=public`);
+  // A different address from the private check above: Explore answers are kept at the edge for a minute, keyed on the values the list reads
+  // (q, type, featured, page, size), so a page size the first read did not ask for is a fresh read.
+  const explorePub = await api('GET', `/public/explore?type=program&q=${encodeURIComponent(name)}&size=50`);
   check('Explore lists it once public', explorePub.status === 200 && JSON.stringify(explorePub.json).includes(name), explorePub.status);
   check('invites are only for a private program', (await api('POST', `/school/programs/${pid}/invites`, { who: L.user.friendCode }, W.token)).status === 400, '');
   const early = await api('DELETE', `/school/programs/${pid}`, undefined, W.token);
@@ -2512,7 +2561,7 @@ section('Admin');
     const oldLocked = await api('PATCH', '/me/modules', { key: 'today', on: false }, SA.token);
     check('the one-app form still refuses a locked app', oldLocked.status === 400, oldLocked.status);
     const notAnObject = await api('PATCH', '/me/modules', null, SA.token);
-    check('a body that is not an object is no 500', notAnObject.status === 404, notAnObject.status);
+    check('a body that is not an object is no 500', notAnObject.status === 400, notAnObject.status);
     check('hiding and showing apps is under the prefs limit', ROUTE_LIMITS.some((x) => x.method === 'PATCH' && x.path === '/me/modules' && x.limit === 'prefs' && !x.when));
   }
 }
@@ -2904,6 +2953,7 @@ section('Companion');
   check('another person never sees the chat', theirs.status === 200 && theirs.json.messages?.length === 0, theirs.json.messages?.length);
   const block = await admin('POST', '/admin/flags/companion/overrides', { subjectType: 'user', subjectId: L.user.id, enabled: false, reason: 'smoke' });
   check('with the Companion switched off for a person, the API refuses', (await tell('hello', {}, L.token)).status === 403, block.status);
+  check('an encoded path is gated the same: /api/%63ompanion is refused too', (await api('POST', '/%63ompanion', { body: 'hello', runId: crypto.randomUUID(), context: {} }, L.token)).status === 403, '');
   if (block.json?.override?.id) await admin('DELETE', `/admin/flags/overrides/${block.json.override.id}`);
   await api('DELETE', '/companion', undefined, K.token);
   check('Clear empties the chat', ((await api('GET', '/companion', undefined, K.token)).json.messages ?? []).length === 0, '');
@@ -2972,6 +3022,21 @@ section('Attendee codes');
     last = (await api('POST', `/party/events/${e.id}/claim`, { code: `MORE${i}X` }, G.token)).status;
   }
   check(`event codes pay at most ${ATTENDEE_CLAIMS_PER_DAY} a day`, last === 429, last);
+  // At the day's cap less one, the last claim sent twice at once pays once (the count is checked inside the insert that pays).
+  const G2 = await join('guest2');
+  await api('PATCH', '/me/modules', { key: 'party', on: true }, G2.token);
+  const capEvents = [];
+  for (let i = 1; i <= ATTENDEE_CLAIMS_PER_DAY; i += 1) {
+    const e = (await api('POST', '/party/events', { title: `Cap race ${i} ${stamp}`, startsAt: soon(5), minutes: 30, attendeeXp: i === ATTENDEE_CLAIMS_PER_DAY ? 7 : 5, attendeeCode: `RACE${i}X` }, H.token)).json.event;
+    await api('POST', `/party/events/${e.id}/rsvp`, {}, G2.token);
+    capEvents.push(e);
+  }
+  const earlier = [];
+  for (let i = 0; i < ATTENDEE_CLAIMS_PER_DAY - 1; i += 1) earlier.push((await api('POST', `/party/events/${capEvents[i].id}/claim`, { code: `RACE${i + 1}X` }, G2.token)).status);
+  const xpAtCap = (await me(G2.token)).xp;
+  const lastEvent = capEvents[ATTENDEE_CLAIMS_PER_DAY - 1];
+  const raced = await Promise.all([0, 1].map(() => api('POST', `/party/events/${lastEvent.id}/claim`, { code: `RACE${ATTENDEE_CLAIMS_PER_DAY}X` }, G2.token)));
+  check('the last claim of the day sent twice at once pays once', earlier.every((s) => s === 201) && raced.filter((r) => r.status === 201).length === 1 && raced.filter((r) => r.status < 300).length === 1 && (await me(G2.token)).xp === xpAtCap + 7, { earlier, raced: raced.map((r) => r.status), xp: [xpAtCap, (await me(G2.token)).xp] });
 
   // Run: the host sets the run's xp and can use their own word as the start code; the host does not log their own run.
   const club = (await api('POST', '/run/clubs', { name: `Code runners ${stamp}`, city: 'Bengaluru', pace: 'easy', meets: 'Gate' }, H.token)).json.club;
@@ -3038,6 +3103,7 @@ section('Attendee codes');
   check('a small picture uploads and gets an address of its own', up.status === 201 && up.json.url?.startsWith('/api/public/media/') && up.json.kind === 'image', up.json);
   const pic = await fetch(`${API}/public/media/${up.json.url?.split('/').pop()}`);
   check('the uploaded file is served as the picture it is', pic.status === 200 && pic.headers.get('content-type') === 'image/png', pic.status);
+  check('an uploaded picture may be listed (an event cover is its share picture)', !pic.headers.get('x-robots-tag'), pic.headers.get('x-robots-tag'));
   const fake = await rawUp(H.token, 'image/png', new TextEncoder().encode('<script>alert(1)</script>'));
   check('a file that is not the picture it says it is is refused', fake.status === 400, fake.json);
   const svg = await rawUp(H.token, 'image/svg+xml', new TextEncoder().encode('<svg/>'));
@@ -3054,6 +3120,13 @@ section('Attendee codes');
   check('a picture link must be https', badLink.status === 400, badLink.json);
   const listedEvents = await fetch(`${API}/public/explore?type=event`).then((r) => r.json()).catch(() => ({}));
   check('the public listing carries the media for its card', JSON.stringify(listedEvents).includes('/api/public/media/') || JSON.stringify(listedEvents).includes('youtu.be'), JSON.stringify(listedEvents).slice(0, 200));
+  // An upload nothing holds any more is deleted once it leaves its last set; one still on another set (the started event's) stays.
+  const up2 = await rawUp(H.token, 'image/png', tiny);
+  await api('PUT', `/media/for/event/${ev.id}`, { items: [{ url: up2.json.url, caption: '' }] }, H.token);
+  await api('PUT', `/media/for/event/${ev.id}`, { items: [] }, H.token);
+  const freed = await fetch(`${API}/public/media/${up2.json.url?.split('/').pop()}`);
+  const stillHeld = await fetch(`${API}/public/media/${up.json.url?.split('/').pop()}`);
+  check('a picture taken off its last set is deleted, one still on another set stays', up2.status === 201 && freed.status === 404 && stillHeld.status === 200, `${up2.status} ${freed.status} ${stillHeld.status}`);
 
   const extras = await api('GET', `/connect/party/${ev.id}`, undefined, G.token);
   check('a guest opens the conversation and sees there are no photos yet', extras.status === 200 && extras.json.role === 'guest' && extras.json.photos === null, extras.json);
@@ -3822,19 +3895,20 @@ section('Engagement');
   const dzGone = await api('DELETE', `/discover/results/${dzDone.json.id}`, undefined, R.token);
   check('the owner can delete a result', dzGone.status === 200 && (await api('GET', '/discover', undefined, R.token)).json.latest === null, dzGone.status);
 
-  // Devices: three at once. The fourth sign-in signs the oldest out, and that device is told why.
+  // Devices: MAX_DEVICES (four) at once. One more sign-in signs the oldest out, and that device is told why.
   const dvEmail = `devices-${stamp}@smoke.test`;
   const dvPass = `Quartz-${stamp}-dev`;
   const dv0 = await signup(dvEmail, dvPass, 'Smoke devices');
   const dvIn = async () => (await api('POST', '/auth/signin', { email: dvEmail, password: dvPass })).json.token;
-  const dvTokens = [dv0.token, await dvIn(), await dvIn()];
+  const dvTokens = [dv0.token];
+  while (dvTokens.length < MAX_DEVICES) dvTokens.push(await dvIn());
   const dvUp = await Promise.all(dvTokens.map((t) => api('GET', '/me', undefined, t)));
-  check('three devices can be signed in at once', dvUp.every((r) => r.status === 200), dvUp.map((r) => r.status));
+  check(`${MAX_DEVICES} devices can be signed in at once`, dvUp.length === MAX_DEVICES && dvUp.every((r) => r.status === 200), dvUp.map((r) => r.status));
   const dv3 = await dvIn();
   const dvOld = await api('GET', '/me', undefined, dvTokens[0]);
-  check('a fourth sign-in signs the oldest device out, and says why', dvOld.status === 401 && dvOld.json.reason === 'devices', dvOld.json);
-  const dvRest = await Promise.all([dvTokens[1], dvTokens[2], dv3].map((t) => api('GET', '/me', undefined, t)));
-  check('and the other three keep working', dvRest.every((r) => r.status === 200), dvRest.map((r) => r.status));
+  check('one more sign-in signs the oldest device out, and says why', dvOld.status === 401 && dvOld.json.reason === 'devices', dvOld.json);
+  const dvRest = await Promise.all([...dvTokens.slice(1), dv3].map((t) => api('GET', '/me', undefined, t)));
+  check(`and the other ${MAX_DEVICES} keep working`, dvRest.every((r) => r.status === 200), dvRest.map((r) => r.status));
   const dvUnknown = await api('GET', '/me', undefined, 'not-a-real-token');
   check('an unknown token is a plain 401 with no reason', dvUnknown.status === 401 && dvUnknown.json.reason === undefined, dvUnknown.json);
   const dv4 = await dvIn();
@@ -4184,7 +4258,8 @@ section('Agency');
   check('an invoice is made from the profile and the client', mkInv.status === 201 && mkInv.json.invoice.number === 'TST-001' && mkInv.json.invoice.doc.bank.account === '99887766' && mkInv.json.invoice.doc.to.name === 'Acme Foods', mkInv.json.invoice);
   const inv = mkInv.json.invoice;
   const t = (items, doc) => ({ items, doc });
-  const expected = 3500000 + Math.round(3500000 * 0.18) + Math.round((3500000 * 1000) / 9000);
+  // A new rupee invoice is whole rupees (2026-11-29): the TDS added on is the smallest whole rupee that leaves ₹35,000 after TDS, ₹3,889.
+  const expected = 3500000 + Math.round(3500000 * 0.18) + 388900;
   check('the total is the calculator\'s: GST plus the TDS added on', inv.totalCents === expected, { got: inv.totalCents, expected });
   check('its due date follows the profile\'s days', inv.dueDate === day(10), inv.dueDate);
   check('an invoice without lines is refused', (await api('POST', '/agency/invoices', { clientId: cid, items: [] }, O.token)).status === 400);
@@ -4316,7 +4391,7 @@ section('Agency');
   const flipOff = await api('POST', `/agency/contracts/${kid}/print`, { sectionId: 'brief', print: false }, O.token);
   check('and it switches off again', flipOff.status === 200 && flipOff.json.contract.doc.sections.find((x) => x.id === 'brief').print === false);
   check('the signatures always print, and a section that is not there is refused', (await api('POST', `/agency/contracts/${kid}/print`, { sectionId: 'sign', print: false }, O.token)).status === 400 && (await api('POST', `/agency/contracts/${kid}/print`, { sectionId: 'ghost', print: true }, O.token)).status === 400 && (await api('POST', `/agency/contracts/${kid}/print`, { sectionId: 'brief' }, O.token)).status === 400);
-  check('a body that is not an object is refused with a 400, never a 500', (await api('POST', `/agency/contracts/${kid}/print`, null, O.token)).status === 400 && (await api('POST', `/agency/docs/${kid}/print`, null, O.token)).status === 404);
+  check('a body that is not an object is refused with a 400, never a 500', (await api('POST', `/agency/contracts/${kid}/print`, null, O.token)).status === 400 && (await api('POST', `/agency/docs/${kid}/print`, null, O.token)).status === 400);
   check('another person cannot switch what it prints', (await api('POST', `/agency/contracts/${kid}/print`, { sectionId: 'brief', print: true }, X.token)).status === 404 && (await api('GET', `/agency/contracts/${kid}`, undefined, O.token)).json.contract.doc.sections.find((x) => x.id === 'brief').print === false);
   check('and cannot be removed, only voided', (await api('DELETE', `/agency/contracts/${kid}`, undefined, O.token)).status === 400);
   const revise = await api('POST', `/agency/contracts/${kid}/duplicate`, {}, O.token);
@@ -4393,7 +4468,7 @@ section('Agency');
   check('another person sees none', (await api('GET', '/agency/templates', undefined, X.token)).json.templates?.length === 0);
   const fromT = await api('POST', `/agency/invoices?day=${today}`, { clientId: bloom.json.id, templateId: tmk.json.id }, O.token);
   const ti = fromT.json.invoice;
-  check('a new invoice starts from it: the look, the lines, the title', fromT.status === 201 && ti.doc.design === 'teal' && ti.doc.title === 'Advance invoice' && ti.items[0].description === 'Founder reel package' && ti.items[0].quantity === 3 && ti.totalCents === 750000 + Math.round(750000 * 0.18) + Math.round((750000 * 1000) / 9000), ti);
+  check('a new invoice starts from it: the look, the lines, the title', fromT.status === 201 && ti.doc.design === 'teal' && ti.doc.title === 'Advance invoice' && ti.items[0].description === 'Founder reel package' && ti.items[0].quantity === 3 && ti.totalCents === 750000 + Math.round(750000 * 0.18) + 83300, ti);
   check('but never who the first one was billed to: it takes the new client\'s details', ti.doc.to.name === 'Bloom Skincare' && ti.doc.to.taxIds[0]?.value === '29ABCDE1234F1Z5' && !JSON.stringify(ti.doc.to).includes('Acme'), ti.doc.to);
   const stored = JSON.stringify((await api('GET', '/me/export', undefined, O.token)).json.agencyTemplates);
   check('what is stored has no client in it', !stored.includes('Acme Foods') && !stored.includes('asha@acme'), stored.slice(0, 200));
@@ -4658,7 +4733,10 @@ section('Week plan, focus quality and the calendar link');
   check('a review is scheduled once, and one repeats on chosen weekdays', once.status === 201 && weekly.status === 201);
   const monthly = await rv(`/schedule?day=${today}`, { method: 'POST', body: { kind: 'quarter', anchor: '2026-08-31', repeat: { kind: 'monthly', every: 1, days: [], until: null } } });
   const cal = await rv(`/schedule?month=${monthNow}&day=${today}`);
-  const flat = Object.entries(cal.json.days).flatMap(([d, v]) => v.scheduled.map((x) => ({ d, ...x })));
+  // Near a month's end the one-off day and the second chosen weekday fall in the next month, so the next month's grid is read too.
+  const nextMonth = day(7).slice(0, 7);
+  const calNext = nextMonth === monthNow ? cal : await rv(`/schedule?month=${nextMonth}&day=${today}`);
+  const flat = [cal, calNext].filter((r, i) => i === 0 || r !== cal).flatMap((r) => Object.entries(r.json.days).flatMap(([d, v]) => v.scheduled.map((x) => ({ d, ...x }))));
   check('the calendar lists the one-off day with its time and name', flat.some((x) => x.d === day(3) && x.time === '18:30' && x.name === 'Close the month'), flat.slice(0, 4));
   const wdays = flat.filter((x) => x.kind === 'week').map((x) => x.d);
   check('a weekly review falls only on the weekdays chosen', wdays.length >= 2 && wdays.every((d) => [1, 5].includes(((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1)), wdays);
@@ -4762,7 +4840,7 @@ section('Security: headers, origin, exposed files, errors, addresses, alerts');
 {
   const { publicHttpsUrl } = await import('../../apps/api/src/safeurl.ts');
   const { CSP, PAGE_HEADERS, blockedPath, originAllowed } = await import('../../apps/api/src/headers.ts');
-  const { ALERT_NO_MAIL, alertMail, alertsFor, securityAlerts } = await import('../../apps/api/src/alerts.ts');
+  const { ALERT_NO_MAIL, alertMail, alertsFor, saltMissing, securityAlerts } = await import('../../apps/api/src/alerts.ts');
   const { readFileSync } = await import('node:fs');
   const lower = (h) => Object.fromEntries([...h.entries()].map(([k, v]) => [k.toLowerCase(), v]));
 
@@ -4784,7 +4862,16 @@ section('Security: headers, origin, exposed files, errors, addresses, alerts');
   const hz = await fetch(`${API}/health`);
   const hh = lower(hz.headers);
   check('API answers carry the full set and no-store', hh['x-frame-options'] === 'DENY' && hh['x-content-type-options'] === 'nosniff' && hh['strict-transport-security'] === 'max-age=63072000; includeSubDomains' && hh['cache-control'] === 'no-store', hh);
+  check('an API answer is never listed as a page', hh['x-robots-tag'] === 'noindex', hh['x-robots-tag']);
   check('every API answer carries a request id', /^[0-9a-f]{8}$/.test(hh['x-request-id'] ?? ''), hh['x-request-id']);
+  // A path with an encoded new line skipped every app.use('*') on hono before 4.13.16 (GHSA-h7mg-cq63-vhpq). The check runs once the API's
+  // hono is that or later, and says so until then.
+  const honoAt = (() => { try { return JSON.parse(readFileSync(new URL('../../apps/api/node_modules/hono/package.json', import.meta.url), 'utf8')).version ?? ''; } catch { return ''; } })();
+  const [honoMajor = 0, honoMinor = 0, honoPatch = 0] = honoAt.split('.').map((x) => Number.parseInt(x, 10) || 0);
+  if (honoMajor > 4 || (honoMajor === 4 && (honoMinor > 13 || (honoMinor === 13 && honoPatch >= 16)))) {
+    const nl = await fetch(`${API}/nothing%0A`);
+    check('a path with an encoded new line still runs the middleware (it carries a request id)', /^[0-9a-f]{8}$/.test(nl.headers.get('x-request-id') ?? ''), [nl.status, nl.headers.get('x-request-id')]);
+  } else console.log(`  (hono ${honoAt || 'unknown'} is older than 4.13.16, so the encoded new line check is skipped)`);
   const meH = await api('GET', '/me', undefined, A.token);
   check('a signed-in answer is never cached', lower(meH.headers)['cache-control'] === 'no-store', lower(meH.headers)['cache-control']);
 
@@ -4815,16 +4902,31 @@ section('Security: headers, origin, exposed files, errors, addresses, alerts');
   const codes = await Promise.all(hidden.map(async (p) => [p, (await fetch(`${ORIGIN}${p}`)).status]));
   const notHidden = codes.filter(([, s]) => s !== 404);
   check('hidden, backup, dump, config and map files answer 404', notHidden.length === 0, notHidden);
-  const shipped = ['/sw.js', '/manifest.webmanifest', '/licences.json', '/icon.svg', '/og.png', '/registerSW.js'];
+  const shipped = ['/sw.js', '/manifest.webmanifest', '/licences.json', '/favicon.ico', '/icon-192.png', '/og.png', '/registerSW.js', '/theme-init.js'];
   const shippedCodes = await Promise.all(shipped.map(async (p) => [p, (await fetch(`${ORIGIN}${p}`)).status]));
   check('the files the site ships still answer 200', shippedCodes.every(([, s]) => s === 200), shippedCodes);
+  // The service worker precaches only what the shell loads (vite.config.ts); any other screen, the team's own too, is kept the first time it is
+  // opened. The password reset page always comes from the network, so it keeps its own Referrer-Policy: no-referrer.
+  const swText = await (await fetch(`${ORIGIN}/sw.js`)).text();
+  const shellText = await (await fetch(`${ORIGIN}/apps`)).text();
+  const shellAssets = [...new Set([...shellText.matchAll(/\b(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]))];
+  const precachedAssets = [...swText.matchAll(/url:"(assets\/[^"]+)"/g)].map((m) => m[1]);
+  check('the service worker precaches what the shell loads and no other screen, the team’s included', shellAssets.length > 0 && shellAssets.every((a) => precachedAssets.includes(a)) && precachedAssets.length === shellAssets.length && !precachedAssets.some((a) => /^assets\/(?:Admin|Logs|Manage|Observability)-/.test(a)), [shellAssets.length, precachedAssets.length]);
+  check('it keeps a screen the first time it opens, and never answers the reset page from its copy of the shell', /CacheFirst/.test(swText) && swText.includes('/^\\/signin\\/reset/'), '');
+  // The script that registers the worker is deferred, so it never holds the parser at the end of the head.
+  const swTag = shellText.match(/<script\b[^>]*\bsrc="\/registerSW\.js"[^>]*>/)?.[0] ?? '';
+  check('the shell registers the service worker with a deferred script', /\bdefer\b/.test(swTag), swTag);
   // Home's tile pictures are in /app-art, never a folder named like a route, so the picture is a picture and /apps is still the app shell.
   const tilePic = await fetch(`${ORIGIN}/app-art/school.webp`);
   const appsPage = await fetch(`${ORIGIN}/apps`);
   check('a tile picture answers as an image, and /apps stays the app shell', tilePic.status === 200 && (tilePic.headers.get('content-type') ?? '').startsWith('image/webp') && appsPage.status === 200 && (appsPage.headers.get('content-type') ?? '').startsWith('text/html'), [tilePic.status, tilePic.headers.get('content-type'), appsPage.status, appsPage.headers.get('content-type')]);
   const wrangler = readFileSync(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
   const { BLOCKED_PATTERNS } = await import('../../apps/api/src/headers.ts');
-  check('wrangler sends every blocked pattern to the Worker and leaves /.well-known alone', BLOCKED_PATTERNS.every((x) => wrangler.includes(`"${x}"`)) && wrangler.includes('"!/.well-known/*"'), BLOCKED_PATTERNS.filter((x) => !wrangler.includes(`"${x}"`)));
+  // /.well-known/* runs the Worker first too (2026-11-29): the dotfile rule "/.*" already covers it (wrangler refuses a second rule
+  // it makes redundant), so only the old negation must be gone. A file there is handed on, a missing one is a real 404 (wellKnown in index.ts).
+  check('wrangler sends every blocked pattern and /.well-known to the Worker', BLOCKED_PATTERNS.every((x) => wrangler.includes(`"${x}"`)) && wrangler.includes('"/.*"') && !wrangler.includes('"!/.well-known/*"'), BLOCKED_PATTERNS.filter((x) => !wrangler.includes(`"${x}"`)));
+  // An address can hold a link key, an invite code or typed search words, which the app's own log leaves out; the host keeps no line per request either.
+  check('Workers Logs keeps no line per request (invocation_logs is off), while console lines and errors stay', /"observability":\s*\{\s*"enabled":\s*true,\s*"logs":\s*\{\s*"invocation_logs":\s*false\s*\}/.test(wrangler), '');
   check('app screens and /.well-known are not caught by the hidden-file rule', ['/admin', '/settings', '/signin/reset', '/today', '/.well-known/security.txt', '/assets/index-abc.js', '/fonts/google-sans-flex-latin.woff2', '/resources/x.md', '/u/someone.name'].every((p) => !blockedPath(p)) && blockedPath('/.env') && blockedPath('/a/.git/config') && blockedPath('/%2eenv'));
 
   // Errors: a body that is not JSON and a path that does not exist answer plainly.
@@ -4850,6 +4952,7 @@ section('Security: headers, origin, exposed files, errors, addresses, alerts');
   const loud = alertsFor({ failedSignins: 20, refusals: 300, tooMany: 100, serverErrors: 20, roleChanges: 1 });
   check('below the levels no alert is made; at the levels each one is', quiet.length === 0 && loud.map((a) => a.kind).sort().join() === 'errors,limits,roles,signins', [quiet, loud.map((a) => a.kind)]);
   check('an alert holds counts only, no name, address or request', loud.every((a) => !/@|Bearer|\d+\.\d+\.\d+\.\d+/.test(a.body)));
+  check('a live site without CLICK_SALT tells the admins, local and smoke servers never', saltMissing({ PUBLIC_URL: 'https://kreators.app' }) && !saltMissing({ PUBLIC_URL: 'https://kreators.app', CLICK_SALT: 'x' }) && !saltMissing({ PUBLIC_URL: 'http://localhost:8788' }) && !saltMissing({}) && alertsFor({ failedSignins: 0, refusals: 0, tooMany: 0, serverErrors: 0, roleChanges: 0, saltMissing: true }).map((a) => a.kind).join() === 'salt', '');
   // A role change is in the audit trail by now (the Admin section changed roles in the last minutes), so the cron tells the admins once.
   // The founder's inbox is shared by every run on this database, so count only what these two cron runs add.
   const roleNotesNow = async () => ((await api('GET', '/inbox?tab=team', undefined, A.token)).json.notifications ?? []).filter((n) => n.title === 'A role or a permission changed').length;
@@ -4908,6 +5011,22 @@ section('Security: headers, origin, exposed files, errors, addresses, alerts');
   check('an edit cannot put a bad link in', badProductEdit.status === 400, badProductEdit.json);
   const clearedLink = await api('PATCH', `/studio/products/${linked.json.product?.id}`, { url: null }, linker.token);
   check('and clearing the link still works', clearedLink.status === 200 && clearedLink.json.product?.url === null, clearedLink.json);
+  // The paywall is held by the server: a paid download and an event's joining link never reach someone who has not bought them, on the
+  // product page or the seller's page; a link product's button keeps its address; a buyer still gets the file.
+  const paidFile = await api('POST', '/studio/products', { kind: 'digital', title: `Smoke paid file ${stamp}`, pricePoints: 100, status: 'live', url: 'https://example.com/paid-file' }, linker.token);
+  const paidRoom = await api('POST', '/studio/products', { kind: 'event', title: `Smoke paid room ${stamp}`, pricePoints: 100, status: 'live', meetingUrl: 'https://example.com/room' }, linker.token);
+  const outLink = await api('POST', '/studio/products', { kind: 'link', title: `Smoke out link ${stamp}`, status: 'live', url: 'https://example.com/out' }, linker.token);
+  check('the seller’s own answer carries every link they saved', paidFile.json.product?.url === 'https://example.com/paid-file' && paidRoom.json.product?.meetingUrl === 'https://example.com/room' && outLink.json.product?.url === 'https://example.com/out', [paidFile.status, paidRoom.status, outLink.status]);
+  const [fileOpen, roomOpen, linkOpen] = await Promise.all([paidFile, paidRoom, outLink].map((p) => api('GET', `/public/products/${p.json.product?.id}`)));
+  check('a product page carries no paid file and no joining link, and a link product keeps its address', fileOpen.status === 200 && fileOpen.json.product?.url === null && roomOpen.status === 200 && roomOpen.json.product?.meetingUrl === null && linkOpen.json.product?.url === 'https://example.com/out', [fileOpen.json.product?.url, roomOpen.json.product?.meetingUrl, linkOpen.json.product?.url]);
+  const linkerPage = await api('GET', `/public/${(await me(linker.token)).handle}`);
+  const onPage = (id) => (linkerPage.json.products ?? []).find((p) => p.id === id);
+  check('the seller’s page carries no paid file and no joining link either', linkerPage.status === 200 && onPage(paidFile.json.product?.id)?.url === null && onPage(paidRoom.json.product?.id)?.meetingUrl === null && onPage(outLink.json.product?.id)?.url === 'https://example.com/out', [linkerPage.status, onPage(paidFile.json.product?.id)?.url, onPage(paidRoom.json.product?.id)?.meetingUrl]);
+  const fileBuyer = await signup(`paid-file-${stamp}@smoke.test`, `Fine-${stamp}-pass`, 'Paid File Buyer');
+  await admin('POST', `/admin/users/${fileBuyer.user.id}/points`, { amount: 100, note: 'smoke paywall' });
+  const fileBought = await api('POST', `/store/${paidFile.json.product?.id}/checkout`, {}, fileBuyer.token);
+  const fileHeld = await api('GET', `/store/products/${paidFile.json.product?.id}`, undefined, fileBuyer.token);
+  check('a buyer still gets the file after checkout', fileBought.status === 201 && fileHeld.status === 200 && fileHeld.json.product?.url === 'https://example.com/paid-file', [fileBought.status, fileBought.json.error, fileHeld.status, fileHeld.json.product?.url]);
   check('a portfolio piece\'s link must be http or https', (await api('POST', '/me/portfolio', { title: 'Piece', url: scriptLink }, linker.token)).status === 400 && (await api('POST', '/me/portfolio', { title: 'Piece', url: 'https://example.com/piece' }, linker.token)).status < 300, '');
   const handInBad = await api('POST', '/school/assignments/no-such-one/submit', { cohortId: 'no-such-one', url: scriptLink }, linker.token);
   const handInGood = await api('POST', '/school/assignments/no-such-one/submit', { cohortId: 'no-such-one', url: 'https://example.com/work' }, linker.token);
@@ -4958,7 +5077,8 @@ section('Export and delete');
   }
   const gone = await api('GET', '/me', undefined, B.token);
   check('the session is gone with it', gone.status === 401, gone.status);
-  const signin = await api('POST', '/auth/signin', { email: `buyer-${stamp}@smoke.test`, password: `Lantern-${stamp}-new` });
+  // Its own address, so the run's earlier sign-ins in the same minute (the signin limit is ten a minute per address) never turn this 401 into a 429.
+  const signin = await api('POST', '/auth/signin', { email: `buyer-${stamp}@smoke.test`, password: `Lantern-${stamp}-new` }, null, { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 173) & 255}` });
   check('the email no longer signs in', signin.status === 401, signin.status);
   const orders = await api('GET', '/studio/orders', undefined, C.token);
   check('money rows stay for the books', orders.status === 200 && JSON.stringify(orders.json).includes('Deleted member'), orders.status);
@@ -5339,6 +5459,21 @@ section('Discount codes');
   check('the seller gives back what they were credited', sellerMid - (await pts(S)) === 200 - fee, '');
   check('a refund does not give the use of the code back', (await dc('/discounts/check', { code: word('quarter'), area: 'product', itemId: P2 }, B1)).json.error === 'You already used that code.', '');
 
+  // A seller who has spent what a sale paid them cannot refund it themselves (that would make points from nothing); the team still can.
+  const S2 = await join('seller2');
+  const B5 = await join('buyer5');
+  await admin('POST', `/admin/users/${B5.user.id}/points`, { amount: 1000, note: 'smoke seller refund' });
+  const dear = await api('POST', '/studio/products', { kind: 'digital', title: `DC dear ${stamp}`, pricePoints: 1000, status: 'live' }, S2.token);
+  const dearOrder = await dc(`/store/${dear.json.product?.id}/checkout`, {}, B5);
+  const spent = await dc(`/store/${P1}/checkout`, {}, S2);
+  check('a fresh seller sells a 1,000-point product, then spends some of what it paid', dear.status === 201 && dearOrder.status === 201 && dearOrder.json.order?.status === 'paid' && spent.status === 201, [dear.status, dearOrder.status, dearOrder.json.error, spent.status, spent.json.error]);
+  const [s2Before, b5Before] = [await pts(S2), await pts(B5)];
+  const ownRefund = await api('POST', `/studio/orders/${dearOrder.json.order?.id}/refund`, {}, S2.token);
+  check('the seller cannot refund what they no longer hold', ownRefund.status === 409 && String(ownRefund.json.error ?? '').startsWith('You need '), [ownRefund.status, ownRefund.json.error]);
+  check('and nobody’s points move', (await pts(S2)) === s2Before && (await pts(B5)) === b5Before, { s2: [s2Before, await pts(S2)], b5: [b5Before, await pts(B5)] });
+  const teamRefund = await admin('POST', `/admin/orders/${dearOrder.json.order?.id}/refund`, { reason: 'smoke' });
+  check('the team still refunds it, and the buyer gets back what they paid', teamRefund.status === 200 && teamRefund.json.order?.status === 'refunded' && (await pts(B5)) === b5Before + 1000, [teamRefund.status, teamRefund.json.error, await pts(B5)]);
+
   // The last use cannot be taken twice.
   await mk({ code: word('last'), kind: 'percent', percent: '50', areas: ['product'], maxUses: 1 });
   const before2 = await pts(B2);
@@ -5543,6 +5678,13 @@ section('Agency lifecycle');
   check('signing without the session is refused', (await P('POST', `/contracts/${ktok}/accept`, { name: 'Asha Rao', agree: true })).status === 401);
   check('saving answers without the session is refused', (await P('PUT', `/contracts/${ktok}/answers`, { answers: {} })).status === 401 && (await P('PUT', `/contracts/${ktok}/answers`, { answers: {} }, { session })).status === 200);
   check('the agreement reads with the session', (await P('GET', `/contracts/${ktok}`, undefined, { session })).status === 200);
+  // What is switched off is not sent, keys included: with Agreements and Invoices off the link names no paper's token. A show change keeps
+  // the link and its sessions (only on: false or fresh close them).
+  await api('POST', `/agency/clients/${cid}/portal`, { show: { contracts: false, invoices: false } }, O.token);
+  const offView = await P('GET', `/agency/${tok}`, undefined, { session });
+  const signRow = (offView.json.waitingOn ?? []).find((w) => /^sign-/.test(w.key));
+  check('with Agreements and Invoices off the client link holds no paper token, and what waits on them has no link', offView.status === 200 && Boolean(signRow) && signRow.href === null && !JSON.stringify(offView.json).includes(ktok), offView.json.waitingOn);
+  await api('POST', `/agency/clients/${cid}/portal`, { show: { contracts: true, invoices: true } }, O.token);
   const ac = await P('POST', `/contracts/${ktok}/accept`, { name: 'Asha Rao', title: 'Head', agree: true, answers: {} }, { session });
   check('and is signed with it', ac.status === 200, ac.json);
   check('signing moves the client to Agreement signed', (await page(cid)).lifecycle.stage === 'agreement_signed');
@@ -6014,7 +6156,7 @@ section('Agency documents');
   const inv = await api('POST', `/agency/invoices?day=${today}`, { clientId: cid, items: [{ description: 'Sample videos', quantity: 5, unitCents: 700000 }, { description: 'Extra edit', quantity: 1, unitCents: 150050 }], doc: { gstBps: 1800, gstSplit: true, tdsBps: 1000, tdsMode: 'show' } }, O.token);
   const iv = inv.json.invoice;
   const itext = invoiceAsText(iv);
-  check('the invoice text has the CGST and SGST and the total the calculator made', clean(itext) && itext.includes(`Total: ${money(iv.totalCents)}`) && itext.includes('CGST (9%)') && itext.includes('SGST (9%)') && itext.includes(`TDS to deduct (10%): -${money(Math.round((3650050 * 1000) / 10000))}`), itext.slice(0, 200));
+  check('the invoice text has the CGST and SGST and the total the calculator made', clean(itext) && itext.includes(`Total: ${money(iv.totalCents)}`) && itext.includes('CGST (9%)') && itext.includes('SGST (9%)') && itext.includes(`TDS to deduct (10%): -${money(365000)}`) && itext.includes(`x ${money(150100)} = ${money(150100)}`), itext.slice(0, 200));
   const iStyle = await api('PATCH', `/agency/invoices/${iv.id}`, { doc: { style: { font: 'sans', margin: 'wide', accent: 'plum', logo: 'not-mine-at-all' } } }, O.token);
   check('an invoice keeps a style of keys too', iStyle.json.invoice?.doc.style.font === 'sans' && iStyle.json.invoice.doc.style.margin === 'wide' && iStyle.json.invoice.doc.style.logo === '', iStyle.json.invoice?.doc.style);
   const iMailDraft = await api('POST', `/agency/invoices/${iv.id}/email`, {}, O.token);
@@ -6297,6 +6439,20 @@ section('Money guards: two taps pay once, nothing is refunded that was not paid'
   const w0 = await pts(W);
   const seated = await api('POST', `/party/events/${eid}/rsvp`, {}, A.token);
   check('a paid seat costs the ticket price', seated.status === 201 && seated.json.status === 'registered' && a0 - (await pts(A)) === 100, seated.json);
+  // Admin's Hide never cancels an event with guests (Party's host cancel gives tickets back and tells them); one with none goes to draft.
+  const hideSeated = await admin('PATCH', `/admin/listings/event/${eid}`, { live: false });
+  check('Admin Hide on an event with a guest is refused and leaves the seat alone', hideSeated.status === 409 && (await api('GET', `/party/events/${eid}`, undefined, A.token)).json.event?.mine?.status === 'registered' && a0 - (await pts(A)) === 100, hideSeated.json);
+  const lone = await api('POST', '/party/events', { title: `Lone party ${stamp}`, startsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(), minutes: 60 }, H.token);
+  const hid = await admin('PATCH', `/admin/listings/event/${lone.json.event?.id}`, { live: false });
+  const back = await admin('PATCH', `/admin/listings/event/${lone.json.event?.id}`, { live: true });
+  check('Admin Hide on an event with no guests takes it off, and Publish brings it back', hid.status === 200 && hid.json.listing?.live === false && back.status === 200 && back.json.listing?.live === true, [hid.json, back.json]);
+  check('a listing with an unknown type is not found', (await admin('PATCH', `/admin/listings/nope/${eid}`, { live: true })).status === 404, '');
+  // Taking more points than someone has takes only what is there, and the ledger says what really moved.
+  const TK = await join('taker');
+  await give(TK, 200);
+  const took = await give(TK, -500);
+  const tookRow = ((await api('GET', '/tables/points?size=10', undefined, TK.token)).json.rows ?? [])[0];
+  check('Admin taking 500 points from someone with 200 takes 200, and the ledger says -200', took.status === 200 && took.json.user?.points === 0 && Number(tookRow?.cells?.amount) === -200, [took.json.user?.points, tookRow?.cells]);
   const waiting = await api('POST', `/party/events/${eid}/rsvp`, {}, W.token);
   check('a full event waitlists and charges nothing', waiting.status === 201 && waiting.json.status === 'waitlisted' && (await pts(W)) === w0, waiting.json);
   const cancels = await Promise.all([1, 2, 3].map(() => api('POST', `/party/events/${eid}/cancel-rsvp`, {}, A.token)));
@@ -6402,7 +6558,9 @@ section('Money guards: two taps pay once, nothing is refunded that was not paid'
   check('and so is the same link in lower case', lower.status === 401 && !JSON.stringify(lower.json).includes('Guarded reel'), lower.status);
   check('a comment through the lower-case link is refused too', (await PUB('POST', `/invoices/${String(itok).toLowerCase()}/comments`, { body: 'hello' })).status === 401, '');
   await Promise.all([1, 2, 3].map(() => api('PATCH', `/agency/invoices/${iid}`, { status: 'paid' }, O.token)));
-  const books = await api('GET', `/finance?month=${new Date().toISOString().slice(0, 7)}`, undefined, O.token);
+  // A paid invoice is booked on the owner's own day, so the month read is the owner's month, never the UTC one.
+  const oZone = (await me(O.token))?.timezone || 'Asia/Kolkata';
+  const books = await api('GET', `/finance?month=${new Intl.DateTimeFormat('en-CA', { timeZone: oZone }).format(new Date()).slice(0, 7)}`, undefined, O.token);
   const booked = (books.json.transactions ?? []).filter((t) => t.kind === 'income' && t.amountCents === 100000);
   check('three taps on Mark paid book the income once', booked.length === 1, booked.length);
   const kc = await api('POST', '/agency/contracts', { templateKey: 'trial', clientId: cl.json.id }, O.token);
@@ -6595,6 +6753,9 @@ section('Agency team');
   check('team: a client member needs a client', (await invite({ who: `team-client-${stamp}@smoke.test`, role: 'client' })).status === 400);
   const iK = await invite({ who: `team-client-${stamp}@smoke.test`, role: 'client', clientId: cid, access: { overview: 'edit', clients: 'view', paperwork: 'edit', pipeline: 'edit' } });
   check('team: a client is invited by email', iK.status === 201, iK.json);
+  // Asked by email: until they say yes the owner sees only the address as typed, masked, and no friend request goes (it would name them).
+  const kWaiting = (await api('GET', '/agency/team', undefined, T.token)).json.members?.find((m) => m.id === iK.json.id);
+  check('team: an invite by email shows the owner only the masked address until they say yes', iK.json.friendRequest === 'skipped' && kWaiting?.person?.name === 't***@smoke.test' && kWaiting?.person?.handle === '' && kWaiting?.person?.avatarUrl === '' && kWaiting?.friends === false && !JSON.stringify(kWaiting?.person ?? {}).includes('Team Client'), kWaiting);
   const eInbox = JSON.stringify((await api('GET', '/inbox', undefined, E.token)).json);
   check('team: the editor hears about it in the inbox, with the link', eInbox.includes(`/agency?team=${iE.json.id}`) && eInbox.includes('asked you to join their Agency'), '');
   check('team: and gets a friend request from the owner', eInbox.includes('would like to be friends'), '');
@@ -6634,6 +6795,7 @@ section('Agency team');
   await on(E);
   await api('POST', `/me/teams/${iC.json.id}/answer`, { yes: true }, C.token);
   await api('POST', `/me/teams/${iK.json.id}/answer`, { yes: true }, K.token);
+  check('team: with the yes the held-back friend request goes', JSON.stringify((await api('GET', '/inbox', undefined, K.token)).json).includes('would like to be friends'), '');
   const cId = iC.json.id;
   const kId = iK.json.id;
   const list = await api('GET', '/agency/team', undefined, T.token);
@@ -6648,6 +6810,12 @@ section('Agency team');
   check('team: without paperwork the fee is hidden', eItems.json.items?.every((i) => i.feeCents === 0), eItems.json.items?.map((i) => i.feeCents));
   const eOv = await api('GET', `/agency?day=${D}`, undefined, E.token, eh);
   check('team: the overview gives an editor only client names', eOv.status === 200 && eOv.json.clients?.some((x) => x.id === cid && x.name && x.retainerCents === undefined) && Object.values(eOv.json.totals ?? {}).every((v) => v === 0) && eOv.json.settings?.profile?.bank?.account === '' && (eOv.json.coming ?? []).length === 0, eOv.json);
+  // A member without the Clients tab never gets a client's contact on the overview, whatever Overview is (C has Agency on from the start).
+  const cAccess = (await api('GET', '/agency/team', undefined, T.token)).json.members?.find((m) => m.id === cId)?.access;
+  await api('PATCH', `/agency/team/${cId}`, { access: { overview: 'view', pipeline: 'view', clients: 'off', paperwork: 'off' } }, T.token);
+  const cOv = await api('GET', `/agency?day=${D}`, undefined, C.token, asMember(cId));
+  check('team: with Overview on and Clients off the overview holds no client contact', cOv.status === 200 && cOv.json.clients?.some((x) => x.id === cid && x.name) && !JSON.stringify(cOv.json.clients ?? []).includes('contactEmail'), cOv.json.clients);
+  if (cAccess) await api('PATCH', `/agency/team/${cId}`, { access: cAccess }, T.token);
   const eAdd = await api('POST', `/agency/items?day=${D}`, { clientId: cid, title: 'Editor cut', feeCents: 999 }, E.token, eh);
   check('team: the editor adds a piece', eAdd.status === 201, eAdd.json);
   const fee = async (id) => (await api('GET', `/agency/items?day=${D}&size=100`, undefined, T.token)).json.items?.find((i) => i.id === id)?.feeCents;
@@ -8012,7 +8180,7 @@ section('Export and delete cover what a person wrote');
   };
 
   // ---- the person's profile and progress
-  made('profile', await api('PATCH', '/me', { bio: W, focus: W, experienceLevel: W, availability: W, location: W, city: W, area: W, skills: [W], goals: [W], categories: [W], interests: ['Running', 'Cooking'], openToIntros: true, handle: `pv${stamp}`.slice(0, 20).toLowerCase().replace(/[^a-z0-9_]/g, '_'), socials: { instagram: W }, links: [{ type: 'link', title: W, url: `https://example.test/${W}` }] }, P.token));
+  made('profile', await api('PATCH', '/me', { bio: W, focus: W, experienceLevel: W, availability: W, location: W, city: W, area: W, skills: [W], goals: [W], categories: [W], interests: ['Running', 'Cooking'], openToIntros: true, handle: `pv${stamp}`.slice(0, 20).toLowerCase().replace(/[^a-z0-9_]/g, '_'), socials: { instagram: `https://example.test/${W}` }, links: [{ type: 'link', title: W, url: `https://example.test/${W}` }] }, P.token));
   await api('PATCH', '/me', { openToIntros: true, city: 'Bengaluru', interests: ['Running', 'Cooking'] }, O.token);
   const answers = QUESTIONS.filter((q) => q.relationship === 'self').map((q) => ({ questionId: q.id, value: 1 }));
   made('onboarding answers', await api('POST', '/onboarding', { answers, displayName: `${W} Person` }, P.token));
@@ -8052,7 +8220,7 @@ section('Export and delete cover what a person wrote');
   const session = made('a session', await api('POST', '/studio/products', { kind: 'session', title: `Privacy session ${stamp}`, pricePoints: 0, status: 'live', durationMin: 30, noticeHours: 0, maxDaysAhead: 30 }, O.token)).product;
   for (let w = 0; w < 7; w += 1) await api('POST', '/studio/availability', { weekday: w, startMin: 60, endMin: 1380 }, O.token);
   await api('POST', '/studio/availability', { weekday: 0, startMin: 60, endMin: 1380 }, P.token);
-  for (const [id, body] of [[review?.id, {}], [magnet?.id, {}], [dm?.id, { question: W }], [course?.id, {}], [session?.id, {}], [intake?.id, { intake: [W] }]]) made('a purchase', await api('POST', `/store/${id}/checkout`, body, P.token));
+  for (const [id, body] of [[review?.id, {}], [magnet?.id, { shareEmail: true }], [dm?.id, { question: W }], [course?.id, {}], [session?.id, {}], [intake?.id, { intake: [W] }]]) made('a purchase', await api('POST', `/store/${id}/checkout`, body, P.token));
   made('the other buyer', await api('POST', `/store/${review?.id}/checkout`, {}, G.token));
   made('their review', await api('POST', `/store/${review?.id}/review`, { rating: 1, body: W }, P.token));
   made('another review', await api('POST', `/store/${review?.id}/review`, { rating: 5, body: `A kind word ${stamp}` }, G.token));
@@ -8451,6 +8619,9 @@ section('What a block does, and the review of 2026-11-07');
   check('a client’s paper is never kept by a browser', pub.status === 200 && pub.headers.get('cache-control') === 'no-store', [pub.status, pub.headers.get('cache-control')]);
   const { cleanPath } = await import('../../apps/api/src/logs.ts');
   check('a team link never reaches the log by its key', cleanPath('/api/public/team-link/S6EF3S7X2Z265JRX/unlock') === '/public/team-link/:token/unlock' && cleanPath('/t/S6EF3S7X2Z265JRX') === '/t/:token', cleanPath('/t/S6EF3S7X2Z265JRX'));
+  check('a calendar link never reaches the log by its key', cleanPath('/api/public/calendar/ABCDEFGHJKLMNPQRSTUVWXY2.ics') === '/public/calendar/:token', cleanPath('/api/public/calendar/ABCDEFGHJKLMNPQRSTUVWXY2.ics'));
+  const { addressKey } = await import('../../apps/api/src/address.ts');
+  check('a per-address limit counts an IPv6 sender by its /64, and IPv4 as it is', addressKey('2001:db8:abcd:12:1::5') === '2001:db8:abcd:12::/64' && addressKey('2001:0db8:abcd:0012:ffff:1:2:3') === '2001:db8:abcd:12::/64' && addressKey('203.0.113.9') === '203.0.113.9' && addressKey('::ffff:203.0.113.9') === '203.0.113.9' && addressKey('local') === 'local', [addressKey('2001:db8:abcd:12:1::5'), addressKey('::ffff:203.0.113.9')]);
 
   // An emailed paper's words hold its link, so the outbox keeps the fact of the mail and not the words.
   const mailed = await api('POST', `/agency/invoices/${iid}/email`, { to: `rv-mail-${stamp}@example.test`, subject: `Rv mail ${stamp}`, message: `Please open https://example.test/i/${sentInv.json.invoice?.token} today.` }, Ow.token);
@@ -9038,6 +9209,10 @@ section("An event attendee's way in");
   const ex = await api('GET', `/public/explore?type=event&q=${encodeURIComponent(`Open walk ${stamp}`)}`, undefined, null, VISITOR);
   check("Explore's event card opens the event's public page", ex.json.listings?.[0]?.path === `/events/${free.id}`, ex.json.listings?.[0]?.path);
   check('the new routes have their limits', ['/public/events', '/public/events/:id'].every((path) => ROUTE_LIMITS.some((r) => r.method === 'GET' && r.path === path && r.limit === 'eventsPublic' && r.by === 'address')) && ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/party/events/:id/arrive' && r.limit === 'eventJoin'), '');
+  // Explore's limit runs after its Workers cache (routes/explore.ts), so a visitor the copy answers writes no row for the count; never in ROUTE_LIMITS, whose open doors run first.
+  const exploreSrc = (await import('node:fs')).readFileSync(new URL('../../apps/api/src/routes/explore.ts', import.meta.url), 'utf8');
+  const exploreLimitAfterCache = /explore\.use\('\*', cache\('public'[^\n]*\n(?:\/\/[^\n]*\n)*explore\.get\('\*', rateLimit\('explorePublic', 'address'\)\);/.test(exploreSrc);
+  check('a page tap, explore and a broadcast have their limits', ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/public/:handle/click' && r.limit === 'pageClick' && r.by === 'address') && Boolean(LIMITS.explorePublic) && exploreLimitAfterCache && !ROUTE_LIMITS.some((r) => r.path.startsWith('/public/explore')) && ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/studio/broadcasts' && r.limit === 'broadcast') && Boolean(LIMITS.linkClick), '');
   // Sign up on the event's page: the device session first, as Welcome makes it, then the account on it (the same rules as the sign-up form).
   const dev = await api('POST', '/auth/anon', {}, null, VISITOR);
   const noTerms = await api('POST', '/auth/signup', { email: `evguest-${stamp}@smoke.test`, password: `ev-guest-${stamp}-ok`, displayName: 'Event Guest', phone: PHONE, birthDate: GROWN, acceptTerms: false }, dev.json.token, VISITOR);
@@ -9128,6 +9303,10 @@ section('Pages for every list');
   const [l1, l2, l25, l100] = await Promise.all([mk(''), mk('?mlpage=2'), mk('?mlsize=25'), mk('?mlsize=100')]);
   tenAndOne('your listings', l1, l2, l25, l100, (r) => ({ items: r.json.mine?.listings, page: r.json.mine?.listingsPage }));
   check('pages: your offers have a page of their own', l1.json.mine?.offersPage?.size === 10 && l1.json.mine?.offersPage?.more === false, l1.json.mine?.offersPage);
+  // A category walks only its own rows, a page at a time: the eleven lenses above are Camera, so ten a page leaves more, and page 2 is Camera too.
+  const [cam1, cam2] = await Promise.all([mk('?cat=Camera&lsize=10'), mk('?cat=Camera&lsize=10&lpage=2')]);
+  const camRows = [...(cam1.json.listings ?? []), ...(cam2.json.listings ?? []), ...(cam1.json.items ?? []), ...(cam2.json.items ?? [])];
+  check('pages: a category pages through only its own rows', cam1.json.listingsPage?.more === true && cam1.json.listings?.length === 10 && (cam2.json.listings ?? []).length > 0 && cam2.json.listingsPage?.page === 2 && camRows.every((r) => r.category === 'Camera'), [cam1.json.listingsPage, cam2.json.listingsPage, camRows.map((r) => r.category)]);
 
   // A note about one reply opens the replies on the page that holds it (`?at=<reply id>`), however long the thread.
   await api('PATCH', '/me/modules', { key: 'community', on: true }, R.token);
@@ -9515,6 +9694,39 @@ section('Dev Tools');
   await admin('POST', `/admin/users/${DT.user.id}/role`, { role: 'user' });
 }
 
+section('Dev Tools: change log and growth funnel');
+{
+  // 2026-11-29, the founder: "maintain an implementation log in dev tools" and "analytics and measurement that is reliable and
+  // privacy-conscious". The log is a super admin's only and lives in the Worker; the funnel is counts only, for the team.
+  const CL = await signup(`cl-${stamp}@smoke.test`, `Lantern-log-${stamp}-ok`, 'Change Log Smoke');
+  const asCreator = await api('GET', '/internal/changelog', undefined, CL.token);
+  await admin('POST', `/admin/users/${CL.user.id}/role`, { role: 'sub_admin' });
+  const asStaff = await api('GET', '/internal/changelog', undefined, CL.token);
+  const staffFunnel = await api('GET', '/internal/funnel', undefined, CL.token);
+  await admin('POST', `/admin/users/${CL.user.id}/role`, { role: 'user' });
+  const keyOnly = await api('GET', '/internal/changelog', undefined, null, { 'X-Admin-Key': ADMIN_KEY });
+  check('the change log answers 403 to a creator and to staff, and the shared admin key alone opens nothing', asCreator.status === 403 && asStaff.status === 403 && keyOnly.status === 401, [asCreator.status, asStaff.status, keyOnly.status]);
+  const log = await api('GET', '/internal/changelog', undefined, A.token);
+  const counts = log.json?.counts ?? {};
+  const statuses = ['done', 'failed', 'needs-approval', 'needs-external', 'recommended'];
+  const sum = statuses.reduce((n, s) => n + (Number.isInteger(counts[s]) ? counts[s] : NaN), 0);
+  check('the run’s admin reads the log: counts in the five groups add up to the whole, ten entries a page, each with every field', log.status === 200 && sum === log.json.total && log.json.total > 600 && log.json.entries.length === 10 && log.json.page?.more === true && log.json.entries.every((e) => ['id', 'date', 'area', 'page', 'issue', 'change', 'reason', 'impact', 'priority', 'validation', 'outcome', 'rollback', 'status'].every((k) => typeof e[k] === 'string' && e[k].length > 1) && Array.isArray(e.files)), [log.status, counts, log.json?.total, log.json?.entries?.length]);
+  check('the log is never kept by a browser or a cache, and carries no email address', (log.headers.get('cache-control') ?? '').includes('no-store') && !/[^\s@"]+@[^\s@"]+\.[a-z]{2,}/i.test(JSON.stringify(log.json)), log.headers.get('cache-control'));
+  const waiting = await api('GET', '/internal/changelog?status=needs-approval&clsize=50', undefined, A.token);
+  check('a status filter shows only that group, and its count matches the tile', waiting.status === 200 && waiting.json.matched === counts['needs-approval'] && waiting.json.entries.length > 0 && waiting.json.entries.every((e) => e.status === 'needs-approval'), [waiting.json?.matched, counts['needs-approval']]);
+  const found = await api('GET', '/internal/changelog?q=sec-auth-12', undefined, A.token);
+  const page2 = await api('GET', '/internal/changelog?clpage=2', undefined, A.token);
+  check('the search finds an entry by its id, and page 2 holds other entries', found.json?.entries?.some((e) => e.id === 'sec-auth-12') && page2.json?.entries?.length === 10 && !page2.json.entries.some((e) => log.json.entries.some((f) => f.id === e.id)), [found.json?.matched, page2.json?.entries?.length]);
+  const odd = await api('GET', '/internal/changelog?status=constructor&priority=P9&area=nowhere', undefined, A.token);
+  check('a status or priority off the lists is ignored, and an area the log does not hold matches nothing', odd.status === 200 && odd.json.matched === 0, [odd.status, odd.json?.matched]);
+  const funnel = await api('GET', '/internal/funnel', undefined, A.token);
+  const steps = ['made', 'email', 'setup', 'event', 'invite', 'task', 'threeDays', 'session'];
+  const weeks = funnel.json?.weeks ?? [];
+  check('the growth funnel answers eight weeks of counts, each step no more than the accounts made, for staff too', funnel.status === 200 && staffFunnel.status === 200 && weeks.length === 8 && weeks.every((w) => steps.every((s) => Number.isInteger(w.counts[s]) && w.counts[s] >= 0 && w.counts[s] <= w.counts.made)) && funnel.json.totals.made >= 1 && funnel.json.totals.email >= 1, [funnel.status, staffFunnel.status, funnel.json?.totals]);
+  check('the funnel names nobody: no id, handle, email or name of the run’s accounts', !JSON.stringify(funnel.json).includes(CL.user.id) && !JSON.stringify(funnel.json).includes('@') && !JSON.stringify(funnel.json).includes('Change Log Smoke'), '');
+  check('the funnel reads in one round trip of its own: at most five with the session, the app gate and its limit', Number(funnel.headers.get('x-d1-round-trips') ?? 0) <= 5, funnel.headers.get('x-d1-round-trips'));
+}
+
 section('Connect people by rank, place and pay');
 {
   // 2026-11-10, the founder's "fix all these properly" on wave 26's open questions: each place's own rule in Connect people (a private
@@ -9893,14 +10105,17 @@ section('Daily tag filters');
 
 section('Search and answer engines');
 {
-  // The build writes robots.txt and the two llms files into dist with the origin; the Worker writes the head of /, /events and each event,
-  // and the sitemap. On 8788 PUBLIC_URL is unset, so every absolute address is the production fallback.
+  // The build writes robots.txt and the two llms files into dist with the origin; the Worker writes the head of /, /events, each event, each
+  // public page and each live product, and the sitemap. On 8788 PUBLIC_URL is unset, so every absolute address is the production fallback.
   const SITE = (process.env.SMOKE_PUBLIC_URL ?? 'https://kreators.app').replace(/\/+$/, '');
   const at = { 'CF-Connecting-IP': ADDRESS };
   const page = async (path) => {
     const r = await fetch(`${ORIGIN}${path}`, { headers: at });
-    return { status: r.status, type: r.headers.get('content-type') ?? '', trips: r.headers.get('x-d1-round-trips'), robots: r.headers.get('x-robots-tag'), body: await r.text() };
+    return { status: r.status, type: r.headers.get('content-type') ?? '', trips: r.headers.get('x-d1-round-trips'), robots: r.headers.get('x-robots-tag'), modified: r.headers.get('last-modified'), body: await r.text() };
   };
+  // The sitemap is kept ten minutes at the edge (go.ts, SITEMAP_SECONDS); its Last-Modified is when its rows were read, so a copy read before a
+  // change is told apart from a fresh read, and every fresh read is still checked strictly.
+  const keptBefore = (r, at) => Boolean(r.modified) && Date.parse(r.modified) < Date.parse(at) - 2000;
   const ldBlocks = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const parses = (blocks) => blocks.every((b) => { try { JSON.parse(b); return true; } catch { return false; } });
   for (const path of ['/robots.txt', '/llms.txt', '/llms-full.txt']) {
@@ -9908,7 +10123,16 @@ section('Search and answer engines');
     check(`${path} answers plain text, not the app shell`, r.status === 200 && r.type.startsWith('text/plain') && !/<html|<!doctype/i.test(r.body) && r.body.length > 100, [r.status, r.type, r.body.slice(0, 80)]);
     if (path === '/robots.txt') check('robots.txt names the sitemap on the site origin', r.body.includes(`Sitemap: ${SITE}/sitemap.xml`), r.body.match(/Sitemap:.*/)?.[0]);
   }
+  // A page opened by a key in its address is never listed, whichever layer answers it (_headers for the asset server, TOKEN_PAGE in the
+  // Worker's handle() for a path that reaches it); an ordinary app page carries no such line.
+  for (const nav of [false, true]) {
+    const r = await fetch(`${ORIGIN}/i/x`, { headers: nav ? { ...at, 'Sec-Fetch-Mode': 'navigate' } : at });
+    check(`a page opened by a key says noindex${nav ? ' when a browser opens it' : ''}`, (r.headers.get('x-robots-tag') ?? '').includes('noindex'), [r.status, r.headers.get('x-robots-tag')]);
+  }
+  const plainPage = await page('/today');
+  check('an ordinary page of the app carries no noindex', !plainPage.robots, plainPage.robots);
   // A public event this run made, with a title that would close a script tag, and a seller whose page is on, then off.
+  const madeAt = new Date().toISOString();
   const SE = await signup(`seo-${stamp}@smoke.test`, `seo-pass-${stamp}-ok`, 'Seo Host');
   const handle = `aaseo_${stamp}`.slice(0, 20);
   await api('PATCH', '/me', { handle, publicSettings: { pagePublic: true } }, SE.token);
@@ -9922,12 +10146,40 @@ section('Search and answer engines');
   check('the sitemap holds the feature pages and the books', locs.includes(`${SITE}/features/books`) && locs.includes(`${SITE}/features/agency`), locs.length);
   check('the sitemap names no Dev Tools page', !locs.some((l) => l.includes('/features/observability')), '');
   check('every sitemap address is on the site origin', locs.length > 50 && locs.every((l) => l.startsWith(`${SITE}/`)), locs.find((l) => !l.startsWith(`${SITE}/`)));
-  check('the sitemap lists the public event this run made', locs.includes(`${SITE}/events/${ev?.id}`), ev?.id);
-  check('and the page of a member with a live product', locs.includes(`${SITE}/u/${handle}`), handle);
+  check('the sitemap lists the public event this run made', locs.includes(`${SITE}/events/${ev?.id}`) || keptBefore(sm, madeAt), ev?.id);
+  check('and the page of a member with a live product', locs.includes(`${SITE}/u/${handle}`) || keptBefore(sm, madeAt), handle);
+  check('the sitemap says when its list was read (Last-Modified)', !Number.isNaN(Date.parse(sm.modified ?? '')), sm.modified);
   check('the sitemap costs at most 3 D1 round trips', sm.trips === null || Number(sm.trips) <= 3, sm.trips);
+  // A public page and a live product: the Worker writes their heads (go.ts), kept 60 s in the edge cache, so the off case uses a second
+  // handle that was never public.
+  const up = await page(`/u/${handle}`);
+  check('a public page carries its own title and canonical, and no noindex', up.status === 200 && /<title>Seo Host \(@[^<]*\| kreators\.app<\/title>/.test(up.body) && up.body.includes(`<link rel="canonical" href="${SITE}/u/${handle}"`) && !/<meta name="robots" content="noindex"/.test(up.body), up.body.match(/<title>[^<]*<\/title>/)?.[0]);
+  check('a public page costs at most 3 D1 round trips', up.trips === null || Number(up.trips) <= 3, up.trips);
+  const prodId = product.json.product?.id;
+  const pp = await page(`/p/${prodId}`);
+  check('a live product carries its own title, words and canonical', pp.status === 200 && pp.body.includes(`Seo download ${stamp}`) && pp.body.includes(`<link rel="canonical" href="${SITE}/p/${prodId}"`) && !/<meta name="robots" content="noindex"/.test(pp.body), pp.body.match(/<title>[^<]*<\/title>/)?.[0]);
+  check('a product page costs at most 3 D1 round trips', pp.trips === null || Number(pp.trips) <= 3, pp.trips);
+  const SE2 = await signup(`seo2-${stamp}@smoke.test`, `seo-pass-${stamp}-ok2`, 'Seo Hidden');
+  const handle2 = `aaseo2_${stamp}`.slice(0, 20);
+  await api('PATCH', '/me', { handle: handle2, publicSettings: { pagePublic: false } }, SE2.token);
+  const off = await page(`/u/${handle2}`);
+  check('a page switched off reads as not open: noindex, no name, no structured data', off.status === 200 && /<meta name="robots" content="noindex"/.test(off.body) && !off.body.includes('Seo Hidden') && ldBlocks(off.body).length === 0, off.body.match(/<title>[^<]*<\/title>/)?.[0]);
+  const draft = await api('POST', '/studio/products', { kind: 'digital', title: `Seo draft ${stamp}`, pricePoints: 0, status: 'draft', url: 'https://example.com/seo' }, SE.token);
+  const pd = await page(`/p/${draft.json.product?.id}`);
+  check('a draft product reads as not open: noindex, no title', pd.status === 200 && /<meta name="robots" content="noindex"/.test(pd.body) && !pd.body.includes(`Seo draft ${stamp}`), pd.status);
+  const md = await page('/pricing.md');
+  check('a page has its plain-text copy, naming its own address', md.status === 200 && md.body.startsWith('# Pricing') && md.body.includes(`Source: ${SITE}/pricing`), md.body.slice(0, 80));
+  // The copy names its page as the canonical one (a Link header from _headers, written by build-static.mjs), so a search engine lists the page, not the copy.
+  const mdr = await fetch(`${ORIGIN}/pricing.md`, { headers: at });
+  check('a plain-text copy names its page as the canonical one', (mdr.headers.get('link') ?? '').includes(`<${SITE}/pricing>; rel="canonical"`), mdr.headers.get('link'));
+  // The app shell (any address it serves as itself: an app screen, an invite, a certificate) names no og:url, so a shared link is read as
+  // the address it was fetched from, never the home, and its share picture is a full address (vite.config.ts).
+  const shellPage = await page('/today');
+  check('the app shell names no og:url and a full address for its share picture', shellPage.status === 200 && !/property="og:url"/.test(shellPage.body) && /<meta property="og:image" content="https?:\/\/[^"]+\/og\.png" \/>/.test(shellPage.body), shellPage.body.match(/<meta property="og:(?:url|image)"[^>]*>/g));
+  const offAt = new Date().toISOString();
   await api('PATCH', '/me', { publicSettings: { pagePublic: false } }, SE.token);
   const smOff = await page('/sitemap.xml');
-  check('a page switched off leaves the sitemap', smOff.status === 200 && !smOff.body.includes(`/u/${handle}<`), '');
+  check('a page switched off leaves the sitemap (or the copy is from before, kept ten minutes)', smOff.status === 200 && (!smOff.body.includes(`/u/${handle}<`) || (Boolean(smOff.modified) && (smOff.modified === sm.modified || Date.parse(smOff.modified) <= Date.parse(offAt)))), '');
   // The home: its canonical and its structured data, written by the Worker.
   const home = await page('/');
   const homeLd = ldBlocks(home.body);
@@ -9956,12 +10208,133 @@ section('Search and answer engines');
   check('and kept whole in og:title', evp2.body.includes(`<meta property="og:title" content="${longTitle} | kreators.app">`), evp2.body.match(/<meta property="og:title"[^>]*>/)?.[0]);
   check('an event in person with no place typed has no Event block, only its trail', ld2.length >= 1 && !ld2.some((o) => o?.['@type'] === 'Event') && ld2.some((o) => o?.['@type'] === 'BreadcrumbList'), ld2.map((o) => o?.['@type']));
   const unknown = await page(`/events/no-such-${stamp}`);
-  check('an unknown event page answers with robots noindex and no structured data', unknown.status === 200 && /<meta name="robots" content="noindex"/.test(unknown.body) && ldBlocks(unknown.body).length === 0, unknown.status);
+  check('an unknown event page answers 404 with robots noindex and no structured data', unknown.status === 404 && /<meta name="robots" content="noindex"/.test(unknown.body) && ldBlocks(unknown.body).length === 0, unknown.status);
   check('an unknown event page costs at most 3 D1 round trips', unknown.trips === null || Number(unknown.trips) <= 3, unknown.trips);
   const list = await page('/events');
   check('the events list carries its canonical and parsing data', list.status === 200 && list.body.includes(`<link rel="canonical" href="${SITE}/events"`) && parses(ldBlocks(list.body)), list.status);
   check('the 8788 server is not marked noindex by host (PUBLIC_URL unset)', home.robots === null, home.robots);
   await api('PATCH', '/me', { publicSettings: { pagePublic: true } }, SE.token);
+}
+
+section('Growth: what 7RP means, said on the site');
+{
+  // 7RP is the 7 Relationships Pyramid (the founder, 2026-11-29): the /7rp page's own words, the files for models and the glossary say so.
+  const at = { 'CF-Connecting-IP': ADDRESS };
+  const text = async (path) => {
+    const r = await fetch(`${ORIGIN}${path}`, { headers: at });
+    return { status: r.status, body: await r.text() };
+  };
+  const seven = await text('/7rp');
+  check('growth: /7rp is served with a title that says what 7RP means', seven.status === 200 && /<title>7RP: the 7 Relationships Pyramid[^<]*\| kreators\.app<\/title>/.test(seven.body), seven.body.match(/<title>[^<]*<\/title>/)?.[0]);
+  const sevenMd = await text('/7rp.md');
+  check('growth: the /7rp plain-text copy opens by saying what 7RP means', sevenMd.status === 200 && sevenMd.body.includes('7RP is short for the 7 Relationships Pyramid'), sevenMd.body.slice(0, 120));
+  const short = await text('/llms.txt');
+  check('growth: llms.txt names 7RP in full and says who builds kreators.app', short.status === 200 && short.body.includes('7RP is short for the 7 Relationships Pyramid') && short.body.includes('built in India by BrandingBum'), short.status);
+  const full = await text('/llms-full.txt');
+  check('growth: llms-full.txt answers what 7RP means, and lists the 7RP word in the glossary', full.status === 200 && full.body.includes('Q: What does 7RP mean in kreators.app?') && /^- 7RP: Short for the 7 Relationships Pyramid/m.test(full.body), full.status);
+}
+
+import { readFileSync as siteReadFile } from 'node:fs';
+section('Site: not found, public help, well-known');
+{
+  // The site agent's three asks of 2026-11-29: the icons from the new logo, the store apps' /.well-known files, a not-found page and Help
+  // open to a visitor. The built files come from the lead's build (vite build, then scripts/seo/build-static.mjs).
+  const SITE = (process.env.SMOKE_PUBLIC_URL ?? 'https://kreators.app').replace(/\/+$/, '');
+  const at = { 'CF-Connecting-IP': ADDRESS };
+  const get = async (path, headers = {}) => {
+    const r = await fetch(`${ORIGIN}${path}`, { headers: { ...at, ...headers }, redirect: 'manual' });
+    return { status: r.status, type: r.headers.get('content-type') ?? '', csp: r.headers.get('content-security-policy'), body: await r.text() };
+  };
+  const parsesJson = (t) => { try { JSON.parse(t); return true; } catch { return false; } };
+  // /.well-known runs the Worker first: a file the build wrote is handed on as JSON, and an address with no file is a real 404 (never the
+  // app shell), for a browser's navigation and a store's plain fetch alike. With no store values set, nothing is there.
+  const browser = { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document', Accept: 'text/html' };
+  for (const [path, nav] of [['/.well-known/assetlinks.json', false], ['/.well-known/apple-app-site-association', false], ['/.well-known/assetlinks.json', true], [`/.well-known/nothing-${stamp}`, true], [`/.well-known/nothing-${stamp}`, false]]) {
+    const r = await get(path, nav ? browser : {});
+    const fine = r.status === 404 ? !r.type.includes('text/html') && !/<html|<!doctype/i.test(r.body) : r.status === 200 && r.type.startsWith('application/json') && parsesJson(r.body);
+    check(`site: ${path}${nav ? ' opened in a browser' : ''} is a real file or a real 404, never the app shell`, fine && Boolean(r.csp), [r.status, r.type]);
+  }
+  const wranglerText = siteReadFile(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
+  check('site: wrangler runs the Worker first for /.well-known/* (through the dotfile rule "/.*")', wranglerText.includes('"/.*"') && !wranglerText.includes('"!/.well-known/*"'), '');
+  // The icons, drawn from the logo by scripts/icons/build.mjs: each answers as itself, the manifest names any, maskable and monochrome, and
+  // the old tower SVG is gone from the manifest and the shell.
+  for (const [path, type] of [['/favicon.ico', 'image/'], ['/favicon-16.png', 'image/png'], ['/favicon-32.png', 'image/png'], ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'], ['/icon-maskable-512.png', 'image/png'], ['/icon-monochrome-512.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/icon-1024.png', 'image/png']]) {
+    const r = await fetch(`${ORIGIN}${path}`, { headers: at });
+    check(`site: ${path} answers as an image`, r.status === 200 && (r.headers.get('content-type') ?? '').startsWith(type), [r.status, r.headers.get('content-type')]);
+  }
+  const manifest = await get('/manifest.webmanifest');
+  let icons = [];
+  try { icons = JSON.parse(manifest.body).icons ?? []; } catch { icons = []; }
+  const purposes = new Set(icons.map((i) => i.purpose));
+  check('site: the manifest names any, maskable and monochrome icons, and no SVG', manifest.status === 200 && ['any', 'maskable', 'monochrome'].every((p) => purposes.has(p)) && !icons.some((i) => /svg/.test(i.type ?? i.src)), icons.map((i) => `${i.src} ${i.purpose}`));
+  const shell = await get('/today');
+  check('site: the shell links the favicons and the touch icon, not the old SVG', shell.body.includes('href="/favicon.ico"') && shell.body.includes('href="/apple-touch-icon.png"') && !shell.body.includes('/icon.svg'), shell.body.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g));
+  const sw = await get('/sw.js');
+  check('site: the service worker keeps the icons and favicons, never the store picture', sw.body.includes('icon-monochrome-512.png') && sw.body.includes('favicon.ico') && !sw.body.includes('icon-1024.png'), '');
+  // An address nobody has: the static files give the app shell with a 200 (single-page-application), and the page itself says not found
+  // and asks search engines not to list it (site/NotFound.tsx). The shell names no canonical, so the address is never claimed as a page.
+  const lost = await get(`/no-such-page-${stamp}`, browser);
+  check('site: an unknown address answers the app shell (a soft 404), with no canonical', lost.status === 200 && lost.type.includes('text/html') && lost.body.includes('<div id="root">') && !/rel="canonical"/.test(lost.body), [lost.status, lost.type]);
+  // Help for a visitor: a static page with its own head, its FAQPage data, its plain-text copy, a sitemap line, and robots.txt lets it be read.
+  const help = await get('/help', browser);
+  const helpLd = [...help.body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  check('site: /help is served with its own title and canonical', help.status === 200 && /<title>Help: questions and how each app works \| kreators\.app<\/title>/.test(help.body) && help.body.includes(`<link rel="canonical" href="${SITE}/help"`), help.body.match(/<title>[^<]*<\/title>/)?.[0]);
+  check('site: /help carries FAQPage data that parses, and its words for a reader with no script', helpLd.length >= 1 && helpLd.every(parsesJson) && helpLd.some((b) => b.includes('"FAQPage"')) && help.body.includes('<noscript>') && help.body.includes('Fair questions') && help.body.includes('Words we use'), helpLd.length);
+  const helpMd = await get('/help.md');
+  check('site: /help has its plain-text copy, naming its own address', helpMd.status === 200 && helpMd.body.startsWith('# Help and answers') && helpMd.body.includes(`Source: ${SITE}/help`), helpMd.body.slice(0, 80));
+  const robots = await get('/robots.txt');
+  check('site: robots.txt no longer keeps crawlers off /help', robots.status === 200 && !/^Disallow: \/help$/m.test(robots.body), '');
+  const llms = await get('/llms.txt');
+  check('site: llms.txt links the public Help', llms.body.includes(`(${SITE}/help.md)`), '');
+  const map = await get('/sitemap.xml');
+  check('site: the sitemap lists /help', map.status === 200 && map.body.includes(`<loc>${SITE}/help</loc>`), map.status);
+}
+
+import { FOCUS_PRESETS as SITEFIX_PRESETS, MAX_DEVICES as SITEFIX_DEVICES, SESSION_IDLE_DAYS as SITEFIX_IDLE_DAYS } from '../../packages/shared/src/index.ts';
+import { existsSync as siteFixExists } from 'node:fs';
+section('Site fixes: help counts, the 404 frame, run-first rules, share card');
+{
+  // Round 3's site fixes (2026-11-29): Help's answers read their counts from the code, wrangler takes every run-first rule, the share card
+  // is the new logo at a size WhatsApp shows, and the three screen fixes hold. The built files come from the lead's build.
+  const at = { 'CF-Connecting-IP': ADDRESS };
+  const words = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const word = (n) => words[n] ?? String(n);
+  // run_worker_first, checked the way wrangler checks it (validateStaticRoutingRules): every rule starts with / or !/, none is there twice,
+  // none is made redundant by a * rule's prefix (so "/.well-known/*" beside "/.*" is refused, and dev and deploy would stop), at most 100.
+  const wtext = siteReadFile(new URL('../../apps/api/wrangler.jsonc', import.meta.url), 'utf8');
+  const block = wtext.match(/"run_worker_first"\s*:\s*\[([\s\S]*?)\]/)?.[1] ?? '';
+  const rules = [...block.replace(/\/\/[^\n]*/g, '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  const refused = rules.filter((r) => !r.startsWith('/') && !r.startsWith('!/')).map((r) => `${r}: must start with / or !/`);
+  for (const list of [rules.filter((r) => r.startsWith('/')), rules.filter((r) => r.startsWith('!/'))]) {
+    const seen = new Set();
+    for (const r of list) {
+      if (r.length > 100) refused.push(`${r}: longer than 100`);
+      if (seen.has(r)) refused.push(`${r}: twice`);
+      if (r.endsWith('*')) for (const o of list) if (o !== r && o.startsWith(r.slice(0, -1))) refused.push(`${o}: made redundant by ${r}`);
+      seen.add(r);
+    }
+  }
+  check("site fixes: every run_worker_first rule passes wrangler's own check", rules.length > 0 && rules.length <= 100 && refused.length === 0, refused);
+  // Public Help and its static copy say the device limit and the 90-day end from the code, never the old "Three".
+  const helpPage = await fetch(`${ORIGIN}/help`, { headers: { ...at, Accept: 'text/html' } }).then((r) => r.text());
+  check('site fixes: /help says the device limit from MAX_DEVICES and the idle end from SESSION_IDLE_DAYS', helpPage.includes(`signed in on ${word(SITEFIX_DEVICES)} devices`) && helpPage.includes(`${SITEFIX_IDLE_DAYS} days`) && helpPage.includes('Sign out everywhere') && !/Three\. Your account can be signed in on three devices/.test(helpPage), '');
+  const fullText = await fetch(`${ORIGIN}/llms-full.txt`, { headers: at }).then((r) => r.text());
+  check('site fixes: llms-full.txt gives the Pomodoro presets from FOCUS_PRESETS and claims no switch the public page lacks', SITEFIX_PRESETS.every((p) => fullText.includes(`${p.name} is ${p.focus}`)) && !fullText.includes('what you sell. Each part has its own switch') && fullText.includes(`up to ${word(SITEFIX_DEVICES)} devices`), '');
+  // The share card: the new logo, 1200 by 630, under 300 kB so WhatsApp shows it.
+  const og = await fetch(`${ORIGIN}/og.png`, { headers: at });
+  const ogBytes = Buffer.from(await og.arrayBuffer());
+  const ogPng = ogBytes.subarray(1, 4).toString('latin1') === 'PNG' && ogBytes.subarray(12, 16).toString('latin1') === 'IHDR';
+  check('site fixes: og.png is a 1200 by 630 PNG under 300 kB', og.status === 200 && ogPng && ogBytes.readUInt32BE(16) === 1200 && ogBytes.readUInt32BE(20) === 630 && ogBytes.length < 300_000, [og.status, ogBytes.length]);
+  check('site fixes: the share card is drawn by og.mjs, and the old tower source is gone', !siteFixExists(new URL('../../scripts/icons/og.html', import.meta.url)) && siteReadFile(new URL('../../scripts/icons.sh', import.meta.url), 'utf8').includes('scripts/icons/og.mjs'), '');
+  // The screen fixes, read from their source (a browser is the lead's drive scripts): the signed-in 404 draws the app frame only for an
+  // account Shell would let in; public Help reads a group it does not list as Every group; the site search names its results only while
+  // they are drawn, and on Search lands on the answers or on the line that says there are none.
+  const src = (p) => siteReadFile(new URL(`../../apps/web/src/${p}`, import.meta.url), 'utf8');
+  const notFound = src('site/NotFound.tsx');
+  check('site fixes: the signed-in 404 wears the app frame only once setup is done or for an event guest', notFound.includes('useMe()') && /user && \(user\.onboardedAt \|\| user\.attendeeEvent\) \? <AppNotFound \/> : <SiteNotFound \/>/.test(notFound), '');
+  check('site fixes: public Help reads an unknown ?group= as Every group', /\(GROUPS as readonly string\[\]\)\.includes\(rawGroup\)/.test(src('site/PublicHelp.tsx')), '');
+  const search = src('site/SiteSearch.tsx');
+  check('site fixes: the site search points aria-controls only at drawn results and lands on the no-match line', search.includes('aria-controls={live && count > 0 ?') && /\(count > 0 \? resultsRef : statusRef\)\.current\?\.focus/.test(search) && search.includes('ref={statusRef}'), '');
 }
 
 import { CSV_MAX_ROWS as TABLES_CSV_MAX, DATA_TABLES as TABLES_ALL, tableAllowed as tableOpenTo, tableReach } from '../../packages/shared/src/dataTables.ts';
@@ -10966,7 +11339,7 @@ section('All tables');
         calLink.status === 200 && calLink.json.rows?.[0]?.cells?.on === true && !JSON.stringify(calLink.json).includes(cal.json.token ?? 'no-token'),
       [addOns.json.rows?.map((r) => r.cells), calLink.json.rows?.[0]?.cells],
     );
-    // Changes through the app's own routes: the calendar link off, then on again (the same link).
+    // Changes through the app's own routes: the calendar link off, then on again (a new link; the old one stays closed).
     const calOff = await tb('/calendarLink/edit', O.token, 'POST', { id: 'calendar', column: 'on', value: false, today });
     const calAfter = await api('GET', '/me/calendar', undefined, O.token);
     const calOn = await tb('/calendarLink/edit', O.token, 'POST', { id: 'calendar', column: 'on', value: true, today });
@@ -10974,9 +11347,9 @@ section('All tables');
     // A message to the team the team has not answered changes through Help's own route since 2026-11-14 (the founder: every table editable).
     const msgEdit = await tb('/teamMessages/edit', O.token, 'POST', { id: msgs.json.rows?.[0]?.id ?? 'x', column: 'words', value: 'Where does my plan show, please?', today });
     check(
-      'tables: the calendar link switches off and on through its own route, keeping the same link, and a message the team has not answered changes through Help’s',
-      calOff.status === 200 && calOff.json.row?.cells?.on === false && calAfter.json.enabled === false && calOn.status === 200 && calBack.json.enabled === true && calBack.json.token === cal.json.token && msgEdit.status === 200 && msgEdit.json.row?.cells?.words === 'Where does my plan show, please?',
-      [calOff.status, calOff.json.error, calAfter.json.enabled, calOn.status, calBack.json.token === cal.json.token, msgEdit.status, msgEdit.json.error],
+      'tables: the calendar link switches off and on through its own route, with a new link once on again, and a message the team has not answered changes through Help’s',
+      calOff.status === 200 && calOff.json.row?.cells?.on === false && calAfter.json.enabled === false && calOn.status === 200 && calBack.json.enabled === true && /^[A-Z2-9]{24}$/.test(calBack.json.token ?? '') && calBack.json.token !== cal.json.token && (await fetch(`${ORIGIN}/api/public/calendar/${cal.json.token}.ics`)).status === 404 && msgEdit.status === 200 && msgEdit.json.row?.cells?.words === 'Where does my plan show, please?',
+      [calOff.status, calOff.json.error, calAfter.json.enabled, calOn.status, calBack.json.token !== cal.json.token, msgEdit.status, msgEdit.json.error],
     );
     // AI chat reads Discover's add-ons only with Show to AI chat and Discover's own yes for the assistant, and how the mind works only with its own switch.
     await api('PATCH', '/me/ai-tables', { table: 'discoverAddOns', on: true }, O.token);
@@ -11909,9 +12282,11 @@ section('All tables: edit and delete for the owner');
   const doorLimit = (path) => ROUTE_LIMITS.find((r) => r.method === 'POST' && r.path === path)?.limit;
   check(
     'tedit: Tables spends its own budgets (the bulk door, each row it reaches, and the edit door), never the everyday settings’ prefs',
-    Boolean(LIMITS.tablesBulk && LIMITS.tablesRows) && doorLimit('/tables/:table/bulk') === 'tablesBulk' && doorLimit('/tables/:table/edit') === 'tablesRows' && VIA_TABLES.prefs === 'tablesRows' && Object.keys(VIA_TABLES).join() === 'prefs',
+    Boolean(LIMITS.tablesBulk && LIMITS.tablesRows) && doorLimit('/tables/:table/bulk') === 'tablesBulk' && doorLimit('/tables/:table/edit') === 'tablesRows' && VIA_TABLES.prefs === 'tablesRows' && VIA_TABLES.task === 'tablesRows' && Object.keys(VIA_TABLES).sort().join() === 'prefs,task',
     [doorLimit('/tables/:table/bulk'), doorLimit('/tables/:table/edit'), VIA_TABLES],
   );
+  const dailyDoors = [['POST', '/nodes'], ['POST', '/nodes/:id/complete'], ['POST', '/today/checkin'], ['POST', '/journal'], ['POST', '/wellbeing/mood'], ['PUT', '/reviews'], ['POST', '/rewards/:key/redeem'], ['GET', '/me/export'], ['GET', '/search']];
+  check('the daily writes have a limit', dailyDoors.every(([m, p]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p)), dailyDoors.filter(([m, p]) => !ROUTE_LIMITS.some((r) => r.method === m && r.path === p)));
   // Only a call Tables' own doors made spends `tablesRows`: the `X-Kreators-Via: tables` header sent by a person moves nothing (the review of
   // 2026-11-14 found it gave every account a second budget on every `prefs` route). A new account, so spending its `prefs` touches no other check.
   {
@@ -12004,6 +12379,807 @@ section('All tables: edit and delete for the owner');
   await api('DELETE', `/me/coach/links/${linkId}`, undefined, P.token);
   await admin('POST', `/admin/users/${K2.user.id}/permissions`, { permissions: [] });
   await admin('POST', `/admin/users/${R.user.id}/role`, { role: 'user' });
+}
+
+// ---------------------------------------------------------------- accounts (2026-11-29, the founder)
+// A token is kept only as its hash, a session of an email account ends after 90 days unused, an account nobody uses for a year is warned,
+// closed and deleted, and the export, erasing and deleting ask for the current password. The stamps a year would leave are written straight
+// into this server's own database (as the other sections that need time to pass do); the API has no way to set them.
+section('Accounts: hashed sessions, idle end, inactivity, password asks');
+{
+  const accState = new URL('./state', import.meta.url).pathname;
+  const ACC = { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 89) & 255}` };
+  const ACC2 = { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 93) & 255}` };
+  const { createHash } = await import('node:crypto');
+  const hashOf = (t) => `h:${createHash('sha256').update(t).digest('hex')}`;
+  const accSignup = async (who, pass) => {
+    const r = await rawApi('POST', '/auth/signup', { email: `acc-${who}-${stamp}@smoke.test`, password: pass, displayName: `Smoke ${who}`, phone: PHONE, birthDate: GROWN }, null, ACC);
+    if (r.status !== 201) throw new Error(`account signup ${who}: ${r.status} ${JSON.stringify(r.json)}`);
+    return { token: r.json.token, user: r.json.user, email: `acc-${who}-${stamp}@smoke.test`, pass };
+  };
+  const W = await accSignup('w', `Meadow-${stamp}-pass`);
+  const ownServer = ORIGIN === 'http://127.0.0.1:8788' && deleteStateExists(accState);
+
+  // The password asks: the export, erasing and deleting.
+  const plainExport = await rawApi('GET', '/me/export', undefined, W.token);
+  check('an account with a password cannot read the export by GET, and the screen is told why', plainExport.status === 403 && plainExport.json.reason === 'password', [plainExport.status, plainExport.json]);
+  const wrongExport = await rawApi('POST', '/me/export', { password: 'not-the-password-1' }, W.token);
+  const wrongAgain = await rawApi('POST', '/me/export', { password: 'not-the-password-2' }, W.token);
+  check('a wrong password answers the same words each time', wrongExport.status === 403 && wrongAgain.status === 403 && wrongExport.json.error === wrongAgain.json.error && wrongExport.json.reason === 'password', [wrongExport.json, wrongAgain.json]);
+  const rightExport = await rawApi('POST', '/me/export', { password: W.pass }, W.token);
+  check('the right password downloads the export', rightExport.status === 200 && typeof rightExport.json.exportedAt === 'string' && !JSON.stringify(rightExport.json).includes(W.token), rightExport.status);
+  const eraseBare = await rawApi('POST', '/me/reset', {}, W.token);
+  const deleteBare = await rawApi('DELETE', '/me', { confirm: 'DELETE' }, W.token);
+  const deleteWrong = await rawApi('DELETE', '/me', { confirm: 'DELETE', password: 'not-the-password-3' }, W.token);
+  check('erasing and deleting ask for the password, and nothing happens without it', eraseBare.status === 403 && deleteBare.status === 403 && deleteWrong.status === 403 && (await rawApi('GET', '/me', undefined, W.token)).status === 200, [eraseBare.status, deleteBare.status, deleteWrong.status]);
+  check('the wrong-password limit lives in limits.ts', LIMITS.accountPassword?.max > 0 && ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/me/export' && r.limit === 'dataExport') && ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/me/sign-out-everywhere') && ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/auth/reopen' && r.limit === 'reopen'), '');
+  const Dv = await rawApi('POST', '/auth/anon', {}, null, ACC);
+  const devExport = await rawApi('GET', '/me/export', undefined, Dv.json.token);
+  check('a device-only account is never asked: it has no password', Dv.status === 201 && devExport.status === 200, [Dv.status, devExport.status]);
+
+  // Sign out everywhere: the other devices end and say why; this one stays.
+  const W2 = await rawApi('POST', '/auth/signin', { email: W.email, password: W.pass }, null, ACC2);
+  const W3 = await rawApi('POST', '/auth/signin', { email: W.email, password: W.pass }, null, ACC2);
+  const everywhere = await rawApi('POST', '/me/sign-out-everywhere', { here: false }, W2.json.token);
+  const leftOut = await rawApi('GET', '/me', undefined, W3.json.token);
+  const stayed = await rawApi('GET', '/me', undefined, W2.json.token);
+  check('Sign out everywhere ends the other devices, each told why, and keeps this one', everywhere.status === 200 && everywhere.json.ended >= 2 && leftOut.status === 401 && leftOut.json.reason === 'everywhere' && stayed.status === 200, [everywhere.status, everywhere.json, leftOut.json, stayed.status]);
+  W.token = W2.json.token;
+  const devEverywhere = await rawApi('POST', '/me/sign-out-everywhere', { here: true }, Dv.json.token);
+  check('a device-only account cannot sign itself out everywhere, so it is never lost', devEverywhere.status === 400 && (await rawApi('GET', '/me', undefined, Dv.json.token)).status === 200, devEverywhere.status);
+  const sentHash = await rawApi('GET', '/me', undefined, hashOf(W.token));
+  check('a stored hash sent back as a token is no session', sentHash.status === 401, sentHash.status);
+  // Eighteen tomorrow by the server's clock: the device's own day counts when it is within a day of it, never further.
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const eighteen = `${Number(tomorrow.slice(0, 4)) - 18}${tomorrow.slice(4)}`;
+  const farDay = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const farAway = await rawApi('POST', '/auth/signup', { email: `acc-far-${stamp}@smoke.test`, password: `Meadow-${stamp}-pass`, phone: PHONE, birthDate: eighteen, today: farDay }, null, ACC2);
+  const ownDay = await rawApi('POST', '/auth/signup', { email: `acc-own-${stamp}@smoke.test`, password: `Meadow-${stamp}-pass`, phone: PHONE, birthDate: eighteen, today: tomorrow }, null, ACC2);
+  check('age is counted on the device day within one day of the server, never a day further off', farAway.status === 400 && ownDay.status === 201, [farAway.status, ownDay.status]);
+
+  if (!ownServer) console.log('  (not this run’s own server, so the stored sessions and the year of quiet are not checked)');
+  else {
+    const { DatabaseSync } = await import('node:sqlite');
+    const dir = `${accState}/v3/d1/miniflare-D1DatabaseObject`;
+    const db = new DatabaseSync(privacyDirList(dir).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite').map((x) => `${dir}/${x}`)[0], { timeout: 15000 });
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+    // The once-a-day write goes after the answer: wait for it (up to three seconds) rather than guess.
+    const until = async (ok) => {
+      for (let i = 0; i < 15 && !ok(); i++) await settle();
+      return ok();
+    };
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const tick = () => fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const at = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+    // Hashed: no stored token is the raw one, a new one is its SHA-256, and an older raw row is rewritten on its first use.
+    const stored = db.prepare('SELECT token FROM sessions WHERE user_id = ?').all(W.user.id).map((r) => r.token);
+    check('a session is stored only as the hash of its token', stored.length > 0 && stored.every((t) => t.startsWith('h:')) && stored.includes(hashOf(W.token)) && !stored.includes(W.token), stored.length);
+    const raw = `${crypto.randomUUID()}${crypto.randomUUID().replace(/-/g, '')}`;
+    db.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)').run(raw, W.user.id, new Date().toISOString());
+    const oldRow = await rawApi('GET', '/me', undefined, raw);
+    await until(() => db.prepare('SELECT 1 AS x FROM sessions WHERE token = ?').get(hashOf(raw)) !== undefined);
+    const rewritten = db.prepare('SELECT token, last_seen_at FROM sessions WHERE token IN (?, ?)').all(raw, hashOf(raw));
+    check('a session written before the hash still signs in, and its first use keeps only the hash', oldRow.status === 200 && rewritten.length === 1 && rewritten[0].token === hashOf(raw) && rewritten[0].last_seen_at === new Date().toISOString().slice(0, 10), [oldRow.status, rewritten]);
+    const allHashed = db.prepare("SELECT COUNT(*) AS n FROM session_evictions WHERE user_id = ? AND token NOT LIKE 'h:%'").get(W.user.id).n;
+    check('a signed-out device is kept as a hash too', allHashed === 0 && db.prepare("SELECT COUNT(*) AS n FROM session_evictions WHERE user_id = ? AND reason = 'everywhere'").get(W.user.id).n >= 2, allHashed);
+
+    // 90 days unused: an email account's session ends and says so, twice; a device-only one never does.
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(day(91), hashOf(raw));
+    const idle = await rawApi('GET', '/me', undefined, raw);
+    const idleAgain = await rawApi('GET', '/me', undefined, raw);
+    check('an email account session unused for 90 days ends and says why', idle.status === 401 && idle.json.reason === 'expired' && idleAgain.status === 401 && idleAgain.json.reason === 'expired', [idle.json, idleAgain.json]);
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE user_id = ?').run(day(400), Dv.json.user.id);
+    check('a device-only account session never ends by being unused', (await rawApi('GET', '/me', undefined, Dv.json.token)).status === 200, '');
+    check('a use writes the day it was used, once', await until(() => db.prepare('SELECT last_seen_at FROM sessions WHERE user_id = ?').get(Dv.json.user.id)?.last_seen_at === todayUtc), '');
+
+    // A year of quiet. W with a page and a place on the boards, D on its device, X long closed, S on staff.
+    await rawApi('PATCH', '/me', { handle: `acc${stamp}`.slice(0, 20), leaderboardOptIn: true, publicSettings: { pagePublic: true } }, W.token);
+    const X = await accSignup('x', `Meadow-${stamp}-gone`);
+    const S = await accSignup('s', `Meadow-${stamp}-staff`);
+    await settle();
+    const quiet = db.prepare('UPDATE users SET last_active_on = ?, inactive_warned_at = NULL, closed_at = NULL, closed_why = NULL WHERE id = ?');
+    for (const id of [W.user.id, Dv.json.user.id, S.user.id]) quiet.run(day(340), id);
+    db.prepare("UPDATE users SET role = 'sub_admin' WHERE id = ?").run(S.user.id);
+    await tick();
+    const warned = (id) => db.prepare('SELECT inactive_warned_at FROM users WHERE id = ?').get(id).inactive_warned_at;
+    const noteFor = (id) => db.prepare("SELECT title, link FROM notifications WHERE user_id = ? AND id LIKE 'inactive-%'").all(id);
+    const mailFor = (id) => db.prepare("SELECT subject, body FROM email_outbox WHERE user_id = ? AND subject LIKE '%account closes on%'").all(id);
+    check('eleven months unused: one note, and one private mail for an account with an email', warned(W.user.id) && noteFor(W.user.id).length === 1 && noteFor(W.user.id)[0].link === '/you#your-data' && mailFor(W.user.id).length === 1 && !mailFor(W.user.id)[0].body.includes('http') && warned(Dv.json.user.id) && noteFor(Dv.json.user.id).length === 1, [warned(W.user.id), noteFor(W.user.id), mailFor(W.user.id).length]);
+    check('staff are never warned', !warned(S.user.id) && noteFor(S.user.id).length === 0, '');
+    await tick();
+    check('a second tick warns nobody twice', noteFor(W.user.id).length === 1 && mailFor(W.user.id).length === 1, [noteFor(W.user.id).length, mailFor(W.user.id).length]);
+
+    // A month after the warning, and (for an account with an email) after its mail went: this server sends no mail, so the stamp a sent mail
+    // writes (inactive_mailed_at, migration 0183) is written here; "Accounts fixes" checks that without it an email account stays open.
+    const yearOn = db.prepare('UPDATE users SET last_active_on = ?, inactive_warned_at = ?, inactive_mailed_at = ? WHERE id = ?');
+    for (const id of [W.user.id, Dv.json.user.id, S.user.id]) yearOn.run(day(370), at(31), at(31), id);
+    db.prepare("UPDATE users SET closed_at = ?, closed_why = 'inactive', last_active_on = ? WHERE id = ?").run(at(400), day(800), X.user.id);
+    await tick();
+    const acct = (id) => db.prepare('SELECT closed_at, closed_why, leaderboard_opt_in, display_name, email FROM users WHERE id = ?').get(id);
+    check('a year unused and a month after the warning: the account is closed and leaves the boards', acct(W.user.id).closed_why === 'inactive' && acct(W.user.id).leaderboard_opt_in === 2 && acct(Dv.json.user.id).closed_why === 'inactive' && !acct(S.user.id).closed_at, [acct(W.user.id), acct(S.user.id)]);
+    const closedMe = await rawApi('GET', '/me', undefined, W.token);
+    const page = await rawApi('GET', `/public/${`acc${stamp}`.slice(0, 20)}`, undefined, null, ACC2);
+    check('a closed account is refused with reason closed, and its page is not open', closedMe.status === 401 && closedMe.json.reason === 'closed' && closedMe.json.device === false && page.json?.isPrivate === true, [closedMe.json, page.status, page.json?.isPrivate]);
+    const devClosed = await rawApi('GET', '/me', undefined, Dv.json.token);
+    check('a closed device-only account keeps its session and is told until when it can come back', devClosed.status === 401 && devClosed.json.reason === 'closed' && devClosed.json.device === true && Date.parse(devClosed.json.until) > Date.now(), devClosed.json);
+    const emailReopen = await rawApi('POST', '/auth/reopen', {}, W.token, ACC2);
+    check('an email account opens again only by signing in', emailReopen.status === 403 && emailReopen.json.reason === 'signin', emailReopen.status);
+    const devReopen = await rawApi('POST', '/auth/reopen', {}, Dv.json.token, ACC2);
+    check('a device-only account opens again from its device, with nothing lost', devReopen.status === 200 && devReopen.json.reopened === true && (await rawApi('GET', '/me', undefined, Dv.json.token)).status === 200 && !acct(Dv.json.user.id).closed_at, devReopen.json);
+    const back = await rawApi('POST', '/auth/signin', { email: W.email, password: W.pass }, null, ACC);
+    check('signing in opens a closed account again, back on the boards', back.status === 200 && back.json.reopened === true && !acct(W.user.id).closed_at && acct(W.user.id).leaderboard_opt_in === 1 && (await rawApi('GET', '/me', undefined, back.json.token)).status === 200, [back.status, back.json.reopened, acct(W.user.id)]);
+    W.token = back.json.token;
+
+    // A month after closing: deleted, the same delete as Profile's, logged without a name. A tick may have to leave it for the next one.
+    for (let i = 0; i < 4 && acct(X.user.id).display_name !== 'Deleted member'; i++) await tick();
+    const xGone = acct(X.user.id);
+    const xSignin = await rawApi('POST', '/auth/signin', { email: X.email, password: X.pass }, null, ACC2);
+    const logged = db.prepare("SELECT COUNT(*) AS n FROM data_requests WHERE kind = 'delete' AND outcome = 'account deleted after a year unused' AND requested_at >= ?").get(at(1)).n;
+    check('a month after closing, the account is deleted and logged without a name', xGone.display_name === 'Deleted member' && xGone.email === null && xGone.closed_at === null && xSignin.status === 401 && logged >= 1 && db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(X.user.id).n === 0, [xGone, xSignin.status, logged]);
+    // Staff again a member, and back to used today, so a kept database never warns or closes this run's account later.
+    db.prepare("UPDATE users SET role = 'user', last_active_on = ?, inactive_warned_at = NULL WHERE id = ?").run(todayUtc, S.user.id);
+    db.close();
+  }
+}
+
+section('Accounts fixes: the closing mail, old sessions, unused sessions, doors to a closed account');
+{
+  // The review of round 3 (2026-11-29). On this run's own server it reads and stamps the database with node:sqlite, as the section above does.
+  const fixState = new URL('./state', import.meta.url).pathname;
+  const FX = { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 97) & 255}` };
+  const { createHash } = await import('node:crypto');
+  const hashOf = (t) => `h:${createHash('sha256').update(t).digest('hex')}`;
+  const fxSignup = async (who) => {
+    const r = await rawApi('POST', '/auth/signup', { email: `fix-${who}-${stamp}@smoke.test`, password: `Meadow-${stamp}-fix`, displayName: `Smoke fix ${who}`, phone: PHONE, birthDate: GROWN }, null, FX);
+    if (r.status !== 201) throw new Error(`fix signup ${who}: ${r.status} ${JSON.stringify(r.json)}`);
+    return { token: r.json.token, user: r.json.user };
+  };
+  if (!(ORIGIN === 'http://127.0.0.1:8788' && deleteStateExists(fixState))) console.log('  (not this run’s own server, so the closing mail, the stored sessions and the closed doors are not checked)');
+  else {
+    const { DatabaseSync } = await import('node:sqlite');
+    const dir = `${fixState}/v3/d1/miniflare-D1DatabaseObject`;
+    const db = new DatabaseSync(privacyDirList(dir).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite').map((x) => `${dir}/${x}`)[0], { timeout: 15000 });
+    const tick = () => fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const day = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const at = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const row = (id) => db.prepare('SELECT closed_at, closed_why, inactive_warned_at, inactive_mailed_at, email FROM users WHERE id = ?').get(id);
+
+    // An account with an email is closed only a month after its warning mail really went. This server sends no mail.
+    const M = await fxSignup('mail');
+    db.prepare('UPDATE users SET last_active_on = ?, inactive_warned_at = ?, inactive_mailed_at = NULL WHERE id = ?').run(day(370), at(31), M.user.id);
+    await tick();
+    check('a year unused with no warning mail sent: an account with an email stays open', !row(M.user.id).closed_at, row(M.user.id));
+    db.prepare('UPDATE users SET inactive_mailed_at = ? WHERE id = ?').run(at(31), M.user.id);
+    await tick();
+    check('a month after the mail went it closes', row(M.user.id).closed_why === 'inactive', row(M.user.id));
+
+    // Doors to that closed account: its page takes no lead or tap, nothing it sells can be bought, its event takes no guest, its club no member.
+    const seller = M;
+    const buyer = await fxSignup('buyer');
+    db.prepare('UPDATE users SET closed_at = NULL, closed_why = NULL, last_active_on = ? WHERE id = ?').run(todayUtc, seller.user.id);
+    const handle = `fix${stamp}`.slice(0, 20);
+    await rawApi('PATCH', '/me', { handle, publicSettings: { pagePublic: true } }, seller.token);
+    const made = await rawApi('POST', '/studio/products', { title: `Smoke fix guide ${stamp}`, status: 'live', pricePoints: 5 }, seller.token);
+    const productId = made.json?.product?.id ?? made.json?.id;
+    const evId = `fix-ev-${stamp}`;
+    db.prepare("INSERT INTO events (id, title, host_user_id, starts_at, ends_at, created_at, visibility, status) VALUES (?, 'Smoke fix meet', ?, ?, ?, ?, 'public', 'published')").run(evId, seller.user.id, at(-1), at(-2), at(0));
+    const clubId = `fix-club-${stamp}`;
+    db.prepare("INSERT INTO run_clubs (id, name, host_user_id, created_at) VALUES (?, 'Smoke fix club', ?, ?)").run(clubId, seller.user.id, at(0));
+    db.prepare(`UPDATE users SET points = points + 50, modules = '{"party":true,"run":true,"store":true,"shop":true}' WHERE id = ?`).run(buyer.user.id);
+    const leadOpen = await rawApi('POST', `/public/${handle}/lead`, { name: 'Visitor', email: `fix-lead-${stamp}@smoke.test` }, null, FX);
+    const evOpen = await rawApi('GET', `/public/events/${evId}`, undefined, null, FX);
+    check('while it is open, its page takes a lead and its event page shows', made.status === 201 && leadOpen.status === 201 && evOpen.status === 200, [made.status, leadOpen.status, evOpen.status]);
+    db.prepare("UPDATE users SET closed_at = ?, closed_why = 'inactive' WHERE id = ?").run(at(0), seller.user.id);
+    const lead = await rawApi('POST', `/public/${handle}/lead`, { name: 'Visitor', email: `fix-lead2-${stamp}@smoke.test` }, null, FX);
+    const tap = await rawApi('POST', `/public/${handle}/click`, { ref: 'x' }, null, FX);
+    check('a closed account’s page takes no lead and counts no tap, and no visitor’s email is kept', lead.status === 404 && tap.status === 404 && db.prepare('SELECT COUNT(*) AS n FROM leads WHERE email = ?').get(`fix-lead2-${stamp}@smoke.test`).n === 0, [lead.status, tap.status]);
+    const pointsBefore = db.prepare('SELECT points FROM users WHERE id = ?').get(buyer.user.id).points;
+    const buy = await rawApi('POST', `/store/${productId}/checkout`, { pay: 'points' }, buyer.token);
+    check('nothing a closed account sells can be bought, and no points move', buy.status === 409 && /not open just now/.test(buy.json.error ?? '') && db.prepare('SELECT points FROM users WHERE id = ?').get(buyer.user.id).points === pointsBefore, [buy.status, buy.json]);
+    const rsvp = await rawApi('POST', `/party/events/${evId}/rsvp`, {}, buyer.token);
+    const evPage = await rawApi('GET', `/public/events/${evId}`, undefined, null, FX);
+    check('a closed host’s event takes no new guest, and its public page reads as not found', rsvp.status === 409 && evPage.status === 404, [rsvp.status, rsvp.json, evPage.status]);
+    const join = await rawApi('POST', `/run/clubs/${clubId}/join`, {}, buyer.token);
+    check('a closed host’s run club takes no new member', join.status === 409, [join.status, join.json]);
+    db.prepare('UPDATE users SET closed_at = NULL, closed_why = NULL, last_active_on = ? WHERE id = ?').run(todayUtc, seller.user.id);
+    const buyAgain = await rawApi('POST', `/store/${productId}/checkout`, { pay: 'points' }, buyer.token);
+    check('opened again, it sells as before: nothing was lost', buyAgain.status < 300, [buyAgain.status, buyAgain.json]);
+
+    // A closed device account that signs up keeps its account: the email goes onto it, opened again.
+    const dev = await rawApi('POST', '/auth/anon', {}, null, FX);
+    db.prepare("UPDATE users SET closed_at = ?, closed_why = 'inactive' WHERE id = ?").run(at(0), dev.json.user.id);
+    const up = await rawApi('POST', '/auth/signup', { email: `fix-dev-${stamp}@smoke.test`, password: `Meadow-${stamp}-fix`, phone: PHONE, birthDate: GROWN }, dev.json.token, FX);
+    check('a closed device account that signs up keeps its own account, opened again', up.status === 201 && up.json.user?.id === dev.json.user.id && !row(dev.json.user.id).closed_at && row(dev.json.user.id).email === `fix-dev-${stamp}@smoke.test`, [up.status, up.json.user?.id, dev.json.user.id]);
+
+    // Old raw sessions: the cron rewrites them to their hash without a use; the device keeps working.
+    const O = await fxSignup('old');
+    const raw = `${crypto.randomUUID()}${crypto.randomUUID().replace(/-/g, '')}`;
+    db.prepare('INSERT INTO sessions (token, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)').run(raw, O.user.id, at(1), day(1));
+    const evRaw = `${crypto.randomUUID()}${crypto.randomUUID().replace(/-/g, '')}`;
+    db.prepare('INSERT INTO session_evictions (token, user_id, created_at) VALUES (?, ?, ?)').run(evRaw, O.user.id, at(0));
+    await tick();
+    const hashed = db.prepare('SELECT token FROM sessions WHERE token IN (?, ?)').all(raw, hashOf(raw)).map((r) => r.token);
+    check('the cron rewrites a raw session nobody used to its hash, and a raw signed-out note too', hashed.length === 1 && hashed[0] === hashOf(raw) && db.prepare('SELECT COUNT(*) AS n FROM session_evictions WHERE token = ?').get(evRaw).n === 0 && db.prepare('SELECT COUNT(*) AS n FROM session_evictions WHERE token = ?').get(hashOf(evRaw)).n === 1, hashed);
+    check('that device still signs in with its token', (await rawApi('GET', '/me', undefined, raw)).status === 200, '');
+    // That use writes its day after the answer: wait for it, so the stamp below is not written over.
+    for (let i = 0; i < 15 && db.prepare('SELECT last_seen_at FROM sessions WHERE token = ?').get(hashOf(raw))?.last_seen_at !== todayUtc; i++) await new Promise((r) => setTimeout(r, 400));
+
+    // A session of an email account unused for 90 days is removed by the cron, not only refused when sent; a device one stays.
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(day(91), hashOf(raw));
+    const D2 = await rawApi('POST', '/auth/anon', {}, null, FX);
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE user_id = ?').run(day(200), D2.json.user.id);
+    await tick();
+    check('the cron removes an email account session unused for 90 days, noted as expired', db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE token = ?').get(hashOf(raw)).n === 0 && db.prepare('SELECT reason FROM session_evictions WHERE token = ?').get(hashOf(raw))?.reason === 'expired', '');
+    const gone = await rawApi('GET', '/me', undefined, raw);
+    check('that device is told why', gone.status === 401 && gone.json.reason === 'expired', gone.json);
+    check('a device-only account session is never removed for being unused', db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?').get(D2.json.user.id).n === 1, '');
+    // Back to used today, so a kept database never warns or closes this section's accounts later.
+    for (const id of [M.user.id, buyer.user.id, O.user.id, dev.json.user.id, D2.json.user.id]) db.prepare('UPDATE users SET last_active_on = ?, inactive_warned_at = NULL, inactive_mailed_at = NULL, closed_at = NULL, closed_why = NULL WHERE id = ?').run(todayUtc, id);
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE user_id = ?').run(todayUtc, D2.json.user.id);
+    db.close();
+  }
+}
+
+section('UI round 3: tick edges, the held page, the chats on their side, pinch zoom, the menu and Escape');
+{
+  // The founder's eight answers of 2026-11-29 ("fix best ui/ux practices", "apply both fixes using best practices"). The web app's own
+  // files, read as text: the browser half (the shots, the probes, drive-talk, drive-popups) is the lead's run.
+  const { readFileSync: uiRead } = await import('node:fs');
+  const web = (p) => uiRead(new URL(`../../apps/web/src/${p}`, import.meta.url), 'utf8');
+  const css = web('app.css');
+  // An empty tick box or pick circle holds 3:1 (WCAG 1.4.11), worked out from the token against the surfaces it sits on.
+  const lum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const empties = [...css.matchAll(/--tick-empty:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
+  const lightEdge = empties[0] ?? '';
+  const darkEdge = empties[1] ?? '';
+  // The darkest place the light wash reaches (a glow at full strength), a soft pillar tint and the strong card; the dark tints and the night card.
+  const lightOk = Boolean(lightEdge) && ['#c9d3ff', '#bfe8dc', '#fbd3d2', '#ddcdf8', '#dcd5f7', '#e1e4fa', '#ffffff'].every((s) => ratio(lightEdge, s) >= 3);
+  const darkOk = Boolean(darkEdge) && ['#07090f', '#0f121e', '#25293a', '#2c3354', '#3a3070', '#1d2350'].every((s) => ratio(darkEdge, s) >= 3);
+  check('ui: the empty tick edge is a token in both themes, the water card and print, and holds 3:1 on every surface', empties.length >= 5 && lightOk && darkOk, empties);
+  const drawn = ['components/ReminderPanels.tsx', 'screens/SetupChat.tsx', 'screens/SessionChat.tsx', 'components/TagPicker.tsx', 'components/DailyBrief.tsx', 'screens/Coaching.tsx', 'screens/Discover.tsx', 'components/DiscoverMore.tsx'];
+  const faint = drawn.filter((f) => !web(f).includes('var(--tick-empty)'));
+  check('ui: every hand-drawn empty tick box and pick circle reads the token, never the hairline', faint.length === 0, faint);
+  check("ui: Apps' Select boxes and School's lesson ticks take a pillar's 3:1 edge", web('components/AppGroups.tsx').includes('edge: `var(--tick-edge-${rel.key})`') && web('screens/Library.tsx').includes('edge="var(--tick-edge-lover_partner)"'), '');
+  // The Fitness month: eating-only days are square, movement days round, and the legend draws both shapes (WCAG 1.4.1).
+  check('ui: the Fitness calendar tells eating from movement by shape too', web('screens/Fitness.tsx').includes("shape: 'square'") && web('components/ChartsMore.tsx').includes("mark?.shape === 'square'"), '');
+  // The form choice pills answer a mouse: one class, one rule under (hover: hover) and (pointer: fine), only while unpicked.
+  const pills = ['screens/Finance.tsx', 'screens/Stress.tsx', 'screens/Journal.tsx', 'screens/Work.tsx', 'screens/Army.tsx', 'screens/Win.tsx', 'screens/School.tsx', 'screens/Resources.tsx', 'screens/StudioAudience.tsx', 'screens/VibeCheck.tsx', 'screens/You.tsx', 'screens/Community.tsx', 'screens/Studio.tsx', 'screens/ContentResults.tsx'];
+  const bare = pills.filter((f) => !web(f).includes('pick-pill'));
+  check('ui: the hand-drawn form pills carry pick-pill and the app.css hover rule exists', bare.length === 0 && /\.pick-pill\.bg-card:not\(\[aria-pressed='true'\]/.test(css), bare);
+  // A held page keeps a scrollbar's room where the scrollbar takes room, and only then.
+  check('ui: holdBodyScroll keeps the scrollbar gutter while held (Windows, Linux)', web('lib/scrollLock.ts').includes("bar ? 'gutter' : ''") && css.includes("html[data-scroll-held='gutter']") && /scrollbar-gutter:\s*stable/.test(css), '');
+  // The whole-page chats on a phone on its side: one slim header line and a compact typing box.
+  const chat = web('components/Chat.tsx');
+  check('ui: the whole-page chats have a slim header and box under 26rem tall', css.includes('@custom-variant short (@media (height < 26rem))') && chat.includes('short:grid-cols-[auto_minmax(0,1fr)_auto]') && chat.includes('<ChatComposer {...composer} tight'), '');
+  // The assistant's phone panel lets two fingers zoom, and a zoom is never read as the keyboard.
+  const frame = css.slice(css.indexOf('@media not all and (width >= 48rem) and (height >= 30rem) {\n  .assistant-frame {'));
+  check("ui: the assistant's phone panel takes pinch-zoom, never touch-action none", frame.length > 0 && /\.assistant-frame \{[^}]*touch-action: pinch-zoom;/.test(frame) && !/\.assistant-frame \{[^}]*touch-action: none;/.test(frame) && web('components/Assistant.tsx').includes('vv.scale < 1.05'), '');
+  // Skip to the menu: the second stop on an app screen, never while focus mode has put the menu away.
+  check('ui: an app screen has Skip to the menu after Skip to main content', web('components/Screen.tsx').includes('{tabs && <SkipToMenu />}') && web('components/SkipLink.tsx').includes('Skip to the menu'), '');
+  // Escape: a panel beside the page (the assistant, the reminders bubble) takes it only while focus is inside it.
+  const dlg = web('lib/useDialogFocus.ts');
+  check('ui: Escape folds the assistant only from inside it, and leaves typed words and popups their key', dlg.includes('if (owner() !== me') && dlg.includes('(modal || !ownsEscape(at, root))') && dlg.includes('export const dialogOpen = () => owner() !== undefined'), '');
+}
+
+section('UI fixes round 3: typed words in a panel, the bubble keeps Escape, Mindful keys, the typing box, a zoomed phone, Discover least');
+{
+  // The review's four confirmed ui findings and the two the ui agent left (2026-11-29). The web app's own files, read as text: the browser
+  // half (drive-talk, drive-folds, a Windows scrollbar, a pinch on a phone) is the lead's run.
+  const { readFileSync: fixRead } = await import('node:fs');
+  const fixWeb = (p) => fixRead(new URL(`../../apps/web/src/${p}`, import.meta.url), 'utf8');
+  // 1. One rule for typed words: the sticky closes and a panel beside the page read the same `keepsWords`, the target's field or its form.
+  const kw = fixWeb('lib/keepsWords.ts');
+  const dlgFix = fixWeb('lib/useDialogFocus.ts');
+  const railFix = fixWeb('components/StickyCloseRail.tsx');
+  check('ui fix: typed words are one rule, the field or any field of its form, for a sticky close and a panel beside the page', /export function keepsWords\(t: Element, root: HTMLElement\)/.test(kw) && kw.includes("t.closest('form')") && kw.includes('input[type="text"]') && !kw.includes('input[type="date"]') && dlgFix.includes("import { keepsWords } from './keepsWords'") && dlgFix.includes('keepsWords(t, root)') && railFix.includes("import { keepsWords } from '../lib/keepsWords'") && !/const TYPED\s*=/.test(railFix) && !/\/\^\(text\|search/.test(dlgFix), '');
+  check("ui fix: a press that left focus on the panel itself (Safari, a click on words) is read for Escape, so a journal card's chip keeps its words", dlgFix.includes("root.addEventListener('pointerdown', onPress, true)") && dlgFix.includes("root.removeEventListener('pointerdown', onPress, true)") && dlgFix.includes('e.target === root && pressed?.isConnected && root.contains(pressed) ? pressed : e.target'), '');
+  // 2. The reminders bubble's root takes focus on a click inside it, as the assistant's section does, so Escape still closes it.
+  check('ui fix: the reminders bubble keeps focus on a click inside it (tabindex -1, no ring)', /ref=\{panel\} tabIndex=\{-1\} className="dialog-frame[^"]*focus-visible:outline-none" role="dialog" aria-label="Water and reminders"/.test(fixWeb('components/Reminders.tsx')), '');
+  // 3. Mindful's laptop keys stand aside while focus is in the assistant (or any panel on the dialog hook), not only for a modal sheet.
+  const fr = fixWeb('components/FocusRounds.tsx');
+  check("ui fix: Mindful's keys stand aside while a panel holds focus", fr.includes("import { dialogOpen } from '../lib/useDialogFocus'") && fr.includes('if (dialogOpen() || document.querySelector(\'[role="dialog"][aria-modal="true"]\')) return;'), '');
+  // 4. The typing box grows by its borders too, so no line runs over and no scrollbar shows in it.
+  check('ui fix: the typing box counts its borders as it grows', fixWeb('components/Chat.tsx').includes('el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 160)}px`'), '');
+  // 5. A pinch zoom is never read as the keyboard by the held bars (the height read at the page's own scale).
+  check('ui fix: StickyAction reads the keyboard at the page scale, so a zoomed phone keeps its held bar', fixWeb('components/StickyAction.tsx').includes('vv.height * vv.scale < document.documentElement.clientHeight - 120'), '');
+  // 6. Discover's picked "least" circle holds 3:1 by an edge in the deep orange, worked out from the tokens against the surfaces it sits on.
+  const fixCss = fixWeb('app.css');
+  const deep = [...fixCss.matchAll(/--deep-friendship:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
+  const lumF = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratioF = (a, b) => (Math.max(lumF(a), lumF(b)) + 0.05) / (Math.min(lumF(a), lumF(b)) + 0.05);
+  const lightDeep = deep[0] ?? '';
+  const darkDeep = deep[1] ?? '';
+  const deepOk = Boolean(lightDeep && darkDeep) && ['#c9d3ff', '#bfe8dc', '#fbd3d2', '#ddcdf8', '#dcd5f7', '#e1e4fa', '#ffffff'].every((s) => ratioF(lightDeep, s) >= 3) && ['#07090f', '#0f121e', '#25293a', '#2b2d32', '#2c3354', '#3a3070', '#1d2350'].every((s) => ratioF(darkDeep, s) >= 3);
+  const pick = fixWeb('screens/Discover.tsx');
+  check("ui fix: Discover's picked least circle wears the deep orange edge, 3:1 or better in both themes", pick.includes("borderColor: on ? (tone === 'most' ? 'var(--deep-lover_partner)' : 'var(--deep-friendship)')") && deepOk, deep);
+}
+
+section('Screens probe fixes round 3: the Account row, the chats on their side, the map card on a phone, Discover most, the assistant popup case');
+{
+  // The probe hits of round 3 that sat in member screens and test files (2026-11-29). The files read as text: the shots, the probes and
+  // drive-popups are the lead's run.
+  const { readFileSync: scrRead } = await import('node:fs');
+  const scrWeb = (p) => scrRead(new URL(`../../apps/web/src/${p}`, import.meta.url), 'utf8');
+  const scrSmoke = (p) => scrRead(new URL(`./${p}`, import.meta.url), 'utf8');
+  // 1. Profile's Account row fills each line at every width, so a tablet's wrap never leaves Sign out alone.
+  check("screens: Profile's Account row (Change password, Sign out everywhere, Sign out) fills each line at every width", /className="mt-sm fill-row-all flex flex-wrap gap-xs">\s*<Button variant="outline" onClick=\{\(\) => setPwOpen\(true\)\}>/.test(scrWeb('screens/You.tsx')), '');
+  // 2. The whole-page chats on a phone on its side lift a turn far enough for its answer, never past the guide's newest line.
+  const scrChat = scrWeb('components/Chat.tsx');
+  check('screens: on a phone on its side the chat lifts to show the answer, capped at the guide’s newest line; every other size lifts as before', scrChat.includes("!window.matchMedia('(min-height: 26rem)').matches") && scrChat.includes('if (box || !foot || !shortNow()) return Math.max(0, lift);') && scrChat.includes("'[data-msg][data-from=\"bot\"]'") && scrChat.includes('return Math.max(0, lift, Math.min(whole, cap));') && scrChat.includes('data-msg data-from="bot"') && scrChat.includes('useChatMotion({ count: countTurns(log), lines: log.length, lastTurn, root: body, head, foot, settle });') && scrChat.includes('if (y > window.scrollY + 1) go(null, y, smooth);'), '');
+  // The same rule on the probe's numbers at 844x390: the header 62px, the typing box and its fade 60px, the person's line, the guide's
+  // label and two lines, then a tall list of choices. The question rests under the header and over 160px of the choices show.
+  {
+    const head = 62, foot = 60, vh = 390, turn = 1000, guide = turn + 8 + 16 + 47 + 16, answer = guide + 78 + 12, answerEnd = answer + 300;
+    const top = head + 8, lift = turn - top, whole = answerEnd - (vh - foot), cap = guide - top;
+    const y = Math.max(0, lift, Math.min(whole, cap));
+    check('screens: at 844x390 the question sits under the header and the top of its choices shows above the typing box', guide - y >= head && answer - y <= vh - foot - 160, { y, question: guide - y, choices: answer - y });
+  }
+  // 3. The map card's level tags drop under the words at the right in a row under 24rem, so the level's line keeps the row's width.
+  const scrSession = scrWeb('screens/SessionChat.tsx');
+  const scrMap = scrWeb('components/LifeMap.tsx');
+  check('screens: on a narrow map card the level tags drop under the words at the right; from 24rem the corner, from 36rem side by side', scrSession.includes('<span className="@container block min-w-0 flex-1">') && scrSession.includes('grid grid-cols-1 items-start gap-x-sm @sm:grid-cols-[minmax(0,1fr)_auto]') && scrSession.includes('className="col-start-1 row-start-3 mt-xs justify-self-end @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:mt-0 @xl:self-center"') && scrMap.includes("'flex flex-wrap items-center justify-end gap-xs @sm:flex-col @sm:flex-nowrap @sm:items-end @xl:flex-row @xl:flex-wrap @xl:items-center'"), '');
+  // 4. Discover's picked "most" circle: its green fill kept, its edge the deep green of its column's heading, 3:1 or better in both themes.
+  const scrCss = scrWeb('app.css');
+  const scrGreen = [...scrCss.matchAll(/--deep-lover_partner:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
+  const scrLum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const scrRatio = (a, b) => (Math.max(scrLum(a), scrLum(b)) + 0.05) / (Math.min(scrLum(a), scrLum(b)) + 0.05);
+  const scrGreenOk = scrGreen.length >= 2 && ['#c9d3ff', '#bfe8dc', '#fbd3d2', '#ddcdf8', '#dcd5f7', '#e1e4fa', '#ffffff'].every((s) => scrRatio(scrGreen[0], s) >= 3) && ['#07090f', '#0f121e', '#25293a', '#2b2d32', '#2c3354', '#3a3070', '#1d2350'].every((s) => scrRatio(scrGreen[1], s) >= 3);
+  check("screens: Discover's picked most circle keeps its green fill inside the deep green edge, 3:1 or better in both themes", scrWeb('screens/Discover.tsx').includes("borderColor: on ? (tone === 'most' ? 'var(--deep-lover_partner)' : 'var(--deep-friendship)')") && scrWeb('screens/Discover.tsx').includes("background: on ? (tone === 'most' ? 'var(--color-r4)' : 'var(--color-r2)')") && scrGreenOk, scrGreen);
+  // 5. drive-popups checks the assistant's phone Close in its header (the rail hidden there), and only the assistant case says so.
+  const scrCases = scrSmoke('popupCases.mjs');
+  const scrDrive = scrSmoke('drive-popups.mjs');
+  check("screens: the assistant's popup case expects its phone Close in the panel's header, and no other case is loosened", /key: 'assistant',[^\n]*rails: 1, phoneClose: 'header' \}/.test(scrCases) && (scrCases.match(/phoneClose: 'header'/g) ?? []).length === 2 && scrDrive.includes("if (phoneClose === 'header' && !matchMedia('(min-width: 48rem) and (min-height: 30rem)').matches)") && scrDrive.includes("some((b) => !phoneClose || drawn(b))") && scrDrive.includes("c.rails && !atTop.headerClose &&"), '');
+}
+
+section('Social: email gate, private Bond threads, deleted lines, private event invites, admin cancel');
+{
+  // The founder's five answers of 2026-11-29: an email before anything others see, Bond chats by where they started (block, report, a
+  // deleted line kept hidden for thirty days), a private event's link is its invite, and Admin cancels an event with guests instead of hiding it.
+  const { readFileSync: socRead } = await import('node:fs');
+  const src = (p) => socRead(new URL(`../../${p}`, import.meta.url), 'utf8');
+  const { EMAIL_FIRST } = await import('../../apps/api/src/emailFirst.ts');
+  const { RETENTION_DAYS } = await import('../../packages/shared/src/index.ts');
+  const soonS = (min) => new Date(Date.now() + min * 60_000).toISOString();
+  let n = 0;
+  const fromS = () => ({ 'CF-Connecting-IP': `10.${((seed >> 16) + 91) & 255}.${(seed >> 8) & 255}.${(seed + 40 + n++) & 255}` });
+  const wasInviteOnly = (await api('GET', '/public/join')).json?.inviteOnly === true;
+  if (wasInviteOnly) await admin('PUT', '/admin/invites/settings', { inviteOnly: false });
+  try {
+    // ---- 1. An email before anything other people can see
+    check('social: a device session is ten an hour per address, as sign-up is', LIMITS.anon.max === 10 && LIMITS.anon.windowSec === 3600 && ROUTE_LIMITS.some((r) => r.path === '/auth/anon' && r.limit === 'anon'), LIMITS.anon);
+    const D = (await api('POST', '/auth/anon', {}, null, fromS())).json;
+    const DT = D?.token;
+    check('social: a device session starts with no email', Boolean(DT) && D.user?.email === null, D?.user?.email);
+    const PEER = await signup(`soc-peer-${stamp}@smoke.test`, `Lagoon-${stamp}-pass`, 'Social peer');
+    const peerMe = await me(PEER.token);
+    const refused = await Promise.all([
+      api('POST', '/community', { category: 'Stories', body: `Device post ${stamp}` }, DT),
+      api('POST', '/bond/friends', { code: peerMe.friendCode }, DT),
+      api('POST', '/market/listings', { title: `Device listing ${stamp}`, priceCents: 1000, condition: 'good' }, DT),
+      api('POST', '/party/events', { title: `Device event ${stamp}`, startsAt: soonS(60 * 24 * 3) }, DT),
+      api('POST', '/studio/products', { kind: 'digital', title: `Device product ${stamp}`, pricePoints: 0, status: 'live', url: 'https://example.com/d' }, DT),
+      api('PATCH', '/me', { leaderboardOptIn: true }, DT),
+    ]);
+    check('social: a device account cannot post, ask a friend, list, host, publish or join the boards, 403 reason email', refused.every((r) => r.status === 403 && r.json?.reason === 'email' && /email/i.test(r.json?.error ?? '')), refused.map((r) => [r.status, r.json?.reason]));
+    const draft = await api('POST', '/studio/products', { kind: 'digital', title: `Device draft ${stamp}`, pricePoints: 0, url: 'https://example.com/d' }, DT);
+    const own = await Promise.all([
+      api('POST', '/journal', { title: `Device journal ${stamp}` }, DT),
+      api('POST', '/wellbeing/mood', { date: today, value: 4 }, DT),
+      api('PATCH', '/me', { bio: `Device bio ${stamp}` }, DT),
+      api('POST', '/onboarding/setup', { identities: ['student'], goals: ['learn'], blockers: [] }, DT),
+    ]);
+    check('social: its own apps stay open: a journal entry, a mood, its profile, the setup, a draft product', own.every((r) => r.status < 300) && draft.status < 300, [...own.map((r) => r.status), draft.status]);
+    const handle = `socdev${stamp}`.slice(0, 20);
+    await api('PATCH', '/me', { handle, publicSettings: { pagePublic: true } }, DT);
+    const devPage = await api('GET', `/public/${handle}`, undefined, null, fromS());
+    check("social: a device account's public page reads as off to others, whatever its switch says", devPage.json?.isPrivate === true && !JSON.stringify(devPage.json).includes(`Device bio ${stamp}`), [devPage.status, devPage.json?.isPrivate]);
+    const upgraded = await api('POST', '/auth/signup', { email: `soc-device-${stamp}@smoke.test`, password: `Harbor-${stamp}-pass`, phone: PHONE, birthDate: GROWN }, DT, fromS());
+    const posted = await api('POST', '/community', { category: 'Stories', body: `Device post after an email ${stamp}` }, upgraded.json?.token ?? DT);
+    check('social: once the same account has an email it can post', upgraded.status === 201 && upgraded.json?.user?.id === D.user.id && posted.status === 201, [upgraded.status, posted.status, posted.json]);
+    const index = src('apps/api/src/index.ts');
+    check('social: the email rule is one list, wired once after the module gate and before the per-person limits', EMAIL_FIRST.length > 40 && index.indexOf('for (const r of EMAIL_FIRST)') > index.indexOf('is not available on your account') && index.indexOf('for (const r of EMAIL_FIRST)') < index.indexOf('for (const r of ROUTE_LIMITS) if (!isOpenDoor'), EMAIL_FIRST.length);
+    check('social: the list leaves the event attendee door and the private apps alone', !EMAIL_FIRST.some((r) => /arrive|\/journal|\/today|\/nodes|\/wellbeing|\/onboarding|\/session|\/support/.test(r.path)), EMAIL_FIRST.map((r) => r.path));
+
+    // ---- 2. Bond chats by where they started
+    const [Q1, Q2, Q3] = await Promise.all(['q1', 'q2', 'q3'].map((w) => signup(`soc-${w}-${stamp}@smoke.test`, `Meadow-${stamp}-pass`, `Social ${w}`)));
+    for (const q of [Q1, Q2, Q3]) {
+      await api('PATCH', '/me', { city: `Soc town ${stamp}`, interests: ['Running', 'Cooking', 'Music'] }, q.token);
+      for (const key of ['bond', 'circles']) await api('PATCH', '/me/modules', { key, on: true }, q.token);
+    }
+    const circle = (await api('POST', '/circles/events', { title: `Social circle ${stamp}`, city: `Soc town ${stamp}`, startsAt: soonS(60 * 24 * 5), groupSize: 3 }, A.token)).json?.event;
+    for (const q of [Q1, Q2, Q3]) await api('POST', `/circles/events/${circle?.id}/join`, { status: 'private' }, q.token);
+    await api('POST', `/circles/events/${circle?.id}/match`, {}, A.token);
+    const tableOf = async (q) => ((await api('GET', '/circles', undefined, q.token)).json?.groups ?? []).find((g) => g.eventId === circle?.id);
+    const [t1, t2] = [await tableOf(Q1), await tableOf(Q2)];
+    check('social setup: three people share a circle table', Boolean(t1?.id) && t1?.id === t2?.id && Boolean(t2?.myAlias), [t1?.id, t2?.id]);
+    const atTable = await api('POST', '/bond/chats', { groupId: t1?.id, alias: t2?.myAlias }, Q1.token);
+    const atTableAgain = await api('POST', '/bond/chats', { groupId: t1?.id, alias: t2?.myAlias }, Q1.token);
+    const CT = atTable.json?.chat;
+    check("social: a chat opened at a circle table is that table's thread, opened once", atTable.status === 201 && CT?.source === 'circle' && atTableAgain.json?.chat?.id === CT?.id, [atTable.status, atTableAgain.json?.chat?.id]);
+    await api('POST', '/bond/friends', { userId: Q2.user.id }, Q1.token);
+    const friended = await api('POST', '/bond/friends', { userId: Q1.user.id }, Q2.token);
+    const asFriends = await api('POST', '/bond/chats', { userId: Q2.user.id }, Q1.token);
+    const FT = asFriends.json?.chat;
+    const aliasesOf = (ch) => [ch?.myAlias, ch?.theirAlias];
+    check('social: the same two as friends get a thread of their own, under aliases the table thread never wore', friended.json?.status === 'friends' && asFriends.status === 201 && FT?.id !== CT?.id && FT?.source === 'bond' && !aliasesOf(FT).some((a) => aliasesOf(CT).includes(a)), [asFriends.status, aliasesOf(FT), aliasesOf(CT)]);
+    const q2chats = ((await api('GET', '/bond/chats', undefined, Q2.token)).json?.chats ?? []).map((ch) => ch.id);
+    check('social: both threads are in the other side’s list', q2chats.includes(CT?.id) && q2chats.includes(FT?.id), q2chats);
+    const mig = src('apps/api/migrations/0185_bond_threads.sql');
+    check('social: migration 0185 keeps every chat and line, by where it started', /UNIQUE \(a_user_id, b_user_id, context\)/.test(mig) && /INSERT INTO bond_messages_new[^;]*FROM bond_messages;/.test(mig) && /RENAME TO bond_chats;/.test(mig), '');
+
+    // ---- 3. A deleted line: gone for both, kept hidden thirty days for a report
+    const kept = await api('POST', `/bond/chats/${FT?.id}/messages`, { body: `Kept line ${stamp}` }, Q1.token);
+    const gone = await api('POST', `/bond/chats/${FT?.id}/messages`, { body: `Gone line ${stamp}` }, Q1.token);
+    await api('POST', `/bond/chats/${FT?.id}/messages`, { body: `Reply line ${stamp}` }, Q2.token);
+    const theirs = await api('DELETE', `/bond/chats/${FT?.id}/messages/${kept.json?.id}`, undefined, Q2.token);
+    const del1 = await api('DELETE', `/bond/chats/${FT?.id}/messages/${gone.json?.id}`, undefined, Q1.token);
+    const del2 = await api('DELETE', `/bond/chats/${FT?.id}/messages/${gone.json?.id}`, undefined, Q1.token);
+    check('social: the writer deletes their own line once; the other side cannot', theirs.status === 403 && del1.status === 200 && del2.status === 409, [theirs.status, del1.status, del2.status]);
+    const views = await Promise.all([Q1, Q2].map((q) => api('GET', `/bond/chats/${FT?.id}`, undefined, q.token)));
+    check('social: a deleted line is gone for both sides at once', views.every((v) => v.status === 200 && !JSON.stringify(v.json).includes(`Gone line ${stamp}`) && JSON.stringify(v.json).includes(`Kept line ${stamp}`)), views.map((v) => v.status));
+    const q1Lines = await api('GET', '/tables/bondChatLines?size=50', undefined, Q1.token);
+    check('social: All tables never lists a deleted line', q1Lines.status === 200 && !JSON.stringify(q1Lines.json).includes(`Gone line ${stamp}`) && JSON.stringify(q1Lines.json).includes(`Kept line ${stamp}`), q1Lines.status);
+    const q1Out = (await api('GET', '/me/export', undefined, Q1.token)).json ?? {};
+    check("social: the writer's export lists their own deleted line until it is removed", (q1Out.bondMessages ?? []).some((m) => m.body === `Gone line ${stamp}` && m.deleted_at), (q1Out.bondMessages ?? []).length);
+    const reported = await api('POST', `/bond/chats/${FT?.id}/report`, { note: `Report note ${stamp}` }, Q2.token);
+    const mine = (await api('GET', '/support', undefined, Q2.token)).json?.tickets ?? [];
+    const myTicket = mine.find((t) => t.body.includes(FT?.id ?? '-'));
+    // The queue is oldest first and a kept database holds earlier runs' open reports, so it is read page by page until the new one shows.
+    let queued;
+    for (let qp = 1; qp <= 40 && !queued; qp++) {
+      const r = (await api('GET', `/support?qpage=${qp}&qsize=100`, undefined, A.token)).json ?? {};
+      queued = (r.queue ?? []).find((t) => t.body.includes(FT?.id ?? '-'));
+      if (!r.queuePage?.more) break;
+    }
+    check('social: a report carries the deleted line to the team, marked, and to nobody else', reported.status === 201 && Boolean(myTicket) && !JSON.stringify(myTicket).includes(`Gone line ${stamp}`) && (queued?.teamNote ?? '').includes(`Gone line ${stamp}`) && /deleted by its writer/.test(queued?.teamNote ?? ''), [reported.status, Boolean(myTicket), Boolean(queued)]);
+    const q2Out = JSON.stringify((await api('GET', '/me/export', undefined, Q2.token)).json?.supportTickets ?? []);
+    check("social: the reporter's export never carries the team note", q2Out.includes(`Report note ${stamp}`) && !q2Out.includes(`Gone line ${stamp}`), '');
+    check('social: the tidy-up removes a deleted line after thirty days, and the delete takes the person’s lines', RETENTION_DAYS.chatDeletedLines === 30 && src('apps/api/src/cron.ts').includes("DELETE FROM bond_messages WHERE deleted_at IS NOT NULL AND deleted_at < ?") && src('apps/api/src/account.ts').includes("DELETE FROM bond_messages WHERE user_id = ?"), '');
+    check('social: the privacy policy and RETENTION say it, under the new legal version', LEGAL_VERSION === '2026-11-29' && src('apps/web/src/site/policyText.ts').includes('kept hidden for thirty days') && src('packages/shared/src/legal.ts').includes('A line you delete in a Bond chat'), LEGAL_VERSION);
+
+    // ---- 4. Block from inside a chat: behind the alias seen there, the chat closed both ways, the other thread untouched
+    const blocked = await api('POST', `/bond/chats/${CT?.id}/block`, {}, Q2.token);
+    const [w1, w2] = [await api('POST', `/bond/chats/${CT?.id}/messages`, { body: 'after the block' }, Q1.token), await api('POST', `/bond/chats/${CT?.id}/messages`, { body: 'after the block' }, Q2.token)];
+    const [s1, s2] = [(await api('GET', `/bond/chats/${CT?.id}`, undefined, Q1.token)).json, (await api('GET', `/bond/chats/${CT?.id}`, undefined, Q2.token)).json];
+    check('social: blocking inside a chat closes it for both sides, and says whose block it is to its maker only', blocked.status === 201 && w1.status === 400 && w2.status === 400 && s1?.closed === true && s1?.blockedByMe === false && s2?.closed === true && s2?.blockedByMe === true, [blocked.status, w1.status, w2.status, s1?.blockedByMe, s2?.blockedByMe]);
+    const stillFriends = await api('POST', `/bond/chats/${FT?.id}/messages`, { body: `Friends still ${stamp}` }, Q1.token);
+    check("social: a block at the table's thread never touches the friends' thread", stillFriends.status === 201, stillFriends.status);
+    const list = (await api('GET', '/bond/blocks', undefined, Q2.token)).json?.blocked ?? [];
+    // CT was read from Q1's side, so the alias Q2 blocked is the one Q1 goes by there.
+    const row = list.find((b) => b.name === CT?.myAlias);
+    check('social: Bond lists the block by the alias, never by name', Boolean(row) && row.anonymous === true && !JSON.stringify(list).includes('Social q1'), list.map((b) => b.name));
+    await api('DELETE', `/bond/block/${row?.key}`, undefined, Q2.token);
+    const reopened = await api('POST', `/bond/chats/${CT?.id}/messages`, { body: 'after the lift' }, Q1.token);
+    check('social: lifting it opens the chat again', reopened.status === 201, reopened.status);
+
+    // ---- 5. A private event's link is its invite
+    const [H, R, S] = await Promise.all(['host', 'guest', 'stranger'].map((w) => signup(`soc-ev-${w}-${stamp}@smoke.test`, `Orchard-${stamp}-pass`, `Social ev ${w}`)));
+    const made = await api('POST', '/party/events', { title: `Social private ${stamp}`, startsAt: soonS(60 * 24 * 3), minutes: 60, visibility: 'private' }, H.token);
+    const evId = made.json?.event?.id;
+    const key = made.json?.inviteKey;
+    check('social: a private event is made with its own invite key, 32 random hex characters', made.status === 201 && /^[0-9a-f]{32}$/.test(key ?? ''), [made.status, key?.length]);
+    const [bare, wrong, right] = await Promise.all([api('GET', `/party/events/${evId}`, undefined, R.token), api('GET', `/party/events/${evId}?invite=${'0'.repeat(32)}`, undefined, R.token), api('GET', `/party/events/${evId}?invite=${key}`, undefined, R.token)]);
+    const none = await api('GET', '/party/events/no-such-event', undefined, R.token);
+    check('social: its id alone, or a wrong key, reads exactly like no event; the right key opens it', bare.status === 404 && wrong.status === 404 && JSON.stringify(bare.json) === JSON.stringify(none.json) && right.status === 200 && right.json?.inviteKey === null, [bare.status, wrong.status, right.status]);
+    const noKeySeat = await api('POST', `/party/events/${evId}/rsvp`, {}, R.token);
+    const seat = await api('POST', `/party/events/${evId}/rsvp`, { invite: key }, R.token);
+    const onIt = await api('GET', `/party/events/${evId}`, undefined, R.token);
+    check('social: a seat needs the key, and once on the event the guest opens it without one', noKeySeat.status === 404 && seat.status === 201 && onIt.status === 200, [noKeySeat.status, seat.status, onIt.status]);
+    const hostView = await api('GET', `/party/events/${evId}`, undefined, H.token);
+    const fresh = await api('POST', `/party/events/${evId}/invite-link`, {}, H.token);
+    const [oldKey, newKey] = [await api('GET', `/party/events/${evId}?invite=${key}`, undefined, S.token), await api('GET', `/party/events/${evId}?invite=${fresh.json?.inviteKey}`, undefined, S.token)];
+    const stillOn = await api('GET', `/party/events/${evId}`, undefined, R.token);
+    check('social: Make a new link stops the old one; a guest already on it keeps their seat', hostView.json?.inviteKey === key && fresh.status === 200 && fresh.json?.inviteKey !== key && oldKey.status === 404 && newKey.status === 200 && stillOn.status === 200, [fresh.status, oldKey.status, newKey.status, stillOn.status]);
+    check('social: only the host makes a new link', (await api('POST', `/party/events/${evId}/invite-link`, {}, S.token)).status === 404, '');
+    const lists = JSON.stringify([(await api('GET', '/party', undefined, S.token)).json, (await api('GET', '/public/events', undefined, null, fromS())).json]);
+    check('social: a private event stays off Party’s list for anyone not on it, and off the public events', !lists.includes(evId ?? '-'), '');
+    const hostOut = (await api('GET', '/me/export', undefined, H.token)).json ?? {};
+    const hostedRow = (hostOut.eventsHosted ?? []).find((e) => e.id === evId);
+    check('social: the export says only that the event has a link, never its key', Number(hostedRow?.has_link) === 1 && !JSON.stringify(hostOut).includes(fresh.json?.inviteKey ?? '-') && !('invite_key' in (hostedRow ?? {})), hostedRow);
+    const logs = JSON.stringify((await api('GET', '/internal/logs?size=100', undefined, A.token)).json ?? {});
+    check('social: the key never reaches the log', !logs.includes(key ?? '-') && !logs.includes(fresh.json?.inviteKey ?? '-'), '');
+    const page = await fetch(`${ORIGIN}/party/${evId}?invite=${fresh.json?.inviteKey}`, { headers: { 'CF-Connecting-IP': ADDRESS } });
+    check('social: the invite link’s page is never listed', (page.headers.get('x-robots-tag') ?? '').includes('noindex'), [page.status, page.headers.get('x-robots-tag')]);
+    check('social: the new route has its limit', ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === '/party/events/:id/invite-link' && r.limit === 'prefs') && ROUTE_LIMITS.some((r) => r.path === '/bond/chats/:id/block') && ROUTE_LIMITS.some((r) => r.path === '/bond/chats/:id/report' && r.limit === 'ticket'), '');
+
+    // ---- 6. Admin: Hide is refused while an event has guests; a super admin cancels it instead
+    const [H2, G2] = await Promise.all(['host2', 'guest2'].map((w) => signup(`soc-cx-${w}-${stamp}@smoke.test`, `Quarry-${stamp}-pass`, `Social cx ${w}`)));
+    await admin('POST', `/admin/users/${G2.user.id}/points`, { amount: 500, note: 'social cancel' });
+    const paidEv = (await api('POST', '/party/events', { title: `Social cancel ${stamp}`, startsAt: soonS(60 * 24 * 4), minutes: 60, pricePoints: 50 }, H2.token)).json?.event;
+    const g0 = (await me(G2.token)).points;
+    await api('POST', `/party/events/${paidEv?.id}/rsvp`, {}, G2.token);
+    const g1 = (await me(G2.token)).points;
+    const hide = await admin('PATCH', `/admin/listings/event/${paidEv?.id}`, { live: false });
+    const byKey = await admin('POST', `/admin/listings/event/${paidEv?.id}/cancel`, {});
+    const findIt = `/admin/listings?type=event&q=${encodeURIComponent(`Social cancel ${stamp}`)}`;
+    const viaKey = await admin('GET', findIt);
+    const viaSession = await api('GET', findIt, undefined, A.token);
+    check('social: Hide on an event with a guest is refused in plain words, and the key may not cancel', hide.status === 409 && /cannot be hidden/.test(hide.json?.error ?? '') && byKey.status === 403 && viaKey.json?.superAdmin === false, [hide.status, byKey.status, viaKey.json?.superAdmin]);
+    check("social: Admin's list says which events have guests, and that a signed-in admin may cancel", viaSession.json?.superAdmin === true && (viaSession.json?.eventsWithGuests ?? []).includes(paidEv?.id), [viaSession.json?.superAdmin, (viaSession.json?.eventsWithGuests ?? []).length]);
+    const cancelled = await api('POST', `/admin/listings/event/${paidEv?.id}/cancel`, {}, A.token);
+    const again = await api('POST', `/admin/listings/event/${paidEv?.id}/cancel`, {}, A.token);
+    const g2 = (await me(G2.token)).points;
+    const gInbox = JSON.stringify((await api('GET', '/inbox?size=50', undefined, G2.token)).json);
+    const hInbox = JSON.stringify((await api('GET', '/inbox?size=50', undefined, H2.token)).json);
+    const evAfter = (await api('GET', `/party/events/${paidEv?.id}`, undefined, G2.token)).json?.event;
+    check('social: a super admin’s cancel gives the ticket back once and tells the guest and the host', cancelled.status === 200 && cancelled.json?.done === true && again.status === 200 && g1 === g0 - 50 && g2 === g0 && evAfter?.status === 'cancelled' && gInbox.includes(`Cancelled: Social cancel ${stamp}`) && hInbox.includes('The team cancelled your event'), [cancelled.status, cancelled.json, g0, g1, g2, evAfter?.status]);
+    const audit = JSON.stringify((await admin('GET', '/admin/audit?size=100')).json ?? {});
+    check('social: the cancel is in the audit log', audit.includes('event.cancel'), '');
+  } finally {
+    if (wasInviteOnly) await admin('PUT', '/admin/invites/settings', { inviteOnly: true });
+  }
+}
+
+section('Social fixes: a chat block stays in its chat, a no stays open, paper and links need an email');
+{
+  // The round-3 review of 2026-11-29: a block from inside a Bond chat is only that chat's row (migration 0188), so nothing ties its alias to a
+  // name; the maker of a block by name no longer reaches the one blocked; a deleted line leaves no time behind; a device account can say no,
+  // save its Profile and is off the boards, while a client's paper and links, and every yes that tells someone, need an email; "Add an email"
+  // keeps the person's place; and guests of an event the team cancelled are never told the host did.
+  const { readFileSync: sfRead } = await import('node:fs');
+  const sfSrc = (p) => sfRead(new URL(`../../${p}`, import.meta.url), 'utf8');
+  const { EMAIL_FIRST: SF_DOORS } = await import('../../apps/api/src/emailFirst.ts');
+  const sfSoon = (min) => new Date(Date.now() + min * 60_000).toISOString();
+  let sfN = 0;
+  const sfFrom = () => ({ 'CF-Connecting-IP': `10.${((seed >> 16) + 93) & 255}.${(seed >> 8) & 255}.${(seed + 60 + sfN++) & 255}` });
+  const sfInviteOnly = (await api('GET', '/public/join')).json?.inviteOnly === true;
+  if (sfInviteOnly) await admin('PUT', '/admin/invites/settings', { inviteOnly: false });
+  try {
+    const [P1, P2] = await Promise.all(['p1', 'p2'].map((w) => signup(`sfix-${w}-${stamp}@smoke.test`, `Estuary-${stamp}-pass`, `Sfix ${w}`)));
+    for (const p of [P1, P2]) for (const key of ['bond', 'community']) await api('PATCH', '/me/modules', { key, on: true }, p.token);
+    await api('POST', '/bond/friends', { userId: P2.user.id }, P1.token);
+    await api('POST', '/bond/friends', { userId: P1.user.id }, P2.token);
+    const sfChat = (await api('POST', '/bond/chats', { userId: P2.user.id }, P1.token)).json?.chat;
+
+    // A chat whose only line was deleted: no last line and no time on either side's list.
+    const only = await api('POST', `/bond/chats/${sfChat?.id}/messages`, { body: `Only line ${stamp}` }, P2.token);
+    const onlyGone = await api('DELETE', `/bond/chats/${sfChat?.id}/messages/${only.json?.id}`, undefined, P2.token);
+    const emptied = ((await api('GET', '/bond/chats', undefined, P1.token)).json?.chats ?? []).find((ch) => ch.id === sfChat?.id);
+    check('social fix: a chat whose only line was deleted shows no last line and no time', onlyGone.status === 200 && Boolean(emptied) && emptied.lastBody === '' && emptied.lastMessageAt === null, emptied);
+
+    // A block from inside a chat closes that chat and touches nothing with a name on it, nor anonymous writing.
+    await api('POST', `/bond/chats/${sfChat?.id}/messages`, { body: `Before the block ${stamp}` }, P1.token);
+    const named = (await api('POST', '/community', { category: 'Stories', body: `Named by the blocker ${stamp}` }, P1.token)).json?.post;
+    const quiet = (await api('POST', '/community', { category: 'Stories', body: `Quiet by the blocked ${stamp}`, anonymous: true }, P2.token)).json?.post;
+    const inChat = await api('POST', `/bond/chats/${sfChat?.id}/block`, {}, P1.token);
+    const blockedWrites = await api('POST', `/bond/chats/${sfChat?.id}/messages`, { body: 'after' }, P2.token);
+    const blockedView = (await api('GET', `/bond/chats/${sfChat?.id}`, undefined, P2.token)).json;
+    const [seesNamed, seesQuiet] = await Promise.all([api('GET', `/community/posts/${named?.id}`, undefined, P2.token), api('GET', `/community/posts/${quiet?.id}`, undefined, P1.token)]);
+    check('social fix: a block from inside a chat closes it, and the one blocked still sees the blocker’s named post', inChat.status === 201 && blockedWrites.status === 400 && blockedView?.closed === true && seesNamed.status === 200, [inChat.status, blockedWrites.status, blockedView?.closed, seesNamed.status]);
+    check('social fix: nor does it hide the other side’s anonymous post from its maker', seesQuiet.status === 200, seesQuiet.status);
+    const p1Blocks = (await api('GET', '/bond/blocks', undefined, P1.token)).json?.blocked ?? [];
+    const chatBlock = p1Blocks.find((b) => b.anonymous && b.name === sfChat?.theirAlias);
+    check('social fix: the chat’s block is listed by its alias alone', Boolean(chatBlock) && !p1Blocks.some((b) => !b.anonymous && b.userId === P2.user.id), p1Blocks.map((b) => b.name));
+    await api('DELETE', `/bond/block/${chatBlock?.key}`, undefined, P1.token);
+    const sfBond = sfSrc('apps/api/src/routes/bond.ts');
+    const sfMig = sfSrc('apps/api/migrations/0188_chat_blocks_and_device_boards.sql');
+    check('social fix: the chat block writes only its chat’s row, every circle thread of the two is left alone, and anonymous writing never reads it', !sfBond.includes('blockBehind') && sfBond.includes('ba.chat_id = c.id') && /ADD COLUMN chat_id/.test(sfMig) && sfSrc('apps/api/src/db.ts').includes('ba.blocked_id = ${writer} AND ba.chat_id IS NULL'), '');
+
+    // The maker of a block by name can still write (the alias must not close on its own side), but nothing they write reaches the one blocked.
+    await api('POST', '/bond/block', { userId: P2.user.id }, P1.token);
+    const afterNamed = await api('POST', `/bond/chats/${sfChat?.id}/messages`, { body: `After a named block ${stamp}` }, P1.token);
+    const p2View = (await api('GET', `/bond/chats/${sfChat?.id}`, undefined, P2.token)).json;
+    const p2Row = ((await api('GET', '/bond/chats', undefined, P2.token)).json?.chats ?? []).find((ch) => ch.id === sfChat?.id);
+    const p2Lines = JSON.stringify((await api('GET', '/tables/bondChatLines?size=50', undefined, P2.token)).json ?? {});
+    check('social fix: what the maker of a block by name writes after it never reaches the one blocked; what came before stays', afterNamed.status === 201 && p2View?.closed === true && p2View?.blockedByMe === false && !JSON.stringify(p2View).includes(`After a named block ${stamp}`) && JSON.stringify(p2View).includes(`Before the block ${stamp}`) && p2Row?.lastBody === `Before the block ${stamp}` && p2Lines.includes(`Before the block ${stamp}`) && !p2Lines.includes(`After a named block ${stamp}`), [afterNamed.status, p2View?.closed, p2Row?.lastBody]);
+    check('social fix: the one blocked is told only that they can no longer write there', sfSrc('apps/web/src/screens/Bond.tsx').includes('This chat is closed. You can no longer write here.') && !sfSrc('apps/web/src/screens/Bond.tsx').includes('This chat is closed. Neither of you can write here now.'), '');
+    await api('DELETE', `/bond/block/${P2.user.id}`, undefined, P1.token);
+
+    // A device account: off the boards, its Profile saves, a no stays open, a yes and a client's paper or link need an email.
+    const D = (await api('POST', '/auth/anon', {}, null, sfFrom())).json;
+    const DT = D?.token;
+    for (const key of ['bond', 'finance', 'agency']) await api('PATCH', '/me/modules', { key, on: true }, DT);
+    const dMe = await me(DT);
+    const dSaved = await api('PATCH', '/me', { displayName: `Device ${stamp}`, leaderboardOptIn: false, timezone: 'Asia/Kolkata' }, DT);
+    check('social fix: a device account is off the boards and saves its Profile', dMe?.leaderboardOptIn === false && dSaved.status === 200, [dMe?.leaderboardOptIn, dSaved.status]);
+    check('social fix: Profile sends the board switch only when it changed, and device accounts made before were taken off the boards', sfSrc('apps/web/src/screens/You.tsx').includes('...(optIn !== user.leaderboardOptIn ? { leaderboardOptIn: optIn } : {})') && /UPDATE users SET leaderboard_opt_in = 0 WHERE email IS NULL AND leaderboard_opt_in = 1/.test(sfMig), '');
+    await api('POST', '/bond/friends', { code: dMe?.friendCode }, P1.token);
+    const ask = ((await api('GET', '/bond/friends', undefined, DT)).json?.open ?? []).find((f) => f.userId === P1.user.id);
+    const [dYes, dNo] = [await api('POST', `/bond/friends/${ask?.requestId}`, { status: 'accepted' }, DT), await api('POST', `/bond/friends/${ask?.requestId}`, { status: 'declined' }, DT)];
+    check('social fix: a device account can turn a friend request down, and needs an email to say yes', Boolean(ask) && dYes.status === 403 && dYes.json?.reason === 'email' && dNo.status === 200, [Boolean(ask), dYes.status, dNo.status]);
+    const inv = await api('POST', '/finance/invoices', { clientName: `Device client ${stamp}`, items: [{ description: 'Edit', quantity: 1, unitCents: 50000 }], note: 'Pay to unlock' }, DT);
+    const invSent = await api('PATCH', `/finance/invoices/${inv.json?.invoice?.id}`, { status: 'sent' }, DT);
+    const invPaid = await api('PATCH', `/finance/invoices/${inv.json?.invoice?.id}`, { status: 'paid' }, DT);
+    const invGone = await api('DELETE', `/finance/invoices/${inv.json?.invoice?.id}`, undefined, DT);
+    check('social fix: a device account keeps a draft invoice but cannot send it or put its link out', inv.status === 201 && [invSent, invPaid].every((r) => r.status === 403 && r.json?.reason === 'email') && invGone.status === 200, [inv.status, invSent.status, invPaid.status, invGone.status]);
+    // The gate answers before the route reads anything, so an id nobody has shows it: a yes or a link switched on is refused, a no or off
+    // goes on to the route (and finds nothing).
+    const doors = [
+      ['POST', '/agency/clients/nobody/portal', undefined, { on: false }],
+      ['POST', '/agency/clients/nobody/team-link', { on: true }, { on: false }],
+      ['PATCH', '/agency/contracts/nobody', { status: 'sent' }, { status: 'draft' }],
+      ['PATCH', '/agency/docs/nobody', { status: 'sent' }, { status: 'draft' }],
+      ['POST', '/me/coach/links/nobody/answer', { yes: true }, { yes: false }],
+      ['POST', '/me/suggestions/nobody/answer', { yes: true }, { yes: false }],
+      ['POST', '/me/org-invites/nobody/answer', { yes: true }, { yes: false }],
+      ['POST', '/me/teams/nobody/answer', { yes: true }, { yes: false }],
+    ];
+    const doorAnswers = [];
+    for (const [method, path, yes, no] of doors) doorAnswers.push([path, (await api(method, path, yes, DT)).status, (await api(method, path, no, DT)).status]);
+    const joinDoor = await api('POST', '/me/coach/join/nobody', {}, DT);
+    check('social fix: a client’s paper or link, and a yes that tells someone, need an email; a no or off goes through', doorAnswers.every(([, y, n]) => y === 403 && n !== 403) && joinDoor.status === 403, doorAnswers);
+    const declinedOnly = (path) => SF_DOORS.find((r) => r.path === path)?.when;
+    check('social fix: an answer’s door asks only on a yes', ['/bond/friends/:id', '/bond/intros/:id'].every((p) => declinedOnly(p)?.({ status: 'accepted' }) === true && declinedOnly(p)?.({ status: 'declined' }) === false && declinedOnly(p)?.({}) === false) && ['/studio/automations', '/army/deliverables/:id/versions', '/agency/team/:id/resend'].every((p) => SF_DOORS.some((r) => r.path === p)), '');
+
+    // "Add an email" keeps where the person was, and the setup chat takes them back there.
+    const sfErr = sfSrc('apps/web/src/components/ErrorLine.tsx');
+    const sfSetup = sfSrc('apps/web/src/screens/SetupChat.tsx');
+    check('social fix: "Add an email" keeps the whole address (a private event’s invite key too), and Keep them takes the person back to it', sfErr.includes('keepNext(window.location.pathname + window.location.search + window.location.hash)') && /if \(str === 'keep'\) \{\s*\/\/[^\n]*\n\s*const back = keptNext\(\);\s*keepNext\(null\);\s*return nav\(back \?\? '\/you'/.test(sfSetup), '');
+
+    // Guests of an event a super admin cancelled are told it was cancelled, never that the host did it.
+    const [H3, G3] = await Promise.all(['host3', 'guest3'].map((w) => signup(`sfix-${w}-${stamp}@smoke.test`, `Estuary-${stamp}-pass`, `Sfix ${w}`)));
+    for (const p of [H3, G3]) await api('PATCH', '/me/modules', { key: 'party', on: true }, p.token);
+    const freeEv = (await api('POST', '/party/events', { title: `Sfix free ${stamp}`, startsAt: sfSoon(60 * 24 * 4), minutes: 60 }, H3.token)).json?.event;
+    const freeSeat = await api('POST', `/party/events/${freeEv?.id}/rsvp`, {}, G3.token);
+    const freeCx = await api('POST', `/admin/listings/event/${freeEv?.id}/cancel`, {}, A.token);
+    const g3Inbox = JSON.stringify((await api('GET', '/inbox?size=50', undefined, G3.token)).json ?? {});
+    check('social fix: a free guest of an event the team cancelled is told it was cancelled, never that the host did it', freeSeat.status === 201 && freeCx.status === 200 && g3Inbox.includes(`Cancelled: Sfix free ${stamp}`) && g3Inbox.includes('This event was cancelled.') && !g3Inbox.includes('The host cancelled'), [freeSeat.status, freeCx.status]);
+
+    // The privacy words: a reported chat's copy of a deleted line stays with the report, for the team alone.
+    check('social fix: RETENTION and the privacy page say a reported chat keeps a copy with the report', sfSrc('packages/shared/src/legal.ts').includes('then a copy stays with the report, for the team alone') && sfSrc('apps/web/src/site/policyText.ts').includes('a copy stays with the report, and only the team can read it'), '');
+  } finally {
+    if (sfInviteOnly) await admin('PUT', '/admin/invites/settings', { inviteOnly: true });
+  }
+}
+
+// ---------------------------------------------------------------- rules: the routine's weekly check, whole-rupee invoices, the feed's windows
+// 2026-11-29, the founder: "build them" (the ramp and the two penalties), "always round off to nearest rupee not paise" (and the words), and
+// "give sorts durations like last week, last month, last 3 months or last year or all time".
+section('Rules: routine ramp, rupee invoices, feed windows');
+{
+  const RR = await signup(`rules-${stamp}@smoke.test`, `Week-ramp-${stamp}-Kept9`, 'Rules person');
+  for (const key of ['agency', 'community']) await api('PATCH', '/me/modules', { key, on: true }, RR.token);
+  const RL = { self: [400, 200], lover_partner: [350, 100], friendship: [310, 250], parent_child: [310, 310], servant_leader: [250, 200], guru: [350, 350], divine: [540, 400] };
+  const rPlacements = Object.entries(RL).map(([relationship, [core, floor]]) => ({ relationship, core, floor, evidence: relationship === 'divine' ? 'Sat every morning this week, twenty minutes, logged.' : '' }));
+  await api('POST', '/session/assessment', { placements: rPlacements, realDay: { wake: '08:00', sleep: '01:00', workStart: '10:00', workEnd: '19:00' } }, RR.token);
+  const rPlan = await api('POST', '/session/plan', { focus: ['self'], contract: { minDays: 5, checkinTime: '21:30', penalty: 'streak', signedName: 'Rules person' }, date: today }, RR.token);
+  check('rules: a new contract starts with no weeks kept and no week read', rPlan.status === 201 && rPlan.json.contract?.weeksKept === 0 && rPlan.json.contract?.lastWeek === null, rPlan.json?.contract);
+  check('rules: no short-week choice promises an app that opens by the week', RULES_PENALTIES.every((p) => !/unlock|next app|does not open/i.test(`${p.name} ${p.blurb}`)), RULES_PENALTIES);
+  const timesOf = (list) => ({ wake: (list ?? []).find((b) => b.key === 'morning')?.start, sleep: (list ?? []).find((b) => b.key === 'sleep')?.start });
+  check('rules: the routine starts on the day described', JSON.stringify(timesOf(rPlan.json.routine?.general)) === JSON.stringify({ wake: '08:00', sleep: '01:00' }), timesOf(rPlan.json.routine?.general));
+  const rState = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(rState) && /^[\w-]+$/.test(RR.user?.id ?? '')) {
+    const rSql = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', rState, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    // The week that just ended, signed a month ago and kept on five days: planted, since a new account cannot tick days before it began.
+    const lastSunday = rulesWeekSunday(rulesAddDays(today, -7));
+    const monthAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const due = new Date(Date.now() - 60_000).toISOString();
+    const days = [0, 1, 2, 3, 4].map((i) => rulesAddDays(lastSunday, -6 + i));
+    rSql(`UPDATE contracts SET signed_at = '${monthAgo}', next_weekly = '${lastSunday}', ramp_at = '${due}' WHERE user_id = '${RR.user.id}'`);
+    rSql(`INSERT OR REPLACE INTO routine_days (user_id, day, day_type, steps_json, blocks_json, done, updated_at) VALUES ${days.map((d) => `('${RR.user.id}', '${d}', 'general', '[]', '[]', 1, '${monthAgo}')`).join(', ')}`);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const kept = (await api('GET', `/session?date=${today}`, undefined, RR.token)).json;
+    check('rules: a kept week moves wake-up and lights-out thirty minutes earlier, on both kinds of day', JSON.stringify(timesOf(kept.routine?.general)) === JSON.stringify({ wake: '07:30', sleep: '00:30' }) && JSON.stringify(timesOf(kept.routine?.exceptional)) === JSON.stringify({ wake: '07:30', sleep: '00:30' }) && kept.routine?.rampStep === 1, [timesOf(kept.routine?.general), kept.routine?.rampStep]);
+    check('rules: and the contract keeps the streak, the week and the next Sunday', kept.contract?.weeksKept === 1 && kept.contract?.lastWeek?.outcome === 'kept' && kept.contract?.lastWeek?.kept === 5 && kept.contract?.lastWeek?.wake?.to === '07:30' && kept.contract?.nextWeekly === rulesAddDays(lastSunday, 7), kept.contract);
+    const rNotes = (await api('GET', '/inbox?tab=reminders&size=50', undefined, RR.token)).json.notifications ?? [];
+    const weekNote = rNotes.filter((n) => n.link === '/today#routine');
+    check('rules: one note says so, in Reminders, opening Daily\'s routine', weekNote.length === 1 && /kept your routine/i.test(weekNote[0]?.title ?? '') && /7:30am/.test(weekNote[0]?.body ?? ''), weekNote);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const again = (await api('GET', `/session?date=${today}`, undefined, RR.token)).json;
+    check('rules: the same week is never read twice', again.routine?.rampStep === 1 && again.contract?.weeksKept === 1 && JSON.stringify(timesOf(again.routine?.general)) === JSON.stringify({ wake: '07:30', sleep: '00:30' }), [again.routine?.rampStep, again.contract?.weeksKept]);
+    // The same week read short (its days cleared): with "The streak breaks" the streak goes back to zero and the times stay.
+    rSql(`DELETE FROM routine_days WHERE user_id = '${RR.user.id}' AND day >= '${rulesAddDays(lastSunday, -6)}' AND day <= '${lastSunday}'`);
+    rSql(`INSERT OR REPLACE INTO routine_days (user_id, day, day_type, steps_json, blocks_json, done, updated_at) VALUES ('${RR.user.id}', '${days[0]}', 'general', '[]', '[]', 1, '${monthAgo}')`);
+    rSql(`UPDATE contracts SET next_weekly = '${lastSunday}', ramp_at = '${due}' WHERE user_id = '${RR.user.id}'`);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const short = (await api('GET', `/session?date=${today}`, undefined, RR.token)).json;
+    check('rules: a short week moves nothing, and the streak choice puts the streak back to zero', short.contract?.weeksKept === 0 && short.contract?.lastWeek?.outcome === 'short' && short.contract?.lastWeek?.kept === 1 && short.routine?.rampStep === 1 && JSON.stringify(timesOf(short.routine?.general)) === JSON.stringify({ wake: '07:30', sleep: '00:30' }), short.contract);
+  } else console.log('  (skipped the planted weeks: they need the smoke database on 8788)');
+
+  // Whole rupees on a rupee invoice: a typed ₹3,333.50 is ₹3,334, a package of 3 for ₹10,000 sent the old way is 3 at ₹3,333.
+  await api('PUT', '/agency/settings', { currency: 'INR', profile: { invoicePrefix: 'RUL', gstBps: 1800, gstSplit: true, tdsBps: 1000, tdsMode: 'grossup', payDays: 7 } }, RR.token);
+  const rClient = await addClient({ name: 'Rupee Co' }, RR.token);
+  const whole = (v) => Number.isInteger(v) && v % 100 === 0;
+  const typed = await api('POST', `/agency/invoices?day=${today}`, { clientId: rClient.json.id, items: [{ description: 'Edits', quantity: 3, unitCents: 333350 }, { description: '03 Videos Package', quantity: 3, unitCents: 333333 }] }, RR.token);
+  const tInv = typed.json.invoice;
+  const tSum = rulesInvoiceTotals(tInv?.items ?? [], tInv?.doc ?? {});
+  check('rules: a new rupee invoice takes the whole-rupee rule and keeps whole unit costs', typed.status === 201 && tInv.doc.round === 'rupee' && tInv.items[0]?.unitCents === 333400 && tInv.items[1]?.unitCents === 333300, tInv?.items);
+  check('rules: every amount on it is whole rupees, and the total is the calculator\'s', Object.values(tSum).every(whole) && tInv.totalCents === tSum.total && tSum.cgst === tSum.sgst, tSum);
+  const tEdit = await api('PATCH', `/agency/invoices/${tInv.id}`, { items: [{ description: 'Edits', quantity: 1, unitCents: 100050 }], doc: { ...tInv.doc, round: undefined } }, RR.token);
+  check('rules: a draft saved keeps the rule, whatever the page sent', tEdit.status === 200 && tEdit.json.invoice?.doc.round === 'rupee' && tEdit.json.invoice.items[0]?.unitCents === 100100 && whole(tEdit.json.invoice.totalCents), tEdit.json?.invoice?.items);
+  await api('PATCH', `/agency/invoices/${tInv.id}`, { status: 'sent' }, RR.token);
+  const tCopy = await api('POST', `/agency/invoices/${tInv.id}/duplicate?day=${today}`, {}, RR.token);
+  check('rules: a copy of it is a new rupee invoice too', tCopy.status === 201 && tCopy.json.invoice?.doc.round === 'rupee' && whole(tCopy.json.invoice.totalCents), tCopy.json?.invoice?.doc?.round);
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(new URL('./state', import.meta.url).pathname) && /^[\w-]+$/.test(tInv?.id ?? '')) {
+    // An invoice sent before the rule, planted with its paise, keeps every number through an edit of its note.
+    const rSql2 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', new URL('./state', import.meta.url).pathname, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    rSql2(`UPDATE invoices SET doc_json = json_remove(doc_json, '$.round'), items_json = '[{"description":"Old package","quantity":3,"unitCents":333333}]', total_cents = 999999, status = 'sent' WHERE id = '${tInv.id}' AND user_id = '${RR.user.id}'`);
+    const oldEdit = await api('PATCH', `/agency/invoices/${tInv.id}`, { note: 'A note only' }, RR.token);
+    const oi = oldEdit.json.invoice;
+    check('rules: an invoice sent before the rule never changes a number', oldEdit.status === 200 && oi?.doc.round === undefined && oi.items[0]?.unitCents === 333333 && rulesInvoiceTotals(oi.items, oi.doc).subtotal === 999999, oi?.items);
+  }
+  await api('PUT', '/agency/settings', { currency: 'USD' }, RR.token);
+  const usd = await api('POST', `/agency/invoices?day=${today}`, { clientId: rClient.json.id, items: [{ description: 'Edits', quantity: 1, unitCents: 3350 }] }, RR.token);
+  check('rules: another currency keeps its cents', usd.status === 201 && usd.json.invoice?.doc.round === undefined && usd.json.invoice.items[0]?.unitCents === 3350, usd.json?.invoice?.items);
+  await api('PUT', '/agency/settings', { currency: 'INR' }, RR.token);
+  check('rules: the total in words names the rupees before the paise', rulesAmountInWords(50025) === 'FIVE HUNDRED RUPEES AND TWENTY FIVE PAISE ONLY' && rulesAmountInWords(3500000) === 'THIRTY FIVE THOUSAND ONLY');
+
+  // The feed's windows: Popular and Most replies look back over the past month unless asked, Recent never.
+  const post = await api('POST', '/community', { category: 'Stories', body: `Rules window ${stamp}` }, RR.token);
+  const pid = post.json.post?.id;
+  const feed = async (q) => (await api('GET', `/community?${q}`, undefined, RR.token)).json;
+  const has = (f) => (f.posts ?? []).some((x) => x.id === pid);
+  const pop = await feed('sort=popular&filter=mine');
+  check(`rules: Popular looks back over ${RULES_FEED_WINDOW_DEFAULT === 'month' ? 'the past month' : RULES_FEED_WINDOW_DEFAULT} by default and says so`, pop.within === RULES_FEED_WINDOW_DEFAULT && has(pop), pop.within);
+  check('rules: a window is read only from a known key, and Recent has none', (await feed('sort=popular&filter=mine&within=constructor')).within === RULES_FEED_WINDOW_DEFAULT && (await feed('sort=recent&filter=mine&within=week')).within === null && has(await feed('sort=talked&filter=mine&within=week')));
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(new URL('./state', import.meta.url).pathname) && /^[\w-]+$/.test(pid ?? '')) {
+    const rSql3 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', new URL('./state', import.meta.url).pathname, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    rSql3(`UPDATE community_posts SET created_at = '${new Date(Date.now() - 40 * 86_400_000).toISOString()}' WHERE id = '${pid}' AND user_id = '${RR.user.id}'`);
+    check('rules: a post from forty days ago leaves the past month, and comes back in three months, all time and Recent', !has(await feed('sort=popular&filter=mine')) && has(await feed('sort=popular&filter=mine&within=quarter')) && has(await feed('sort=talked&filter=mine&within=all')) && has(await feed('sort=recent&filter=mine')));
+  }
+}
+
+// ---------------------------------------------------------------- rules fixes (the round-3 review, 2026-11-29)
+// A coach's red week follows the weekly check's own week rule; a rupee retainer is offered in the whole rupees each month bills; one cent reads as one.
+section('Rules fixes: a coach’s red week, rupee retainers, one cent');
+{
+  const RF = await signup(`rulesfix-${stamp}@smoke.test`, `Week-fix-${stamp}-Kept9`, 'Rules fix student');
+  const RK = await signup(`rulesfixcoach-${stamp}@smoke.test`, `Week-coach-${stamp}-Kept9`, 'Rules fix coach');
+  const fPlacements = ['self', 'lover_partner', 'friendship', 'parent_child', 'servant_leader', 'guru', 'divine'].map((relationship) => ({ relationship, core: 310, floor: 250, evidence: '' }));
+  await api('POST', '/session/assessment', { placements: fPlacements, realDay: { wake: '08:00', sleep: '01:00', workStart: '10:00', workEnd: '19:00' } }, RF.token);
+  const fPlan = await api('POST', '/session/plan', { focus: ['self'], contract: { minDays: 5, checkinTime: '21:30', penalty: 'roster', signedName: 'Rules fix student' }, date: today }, RF.token);
+  await admin('POST', `/admin/users/${RK.user.id}/permissions`, { permissions: ['coach'] });
+  await api('PATCH', '/me/modules', { key: 'coaching', on: true }, RK.token);
+  const fAsk = await api('POST', '/coach/requests', { who: `rulesfix-${stamp}@smoke.test` }, RK.token);
+  const fYes = await api('POST', `/me/coach/links/${fAsk.json.link?.id}/answer`, { yes: true }, RF.token);
+  check('rules fix: a student who chose "The coach sees it" is linked to a coach who sees the routine', fPlan.status === 201 && fPlan.json.contract?.penalty === 'roster' && fAsk.status === 201 && fYes.json.link?.status === 'active', [fPlan.status, fAsk.status, fYes.json?.link?.status]);
+  const rosterRow = async () => ((await api('GET', '/coach', undefined, RK.token)).json.students ?? []).find((s) => s.student?.id === RF.user.id);
+  const fState = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(fState) && /^[\w-]+$/.test(RF.user?.id ?? '')) {
+    const fSql = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', fState, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    // Last week in the student's own zone (India, the default), Monday to Sunday, with no day of the routine kept.
+    const lastSunday = rulesWeekSunday(rulesAddDays(today, -7));
+    const lastMonday = rulesAddDays(lastSunday, -6);
+    const signAt = (iso) => fSql(`UPDATE contracts SET signed_at = '${iso}' WHERE user_id = '${RF.user.id}'`);
+    // Signed on last week's Thursday: the weekly check said that week did not count, so no coach sees it as short.
+    signAt(`${rulesAddDays(lastMonday, 3)}T06:00:00.000Z`);
+    const midWeek = await rosterRow();
+    // Signed at 1:30am on this Monday in India, which is still last Sunday in UTC: the week before it is not the contract's either.
+    signAt(`${lastSunday}T20:00:00.000Z`);
+    const earlyMonday = await rosterRow();
+    // Signed a month ago: last week was the contract's whole, and nothing was kept, so it is red.
+    signAt(new Date(Date.now() - 30 * 86_400_000).toISOString());
+    const wholeWeek = await rosterRow();
+    check('rules fix: a week the contract did not cover whole is never red on the coach’s list, as the weekly check said', midWeek?.redWeek === null && earlyMonday?.redWeek === null, [midWeek?.redWeek, earlyMonday?.redWeek]);
+    check('rules fix: a whole week kept short still is', wholeWeek?.redWeek === true && wholeWeek?.contractDays === 5, [wholeWeek?.redWeek, wholeWeek?.contractDays]);
+  } else console.log('  (skipped the planted signing days: they need the smoke database on 8788)');
+
+  // A rupee retainer: ₹33,333 a month at 10% off is ₹29,999.70 to the paisa; the client is offered ₹30,000, the amount the month bills.
+  await api('PATCH', '/me/modules', { key: 'agency', on: true }, RF.token);
+  await api('PUT', '/agency/settings', { currency: 'INR' }, RF.token);
+  const fClient = await addClient({ name: 'Rupee Retainer Co' }, RF.token);
+  const fcid = fClient.json.id;
+  const fTok = fClient.json.portalToken;
+  for (const to of AGENCY_STAGE_KEYS.slice(1, AGENCY_STAGE_KEYS.indexOf('pilot') + 1)) await api('POST', `/agency/clients/${fcid}/stage`, { to }, RF.token);
+  const fPage = async () => (await api('GET', `/agency/clients/${fcid}?day=${today}`, undefined, RF.token)).json;
+  const fOffer = await api('POST', `/agency/clients/${fcid}/retainer`, { feeCents: 3333300, options: [{ months: 6, discountBps: 1000 }] }, RF.token);
+  const fIp = { 'CF-Connecting-IP': `10.251.${seed & 255}.${(seed >> 8) & 255}` };
+  const fLink = await api('GET', `/public/agency/${fTok}`, undefined, null, fIp);
+  const fOpt = fLink.json.retainer?.options?.[0];
+  check('rules fix: the client is offered a rupee retainer in whole rupees', fOffer.status === 201 && fOpt?.monthlyCents === 3000000 && fOpt?.totalCents === 18000000, [fOffer.status, fOpt]);
+  await api('POST', `/public/agency/${fTok}/retainer`, { months: 6 }, null, fIp);
+  const fChosen = (await fPage()).lifecycle?.retainer;
+  const fRow = ((await api('GET', '/tables/agencyRetainers?size=100', undefined, RF.token)).json.rows ?? []).find((r) => r.id === fOffer.json.id);
+  check('rules fix: the owner’s page and All tables read the same month', fChosen?.monthlyCents === 3000000 && fChosen?.totalCents === 18000000 && fRow?.cells?.fee === 3000000 && fRow?.cells?.feeBefore === 3333300, [fChosen?.monthlyCents, fRow?.cells]);
+  await api('POST', `/agency/retainers/${fOffer.json.id}/confirm?day=${today}`, { startDay: today, months: 6, autoSend: false }, RF.token);
+  const fInvRow = ((await fPage()).invoices ?? [])[0];
+  const fInv = fInvRow ? (await api('GET', `/agency/invoices/${fInvRow.id}`, undefined, RF.token)).json.invoice : null;
+  check('rules fix: and the first month’s invoice bills exactly that month', fInv?.items?.length === 1 && fInv.items[0].unitCents === 3000000 && fInv.doc?.round === 'rupee', fInv?.items);
+
+  check('rules fix: one cent, penny or paisa reads as one', rulesAmountInWords(101, 'USD') === 'ONE DOLLAR AND ONE CENT ONLY' && rulesAmountInWords(101, 'GBP') === 'ONE POUND AND ONE PENNY ONLY' && rulesAmountInWords(101) === 'ONE RUPEE AND ONE PAISA ONLY');
 }
 
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).

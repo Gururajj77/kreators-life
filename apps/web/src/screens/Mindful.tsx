@@ -20,6 +20,7 @@ import { useTapTwice } from '../lib/useTapTwice';
 import { api } from '../lib/api';
 import { useRefreshAll } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { lineWords } from '../lib/chartWords';
 
 export function Mindful() {
   const wb = useWellbeing();
@@ -80,7 +81,9 @@ export function Mindful() {
             const byDay = new Map<string, number>();
             for (const l of logs.data?.logs ?? []) byDay.set(l.date, (byDay.get(l.date) ?? 0) + l.value);
             const vals = days.map((d) => byDay.get(d) ?? 0);
-            return <AreaLine values={vals} max={Math.max(15, ...vals)} color="var(--color-r4)" labels={days.map(shortDay)} height={140} label="Mindful minutes per day over the last thirty days" />;
+            // The series fills an empty day with 0, so a 0 is not counted as logged in the words.
+            const w = lineWords(vals.map((v) => v || null));
+            return <AreaLine values={vals} max={Math.max(15, ...vals)} color="var(--color-r4)" labels={days.map(shortDay)} height={140} label={`Mindful minutes per day over the last thirty days${w ? `, ${w}` : ''}`} />;
           })()}
         </div>
       </section>

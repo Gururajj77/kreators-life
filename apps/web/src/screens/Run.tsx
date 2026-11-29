@@ -1,4 +1,4 @@
-import { ATTENDEE_CODE_MAX, ATTENDEE_CODE_MIN, ATTENDEE_XP_DEFAULT, ATTENDEE_XP_MAX, attendeeXpLocked, BADGES, kmLabel, normalizeCode, paceLabel, RELATIONSHIP_BY_KEY, RUN_BADGES, RUN_PACE_META, RUN_PACES, RUN_REWARD, type Run as RunItem, type RunClub, type RunCollab, type RunCollabApplication, type RunPace, type RunResponse, type RunTracking, type TagTone } from '@kreators/shared';
+import { ATTENDEE_CODE_MAX, ATTENDEE_CODE_MIN, ATTENDEE_XP_DEFAULT, ATTENDEE_XP_MAX, attendeeXpLocked, BADGES, formatCount, kmLabel, normalizeCode, paceLabel, RELATIONSHIP_BY_KEY, RUN_BADGES, RUN_PACE_META, RUN_PACES, RUN_REWARD, type Run as RunItem, type RunClub, type RunCollab, type RunCollabApplication, type RunPace, type RunResponse, type RunTracking, type TagTone } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Footprints, Gift } from 'lucide-react';
 import { Fragment, useRef, useState } from 'react';
@@ -9,11 +9,13 @@ import { RunDiscussions, useRunTalksUnread } from '../components/RunDiscussions'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { BadgeMedal } from '../components/BadgeArt';
 import { Button } from '../components/Button';
+import { SkeletonList } from '../components/Skeleton';
 import { useCelebrate } from '../components/Celebration';
 import { AreaLine, HBars, StatTile } from '../components/Charts';
 import { Nudge } from '../components/Nudge';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
+import { RouteFallback } from '../components/RouteFallback';
 import { Sheet } from '../components/Sheet';
 import { ConfirmDelete } from '../components/ConfirmDelete';
 import { api } from '../lib/api';
@@ -22,7 +24,8 @@ import { useAuthed, useMe, useRefreshAll } from '../lib/queries';
 import { useNow } from '../lib/useNow';
 import { Pager, usePage } from '../components/Pager';
 import { FIELD, FIELD_LINE } from '../lib/ui';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { StatusTag } from '../components/StatusTag';
 import { CardHead } from '../components/CardHead';
 import { FactTag, IconTag } from '../components/FactTag';
@@ -33,6 +36,7 @@ import { ToggleChevron } from '../components/ToggleMark';
 import { RunMoveTool } from '../components/RunMoveTool';
 import { StickyAction } from '../components/StickyAction';
 import { StickyClose, useTallOpen } from '../components/StickyClose';
+import { lineWords } from '../lib/chartWords';
 
 const day = shortDate;
 const REL = RELATIONSHIP_BY_KEY.friendship;
@@ -89,10 +93,10 @@ function ClubCard({ k, index = 0 }: { k: RunClub; index?: number }) {
         title={k.name}
         corner={<StatusTag tone={k.host || k.mine ? TINT_TONE['green'] : 'neutral'} fit>{k.host ? 'You host' : k.mine ? 'Member' : 'Open'}</StatusTag>}
         facts={[
-          <FactTag key="city" kind="place">{k.city}</FactTag>,
+          <FactTag key="city" kind="place" fit>{k.city}</FactTag>,
           <FactTag key="pace" kind="category">{RUN_PACE_META[k.pace].name}</FactTag>,
           <FactTag key="runners" kind="availability">{`${k.members} ${k.members === 1 ? 'runner' : 'runners'}`}</FactTag>,
-          <FactTag key="next" kind="when">{k.nextRunAt ? `Next run ${eventTime(k.nextRunAt)}` : k.meets || 'No run on the calendar yet'}</FactTag>,
+          <FactTag key="next" kind="when" fit>{k.nextRunAt ? `Next run ${eventTime(k.nextRunAt)}` : k.meets || 'No run on the calendar yet'}</FactTag>,
         ]}
       />
     </Reveal>
@@ -118,7 +122,7 @@ function UpcomingRow({ r, index = 0 }: { r: RunItem; index?: number }) {
         facts={[
           <FactTag key="when" kind="when">{eventTime(r.startsAt)}</FactTag>,
           <FactTag key="km" kind="category">{kmLabel(r.metres)}</FactTag>,
-          r.meetingPoint ? <FactTag key="where" kind="place">{r.meetingPoint}</FactTag> : null,
+          r.meetingPoint ? <FactTag key="where" kind="place" fit>{r.meetingPoint}</FactTag> : null,
           <FactTag key="state" kind="status">{stateLine(r)}</FactTag>,
           r.collab ? <Giveaway key="gift" giveaway={r.collab.giveaway} brand={r.collab.brand} /> : null,
         ]}
@@ -129,7 +133,12 @@ function UpcomingRow({ r, index = 0 }: { r: RunItem; index?: number }) {
 
 export function Run() {
   const pg = usePage();
-  const q = useAuthed(['run', pg.query], () => api.run(pg.query));
+  // Turning the pager keeps the last answer until the next lands (ux-flows-8), so the page and the pager stay put.
+  const q = useAuthed(['run', pg.query], () => api.run(pg.query), true, true);
+  // How it works waits for the first load, as on Daily, so it is not pushed off the first screen when it lands; after that it stays
+  // drawn, open or closed, while pages change.
+  const [howReady, setHowReady] = useState(false);
+  if (!howReady && !q.isPending) setHowReady(true);
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
   const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : 'clubs';
@@ -138,7 +147,7 @@ export function Run() {
   const unread = useRunTalksUnread();
   const d = q.data;
   return (
-    <Screen>
+    <Screen howTo={howReady}>
       <AppCover back={{ to: '/apps', label: 'Apps' }} title="Kreators Run" lede="Run clubs near you. Enter the host’s start code and your run is logged once." />
 
       {/* Under the hero: the sections on the left and Start a club at the right of the same line. On a phone the four sections
@@ -160,9 +169,7 @@ export function Run() {
       <Nudge className="mt-sm" text={`A run pays its host’s xp (up to ${ATTENDEE_XP_MAX}) and ${RUN_REWARD.points} points. Minutes count as movement.`} />
 
       {q.isPending && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Finding clubs
-        </p>
+        <SkeletonList className="mt-md" count={3} lines={2} label="Finding clubs" />
       )}
       {q.isError && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft flex flex-wrap-reverse items-center justify-between gap-sm" role="alert">
@@ -235,6 +242,8 @@ function TrackingTab({ t }: { t: RunTracking }) {
   const max = Math.max(5, ...values.map((v) => v ?? 0));
   const labels = t.days.map((d) => shortDay(d.date));
   const km = (m: number) => kmLabel(m).replace(' km', '');
+  // The line's numbers in words for its label (the chart is one picture to a screen reader); a day with no run is not counted.
+  const w = lineWords(values.map((v) => v || null), (v) => `${v} km`);
   return (
     <>
       {/* The run-or-walk tool (2026-11-07): logged on your own, apart from club entries, and paying nothing. The tiles under it are club runs only. */}
@@ -246,7 +255,7 @@ function TrackingTab({ t }: { t: RunTracking }) {
         <StatTile label="Runs this month" value={t.monthRuns} hint={t.monthRuns === 0 ? 'none logged yet' : 'since the 1st'} />
         <StatTile label="Runs" value={t.runs} hint="logged with a start code" />
         <StatTile label="Kilometres" value={km(t.metres)} hint="all time" />
-        <StatTile label="Minutes" value={t.minutes} hint="count as movement in Life" to="/life" />
+        <StatTile label="Minutes" value={formatCount(t.minutes)} hint="count as movement in Life" to="/life" />
         <StatTile label="Week streak" value={t.weekStreak} hint={t.weekStreak > 0 ? 'weeks in a row with a run' : 'log a run this week to start one'} />
       </div>
 
@@ -255,7 +264,7 @@ function TrackingTab({ t }: { t: RunTracking }) {
           Last thirty days
         </h2>
         <div className="mt-sm">
-          <AreaLine values={values} max={max} color={REL.color} label="Kilometres per day over the last thirty days" labels={labels} yFormat={(v) => `${v} km`} empty="No runs in the last thirty days" />
+          <AreaLine values={values} max={max} color={REL.color} label={`Kilometres per day over the last thirty days${w ? `, ${w}` : ''}`} labels={labels} yFormat={(v) => `${v} km`} empty="No runs in the last thirty days" />
         </div>
       </section>
 
@@ -399,7 +408,7 @@ function ApplicationRow({ a, onChange }: { a: RunCollabApplication & { collabTit
 function CollabsTab() {
   const pg = usePage('c');
   const apg = usePage('a');
-  const q = useAuthed(['run-collabs', pg.query, apg.query], () => api.runCollabs(`${pg.query}&${apg.query}`));
+  const q = useAuthed(['run-collabs', pg.query, apg.query], () => api.runCollabs(`${pg.query}&${apg.query}`), true, true);
   const [posting, setPosting] = useState(false);
   const [applying, setApplying] = useState<RunCollab | null>(null);
   const d = q.data;
@@ -415,9 +424,7 @@ function CollabsTab() {
         </div>
       )}
       {q.isPending && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Finding collabs
-        </p>
+        <SkeletonList className="mt-md" count={3} lines={2} label="Finding collabs" />
       )}
       {d && d.collabs.length === 0 && <p className="mt-md m-0 text-subhead text-ink-soft">No open collabs right now. They land here when a brand posts one.</p>}
       <ul className="mt-md flex list-none flex-col gap-sm p-0 m-0">
@@ -587,7 +594,7 @@ function PostCollabSheet({ open, onClose, onDone }: { open: boolean; onClose: ()
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">How many</span>
-            <input type="number" min={0} value={giveawayCount} onChange={(e) => setGiveawayCount(e.target.value)} placeholder="Not counted" className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={giveawayCount} onChange={(e) => setGiveawayCount(e.target.value)} placeholder="Not counted" className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">City</span>
@@ -816,11 +823,11 @@ function EntrySheet({ run, onClose, onDone }: { run: RunItem | null; onClose: ()
           <div className="grid grid-cols-2 gap-xs">
             <label className="block">
               <span className="block text-subhead font-semibold">Kilometres</span>
-              <input type="number" min={0} max={100} step={0.1} value={km} onChange={(e) => setKm(e.target.value)} placeholder={String(planned)} className={FIELD} />
+              <input type="number" inputMode="decimal" min={0} max={100} step={0.1} value={km} onChange={(e) => setKm(e.target.value)} placeholder={String(planned)} className={FIELD} />
             </label>
             <label className="block">
               <span className="block text-subhead font-semibold">Minutes</span>
-              <input type="number" min={0} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="Optional" className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="Optional" className={FIELD} />
             </label>
           </div>
           <Nudge text={`${run?.xp ?? RUN_REWARD.xp} xp and ${RUN_REWARD.points} points, once per run, up to ${RUN_REWARD.perDay} a day. Minutes count as movement.`} />
@@ -884,14 +891,14 @@ function AddRunSheet({ open, clubId, collabs, onClose, onDone }: { open: boolean
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Minutes</span>
-            <input type="number" min={10} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={10} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
             <p className="mt-xs m-0 text-caption text-ink-soft">From 10 to 1,440. The code works until three hours after it ends.</p>
           </label>
         </div>
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Kilometres</span>
-            <input type="number" min={0.1} max={100} step={0.1} value={km} onChange={(e) => setKm(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="decimal" min={0.1} max={100} step={0.1} value={km} onChange={(e) => setKm(e.target.value)} className={FIELD} />
             <p className="mt-xs m-0 text-caption text-ink-soft">A runner who leaves their distance blank gets this.</p>
           </label>
           <label className="block">
@@ -924,7 +931,7 @@ function AddRunSheet({ open, clubId, collabs, onClose, onDone }: { open: boolean
             <input value={own} onChange={(e) => setOwn(normalizeCode(e.target.value))} maxLength={ATTENDEE_CODE_MAX} placeholder="Random" autoCapitalize="characters" className={`${FIELD} uppercase placeholder:normal-case`} />
           </label>
         </div>
-        <p className="m-0 text-caption text-ink-soft">Up to {ATTENDEE_XP_MAX} xp, fixed thirty minutes before the start, when the code opens. You get a start code (six letters, or your own word) that only you see. Members log the run by entering it at the line.</p>
+        <p className="m-0 text-caption text-ink-soft">Up to {ATTENDEE_XP_MAX} xp, fixed thirty minutes before the start, when the code opens. You get a start code (six letters and digits, or your own word) that only you see. Members log the run by entering it at the line.</p>
         {late && (
           <p role="status" className="m-0 rounded-tile bg-r3/30 p-sm text-subhead">
             {late}
@@ -946,7 +953,8 @@ export function RunClubPage() {
   const rrpg = usePage('rr');
   const rkpg = usePage('rk');
   const pq = [epg.query, rupg.query, rrpg.query, rkpg.query].join('&');
-  const q = useAuthed(['run-club', id, pq], () => api.runClub(id, pq));
+  // Turning the board's pager keeps this club on screen until the next page lands (the same club only, never another's).
+  const q = useAuthed(['run-club', id, pq], () => api.runClub(id, pq), true, (last) => last[1] === id);
   const refresh = useRefreshAll();
   const celebrate = useCelebrate();
   const [adding, setAdding] = useState(false);
@@ -968,15 +976,21 @@ export function RunClubPage() {
   const setRun = useMutation({ mutationFn: (v: { runId: string; status: 'cancelled' | 'done' }) => api.setRun(v.runId, v.status), onSuccess: after });
   const voidEntry = useMutation({ mutationFn: (entryId: string) => api.voidRunEntry(entryId), onSuccess: asked });
 
-  if (q.isError) {
+  // Only when there is nothing to show or the server said so: a failed poll or refocus keeps the last good screen (React Query keeps its data).
+  if (queryGone(q)) {
     return (
       <Screen>
-        <AppCover back={{ to: '/run', label: 'Kreators Run' }} title="No such club" lede={q.error instanceof Error ? q.error.message : 'This club is gone or was never here.'} />
+        <AppCover
+          back={{ to: '/run', label: 'Kreators Run' }}
+          title={refusedRead(q.error) ? 'No such club' : 'Could not load this'}
+          lede={refusedRead(q.error) ? errorText(q.error, 'This club is gone or was never here.') : errorText(q.error)}
+        />
       </Screen>
     );
   }
   const d = q.data;
-  if (!d) return null;
+  // The route's own loading frame until the first read lands, never a blank page (ux-flows-9).
+  if (!d) return <RouteFallback />;
   const k = d.club;
   const maxMetres = Math.max(1, ...d.board.map((b) => b.metres));
   const busy = recode.isPending || setRun.isPending;
@@ -1106,7 +1120,7 @@ export function RunClubPage() {
           <p className="mt-xs m-0 text-subhead text-ink-soft">Nobody has logged a run this month yet.</p>
         ) : (
           <div className="mt-sm">
-            <HBars label="Kilometres this month per runner" rows={d.board.map((b) => ({ key: b.userId, label: b.name, value: b.metres / maxMetres, text: kmLabel(b.metres), color: REL.color }))} />
+            <HBars label={`Kilometres this month per runner: ${d.board.map((b) => `${b.name} ${kmLabel(b.metres)}`).join(', ')}`} rows={d.board.map((b) => ({ key: b.userId, label: b.name, value: b.metres / maxMetres, text: kmLabel(b.metres), color: REL.color }))} />
           </div>
         )}
       </section>

@@ -342,7 +342,7 @@ function Brief({ s, answers, onAnswer, edit }: { s: ContractSection; answers: Re
           { key: 'rm', label: 'Remove this question', icon: Trash2, destructive: true, confirm: 'Tap again to remove it', onSelect: () => edit?.({ questions: qs.filter((_, j) => j !== qi) }) },
         ];
         return (
-          <fieldset key={q.id} className="legal-q" aria-label={name}>
+          <fieldset key={q.id} className="legal-q" aria-label={name} aria-describedby={live && q.options.length > 0 ? `q-hint-${s.id}-${q.id}` : undefined}>
             {(q.heading || edit) &&
               (edit ? (
                 <EditableText as="h3" className="legal-h3" value={q.heading ?? ''} placeholder="Subhead (optional)" label={`Subhead of ${name}`} onChange={(heading) => setQ(qi, { heading })} />
@@ -472,6 +472,12 @@ function Brief({ s, answers, onAnswer, edit }: { s: ContractSection; answers: Re
                 ))}
               </ol>
             ))}
+            {/* On the client's live form only: whether one box or several can be ticked, for a screen reader (clipped on screen, never printed). */}
+            {live && q.options.length > 0 && (
+              <span id={`q-hint-${s.id}-${q.id}`} className="sr-only no-print">
+                {q.multi ? 'Tick all that apply.' : 'Pick one. Ticking another clears the first.'}
+              </span>
+            )}
           </fieldset>
         );
       })}
@@ -616,12 +622,14 @@ function SectionEdit({ s, index, doc, set, onMove, onRemove, onAdd, vars, answer
           <EditableText as="h2" className={`legal-sec-h${/^\s*\d/.test(s.heading) ? ' legal-own-num' : ''}`} value={s.heading} placeholder="Heading" label={`Heading of section ${index + 1}`} onChange={(heading) => set({ heading })} />
         </div>
       ) : null}
-      {/* After the heading in the page's order, so Tab from the heading reaches it; it shows on hover and while the section has focus. */}
-      <SectionHandle items={items} label={`Section: ${name}`} open={menu} onOpenChange={setMenu} />
+      {/* After the heading in the page's order, so Tab from the heading reaches it; it shows on hover and while the section has focus. A
+          section with no heading has it after its words instead, so Tab meets it there; it is drawn in the margin either way. */}
+      {(s.heading || !s.body) && <SectionHandle items={items} label={`Section: ${name}`} open={menu} onOpenChange={setMenu} />}
       {!prints && <p className="paper-note no-print">Not printed. On the screen and at the client's link.</p>}
       <div {...(s.heading ? {} : press)}>
         <BlocksEditor body={s.body} onChange={(body) => set({ body })} vars={vars} label={name} />
       </div>
+      {!(s.heading || !s.body) && <SectionHandle items={items} label={`Section: ${name}`} open={menu} onOpenChange={setMenu} />}
       {s.kind === 'packages' && <Packages s={s} doc={doc} edit={set} />}
       {s.kind === 'brief' && <Brief s={s} answers={answers} edit={set} />}
       {s.tail !== undefined && <BlocksEditor body={s.tail} onChange={(tail) => set({ tail })} vars={vars} label={`${name}, after`} />}

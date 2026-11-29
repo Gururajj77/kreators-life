@@ -246,7 +246,7 @@ function Face({ game, deck, label, title, text, list, size, onRead }: { game: Ca
   );
 }
 
-function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, onRead }: { game: CardGamePlay; deck: PlayDeck; card: PlayCard; t: OnTable; size: number; box: { w: number; h: number }; onRaise: (uid: number) => void; onMove: (uid: number, x: number, y: number) => void; onFlip: (uid: number) => void; onRead: (card: PlayCard, deck: PlayDeck, side: 'a' | 'b') => void }) {
+function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, onRead }: { game: CardGamePlay; deck: PlayDeck; card: PlayCard; t: OnTable; size: number; box: { w: number; h: number }; onRaise: (uid: number) => void; onMove: (uid: number, x: number, y: number) => void; onFlip: (uid: number, words?: string) => void; onRead: (card: PlayCard, deck: PlayDeck, side: 'a' | 'b') => void }) {
   const root = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const drag = useRef<{
@@ -391,6 +391,9 @@ function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, on
     d.ny = Math.min(Math.max(0, d.oy + dy), Math.max(0, box.h - h));
     if (root.current) gsap.set(root.current, { x: d.nx, y: d.ny });
   };
+  /** The words of one side, for the card's name and for the line a flip says: side B is the card's other side, or its cover when it has none. */
+  const sideWords = (flipped: boolean) =>
+    flipped ? (card.alt ? `${card.alt.label}: ${card.alt.text}` : `${deck.name}, face down`) : `${card.title ?? card.label ?? deck.name}: ${[card.text, ...(card.list ?? [])].filter(Boolean).join('. ')}`;
   const end = (cancelled: boolean) => {
     const d = drag.current;
     drag.current = null;
@@ -402,9 +405,11 @@ function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, on
       const el = root.current;
       if (el && !reduced()) gsap.to(el, { rotation: 0, scale: 1, duration: 0.3, ease: 'power3.out' });
       onMove(t.uid, d.nx, d.ny);
-    } else if (!cancelled) onFlip(t.uid);
+    } else if (!cancelled) onFlip(t.uid, sideWords(!t.flipped));
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Only the card's own keys: Enter or Space on Read all inside it is that button's, so its sheet opens instead of the card turning over.
+    if (e.target !== e.currentTarget) return;
     const step = 16;
     const to = (dx: number, dy: number) => {
       e.preventDefault();
@@ -412,7 +417,7 @@ function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, on
     };
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      onFlip(t.uid);
+      onFlip(t.uid, sideWords(!t.flipped));
     } else if (e.key === 'ArrowLeft') to(-step, 0);
     else if (e.key === 'ArrowRight') to(step, 0);
     else if (e.key === 'ArrowUp') to(0, -step);
@@ -425,7 +430,7 @@ function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, on
       ref={root}
       role="button"
       tabIndex={0}
-      aria-label={`${card.title ?? card.label ?? deck.name}: ${card.text || card.list?.[0] || ''}. ${t.flipped ? 'Showing the other side.' : ''} Press Enter to flip, arrow keys to move.`}
+      aria-label={`${sideWords(t.flipped)}. Press Enter to flip, arrow keys to move.`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={() => end(false)}
@@ -438,10 +443,10 @@ function TableCard({ game, deck, card, t, size, box, onRaise, onMove, onFlip, on
       style={{ width: size, height: h, zIndex: t.z, perspective: 900, WebkitTouchCallout: 'none' }}
     >
       <div ref={inner} className="relative size-full shadow-toy-soft" style={{ transformStyle: 'preserve-3d', borderRadius: 'var(--radius-tile)' }}>
-        <div className="absolute inset-0" style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
+        <div className="absolute inset-0" inert={t.flipped} style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
           <Face game={game} deck={deck} {...sideA} size={size} onRead={() => onRead(card, deck, 'a')} />
         </div>
-        <div className="absolute inset-0" style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
+        <div className="absolute inset-0" inert={!t.flipped} style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}>
           {card.alt ? <Face game={game} deck={deck} label={card.alt.label} text={card.alt.text} size={size} onRead={() => onRead(card, deck, 'b')} /> : <Cover game={game} deck={deck} size={size} />}
         </div>
       </div>
@@ -455,7 +460,6 @@ function FocusButton({ on, onClick }: { on: boolean; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={on}
       aria-label={on ? 'Leave focus mode' : 'Focus mode: hide the menu and the assistant'}
       data-tip={on ? 'Leave focus mode (Esc)' : 'Focus mode'}
       className="toy toy-soft flex min-h-[44px] min-w-[44px] items-center justify-center gap-xs rounded-pill border border-line bg-card-strong px-sm text-subhead font-medium text-ink"
@@ -560,7 +564,11 @@ function Table({ game, focus, onFocus }: { game: CardGamePlay; focus: boolean; o
     setTable((cur) => cur.map((t) => (t.uid === id ? { ...t, z } : t)));
   }, []);
   const move = useCallback((id: number, x: number, y: number) => setTable((cur) => cur.map((t) => (t.uid === id ? { ...t, x, y } : t))), []);
-  const flip = useCallback((id: number) => setTable((cur) => cur.map((t) => (t.uid === id ? { ...t, flipped: !t.flipped } : t))), []);
+  // A flip says the side that now shows in the status line, since focus stays on the card (its name changes, which not every reader says).
+  const flip = useCallback((id: number, words?: string) => {
+    setTable((cur) => cur.map((t) => (t.uid === id ? { ...t, flipped: !t.flipped } : t)));
+    if (words) setSaid(words);
+  }, []);
   const read = useCallback((card: PlayCard, d: PlayDeck, side: 'a' | 'b') => setReading({ card, deck: d, side }), []);
 
   const byKey = useMemo(() => Object.fromEntries(game.decks.map((d) => [d.key, d])), [game]);
@@ -624,7 +632,7 @@ function Table({ game, focus, onFocus }: { game: CardGamePlay; focus: boolean; o
       </div>
       <p className="sr-only" role="status" aria-live="polite">{said}</p>
 
-      <div ref={boxRef} className={`focus-target relative overflow-hidden rounded-card border border-line bg-card ${focus ? 'min-h-0 flex-1' : 'mt-sm'}`} style={{ ...(focus ? { minHeight: 0 } : { minHeight: narrow ? 480 : 580 }), isolation: 'isolate', background: `linear-gradient(160deg, color-mix(in oklab, ${fillVar(rel)} 14%, transparent), transparent 70%)` }} aria-label="Card table">
+      <div ref={boxRef} className={`focus-target relative overflow-hidden rounded-card border border-line bg-card ${focus ? 'min-h-0 flex-1' : 'mt-sm'}`} style={{ ...(focus ? { minHeight: 0 } : { minHeight: narrow ? 480 : 580 }), isolation: 'isolate', background: `linear-gradient(160deg, color-mix(in oklab, ${fillVar(rel)} 14%, transparent), transparent 70%)` }} role="group" aria-label="Card table">
         <button
           ref={pileRef}
           type="button"
@@ -798,7 +806,8 @@ export function CardTable() {
           <Skeleton className="mt-sm h-[480px] w-full rounded-card" />
         </Busy>
       )}
-      {q.isError && (
+      {/* Only with nothing to show: a failed refetch of a game you own keeps its table. */}
+      {q.isError && !data && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft" role="alert">
           <p className="m-0 font-semibold">{err || 'Could not open this game.'}</p>
           {info ? (

@@ -28,10 +28,12 @@ interface DueRetainer extends RetainerRow {
   client_name: string;
   contact_email: string;
   billing_json: string;
+  /** Agency's currency: the month's fee is a whole rupee in rupees, as the client link offered it. */
+  currency: string;
 }
 
-const DUE_SELECT = `SELECT r.*, u.timezone, c.name AS client_name, c.contact_email, c.billing_json
-  FROM agency_retainers r JOIN users u ON u.id = r.user_id JOIN agency_clients c ON c.id = r.client_id`;
+const DUE_SELECT = `SELECT r.*, u.timezone, c.name AS client_name, c.contact_email, c.billing_json, COALESCE(s.currency, 'INR') AS currency
+  FROM agency_retainers r JOIN users u ON u.id = r.user_id JOIN agency_clients c ON c.id = r.client_id LEFT JOIN agency_settings s ON s.user_id = r.user_id`;
 
 /** What one month costs in round trips, at the most measured: its pieces in a batch, an invoice and its number, a note. */
 const CYCLE_TRIPS = 16;
@@ -73,7 +75,7 @@ const finishMonth = (db: D1Database, r: DueRetainer, cycleId: string, invoiceId:
 
 /** The month's invoice: the retainer's fee for the length chosen, as a draft, sent when auto-send is on. Once: only the run that holds the cycle row gets here. */
 async function invoiceForCycle(db: D1Database, r: DueRetainer, cycleId: string, cycle: RetainerCycle, total: number, pieces: number): Promise<void> {
-  const monthly = retainerMonthlyCents(r.fee_cents, r.discount_bps);
+  const monthly = retainerMonthlyCents(r.fee_cents, r.discount_bps, r.currency);
   if (monthly <= 0) {
     await finishMonth(db, r, cycleId, '', cycle.n, pieces);
     return;
@@ -104,7 +106,8 @@ async function invoiceForCycle(db: D1Database, r: DueRetainer, cycleId: string, 
     invoiceId = invoice?.id ?? '';
   }
   // Sent before the month is marked done, so a stop in between leaves it for the half-hour sweep, which finds this invoice and sends it (twice does nothing), never a second one.
-  if (invoiceId && r.auto_send === 1) await setInvoiceStatus(db, r.user_id, invoiceId, 'sent');
+  // Only while it is still a draft: by the sweep the owner may have sent, marked paid or voided it, and that stays as they left it.
+  if (invoiceId && r.auto_send === 1) await setInvoiceStatus(db, r.user_id, invoiceId, 'sent', 'draft');
   await finishMonth(db, r, cycleId, invoiceId, cycle.n, pieces);
 }
 

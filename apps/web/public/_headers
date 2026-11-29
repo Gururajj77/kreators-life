@@ -16,4 +16,40 @@
 /signin/reset
   Referrer-Policy: no-referrer
 
+# --- Pages opened by a key in their address (a client's link and paper, a team link, an unsubscribe, an invite): never listed by a search engine ---
+# A Worker answer for the same paths gets the same line from TOKEN_PAGE in apps/api/src/headers.ts.
+/a/*
+  X-Robots-Tag: noindex
+/i/*
+  X-Robots-Tag: noindex
+/k/*
+  X-Robots-Tag: noindex
+/d/*
+  X-Robots-Tag: noindex
+/t/*
+  X-Robots-Tag: noindex
+/unsubscribe/*
+  X-Robots-Tag: noindex
+/join/*
+  X-Robots-Tag: noindex
+/coach/join/*
+  X-Robots-Tag: noindex
+# A private Party event's invite link is /party/<id>?invite=<key> (2026-11-29); every /party page is the signed-in app, so none is listed.
+/party/*
+  X-Robots-Tag: noindex
+
 # --- Caching (the web-performance work adds its lines for hashed files here) ---
+# No long life for /assets/* yet: with run_worker_first as a list, a name under /assets/ that is not there gets the app shell from the asset
+# server (not_found_handling), never the Worker, so a year's rule would keep a page under a script's name. The service worker keeps those
+# files meanwhile: its precache, and its 'assets' cache, which never keeps an answer of text/html (vite.config.ts).
+# The self-hosted fonts, Home's Go to pictures and the book covers keep their names when they change, so a browser keeps them a week.
+/fonts/*
+  Cache-Control: public, max-age=604800
+/app-art/*
+  Cache-Control: public, max-age=604800
+/books/*
+  Cache-Control: public, max-age=604800
+
+# --- The plain-text copies (/terms.md, /features/agency.md and the rest) ---
+# scripts/seo/build-static.mjs adds one rule per copy to the built dist/_headers, a Link header naming its page as the canonical one, so a
+# search engine lists the page and never the bare text file. Cloudflare reads at most 100 rules here; the build fails past that.

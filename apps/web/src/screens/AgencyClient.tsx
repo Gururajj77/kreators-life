@@ -33,10 +33,13 @@ import { api } from '../lib/api';
 import { evenGrid, evenTile } from '../lib/bento';
 import { prettyDate, todayLocal } from '../lib/date';
 import { useAuthed } from '../lib/queries';
+import { queryGone } from '../lib/queryGone';
 import { useParamState } from '../lib/useParamState';
-import { useCopy } from '../lib/clipboard';
+import { COPY_FAILED, useCopy } from '../lib/clipboard';
+import { sayStatus } from '../lib/sayStatus';
 import { FIELD } from '../lib/ui';
 import { CondensedTitle } from '../components/fx/CondensedTitle';
+import { ErrorLine } from '../components/ErrorLine';
 
 /** The client's tiles: two to a row on a phone and a tablet, three from the laptop width, in even rows (lib/bento.ts). */
 const TILE_COLS = { base: 2, lg: 3 } as const;
@@ -144,7 +147,8 @@ export function AgencyClient() {
       </Screen>
     );
   }
-  if (q.isError || !d) {
+  // A refetch that fails keeps the client page on screen (queryGone); only a real refusal, or a first read with nothing to show, swaps it out.
+  if (queryGone(q) || !d) {
     return (
       <Screen columns={false}>
         <header className="pt-lg">
@@ -399,9 +403,7 @@ export function AgencyClient() {
             }
           >
             {makeInvoice.isError && (
-              <p role="alert" className="mb-sm m-0 text-subhead">
-                {COPY.invoiceFailed}
-              </p>
+              <ErrorLine e={COPY.invoiceFailed} className="mb-sm" />
             )}
             <AgencyInvoices clientId={id} adding={newInvoice} onAdding={setNewInvoice} />
           </Section>
@@ -482,9 +484,7 @@ export function AgencyClient() {
             <Toggle compact on={billable} onChange={setBillable} label="Billable" hint="Counts towards the hours the client pays for." />
           </div>
           {logTime.isError && (
-            <p role="alert" className="mt-sm m-0 text-subhead">
-              {COPY.timeFailed}
-            </p>
+            <ErrorLine e={COPY.timeFailed} className="mt-sm" />
           )}
           <div className="mt-md pb-xl">
             <Button type="submit" full disabled={logTime.isPending || !minutes || !day}>
@@ -524,8 +524,18 @@ function ClientNotice({ page, portalUrl, passwordFirst, onAnswers }: { page: Age
     return (
       <div role="status" className={`${box} bg-card shadow-toy-soft`}>
         <p className="m-0 min-w-0 flex-1 basis-[220px] text-subhead font-semibold">{`Waiting for ${name} to finish onboarding`}</p>
+        {/* The notice's live region leaves the button's words alone: useCopy says "Copied" itself, and a failure is said here. */}
         {portalUrl && (
-          <Button size="sm" variant="outline" onClick={() => void copy(portalUrl)}>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-live="off"
+            onClick={() =>
+              void copy(portalUrl).then((ok) => {
+                if (!ok) sayStatus(COPY_FAILED);
+              })
+            }
+          >
             {said ?? 'Copy link'}
           </Button>
         )}
@@ -615,9 +625,7 @@ function TheirAnswers({ clientId, answers }: { clientId: string; answers: Onboar
             </label>
           ))}
           {save.isError && (
-            <p role="alert" className="mt-sm m-0 text-subhead">
-              That did not save. Try again.
-            </p>
+            <ErrorLine e="That did not save. Try again." className="mt-sm" />
           )}
           <div className="mt-md pb-xl">
             <Button type="submit" full disabled={save.isPending}>

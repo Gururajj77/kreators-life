@@ -13,6 +13,7 @@ import { FieldLabel } from './Field';
 import { useCopy } from '../lib/clipboard';
 import { PasswordField, ShownOnce } from './ClientPassword';
 import { StickyAction } from './StickyAction';
+import { ErrorLine } from './ErrorLine';
 
 
 const COPY = {
@@ -29,7 +30,7 @@ const COPY = {
   army: 'Link a campaign you are a creator on in Army. Its deliverables can then come in here, and you can send versions to the brand.',
   armySave: 'Save the link first, then add its deliverables.',
   armyNone: 'You are not a creator on any campaign yet. Accept a role in Army first.',
-  removeAsk: 'This removes the client, with its deliverables, time and agreements. It cannot be undone.',
+  removeAsk: 'This removes the client, with its deliverables and time. Its agreements, documents and invoices stay as records, and their links close. It cannot be undone.',
   saveFail: 'That did not save. Check the name and try again.',
 } as const;
 
@@ -232,7 +233,7 @@ function ClientForm({ client, onClose }: { client: AgencyClient | null; onClose:
           <input value={billing.phone} onChange={(e) => setBilling({ ...billing, phone: e.target.value })} maxLength={40} inputMode="tel" placeholder="+91 98765 43210" className={FIELD} />
         </FieldLabel>
         <FieldLabel className="mt-sm" label="GST number, optional">
-          <input value={gst} onChange={(e) => setGst(e.target.value)} maxLength={40} className={FIELD} />
+          <input value={gst} onChange={(e) => setGst(e.target.value)} maxLength={40} autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" className={FIELD} />
         </FieldLabel>
       </div>
 
@@ -253,7 +254,8 @@ function ClientForm({ client, onClose }: { client: AgencyClient | null; onClose:
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              // An Enter that finishes a word still being composed (an IME, a phone's suggestion) only finishes the word.
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault();
                 addChannel(typed);
                 setTyped('');
@@ -280,7 +282,7 @@ function ClientForm({ client, onClose }: { client: AgencyClient | null; onClose:
       <div className="grid gap-sm md:grid-cols-2">
         <FieldLabel className="mt-sm" label={`Retainer a month, in ${currency}`} hint={COPY.money}>
           <input inputMode="decimal" value={retainer} onChange={(e) => setRetainer(e.target.value)} aria-invalid={badRetainer || undefined} className={FIELD} />
-          {badRetainer && <p role="alert" className="mt-xs m-0 text-subhead">Type the amount as a number, like 4000 or 4,000.50.</p>}
+          <ErrorLine e={badRetainer ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
         </FieldLabel>
         <FieldLabel className="mt-sm" label="Deliverables a month">
           <input inputMode="numeric" value={pieces} onChange={(e) => setPieces(e.target.value)} className={FIELD} />
@@ -416,9 +418,7 @@ function ClientForm({ client, onClose }: { client: AgencyClient | null; onClose:
       )}
 
       {(save.isError || remove.isError) && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {!client && save.error instanceof Error && save.error.message ? sentence(save.error.message) : COPY.saveFail}
-        </p>
+        <ErrorLine e={!client && save.error instanceof Error && save.error.message ? sentence(save.error.message) : COPY.saveFail} className="mt-sm" />
       )}
       <StickyAction className="mt-md flex flex-wrap items-center gap-xs">
         <Button type="submit" className="flex-1" disabled={save.isPending || !name.trim() || badRetainer || Boolean(badPin) || (!client && (!contactEmail.trim() || !password || Boolean(passwordBad)))}>
@@ -466,7 +466,7 @@ function Invite({ name, contactName, token, password, profile, onClose }: { name
   return (
     <div className="pb-xl">
       <p className="m-0 text-headline">{`${name} is added. Their page is ready.`}</p>
-      <pre className="legal-text mt-sm" tabIndex={0} aria-label="The email to send, ready to paste">
+      <pre className="legal-text mt-sm" tabIndex={0} role="group" aria-label="The email to send, ready to paste">
         {`Subject: ${mail.subject}\n\n${mail.body}`}
       </pre>
       <div className="mt-sm flex flex-wrap items-center gap-xs">
@@ -476,9 +476,10 @@ function Invite({ name, contactName, token, password, profile, onClose }: { name
         <Button size="sm" variant="outline" onClick={() => void linkCopy.copy(link)}>
           Copy link
         </Button>
+        {/* useCopy says "Copied" itself, so here it is only seen; a failure is still read out. */}
         {(note.said || linkCopy.said) && (
           <span role="status" className="text-subhead">
-            {note.said || linkCopy.said}
+            <span aria-hidden={(note.said || linkCopy.said) === 'Copied' || undefined}>{note.said || linkCopy.said}</span>
           </span>
         )}
       </div>

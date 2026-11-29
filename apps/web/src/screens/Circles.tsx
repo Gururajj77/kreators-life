@@ -6,9 +6,13 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
 import { ConfirmDelete } from '../components/ConfirmDelete';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { MediaSection } from '../components/MediaSection';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
+import { RouteFallback } from '../components/RouteFallback';
+import { SkeletonList } from '../components/Skeleton';
 import { Sheet } from '../components/Sheet';
 import { Toggle } from '../components/Toggle';
 import { Fold } from '../components/Fold';
@@ -16,7 +20,7 @@ import { Icon } from '../components/Icon';
 import { Check } from 'lucide-react';
 import { attendeeBody, AttendeeFields, attendeeProblem, ClaimCard, HostCodeCard, type CodeChange } from '../components/AttendeeCode';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
-import { api } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { useAuthed, useMe, useRefreshAll } from '../lib/queries';
 import { useSeedOnce } from '../lib/useSeed';
 import { useNow } from '../lib/useNow';
@@ -43,7 +47,8 @@ export function Circles() {
   const upPage = usePage('up', TEN_A_PAGE);
   const gtPage = usePage('gt', TEN_A_PAGE);
   const cq = `${hostPage.query}&${upPage.query}&${gtPage.query}`;
-  const q = useAuthed(['circles', cq], () => api.circles(cq));
+  // Turning any of its three pagers keeps the last answer until the next lands (ux-flows-8), so the page and the pager stay put.
+  const q = useAuthed(['circles', cq], () => api.circles(cq), true, true);
   const me = useMe();
   const refresh = useRefreshAll();
   const d = q.data;
@@ -105,6 +110,8 @@ export function Circles() {
           </p>
         )}
       </AppCover>
+      {/* A failed read says so, never a page that looks like there are no circles (ux-consistency-2). */}
+      <ErrorLine e={q.isError ? q.error : null} className="mt-md" />
 
       {d && d.hosting.length > 0 && (
         <section className="mt-lg" aria-labelledby="hosting-heading">
@@ -112,11 +119,8 @@ export function Circles() {
             Circles you run
           </h2>
           <p className="mt-xs m-0 text-subhead text-ink-soft">Every city, until each code closes. Set the tables and the attendee code here.</p>
-          {codeError && (
-            <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              The circle is open, but its xp was not set: {codeError} Set it on its card.
-            </p>
-          )}
+          {codeError && <ErrorLine e={`The circle is open, but its xp was not set: ${codeError} Set it on its card.`} className="mt-sm" />}
+          {match.isError && <ErrorLine e={match.error instanceof Error ? match.error.message : 'Could not set the tables.'} className="mt-sm" />}
           <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
             {d.hosting.map((e) => (
               <HostCard
@@ -170,6 +174,7 @@ export function Circles() {
         <h2 id="events-heading" className="text-title2">
           Upcoming{d?.city ? ` in ${d.city}` : ''}
         </h2>
+        {q.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Loading circles" />}
         {d && d.events.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">No circles here yet. The team opens them city by city; check Explore for other cities.</p>}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {d?.events.map((e) => (
@@ -187,11 +192,7 @@ export function Circles() {
           ))}
         </ul>
         <Pager page={d?.eventsPage} prefix="up" label="upcoming circles" only={TEN_A_PAGE} />
-        {join.isError && (
-          <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {join.error instanceof Error ? join.error.message : 'Could not join.'}
-          </p>
-        )}
+        {join.isError && <ErrorLine e={join.error instanceof Error ? join.error.message : 'Could not join.'} className="mt-sm" />}
         <p className="mt-sm m-0 text-caption text-ink-mute">
           Your interests: {me.data?.user.interests.length ? me.data.user.interests.join(', ') : 'none yet'}. Pairs that gel include {INTERESTS[0]} with {INTERESTS[9]}, Writing with Video, Yoga with Meditation.
         </p>
@@ -237,8 +238,8 @@ function JoinSheet({ event, onClose, busy, error, onJoin }: { event: CircleEvent
           const m = CIRCLE_STATUS_META[k];
           const on = status === k;
           return (
-            <li key={k}>
-              <label className={`toy toy-soft flex cursor-pointer items-center gap-sm rounded-tile bg-card p-sm ${on ? 'outline-[3px] outline-ink' : ''}`}>
+            <li key={k} role="none">
+              <label className={`toy toy-soft flex cursor-pointer items-center gap-sm rounded-tile bg-card p-sm has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-offset-3 has-[input:focus-visible]:outline-[color:var(--deep-self)] ${on ? 'outline-[3px] outline-ink' : ''}`}>
                 <input type="radio" name="status" className="sr-only" checked={on} onChange={() => setStatus(k)} />
                 <span className="flex size-[32px] shrink-0 items-center justify-center rounded-pill border-[3px] border-ink" style={{ background: k === 'single' ? 'var(--color-r1)' : k === 'committed' ? 'var(--color-card)' : 'transparent' }} aria-hidden="true">
                   {on && <Icon icon={Check} size={18} strokeWidth={3.5} color={k === 'single' ? 'var(--color-on-ink)' : 'var(--color-ink-fixed)'} />}
@@ -254,11 +255,7 @@ function JoinSheet({ event, onClose, busy, error, onJoin }: { event: CircleEvent
           );
         })}
       </ul>
-      {error && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {error}
-        </p>
-      )}
+      {error && <ErrorLine e={error} className="mt-sm" />}
       <Button size="lg" full className="mt-md" disabled={!status || busy} onClick={() => status && onJoin(status)}>
         Join this week&rsquo;s circle
       </Button>
@@ -326,13 +323,13 @@ function EventCard({ e, ready, busy, onJoin, onLeave }: { e: CircleEvent; ready:
           <>
             <span className="inline-flex min-h-[40px] md:min-h-[48px] items-center text-subhead">You are in{e.myStatus ? `, wearing ${CIRCLE_STATUS_META[e.myStatus].wear}` : ''}. Tables are set two days before.</span>
             {open && (
-              <Button variant="ghost" onClick={onLeave} disabled={busy}>
+              <Button variant="ghost" aria-label={`Leave ${e.title}`} onClick={onLeave} disabled={busy}>
                 Leave
               </Button>
             )}
           </>
         ) : open ? (
-          <Button onClick={onJoin} disabled={busy || !ready}>
+          <Button aria-label={`Join ${e.title}`} onClick={onJoin} disabled={busy || !ready}>
             Join
           </Button>
         ) : null}
@@ -393,7 +390,7 @@ function CreateSheet({ open, onClose, onDone }: { open: boolean; onClose: () => 
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">People per table</span>
-            <input type="number" min={3} max={8} value={groupSize} onChange={(e) => setGroupSize(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={3} max={8} value={groupSize} onChange={(e) => setGroupSize(e.target.value)} className={FIELD} />
           </label>
         </div>
         <label className="block">
@@ -402,11 +399,7 @@ function CreateSheet({ open, onClose, onDone }: { open: boolean; onClose: () => 
         </label>
         <Toggle on={repeat} onChange={setRepeat} label="Every week at this time. The next one opens on its own once tables are set." />
         <AttendeeFields xp={attendeeXp} onXp={setAttendeeXp} code={attendeeCode} onCode={setAttendeeCode} one="person seated" many="people seated" note={repeat ? 'Each week’s circle keeps this xp, with a new random code.' : undefined} />
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {create.error instanceof Error ? create.error.message : 'Could not open it.'}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={create.error instanceof Error ? create.error.message : 'Could not open it.'} />}
         <Button type="submit" size="lg" full disabled={create.isPending || attendeeProblem(attendeeXp, attendeeCode) !== null}>
           Open it
         </Button>
@@ -426,13 +419,16 @@ export function CircleGroup() {
   const [plan, setPlan] = useState('');
   const [planning, setPlanning] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  // The words go as the mutation's own, so the box is free for the next line at once; a failure puts them back if the box is still empty.
   const say = useMutation({
-    mutationFn: () => api.circleSay(id, text),
-    onSuccess: () => {
-      setText('');
-      void q.refetch();
-    },
+    mutationFn: (sent: string) => api.circleSay(id, sent),
+    onMutate: () => setText(''),
+    onSuccess: () => void q.refetch(),
+    onError: (_e, sent) => setText((cur) => cur || sent),
   });
+  // A table the server says is gone (403 or 404) is not asked again every 8 seconds.
+  const lost = useRef(false);
+  lost.current = q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
   const savePlan = useMutation({
     mutationFn: () => api.circlePlan(id, { venue, plan }),
     onSuccess: () => {
@@ -462,24 +458,30 @@ export function CircleGroup() {
   const nav = useNavigate();
   const chat = useMutation({ mutationFn: (alias: string) => api.openChat({ groupId: id, alias }), onSuccess: (r) => nav(`/bond/chats/${r.chat.id}`) });
 
-  // The chat refreshes itself while it is open.
+  // The chat refreshes itself while it is open, and only while the tab is in view, so a table left in the background asks nothing.
   useEffect(() => {
     if (!g?.chatOpen) return;
-    const t = window.setInterval(() => void q.refetch(), 8000);
+    const t = window.setInterval(() => {
+      if (!lost.current && document.visibilityState === 'visible') void q.refetch();
+    }, 8000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g?.chatOpen, id]);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest' });
+    // Scroll the list's own box to its newest line, never the page (scrollIntoView moves every scrolling ancestor, the window too).
+    const box = endRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [g?.messages.length]);
 
-  if (q.isError)
+  // Only when there is nothing to show or the server said so: a failed poll or refocus keeps the last good screen (React Query keeps its data).
+  if (queryGone(q))
     return (
       <Screen>
-        <p className="pt-lg font-semibold">That table is not yours.</p>
+        <p className="pt-lg font-semibold">{refusedRead(q.error) ? 'That table is not yours.' : errorText(q.error)}</p>
       </Screen>
     );
-  if (!g) return null;
+  // The route's own loading frame until the first read lands, never a blank page between it and the table (ux-flows-9).
+  if (!g) return <RouteFallback />;
   const me = g.members.find((m) => m.isMe);
 
   return (
@@ -530,7 +532,7 @@ export function CircleGroup() {
                 <span className="block text-balance text-card-note text-ink-soft">{m.interests.join(', ') || 'interests hidden'}</span>
               </span>
               {!m.isMe && (
-                <button type="button" onClick={() => chat.mutate(m.alias)} disabled={chat.isPending} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad shrink-0 items-center rounded-pill bg-paper px-sm text-subhead font-medium">
+                <button type="button" aria-label={`Chat with ${m.alias}`} onClick={() => chat.mutate(m.alias)} disabled={chat.isPending} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad shrink-0 items-center rounded-pill bg-paper px-sm text-subhead font-medium">
                   Chat
                 </button>
               )}
@@ -538,11 +540,7 @@ export function CircleGroup() {
           ))}
         </ul>
         <p className="mt-xs m-0 text-caption text-ink-soft">Chat opens an anonymous one-to-one under Bond. Both of you keep an alias there too.</p>
-        {chat.isError && (
-          <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {chat.error instanceof Error ? chat.error.message : 'Could not open a chat.'}
-          </p>
-        )}
+        {chat.isError && <ErrorLine e={chat.error instanceof Error ? chat.error.message : 'Could not open a chat.'} className="mt-xs" />}
       </section>
 
       <section className="mt-md rounded-tile bg-card p-sm shadow-toy-soft" aria-labelledby="plan-heading">
@@ -591,11 +589,7 @@ export function CircleGroup() {
               <span className="block text-subhead font-semibold">Details</span>
               <textarea value={plan} onChange={(e) => setPlan(e.target.value)} maxLength={500} rows={3} placeholder="7 pm, ask for the table under the alias Quiet Ember" className={FIELD} />
             </label>
-            {savePlan.isError && (
-              <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                {savePlan.error instanceof Error ? savePlan.error.message : 'Could not save the plan.'}
-              </p>
-            )}
+            {savePlan.isError && <ErrorLine e={savePlan.error instanceof Error ? savePlan.error.message : 'Could not save the plan.'} />}
             <div className="flex flex-wrap gap-xs">
               <Button type="submit" variant="outline" disabled={savePlan.isPending}>
                 Save for the table
@@ -638,11 +632,12 @@ export function CircleGroup() {
         )}
         {g.chatOpen && (
           <>
-            <div className="mt-xs flex max-h-[420px] flex-col gap-xs overflow-y-auto rounded-card bg-paper p-sm">
+            <div role="log" aria-live="polite" aria-relevant="additions" aria-label={`Table chat, ${g.name}`} tabIndex={0} className="mt-xs flex max-h-[420px] flex-col gap-xs overflow-y-auto rounded-card bg-paper p-sm">
               {g.messages.length === 0 && <p className="m-0 text-subhead text-ink-soft">Nobody has said anything yet. Suggest a place and a time.</p>}
               {g.messages.map((m) => (
                 <div key={m.id} className={`max-w-[85%] rounded-card p-sm text-subhead ${m.mine ? 'self-end rounded-br-[8px] bg-ink text-on-ink' : 'self-start rounded-bl-[8px] bg-card shadow-toy-soft'}`}>
                   {!m.mine && <span className="block text-caption text-ink-mute">{m.alias}</span>}
+                  {m.mine && <span className="sr-only">You: </span>}
                   <Inert text={m.body} />
                 </div>
               ))}
@@ -652,19 +647,16 @@ export function CircleGroup() {
               className="mt-xs flex gap-xs"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (text.trim()) say.mutate();
+                const sent = text.trim();
+                if (sent) say.mutate(sent);
               }}
             >
-              <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={`Say something as ${g.myAlias}`} aria-label="Message" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-card px-md py-sm text-body" />
+              <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={`Say something as ${g.myAlias}`} aria-label="Message" enterKeyHint="send" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-card px-md py-sm text-body" />
               <Button type="submit" disabled={say.isPending || !text.trim()}>
                 Send
               </Button>
             </form>
-            {say.isError && (
-              <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                {say.error instanceof Error ? say.error.message : 'Could not send.'}
-              </p>
-            )}
+            {say.isError && <ErrorLine e={say.error instanceof Error ? say.error.message : 'Could not send.'} className="mt-xs" />}
             <p className="mt-md m-0 text-caption text-ink-soft">Everyone here stays {me ? `an alias, like ${me.alias}` : 'an alias'}. There is no reveal.</p>
           </>
         )}

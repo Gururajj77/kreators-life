@@ -39,7 +39,7 @@ Each thing pays once. If Riya changes her reaction, nothing more is paid. The fu
 - **Mention:** type @ and a page name, like @arjun_cuts. That person is told. A post can tell up to five people.
 - **Follow:** open a post's **More** menu and pick **Follow the post** to hear about new replies. The writer and everyone who replies follow it on their own.
 
-Use **Show**, **Sort** and **Topic** above the feed to filter. Show is Everyone, Following or Mine. Sort is Recent, Popular or Most replies.
+Use **Show**, **Sort** and **Topic** above the feed to filter. Show is Everyone, Following or Mine. Sort is Recent, Popular or Most replies. With Popular or Most replies a **From** box appears: Past week, Past month, Past 3 months, Past year or All time. It starts at Past month, so old posts never sit on top for good. Pinned posts in a topic stay first.
 
 ## Anonymous posts
 

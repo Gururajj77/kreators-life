@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { keys, useAuthed, useRefreshAll } from '../lib/queries';
 import type { useActionQueue } from '../lib/useActionQueue';
 import { DailyTask } from './DailyTask';
+import { ErrorLine } from './ErrorLine';
 import { Fold } from './Fold';
 import { Pager, TEN_A_PAGE, usePage } from './Pager';
 import { SkeletonList } from './Skeleton';
@@ -32,7 +33,7 @@ export function HiddenTasks({ date, total, queue, onToggle, focusTask, className
 function HiddenList({ date, pg, queue, onToggle, focusTask }: { date: string; pg: ReturnType<typeof usePage>; queue: ReturnType<typeof useActionQueue>; onToggle: (id: string) => void; focusTask: string | null }) {
   const q = useAuthed([...keys.today(date), 'hidden', pg.query], () => api.todayHidden(date, pg.query));
   if (q.isPending) return <SkeletonList className="mt-xs" count={2} lines={1} label="Loading hidden tasks" />;
-  if (q.isError) return <p role="alert" className="mt-xs m-0 text-subhead">Could not load the hidden tasks. Try again in a moment.</p>;
+  if (q.isError) return <ErrorLine e="Could not load the hidden tasks. Try again in a moment." className="mt-xs" />;
   return (
     <>
       <p className="m-0 text-caption text-ink-soft">Out of your lists, with no reminders. A tick still counts.</p>

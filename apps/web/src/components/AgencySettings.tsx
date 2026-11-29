@@ -9,6 +9,7 @@ import {
   invoiceMoney,
   MAX_PROFILE_PACKAGES,
   packageExampleLine,
+  invoiceRoundFor,
   packageInvoiceLine,
   packageRate,
   parseDocStyle,
@@ -23,13 +24,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Clock, LayoutTemplate, ListChecks, Palette, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api } from '../lib/api';
+import { api, request } from '../lib/api';
 import { todayLocal } from '../lib/date';
 import { useAuthed, useMe } from '../lib/queries';
+import { queryGone } from '../lib/queryGone';
 import { AgreementTemplates } from './AgencyContracts';
 import { InvoiceTemplates, PaperLoading } from './AgencyInvoices';
 import { Button } from './Button';
 import { DocStyleSheet } from './DocStyleSheet';
+import { ErrorLine } from './ErrorLine';
 import { FillDetailsSheet } from './FillDetails';
 import { Fold } from './Fold';
 import { Icon } from './Icon';
@@ -63,11 +66,7 @@ function HouseTemplates() {
           <PaperLoading label="Loading house templates" />
         </div>
       )}
-      {(inv.isError || con.isError || doc.isError) && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          Could not load the house templates. Try again.
-        </p>
-      )}
+      {(inv.isError || con.isError || doc.isError) && <ErrorLine e="Could not load the house templates. Try again." className="mt-xs" />}
       {inv.data && con.data && doc.data && house.length === 0 && <p className="mt-xs m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft">No house templates yet.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {house.map((t) => (
@@ -91,6 +90,8 @@ function HouseTemplates() {
 /** The number a new invoice gets, as the paper shows it: "SSBB-001", or the year style when there is no prefix. */
 const firstNumber = (prefix: string) => (prefix ? `${prefix}-001` : `INV-${new Date().getFullYear()}-001`);
 const SAVE_AFTER_MS = 900;
+/** A save sent as the tab closes goes with keepalive, which browsers allow only for a small body; a bigger one goes as a plain request. */
+const KEEPALIVE_MAX = 60_000;
 
 /**
  * The person's business details, typed on two pieces of paper as they print: the invoice (header, bank, the defaults for a new one and
@@ -115,12 +116,20 @@ export function AgencySettings() {
   const [sampleDoc, setSampleDoc] = useState<Partial<InvoiceDoc>>({});
   const [sampleMeta, setSampleMeta] = useState<{ issueDate?: string; note?: string; number?: string }>({});
   const loaded = useRef(false);
+  // Seeded from a settled read only: a cached copy that is being read again (changed on a paper page since) waits for the fresh one, so
+  // the first keystroke never saves an older profile over newer details.
   useEffect(() => {
-    if (!saved || loaded.current) return;
+    if (!saved || loaded.current || q.isFetching) return;
     loaded.current = true;
     setDraft(saved);
     setSavedJson(JSON.stringify(saved));
-  }, [saved]);
+  }, [saved, q.isFetching]);
+  // Hours a week as typed, so the field can be emptied and typed again; the number is written once it is a whole number from 1 to 100.
+  const [hours, setHours] = useState<string | null>(null);
+  // Folding the section away drops what was half typed there, so opening it again shows the saved number.
+  useEffect(() => {
+    if (!hoursOpen) setHours(null);
+  }, [hoursOpen]);
   const json = draft ? JSON.stringify(draft) : '';
   const save = useMutation({
     mutationFn: (d: Settings) => api.agencySettings({ currency: d.currency, weeklyHours: d.weeklyHours, profile: d.profile }),
@@ -141,10 +150,15 @@ export function AgencySettings() {
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [json]);
-  // Leaving the tab or the page inside the wait still sends what was typed.
+  // Leaving the tab or the page inside the wait still sends what was typed: with keepalive while the body is small enough, since a
+  // closing tab may drop a plain request, and the answer goes into the cache so opening the page again starts from it.
   const leaveSave = useRef<() => void>(() => undefined);
   leaveSave.current = () => {
-    if (draft && json !== savedJson) void api.agencySettings({ currency: draft.currency, weeklyHours: draft.weeklyHours, profile: draft.profile }).catch(() => undefined);
+    if (!draft || json === savedJson) return;
+    const body = JSON.stringify({ currency: draft.currency, weeklyHours: draft.weeklyHours, profile: draft.profile });
+    void request<{ settings: Settings }>('/agency/settings', { method: 'PUT', body, keepalive: new Blob([body]).size < KEEPALIVE_MAX })
+      .then((r) => qc.setQueryData<{ settings: Settings }>(['agency', 'settings'], (old) => (old ? { ...old, settings: r.settings } : old)))
+      .catch(() => undefined);
   };
   useEffect(() => {
     const leave = () => leaveSave.current();
@@ -165,19 +179,16 @@ export function AgencySettings() {
   const today = todayLocal();
   const preview: Invoice | null = useMemo(() => {
     if (!p || !draft) return null;
-    const doc = { ...docFromProfile(p), ...sampleDoc };
-    const items = sample ?? (p.packages.rows[0] ? [packageInvoiceLine(p.packages.rows[0], p)] : [{ description: 'Your first line', quantity: 1, unitCents: 0 }]);
+    // The sample adds up the way a new invoice in this currency will: whole rupees for rupees (2026-11-29, `invoiceRoundFor`).
+    const round = invoiceRoundFor(draft.currency, 'new');
+    const doc = { ...docFromProfile(p), ...sampleDoc, ...(round ? { round } : {}) };
+    const items = sample ?? (p.packages.rows[0] ? [packageInvoiceLine(p.packages.rows[0], p, round)] : [{ description: 'Your first line', quantity: 1, unitCents: 0 }]);
     const issue = sampleMeta.issueDate || today;
     return { id: 'preview', number: sampleMeta.number ?? firstNumber(p.invoicePrefix), ownerName: '', ownerHandle: null, clientName: 'Your client', clientEmail: '', items, totalCents: 0, currency: draft.currency, status: 'sent', issueDate: issue, dueDate: addDays(issue, p.payDays), note: sampleMeta.note ?? '', token: '', paidAt: null, createdAt: '', revisedAt: null, agencyClientId: null, doc };
   }, [p, draft, sample, sampleDoc, sampleMeta, today]);
 
-  if (q.isError) {
-    return (
-      <p role="alert" className="mt-md m-0 text-subhead">
-        Could not load your business details. Try again.
-      </p>
-    );
-  }
+  // A refetch that fails keeps the open paper; only a first read with nothing to show, or a real refusal, says it could not load.
+  if (queryGone(q)) return <ErrorLine e="Could not load your business details. Try again." className="mt-md" />;
   if (!draft || !p || !preview)
     return (
       <Busy label="Loading your business details" className="mt-md flex flex-col gap-xs">
@@ -307,7 +318,18 @@ export function AgencySettings() {
             <p className="mt-xs m-0 text-caption text-ink-soft">What new invoices, agreements and retainers are priced in.</p>
           </div>
           <div className="min-w-0">
-            <Field id="set-weekly" label="Hours a week" inputMode="numeric" value={String(draft.weeklyHours)} onChange={(v) => setDraft({ ...draft, weeklyHours: Math.max(1, Math.min(100, Math.round(Number.parseFloat(v) || 1))) })} />
+            <Field
+              id="set-weekly"
+              label="Hours a week"
+              inputMode="numeric"
+              value={hours ?? String(draft.weeklyHours)}
+              onChange={(v) => {
+                setHours(v);
+                const n = Number(v);
+                if (/^\d{1,3}$/.test(v) && n >= 1 && n <= 100) setDraft({ ...draft, weeklyHours: n });
+              }}
+              onBlur={() => setHours(null)}
+            />
             <p className="mt-xs m-0 text-caption text-ink-soft">Used to work out how much of your week is paid work.</p>
           </div>
         </div>

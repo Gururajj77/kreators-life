@@ -19,22 +19,32 @@ declare global {
   }
 }
 
-/** Loads Razorpay Checkout once and resolves when it is ready. */
+let loading: Promise<void> | null = null;
+
+/**
+ * Loads Razorpay Checkout once and resolves when it is ready. Two taps share one load; a load that failed takes its script
+ * out of the page, so the next tap starts fresh instead of waiting on a script that will never fire again.
+ */
 export function loadRazorpay(): Promise<void> {
   if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () => reject(new Error('Could not load the payment window.')));
-      return;
-    }
+  return (loading ??= new Promise<void>((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'https://checkout.razorpay.com/v1/checkout.js';
     s.async = true;
     s.dataset.razorpay = '1';
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load the payment window.'));
+    const drop = () => {
+      s.remove();
+      loading = null;
+    };
+    s.onload = () => {
+      // A script that ran but gave no Razorpay (a page in its place) is dropped too, so a later tap tries again; the caller says it could not load.
+      if (!window.Razorpay) drop();
+      resolve();
+    };
+    s.onerror = () => {
+      drop();
+      reject(new Error('Could not load the payment window.'));
+    };
     document.head.appendChild(s);
-  });
+  }));
 }

@@ -25,7 +25,7 @@ If you stop halfway, no problem. Next time the button says **Carry on setting up
 Bumling asks for your account first, in two small cards.
 
 - **The first card:** your name, your email, and a password typed twice. Then tap **Next**.
-- **The second card:** your phone number and your date of birth. You must be 18 or older to join. Nobody else ever sees these two details.
+- **The second card:** your phone number and your date of birth. You must be 18 or older to join, counted on today's date where you are. Nobody else ever sees these two details.
 - **The terms box:** it starts unticked. You tick it yourself, then tap **Make my account**.
 
 ## Step three: a few questions
@@ -70,6 +70,8 @@ On a phone, the tab bar sits at the bottom with five tabs:
 - **Profile:** your tags, your account, your badges and your data.
 
 At the top left sits the kreators.app logo, which takes you Home. At the top right are three buttons: the bell for your Inbox, the theme switch, for light or dark, and the apps menu. On a laptop, the tabs and your apps live in a sidebar on the left. You can fold it into a thin row of icons.
+
+Using a keyboard? The first Tab shows **Skip to main content**, and the next **Skip to the menu**. Each one jumps straight there. And if a link ever leads nowhere, you land on a page with a search, **Go to Home** and **Help**.
 
 The round button with Bumling at the bottom right is the assistant. A later lesson covers it. On a long page, once you scroll down, a smaller round button with an up arrow shows just left of it. Tap it to go back to the top. Its thin ring fills as you scroll.
 

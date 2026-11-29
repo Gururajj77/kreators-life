@@ -1,6 +1,7 @@
 import { DEFAULT_PAGE_SIZE, formatCount, PAGE_SIZES, pageQuery, type Page, type PageSize } from '@kreators/shared';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
+import { sayStatus } from '../lib/sayStatus';
 import { useParamState, writeParams } from '../lib/useParamState';
 import { Button } from './Button';
 
@@ -64,14 +65,15 @@ export function PagerBar({
       {/* With `always` (All tables) the way between pages keeps to the right when a phone's line wraps it under the rows. */}
       <div className={`flex items-center gap-xs ${always ? 'ml-auto' : ''}`}>
         {before}
-        <Button variant="outline" size="sm" disabled={page.page <= 1} onClick={() => onPage(page.page - 1, page.size)}>
+        {/* The page is said on the press (one shared live region), since on most lists this bar leaves while the next page loads. */}
+        <Button variant="outline" size="sm" disabled={page.page <= 1} onClick={() => { sayStatus(`Page ${formatCount(page.page - 1)}`); onPage(page.page - 1, page.size); }}>
           Previous
         </Button>
         <span className="whitespace-nowrap text-subhead text-ink-soft">
           Page {formatCount(page.page)}
           {pages !== undefined && ` of ${formatCount(Math.max(pages, page.page))}`}
         </span>
-        <Button variant="outline" size="sm" disabled={!page.more} onClick={() => onPage(page.page + 1, page.size)}>
+        <Button variant="outline" size="sm" disabled={!page.more} onClick={() => { sayStatus(`Page ${formatCount(page.page + 1)}`); onPage(page.page + 1, page.size); }}>
           Next
         </Button>
         {after}

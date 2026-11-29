@@ -1,9 +1,9 @@
 import type { Context, Next } from 'hono';
 import type { AppEnv } from './env';
 import { LIMITS } from './limits';
-import { limited, limitKey, sha } from './ops';
+import { limited, limitKey, sha, tooMany } from './ops';
 import { randomHex } from './routes/auth';
-import { nowIso } from './db';
+import { nowIso, objectBody } from './db';
 import { agencyFace, passwordMatches, PORTAL_SESSION_HOURS, type LockRow } from './portalAccess';
 
 /**
@@ -83,11 +83,11 @@ async function startTeamLinkSession(db: D1Database, clientId: string): Promise<{
  */
 export async function unlockTeamLink(c: Context<AppEnv>, client: LockRow | null, linkKey: string): Promise<Response> {
   const db = c.env.DB;
-  const body = await c.req.json<{ password?: unknown }>().catch(() => ({}) as { password?: unknown });
+  const body = await objectBody<{ password?: unknown }>(c);
   const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
   if (await limited(db, `team-link:${await limitKey(c.env, linkKey)}`, LIMITS.teamLinkLoginLink.max, LIMITS.teamLinkLoginLink.windowSec)) {
     c.set('logNote', 'team link unlock: too many tries on one link');
-    return c.json({ error: 'too many tries, wait a minute' }, 429);
+    return tooMany(c, LIMITS.teamLinkLoginLink.windowSec);
   }
   if (client && !client.portal_pass_hash) return c.json({ open: true, session: null, expiresAt: null });
   const ok = await passwordMatches(client, password);

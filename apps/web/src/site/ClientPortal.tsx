@@ -23,19 +23,25 @@ import {
   type TagTone,
 } from '@kreators/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useParams } from 'react-router';
 import { Button } from '../components/Button';
+import { ErrorLine } from '../components/ErrorLine';
 import { Inert } from '../components/Inert';
-import { AgencyMark, LinkTrouble, PasswordAsk, PortalLock } from '../components/PortalLock';
+import { AgencyMark, LinkTrouble, PasswordAsk, PortalLock, isLockedAnswer } from '../components/PortalLock';
 import { ClientOnboarding } from '../components/ClientOnboarding';
 import { StageBar } from '../components/StageBar';
 import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
 import { StatusTag } from '../components/StatusTag';
 import { ApiError, publicApi, teamLinkApi } from '../lib/api';
 import { prettyDate } from '../lib/date';
+import { focusHeading } from '../lib/focusHeading';
 import { fileTitle, printAs } from '../lib/printDoc';
+import { queryGone } from '../lib/queryGone';
 import { forgetPortalSessions, forgetTeamLinkSessions, hadPortalSession, hadTeamLinkSession, keepTeamLinkSession } from '../lib/portalSession';
+import { sayStatus } from '../lib/sayStatus';
+import { pageTitle, usePageMeta } from '../lib/usePageMeta';
 import { SiteLayout } from './SiteLayout';
 import { FIELD } from '../lib/ui';
 import { ToggleChevron } from '../components/ToggleMark';
@@ -120,8 +126,9 @@ interface PieceDoors {
   noneLeft?: string;
 }
 
-function PieceActions({ doors, id, stage, changes, waiting = false, onDone }: { doors: PieceDoors; id: string; stage: DeliverableStage; changes: { used: number; allowed: number }; waiting?: boolean; onDone: (line: string) => void }) {
+function PieceActions({ doors, id, title, heading, stage, changes, waiting = false, onDone }: { doors: PieceDoors; id: string; /** The piece's title, so a button that acts in one tap says which piece. */ title: string; /** The id of the heading of the list the piece sits in, where the keyboard's place goes when the piece leaves it. */ heading: string; stage: DeliverableStage; changes: { used: number; allowed: number }; waiting?: boolean; onDone: (line: string) => void }) {
   const can = doors.can;
+  const root = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<null | 'change' | 'paid' | 'comment'>(null);
   const [note, setNote] = useState('');
   const [where, setWhere] = useState('');
@@ -150,12 +157,24 @@ function PieceActions({ doors, id, stage, changes, waiting = false, onDone }: { 
     try {
       await doors.decide(id, { decision, note: kept.note.trim() || undefined, where: kept.where.trim() || undefined });
       onDone(line);
+      // The button that was pressed is gone (the form closed at the tap), so the keyboard's place moves on, unless it is already elsewhere:
+      // an approved piece or one sent back leaves its list, so to the list's heading; a comment or a paid change, back to its toggle.
+      const at = document.activeElement;
+      if (!at || at === document.body || root.current?.contains(at)) {
+        if (decision === 'approve' || decision === 'changes') focusHeading(heading, { preventScroll: true });
+        else {
+          // The toggles are still disabled while busy, and a disabled button takes no focus, so that render is done first.
+          flushSync(() => setBusy(false));
+          root.current?.querySelector<HTMLButtonElement>(`button[data-mode="${kept.mode}"]`)?.focus({ preventScroll: true });
+        }
+      }
     } catch (e) {
       setSentLine('');
       setNote(kept.note);
       setWhere(kept.where);
       setMode(kept.mode);
-      setError(e instanceof ApiError ? e.message : COPY.failed);
+      // A page that locked again shows its lock screen in a moment (the doors ask for it), so the code word is not shown here.
+      if (!isLockedAnswer(e)) setError(e instanceof ApiError ? e.message : COPY.failed);
     } finally {
       setBusy(false);
     }
@@ -163,28 +182,28 @@ function PieceActions({ doors, id, stage, changes, waiting = false, onDone }: { 
 
   if (!(waiting && can.canApprove) && !canChange && !can.canComment) return null;
   return (
-    <div className="mt-sm no-print">
+    <div ref={root} className="mt-sm no-print">
       {canChange && (waiting || mode === 'change' || mode === 'paid') && <p className="m-0 text-subhead font-semibold text-ink-soft">{left > 0 ? changesLabel(changes.used, changes.allowed) : doors.paidChange ? COPY.noneLeft : (doors.noneLeft ?? COPY.noneLeft)}</p>}
       <div className="fill-row mt-xs flex flex-wrap items-center gap-xs">
         {waiting && can.canApprove && stage === 'review' && (
-          <Button low size="sm" onClick={() => send('approve')} disabled={busy}>
+          <Button low size="sm" onClick={() => send('approve')} disabled={busy} aria-label={`Approve: ${title}`}>
             Approve
           </Button>
         )}
         {canChange && left > 0 && (
-          <Button low size="sm" variant={quiet} onClick={() => setMode(mode === 'change' ? null : 'change')} aria-expanded={mode === 'change'} disabled={busy}>
+          <Button low size="sm" variant={quiet} onClick={() => setMode(mode === 'change' ? null : 'change')} aria-expanded={mode === 'change'} aria-describedby={`piece-${id}`} data-mode="change" disabled={busy}>
             Ask for a change
             <ToggleChevron open={mode === 'change'} size={14} />
           </Button>
         )}
         {canChange && left === 0 && doors.paidChange && (
-          <Button low size="sm" variant={quiet} onClick={() => setMode(mode === 'paid' ? null : 'paid')} aria-expanded={mode === 'paid'} disabled={busy}>
+          <Button low size="sm" variant={quiet} onClick={() => setMode(mode === 'paid' ? null : 'paid')} aria-expanded={mode === 'paid'} aria-describedby={`piece-${id}`} data-mode="paid" disabled={busy}>
             Ask for a paid change
             <ToggleChevron open={mode === 'paid'} size={14} />
           </Button>
         )}
         {can.canComment && (
-          <Button low size="sm" variant="ghost" onClick={() => setMode(mode === 'comment' ? null : 'comment')} aria-expanded={mode === 'comment'} disabled={busy}>
+          <Button low size="sm" variant="ghost" onClick={() => setMode(mode === 'comment' ? null : 'comment')} aria-expanded={mode === 'comment'} aria-describedby={`piece-${id}`} data-mode="comment" disabled={busy}>
             Comment
             <ToggleChevron open={mode === 'comment'} size={14} />
           </Button>
@@ -211,16 +230,9 @@ function PieceActions({ doors, id, stage, changes, waiting = false, onDone }: { 
           </div>
         </div>
       )}
-      {sentLine && (
-        <p role="status" className="mt-xs m-0 text-subhead">
-          {sentLine}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      {/* Said through the one live region once the server took it (`onDone`), so it is read once, wherever focus went. */}
+      {sentLine && <p className="mt-xs m-0 text-subhead">{sentLine}</p>}
+      {error && <ErrorLine e={error} className="mt-xs" />}
     </div>
   );
 }
@@ -367,6 +379,13 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [changing, setChanging] = useState(false);
+  // Choose, Keep my pick and Change my pick each swap the block the pressed button sits in. Set just before a swap back to the summary,
+  // so its "Change my pick" takes the keyboard's place as it comes in.
+  const back = useRef(false);
+  // Only the mount of the summary right after a swap takes focus (autoFocus runs in that commit, before this).
+  useEffect(() => {
+    if (r && !(r.status === 'offered' || (r.status === 'chosen' && changing))) back.current = false;
+  });
   if (!r) return null;
   const agency = view.agencyName || 'They';
   const choose = async () => {
@@ -375,9 +394,17 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
     setError('');
     try {
       await publicApi.portalRetainer(token, months);
+      // With one length there is no "Change my pick" to land on, so the heading takes it.
+      if (r.options.length > 1) back.current = true;
+      else focusHeading('retainer-heading', { preventScroll: true });
       setChanging(false);
       onDone(`You chose ${months} ${months === 1 ? 'month' : 'months'}. ${agency} will confirm it.`);
     } catch (e) {
+      // A page that locked again: reading it again brings the lock screen, rather than the code word "locked" here.
+      if (isLockedAnswer(e)) {
+        onDone('');
+        return;
+      }
       setError(e instanceof ApiError ? e.message : COPY.failed);
     } finally {
       setBusy(false);
@@ -409,7 +436,7 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
               const picked = months === o.months;
               return (
                 <label key={o.months} className={`toy block cursor-pointer rounded-tile border-2 p-sm has-[input:focus-visible]:outline-[3px] has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink ${picked ? 'border-ink bg-card-strong' : 'toy-soft border-line bg-card'}`}>
-                  <input type="radio" name="retainer-length" value={o.months} checked={picked} onChange={() => setMonths(o.months)} className="sr-only" />
+                  <input type="radio" name="retainer-length" value={o.months} checked={picked} onChange={() => setMonths(o.months)} autoFocus={changing && picked} className="sr-only" />
                   {details(o)}
                   <span className={`mt-xs block text-caption font-semibold ${picked ? '' : 'invisible'}`} aria-hidden={!picked}>
                     Your pick
@@ -423,7 +450,14 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
               {busy ? 'Sending' : months ? `Choose ${lengthWord(months)}` : 'Pick a length first'}
             </Button>
             {changing && (
-              <Button low variant="ghost" onClick={() => setChanging(false)}>
+              <Button
+                low
+                variant="ghost"
+                onClick={() => {
+                  back.current = true;
+                  setChanging(false);
+                }}
+              >
                 Keep my pick
               </Button>
             )}
@@ -438,7 +472,7 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
               <p className="m-0 min-w-0 flex-[1_1_240px] text-headline">{`You chose ${r.chosenMonths ? lengthWord(r.chosenMonths) : 'a length'}. ${agency} will confirm it.`}</p>
               {r.options.length > 1 && (
                 <div className="ml-auto no-print">
-                  <Button low variant="outline" size="sm" onClick={() => { setMonths(r.chosenMonths); setChanging(true); }}>
+                  <Button low variant="outline" size="sm" autoFocus={back.current} onClick={() => { back.current = false; setMonths(r.chosenMonths); setChanging(true); }}>
                     Change my pick
                   </Button>
                 </div>
@@ -451,11 +485,7 @@ function Retainer({ token, view, onDone }: { token: string; view: PortalView; on
         {`${r.piecesPerMonth} ${r.piecesPerMonth === 1 ? 'piece' : 'pieces'} a month, and ${r.revisionsPerPiece} ${r.revisionsPerPiece === 1 ? 'change' : 'changes'} included in each.`}
         {r.status === 'active' && r.startDay ? ` Started ${dot(r.startDay)}.` : ''}
       </p>
-      {error && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      {error && <ErrorLine e={error} className="mt-xs" />}
     </section>
   );
 }
@@ -487,7 +517,7 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
                 return (
                   <Card key={w.id}>
                     <div className="flex items-start justify-between gap-sm">
-                      <p className="m-0 min-w-0 text-card-title">
+                      <p id={`piece-${w.id}`} className="m-0 min-w-0 text-card-title">
                         <Inert text={tie(w.title)} />
                       </p>
                       <StatusTag tone={DELIVERABLE_STAGE_TONE.review}>{DELIVERABLE_STAGE_META.review.name}</StatusTag>
@@ -495,7 +525,7 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
                     <p className="mt-xs m-0 text-card-note text-ink-soft">{meta}</p>
                     {safe(w.link) && (
                       <p className="mt-sm m-0 no-print">
-                        <a href={w.link} target="_blank" rel="noopener noreferrer" className={linkButton}>
+                        <a href={w.link} target="_blank" rel="noopener noreferrer" className={linkButton} aria-label={`Watch it: ${w.title}`}>
                           Watch it
                         </a>
                       </p>
@@ -512,7 +542,7 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
                         ))}
                       </ul>
                     )}
-                    <PieceActions doors={doors} id={w.id} stage="review" changes={w.changes} waiting onDone={onDone} />
+                    <PieceActions doors={doors} id={w.id} title={w.title} heading="waiting-heading" stage="review" changes={w.changes} waiting onDone={onDone} />
                   </Card>
                 );
               })}
@@ -547,14 +577,14 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
                 <Card key={c.id}>
                   <div className="flex items-start justify-between gap-sm">
                     <div className="min-w-0">
-                      <p className="m-0 text-card-title">
+                      <p id={`piece-${c.id}`} className="m-0 text-card-title">
                         <Inert text={c.title} />
                       </p>
                       <p className="m-0 text-card-note text-ink-soft">{[DELIVERABLE_KIND_NAME[c.kind], c.platform, c.publishDate ? `goes live ${dot(c.publishDate)}` : ''].filter(Boolean).join(', ')}</p>
                     </div>
                     <StatusTag tone={DELIVERABLE_STAGE_TONE[c.stage]}>{DELIVERABLE_STAGE_META[c.stage].name}</StatusTag>
                   </div>
-                  <PieceActions doors={doors} id={c.id} stage={c.stage} changes={c.changes} onDone={onDone} />
+                  <PieceActions doors={doors} id={c.id} title={c.title} heading="coming-heading" stage={c.stage} changes={c.changes} onDone={onDone} />
                 </Card>
               ))}
             </ul>
@@ -571,18 +601,18 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
             <ul className="mt-sm flex flex-col gap-xs p-0 m-0">
               {v.published.map((p) => (
                 <Card key={p.id}>
-                  <p className="m-0 text-card-title">
+                  <p id={`piece-${p.id}`} className="m-0 text-card-title">
                     <Inert text={p.title} />
                   </p>
                   <p className="m-0 text-card-note text-ink-soft">{[DELIVERABLE_KIND_NAME[p.kind], p.platform, p.publishedAt ? dot(p.publishedAt) : ''].filter(Boolean).join(', ')}</p>
                   {safe(p.link) && (
                     <p className="mt-sm m-0 no-print">
-                      <a href={p.link} target="_blank" rel="noopener noreferrer" className={linkButton}>
+                      <a href={p.link} target="_blank" rel="noopener noreferrer" className={linkButton} aria-label={`Open it: ${p.title}`}>
                         Open it
                       </a>
                     </p>
                   )}
-                  <PieceActions doors={doors} id={p.id} stage="published" changes={{ used: 0, allowed: 0 }} onDone={onDone} />
+                  <PieceActions doors={doors} id={p.id} title={p.title} heading="published-heading" stage="published" changes={{ used: 0, allowed: 0 }} onDone={onDone} />
                 </Card>
               ))}
             </ul>
@@ -609,14 +639,17 @@ function PieceSections({ view: v, doors, nothingWaiting, onDone, team = false }:
   );
 }
 
-/** One row in the documents list: what it is, its status as a tag, and a chevron to open it. */
-type DocRow = { key: string; href: string; title: string; line: string; tone: TagTone; status: string };
+/** One row in the documents list: what it is, its status as a tag, and a chevron to open it. `download` is off for an invoice whose own
+ * Download switch is off, where the page would open and not print. */
+type DocRow = { key: string; href: string; title: string; line: string; tone: TagTone; status: string; download: boolean };
+/** An invoice row's Download switch, as the server sends it; a row with no flag (an older server) keeps the link, as before. */
+const invoiceDownload = (inv: PortalView['invoices'][number]): boolean => (inv as { download?: boolean }).download !== false;
 function docRows(v: PortalView): DocRow[] {
   const rows: DocRow[] = [];
-  if (v.show.contracts) for (const k of v.contracts) rows.push({ key: `k-${k.token}`, href: `/k/${k.token}`, title: k.title, line: 'Agreement', tone: k.status === 'sent' ? 'warn' : CONTRACT_STATUS_TONE[k.status], status: k.status === 'sent' ? 'To sign' : CONTRACT_STATUS_NAME[k.status] });
+  if (v.show.contracts) for (const k of v.contracts) rows.push({ key: `k-${k.token}`, href: `/k/${k.token}`, title: k.title, line: 'Agreement', tone: k.status === 'sent' ? 'warn' : CONTRACT_STATUS_TONE[k.status], status: k.status === 'sent' ? 'To sign' : CONTRACT_STATUS_NAME[k.status], download: true });
   if (v.show.invoices)
-    for (const inv of v.invoices) rows.push({ key: `i-${inv.token}`, href: `/i/${inv.token}`, title: `Invoice ${inv.number}`, line: `${money(inv.totalCents, inv.currency)}, ${dot(inv.issueDate)}`, tone: inv.overdue ? 'bad' : inv.status === 'sent' ? 'warn' : INVOICE_STATUS_TONE[inv.status], status: inv.overdue ? 'Overdue' : inv.status === 'sent' ? 'To pay' : INVOICE_STATUS_NAME[inv.status] });
-  if (v.show.docs) for (const d of v.docs) rows.push({ key: `d-${d.token}`, href: `/d/${d.token}`, title: d.title, line: AGENCY_DOC_KIND_META[d.kind].name, tone: d.status === 'sent' ? 'info' : AGENCY_DOC_STATUS_TONE[d.status], status: d.status === 'sent' ? 'To read' : AGENCY_DOC_STATUS_NAME[d.status] });
+    for (const inv of v.invoices) rows.push({ key: `i-${inv.token}`, href: `/i/${inv.token}`, title: `Invoice ${inv.number}`, line: `${money(inv.totalCents, inv.currency)}, ${dot(inv.issueDate)}`, tone: inv.overdue ? 'bad' : inv.status === 'sent' ? 'warn' : INVOICE_STATUS_TONE[inv.status], status: inv.overdue ? 'Overdue' : inv.status === 'sent' ? 'To pay' : INVOICE_STATUS_NAME[inv.status], download: invoiceDownload(inv) });
+  if (v.show.docs) for (const d of v.docs) rows.push({ key: `d-${d.token}`, href: `/d/${d.token}`, title: d.title, line: AGENCY_DOC_KIND_META[d.kind].name, tone: d.status === 'sent' ? 'info' : AGENCY_DOC_STATUS_TONE[d.status], status: d.status === 'sent' ? 'To read' : AGENCY_DOC_STATUS_NAME[d.status], download: true });
   return rows;
 }
 
@@ -630,6 +663,10 @@ export function ClientPortal() {
   const v = q.data;
   const locked = q.error instanceof ApiError && q.error.status === 401 && q.error.data.error === 'locked';
   const link = `agency:${token}`;
+  // The tab's title, from the names the page shows (the lock screen and a trouble card set their own).
+  // A real refusal (or a first read with nothing to show) puts the trouble card in the page's place; a failed refetch keeps the page.
+  const gone = queryGone(q);
+  usePageMeta(null, v && !gone ? { title: pageTitle(`${v.agencyName || 'Your page'}: ${v.clientName}`) } : undefined);
   // A kept unlock for this link the server no longer accepts (twelve hours, or the password changed) is dropped, so it is not sent again.
   // Other clients' links keep theirs. The lock screen then says why it came back.
   useEffect(() => {
@@ -641,7 +678,13 @@ export function ClientPortal() {
   const todoLines = (v?.waitingOn ?? []).map((w) => (w.href === '#waiting-heading' && !v?.show.waiting ? { ...w, href: null } : w));
   const done = (line: string) => {
     setSaid(line);
+    if (line) sayStatus(line);
     void qc.invalidateQueries({ queryKey: ['agency', 'portal', token] });
+  };
+  // A write refused because the page locked again while it stayed open: reading it again brings the lock screen.
+  const relock = (e: unknown): never => {
+    if (isLockedAnswer(e)) void qc.invalidateQueries({ queryKey: ['agency', 'portal', token] });
+    throw e;
   };
 
   if (locked) {
@@ -674,7 +717,7 @@ export function ClientPortal() {
 
   return (
     <SiteLayout wide={false} minimal>
-      <div className="pt-lg">
+      <div className={`pt-lg ${q.isPending ? 'min-h-dvh' : ''}`}>
         {q.isPending && (
           <Busy label="Loading your page" className="grid gap-md">
             <Skeleton className="h-[56px] w-1/2" />
@@ -682,27 +725,29 @@ export function ClientPortal() {
             <SkeletonCard lines={3} />
           </Busy>
         )}
-        {q.isError && <LinkTrouble error={q.error} onRetry={() => void q.refetch()} />}
-        {v && onboarding && (
+        {/* A refetch that fails keeps the page on screen; only a real refusal, or a first read with nothing to show, says so. */}
+        {gone && <LinkTrouble error={q.error} onRetry={() => void q.refetch()} />}
+        {v && onboarding && !gone && (
           <>
             <header>
               <AgencyMark name={v.agencyName} logo={v.agencyLogo} />
-              <h1 className="mt-md text-large-title">{`Hello, ${v.clientName}`}</h1>
+              <h1 className="mt-md text-large-title [overflow-wrap:anywhere]">{`Hello, ${v.clientName}`}</h1>
               <p className="mt-xs m-0 text-callout text-ink-soft">A short form first. Then your page opens.</p>
             </header>
             <ClientOnboarding token={token} agencyName={v.agencyName} clientName={v.clientName} onDone={() => void qc.invalidateQueries({ queryKey: ['agency', 'portal', token] })} />
             <PasswordAsk kind="agency" token={token} agencyName={v.agencyName} />
           </>
         )}
-        {v && dash && words && (
+        {v && dash && words && !gone && (
           <article className="print-doc">
             <header>
               <AgencyMark name={v.agencyName} logo={v.agencyLogo} />
-              <h1 className="mt-md text-[30px]">{`Hello, ${v.clientName}`}</h1>
+              <h1 className="mt-md text-[30px] [overflow-wrap:anywhere]">{`Hello, ${v.clientName}`}</h1>
               <p className="mt-xs m-0 text-callout text-ink-soft">Where your work stands, and what to do next.</p>
             </header>
+            {/* Said through the one live region as it lands (`done`), so it is read once. */}
             {said && (
-              <p role="status" className="mt-md m-0 rounded-tile p-sm text-subhead font-semibold" style={{ background: 'var(--tint-green)' }}>
+              <p className="mt-md m-0 rounded-tile p-sm text-subhead font-semibold" style={{ background: 'var(--tint-green)' }}>
                 {said}
               </p>
             )}
@@ -762,7 +807,7 @@ export function ClientPortal() {
 
             <PieceSections
               view={v}
-              doors={{ can: v.show, decide: (id, body) => publicApi.portalDecide(token, id, body), paidChange: true }}
+              doors={{ can: v.show, decide: (id, body) => publicApi.portalDecide(token, id, body).catch(relock), paidChange: true }}
               nothingWaiting={PIECE_STAGES.has(v.stage) ? `${COPY.nothingWaiting} ${fill(words.next, v.agencyName)}` : COPY.nothingWaiting}
               onDone={done}
             />
@@ -803,9 +848,11 @@ export function ClientPortal() {
                           {/* On a phone the tag and Download wrap under the title as the card's foot: the state at the left, the action at the right. */}
                           <span className="flex basis-full items-center justify-between gap-xs sm:shrink-0 sm:basis-auto sm:justify-start">
                             <StatusTag tone={d.tone}>{d.status}</StatusTag>
-                            <Link to={`${d.href}?print=1`} className={`${linkButton} no-print`} aria-label={`Download ${d.title}`}>
-                              Download
-                            </Link>
+                            {d.download && (
+                              <Link to={`${d.href}?print=1`} className={`${linkButton} no-print`} aria-label={`Download ${d.title}`}>
+                                Download
+                              </Link>
+                            )}
                           </span>
                         </div>
                       </Card>
@@ -848,6 +895,8 @@ export function TeamPortal() {
   const v = q.data;
   const locked = q.error instanceof ApiError && q.error.status === 401 && q.error.data.error === 'locked';
   const link = `team:${token}`;
+  const gone = queryGone(q);
+  usePageMeta(null, v && !gone ? { title: pageTitle(`${v.agencyName || 'Team page'}: ${v.clientName} team`) } : undefined);
   useEffect(() => {
     if (!locked) return;
     if (hadTeamLinkSession(link)) setEnded(true);
@@ -855,7 +904,13 @@ export function TeamPortal() {
   }, [locked, link]);
   const done = (line: string) => {
     setSaid(line);
+    if (line) sayStatus(line);
     void qc.invalidateQueries({ queryKey: key });
+  };
+  // A write refused because the page locked again while it stayed open: reading it again brings the lock screen.
+  const relock = (e: unknown): never => {
+    if (isLockedAnswer(e)) void qc.invalidateQueries({ queryKey: key });
+    throw e;
   };
 
   if (locked) {
@@ -883,25 +938,27 @@ export function TeamPortal() {
   const anything = v ? v.show.waiting || v.show.coming || v.show.published || v.show.progress || v.show.channels : false;
   return (
     <SiteLayout wide={false} minimal>
-      <div className="pt-lg">
+      <div className={`pt-lg ${q.isPending ? 'min-h-dvh' : ''}`}>
         {q.isPending && (
           <Busy label="Loading the team page" className="grid gap-md">
             <Skeleton className="h-[56px] w-1/2" />
             <SkeletonCard lines={4} />
           </Busy>
         )}
-        {q.isError && <LinkTrouble error={q.error} onRetry={() => void q.refetch()} />}
-        {v && (
+        {/* A refetch that fails keeps the page on screen; only a real refusal, or a first read with nothing to show, says so. */}
+        {gone && <LinkTrouble error={q.error} onRetry={() => void q.refetch()} />}
+        {v && !gone && (
           <article className="print-doc" data-team-view>
             <header>
               <AgencyMark name={v.agencyName} logo={v.agencyLogo} />
-              <h1 className="mt-md text-[30px]">{`Hello, ${v.clientName} team`}</h1>
+              <h1 className="mt-md text-[30px] [overflow-wrap:anywhere]">{`Hello, ${v.clientName} team`}</h1>
               <p className="mt-xs m-0 text-callout text-ink-soft">Where the work stands.</p>
               <p className="mt-sm m-0 rounded-tile bg-paper p-sm text-subhead">Team view: paperwork and payments are not shown here.</p>
               {v.show.canApprove && <p className="mt-xs m-0 text-subhead text-ink-soft">{`What you approve or send back is recorded as from ${v.clientName}'s team.`}</p>}
             </header>
+            {/* Said through the one live region as it lands (`done`), so it is read once. */}
             {said && (
-              <p role="status" className="mt-md m-0 rounded-tile p-sm text-subhead font-semibold" style={{ background: 'var(--tint-green)' }}>
+              <p className="mt-md m-0 rounded-tile p-sm text-subhead font-semibold" style={{ background: 'var(--tint-green)' }}>
                 {said}
               </p>
             )}
@@ -909,7 +966,7 @@ export function TeamPortal() {
               <PieceSections
                 view={v}
                 team
-                doors={{ can: v.show, decide: (id, body) => teamLinkApi.decide(token, id, { ...body, decision: body.decision === 'paid_change' ? 'changes' : body.decision }), paidChange: false, noneLeft: `No changes are left on this piece. Ask ${v.clientName} about a further one.` }}
+                doors={{ can: v.show, decide: (id, body) => teamLinkApi.decide(token, id, { ...body, decision: body.decision === 'paid_change' ? 'changes' : body.decision }).catch(relock), paidChange: false, noneLeft: `No changes are left on this piece. Ask ${v.clientName} about a further one.` }}
                 nothingWaiting={COPY.nothingWaiting}
                 onDone={done}
               />

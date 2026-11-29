@@ -161,7 +161,7 @@ describe('All tables: Content, the Store, Tools and Rewards (2026-11-14)', () =>
     expect(editValue(tableColumn(listings, 'condition')!, 'well_used')).toEqual({ value: 'well_used' });
     // The Store's own route takes each field alone and keeps the rest; while sold or agreed it refuses every change.
     const market = readFileSync(new URL('../../../apps/api/src/routes/market.ts', import.meta.url), 'utf8');
-    expect(market).toContain("if (status === 'sold' || status === 'agreed') return c.json({ error: 'mark it sold with the sold price' }, 400);");
+    expect(market).toContain("if (row.status === 'sold' || row.status === 'agreed' || status === 'sold' || status === 'agreed') return c.json({ error: 'mark it sold with the sold price' }, 400);");
     expect(market).toContain('body.priceCents === undefined ? row.price_cents : Math.max(1,');
   });
 

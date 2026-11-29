@@ -7,7 +7,8 @@ import { resolveAccess } from '../access';
 /**
  * A private calendar link. The person switches it on and gets one secret address to subscribe to in Google, Apple or Outlook Calendar, and it
  * shows their open tasks that have a day (and a time, when they have one). It carries only a title, a pillar and a priority: never a note,
- * the journal or anything from a tracker. A fresh link closes the old one, and switching it off closes it. Owner only.
+ * the journal or anything from a tracker. A fresh link closes the old one, and switching it off closes it for good: switching it on again
+ * makes a new address (2026-11-29), so a link that got out stays closed. Owner only.
  * While Agency is on for the person (P227, 2026-11-03), the days their pieces are due and go live show too, as a title and the
  * client's name only: never a fee, a note, the retainer or what a client wrote. Switching Agency off takes them off the calendar.
  * Also (2026-11-03): sent invoices on their due days (number and client, never the amount), the days each month of a running retainer begins, and the
@@ -28,7 +29,8 @@ calendarMe.post('/', async (c) => {
   const body = await c.req.json<{ on?: boolean; fresh?: boolean }>().catch(() => ({}) as { on?: boolean; fresh?: boolean });
   const prev = await db.prepare('SELECT token, enabled FROM calendar_feeds WHERE user_id = ?').bind(user.id).first<{ token: string; enabled: number }>();
   const on = body.on !== false;
-  const token = !prev || body.fresh ? randomCode(24) : prev.token;
+  // A new address when there is none, when asked for a fresh one, and when the link goes from off to on (an address that was closed never opens again).
+  const token = !prev || body.fresh || (on && prev.enabled !== 1) ? randomCode(24) : prev.token;
   await db
     .prepare('INSERT INTO calendar_feeds (user_id, token, enabled, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET token = excluded.token, enabled = excluded.enabled')
     .bind(user.id, token, on ? 1 : 0, nowIso())

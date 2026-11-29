@@ -54,7 +54,7 @@ import { StatusTag } from './StatusTag';
 const COPY = {
   lede: 'Who works with you, and what each one can open.',
   empty: 'Nobody yet. Invite a video editor, a videographer, a content creator or a client.',
-  friend: 'We also send a friend request if you are not friends yet.',
+  friend: 'We also send a friend request if you are not friends yet. Asked by email, it goes once they say yes.',
   who: 'Email, @username or friend code',
   locked: 'Off, always for a client',
   fail: 'Could not load your team. Try again in a moment.',
@@ -348,9 +348,7 @@ export function AgencyTeam({ inviting, onInviting }: { inviting: boolean; onInvi
         </p>
       )}
       {q.isError && (
-        <p role="alert" className="m-0 text-subhead">
-          {COPY.fail}
-        </p>
+        <ErrorLine e={COPY.fail} />
       )}
       {q.isPending && (
         <Busy label="Loading your team" className="flex flex-col gap-xs">

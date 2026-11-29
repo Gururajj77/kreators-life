@@ -150,8 +150,10 @@ export async function claimEventCode(
   if ((day?.n ?? 0) >= ATTENDEE_CLAIMS_PER_DAY) return full;
   const before = await badgesNow(db, a.userId);
   const now = nowIso();
-  // ?1 person, ?2 app, ?3 event. Everything after the claim pays only if this claim's row is there.
-  const claimed = 'EXISTS (SELECT 1 FROM attendee_claims WHERE app = ?2 AND thing_id = ?3 AND user_id = ?1)';
+  // ?1 person, ?2 app, ?3 event. Everything after the claim pays only if this claim's row is there and the claim has not paid yet: the xp
+  // line is the batch's last statement, so the batch that wrote the claim pays, and a second claim that lands at the day's cap (its insert
+  // skipped, so nothing rolls it back) finds the line and pays nothing.
+  const claimed = "EXISTS (SELECT 1 FROM attendee_claims WHERE app = ?2 AND thing_id = ?3 AND user_id = ?1) AND NOT EXISTS (SELECT 1 FROM xp_events WHERE user_id = ?1 AND source = 'attendee' AND source_id = ?2 || ':' || ?3)";
   let written = 0;
   try {
     const done = await db.batch([

@@ -93,6 +93,11 @@ out=$(node "$ROOT/scripts/check-log-areas.mjs" 2>/dev/null)
 if [ "$?" != "0" ] && [ -z "$out" ]; then out="scripts/check-log-areas.mjs did not run"; fi
 if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi
 
+echo "dev tools: every change-log entry has the founder's fields and its own id, and no email or key (scripts/changelog/check.mjs; 2026-11-29)"
+out=$(node --experimental-strip-types --no-warnings "$ROOT/scripts/changelog/check.mjs" 2>/dev/null)
+if [ "$?" != "0" ] && [ -z "$out" ]; then out="scripts/changelog/check.mjs did not run"; fi
+if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi
+
 echo "dates: an instant is never cut to its UTC day before a date helper shows it, or the day is wrong ahead of UTC (lib/date.ts takes an instant; 2026-11-07)"
 out=$(grep -rnE "\b(prettyDate|shortDay|shortDate|longDate|dayLabel|fullDay|monthYear)\([^()]*[A-Za-z]+(At|Until)\.slice\(0, 10\)\)" "$ROOT/apps/web/src" 2>/dev/null)
 if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi

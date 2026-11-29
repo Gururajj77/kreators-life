@@ -10,7 +10,8 @@ import { LOVE_KEYS, LOVE_LANGUAGES, LOVE_PAIRS, MIND_SCREENS, TYPE_NAMES, TYPE_S
 import { invoiceTotals, tdsGrossupNote } from './index';
 import { MONTH_RE, MONTH_TASKS_MAX, monthGrid, monthShift, productPayWays } from './index';
 import { nextOccurrence, openDay, parsePriority, parseRepeat, priorityTag, repeatLabel, isTaskSort, sortTasks, type Priority, type Repeat, type RepeatKind } from './index';
-import { BADGES as ALL_BADGES, kmLabel, MODULES as MODS, paceLabel, RUN_BADGES, runEntryState, TERMS, termGroups, weekStart, weekStreak } from './index';
+import { BADGES as ALL_BADGES, kmLabel, MODULES as MODS, paceLabel, RUN_BADGES, runEntryState, weekStart, weekStreak } from './index';
+import { TERMS, termGroups } from './terms.ts';
 import { HOW_TO } from './help';
 import { earningGuide, nextBadge, unlockFor } from './index';
 import { ageOn, birthDateProblem, MIN_AGE, normalizePhone, phoneProblem } from './index';
@@ -104,6 +105,14 @@ describe('slots', () => {
   it('shows a London buyer the same instants', () => {
     const kolkata = slotsFor(base);
     expect(kolkata.map((s) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }))).toEqual(['04:30', '05:00', '05:30', '06:00']);
+  });
+  it('lists a start once, when two rules overlap or the clocks go forward', () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    const overlap = slotsFor({ ...base, date: '2026-03-09', now, maxDaysAhead: 400, rules: [{ weekday: 1, startMin: 540, endMin: 660 }, { weekday: 1, startMin: 600, endMin: 720 }] });
+    expect(new Set(overlap).size).toBe(overlap.length);
+    expect(overlap.length).toBe(6);
+    const spring = slotsFor({ ...base, date: '2026-03-08', zone: 'America/New_York', now, maxDaysAhead: 400, rules: [{ weekday: 0, startMin: 60, endMin: 300 }] });
+    expect(new Set(spring).size).toBe(spring.length);
   });
 });
 
@@ -634,6 +643,12 @@ describe('content strategist', () => {
     expect(sourceKindOf('https://www.reddit.com/r/videography/')).toBe('reddit');
     expect(sourceKindOf('https://someone.substack.com/p/hooks')).toBe('article');
     expect(sourceKindOf('https://example.com')).toBe('site');
+    expect(sourceKindOf('https://www.netflix.com/in/title/1')).toBe('site');
+    expect(sourceKindOf('https://mybrand.wix.com/site')).toBe('site');
+    expect(sourceKindOf('https://www.dropbox.com/s/abc')).toBe('site');
+    expect(sourceKindOf('https://example.com/?ref=youtube.com')).toBe('site');
+    expect(sourceKindOf('https://mobile.twitter.com/a')).toBe('x');
+    expect(sourceKindOf('https://WWW.YouTube.com:443/@someone')).toBe('youtube');
     expect(BRAND_SOURCE_KINDS).toContain('competitor');
   });
   it('has words for every kind of source, research and piece', () => {
@@ -1124,6 +1139,14 @@ describe('task dates, repeating, priority and sorting', () => {
     expect(parseRepeat(JSON.stringify(rule('daily')))).toEqual(rule('daily'));
     expect(repeatLabel(rule('weekly', { days: [1, 4] }))).toBe('Every week on Mon and Thu');
   });
+  it('names the day a monthly rule started on, not a short month\'s clamped last day', () => {
+    expect(repeatLabel(parseRepeat({ kind: 'monthly', every: 1, anchor: '2026-01-31' })!, '2026-02-28')).toBe('Every month on the 31st');
+    expect(repeatLabel(parseRepeat({ kind: 'monthly', every: 1, anchor: '2026-01-31' })!, '2026-04-30')).toBe('Every month on the 31st');
+    expect(repeatLabel(parseRepeat({ kind: 'monthly', every: 1 })!, '2026-02-28')).toBe('Every month on the 28th');
+    expect(repeatLabel(parseRepeat({ kind: 'monthly', every: 1, anchor: '2026-01-31' })!, '2026-02-27')).toBe('Every month on the 27th');
+    expect(repeatLabel(parseRepeat({ kind: 'monthly', every: 1, anchor: '2028-01-30' })!, '2028-02-29')).toBe('Every month on the 30th');
+    expect(nextOccurrence(parseRepeat({ kind: 'monthly', every: 1, anchor: '2026-01-31' })!, '2026-02-28', '2026-02-28')).toBe('2026-03-31');
+  });
   it('reads P0 to P3 in any common spelling', () => {
     expect(parsePriority('P0')).toBe(0);
     expect(parsePriority('p3')).toBe(3);
@@ -1412,8 +1435,8 @@ describe('human design: the chart and its astronomy', () => {
 });
 
 describe('devices', () => {
-  it('lets an account be signed in on three at once', () => {
-    expect(MAX_DEVICES).toBe(3);
+  it('lets an account be signed in on four at once', () => {
+    expect(MAX_DEVICES).toBe(4);
   });
 });
 
@@ -1668,9 +1691,9 @@ describe('the amount in words', () => {
     expect(amountInWords(0)).toBe('ZERO ONLY');
   });
   it('adds paise, and uses thousands and millions for other currencies', () => {
-    expect(amountInWords(10050)).toBe('ONE HUNDRED AND FIFTY PAISE ONLY');
+    expect(amountInWords(10050)).toBe('ONE HUNDRED RUPEES AND FIFTY PAISE ONLY');
     expect(amountInWords(123456789_00, 'USD')).toBe('ONE HUNDRED TWENTY THREE MILLION FOUR HUNDRED FIFTY SIX THOUSAND SEVEN HUNDRED EIGHTY NINE ONLY');
-    expect(amountInWords(2550, 'USD')).toBe('TWENTY FIVE AND FIFTY CENTS ONLY');
+    expect(amountInWords(2550, 'USD')).toBe('TWENTY FIVE DOLLARS AND FIFTY CENTS ONLY');
   });
 });
 
@@ -1703,6 +1726,14 @@ describe('what the client sees on an invoice', () => {
     expect(d.tdsMode).toBe('none');
     expect(d.discountValue).toBe(0);
     expect(emptyInvoiceDoc().show.bank).toBe(true);
+  });
+  it('reads a choice only from a string, never from a one-item list', () => {
+    const d = parseInvoiceDoc({ tdsMode: ['grossup'], tdsBps: 1000, design: ['mono'], discountMode: ['flat'], qtyLabel: ['Hours'] });
+    expect(d.tdsMode).toBe('none');
+    expect(d.design).toBe('classic');
+    expect(d.discountMode).toBe('none');
+    expect(d.qtyLabel).toBe('Qty');
+    expect(parseInvoiceDoc({ tdsMode: 'grossup', design: 'mono' })).toMatchObject({ tdsMode: 'grossup', design: 'mono' });
   });
 });
 
@@ -2226,6 +2257,10 @@ describeFixes('repeats, times and calendar text found in the bug sweep', () => {
     expectFix(new Set(blocks.map((b) => b.id)).size).toBe(blocks.length);
     expectFix(blocks.every((b) => b.id.length > 0)).toBe(true);
   });
+  itFixes('a link block whose type is not a string is dropped', () => {
+    expectFix(parseLinkBlocks([{ type: ['link'], title: 'x' }])).toEqual([]);
+    expectFix(parseLinkBlocks([{ type: 'link', title: 'x', url: 'https://example.com/x' }]).length).toBe(1);
+  });
 });
 
 import { typedCents, kpiFromInput } from './index';
@@ -2241,6 +2276,20 @@ describeFixes('typed money becomes cents without a float', () => {
     expectFix(Number.isNaN(typedCents('abc'))).toBe(true);
     expectFix(Number.isNaN(typedCents('1e21'))).toBe(true);
     expectFix(kpiFromInput('money', 1.005)).toBe(101);
+  });
+  itFixes('reads a decimal comma, and keeps lakh and thousands grouping', () => {
+    expectFix(typedCents('12,50')).toBe(1250);
+    expectFix(typedCents('0,99')).toBe(99);
+    expectFix(typedCents('1,5')).toBe(150);
+    expectFix(typedCents('-12,50')).toBe(-1250);
+    expectFix(Number.isNaN(typedCents('1.234,56'))).toBe(true);
+    expectFix(typedCents('1,250')).toBe(125_000);
+    expectFix(typedCents('30,000')).toBe(3_000_000);
+    expectFix(typedCents('1,00,000')).toBe(10_000_000);
+    expectFix(typedCents('1,50,000')).toBe(15_000_000);
+    expectFix(typedCents('1,299.50')).toBe(129_950);
+    expectFix(typedCents('₹1,299')).toBe(129_900);
+    expectFix(typedCents('1,00,000.50')).toBe(10_000_050);
   });
 });
 
@@ -2305,7 +2354,7 @@ describe('productPayWays', () => {
   });
 });
 
-import { AGENCY_STAGES, AGENCY_STAGE_KEYS, autoStage, changesLabel, changesLeft, CONTRACT_TEMPLATES, cyclePieceDays, cyclePieceTitle, cyclesDue, lifecycleDatesProblem, makePortalPassword, moveProblem, nextStage, parseLifecycleDates, parseRetainerOptions, parseStage, portalPasswordProblem, previousStage, retainerCycles, retainerMonthlyCents, retainerTotalCents, stageProgress, TRIAL_RULES, RETAINER_MONTHS_MAX, PORTAL_NEVER } from './index';
+import { AGENCY_STAGES, AGENCY_STAGE_KEYS, autoStage, changesLabel, changesLeft, CONTRACT_TEMPLATES, cyclePieceDays, cyclePieceTitle, cyclesDue, lifecycleDatesProblem, makePortalPassword, moveProblem, nextStage, parseLifecycleDates, parseRetainerOptions, parseStage, portalPasswordProblem, previousStage, retainerCycles, retainerMonthlyCents, retainerTotalCents, roundRupee, stageProgress, TRIAL_RULES, RETAINER_MONTHS_MAX, PORTAL_NEVER } from './index';
 
 describe('the agency lifecycle', () => {
   it('has nine stages in the order the work goes, each with a checklist', () => {
@@ -2427,16 +2476,32 @@ describe('retainer arithmetic', () => {
     expect(parseRetainerOptions(Array.from({ length: 9 }, (_, i) => ({ months: i + 1 })))).toHaveLength(4);
   });
   it('takes a discount off in whole cents, rounded to the nearest cent', () => {
-    expect(retainerMonthlyCents(100000, 0)).toBe(100000);
-    expect(retainerMonthlyCents(100000, 500)).toBe(95000);
+    expect(retainerMonthlyCents(100000, 0, 'USD')).toBe(100000);
+    expect(retainerMonthlyCents(100000, 500, 'USD')).toBe(95000);
     // 5% of 33333 is 1666.65: the discount rounds to 1667, so the month is 31666.
-    expect(retainerMonthlyCents(33333, 500)).toBe(31666);
+    expect(retainerMonthlyCents(33333, 500, 'USD')).toBe(31666);
     // Half a cent rounds up: 10% of 5 is 0.5.
-    expect(retainerMonthlyCents(5, 1000)).toBe(4);
-    expect(retainerMonthlyCents(100000, -300)).toBe(100000);
-    expect(retainerMonthlyCents(100000, 90000)).toBe(50000);
-    expect(retainerTotalCents(100000, 6, 500)).toBe(570000);
-    expect(Number.isInteger(retainerTotalCents(33333, 7, 275))).toBe(true);
+    expect(retainerMonthlyCents(5, 1000, 'USD')).toBe(4);
+    expect(retainerMonthlyCents(100000, -300, 'USD')).toBe(100000);
+    expect(retainerMonthlyCents(100000, 90000, 'USD')).toBe(50000);
+    expect(retainerTotalCents(100000, 6, 500, 'USD')).toBe(570000);
+    expect(Number.isInteger(retainerTotalCents(33333, 7, 275, 'USD'))).toBe(true);
+  });
+  it('offers a rupee retainer in whole rupees, the amount each month’s invoice bills (2026-11-29)', () => {
+    // ₹33,333 at 10% off is ₹29,999.70 to the paisa; the client is offered ₹30,000 a month, and ₹1,80,000 for six.
+    expect(retainerMonthlyCents(3333300, 1000, 'USD')).toBe(2999970);
+    expect(retainerMonthlyCents(3333300, 1000, 'INR')).toBe(3000000);
+    expect(retainerTotalCents(3333300, 6, 1000, 'INR')).toBe(18000000);
+    // Half a rupee up: ₹33,333.50 is ₹33,334, ₹33,333.49 is ₹33,333; a whole month stays as it is.
+    expect(retainerMonthlyCents(3333350, 0, 'INR')).toBe(3333400);
+    expect(retainerMonthlyCents(3333349, 0, 'INR')).toBe(3333300);
+    expect(retainerMonthlyCents(3333300, 150, 'INR')).toBe(3283300);
+    // Every rupee month is whole, and is what the invoice's own line rounds it to.
+    for (const [fee, bps] of [[3333300, 1000], [2500000, 1000], [999999, 4999], [33333, 275], [100050, 0], [123456, 777]] as const) {
+      const m = retainerMonthlyCents(fee, bps, 'INR');
+      expect(m % 100, `${fee} at ${bps}`).toBe(0);
+      expect(m).toBe(roundRupee(retainerMonthlyCents(fee, bps, 'USD')));
+    }
   });
   it('counts the months from the day the retainer started, with a short month on its last day', () => {
     const c = retainerCycles('2026-01-31', 5);
@@ -2676,5 +2741,25 @@ describe('five areas of life order', () => {
     const order = ['physical', 'financial', 'mental', 'emotional', 'spiritual'];
     expect([...LIFE_AREA_ORDER]).toEqual(order);
     expect(Object.keys(ORDER_LIFE_AREAS)).toEqual(order);
+  });
+});
+
+import { photoLinkProblem, videoEmbed, mediaFromLink } from './index';
+describe('a photo folder link is read the way a browser reads it', () => {
+  it('refuses a backslash or a user@ in the host, since a browser would open another site', () => {
+    expect(photoLinkProblem('https://evil.example\\.dropbox.com/x')).not.toBeNull();
+    expect(photoLinkProblem('https://evil.example\\@a.dropbox.com/x')).not.toBeNull();
+    expect(photoLinkProblem('https://dropbox.com@evil.example/x')).not.toBeNull();
+    expect(photoLinkProblem('https://drive.google.com@evil.com/x')).not.toBeNull();
+    expect(photoLinkProblem('https://evil.example:443@x.dropbox.com/x')).not.toBeNull();
+  });
+  it('keeps every real folder link', () => {
+    expect(photoLinkProblem('https://www.dropbox.com/sh/abc')).toBeNull();
+    expect(photoLinkProblem('https://drive.google.com/drive/folders/abc?usp=sharing')).toBeNull();
+    expect(photoLinkProblem('https://photos.app.goo.gl/abc?x=1#y')).toBeNull();
+    expect(photoLinkProblem('https://www.icloud.com/sharedalbum/#B0abc')).toBeNull();
+    expect(photoLinkProblem('HTTPS://Drive.Google.com:443/x')).toBeNull();
+    expect(videoEmbed('https://youtu.be/dQw4w9WgXcQ')).not.toBeNull();
+    expect(mediaFromLink('https://example.com/a.gif')?.kind).toBe('gif');
   });
 });

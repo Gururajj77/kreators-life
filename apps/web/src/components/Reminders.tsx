@@ -9,6 +9,7 @@ import { useLocation } from 'react-router';
 import { api } from '../lib/api';
 import { dayLabel, todayLocal, weekday } from '../lib/date';
 import { useSession } from '../lib/store';
+import { sayStatus } from '../lib/sayStatus';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import { Button } from './Button';
 import { WaterFill } from './fx/WaterFill';
@@ -23,6 +24,7 @@ import { ToggleChevron } from './ToggleMark';
 import { StickyClose, useTallOpen } from './StickyClose';
 import { ChipSelect } from './ChipSelect';
 import { AnimatedIcon } from './AnimatedIcon';
+import { ErrorLine } from './ErrorLine';
 import { useWide } from '../lib/useWide';
 
 export const msg = (e: unknown) => (e instanceof Error ? e.message : 'That did not work. Try again.');
@@ -32,11 +34,12 @@ export const litres = (ml: number) => (ml >= 1000 ? `${Number((ml / 1000).toFixe
 /** "Tue 3 Nov" for a day typed as YYYY-MM-DD. */
 export const shortDay = dayLabel;
 
-function useReminders() {
+/** `on` false keeps the read off (the bubble, mounted on every screen, reads only where it shows). */
+function useReminders(on = true) {
   const token = useSession((s) => s.token);
   const qc = useQueryClient();
   const day = todayLocal();
-  const q = useQuery({ queryKey: ['reminders', day], queryFn: () => api.reminders(day), enabled: Boolean(token) });
+  const q = useQuery({ queryKey: ['reminders', day], queryFn: () => api.reminders(day), enabled: Boolean(token) && on });
   const refresh = () => void qc.invalidateQueries({ queryKey: ['reminders'] });
   return { q, day, refresh };
 }
@@ -68,8 +71,20 @@ export function useWaterActions() {
     void qc.invalidateQueries({ queryKey: ['today'] });
     void qc.invalidateQueries({ queryKey: ['nodes'] });
   };
-  const drink = useMutation({ mutationFn: (amount?: number) => api.drinkWater(day, amount), onSuccess: refresh });
-  const undo = useMutation({ mutationFn: () => api.undoWater(day), onSuccess: refresh });
+  const drink = useMutation({
+    mutationFn: (amount?: number) => api.drinkWater(day, amount),
+    onSuccess: () => {
+      sayStatus('Water added.');
+      refresh();
+    },
+  });
+  const undo = useMutation({
+    mutationFn: () => api.undoWater(day),
+    onSuccess: () => {
+      sayStatus('Last one taken back.');
+      refresh();
+    },
+  });
   const settle = useMutation({ mutationFn: (s: Parameters<typeof api.waterSettings>[1]) => api.waterSettings(day, s), onSuccess: refresh });
   return { q, day, refresh, touchDaily, drink, undo, settle };
 }
@@ -337,6 +352,7 @@ export function WaterBlock({ tasks = true, summary = true, heading = true, onClo
                 </div>
               ))}
             </div>
+            {undo.error && <p role="alert" className="mf-line">{msg(undo.error)}</p>}
           </>
         )}
       </div>
@@ -358,8 +374,20 @@ export function RemindersSection({ always = false, tasks = true, quiet = false, 
   const toggle = useRef<HTMLButtonElement>(null);
   const railOn = useTallOpen(root, open);
   const w = q.data?.water;
-  const drink = useMutation({ mutationFn: () => api.drinkWater(day), onSuccess: refresh });
-  const undo = useMutation({ mutationFn: () => api.undoWater(day), onSuccess: refresh });
+  const drink = useMutation({
+    mutationFn: () => api.drinkWater(day),
+    onSuccess: () => {
+      sayStatus('Glass added.');
+      refresh();
+    },
+  });
+  const undo = useMutation({
+    mutationFn: () => api.undoWater(day),
+    onSuccess: () => {
+      sayStatus('Last one taken back.');
+      refresh();
+    },
+  });
   return (
     // `#water` and `#reminders` land here and open it (Emerging's Add a glass, a reminder note; lib/useLandOnHash.ts), on Home at every width.
     <section ref={root} id="water" data-land="reminders" data-sticky-close-root="" className={`span-all ${top} w-full rounded-card bg-card p-md shadow-toy-soft ${always ? '' : 'lg:hidden'}`} aria-label="Water and reminders" data-pillar="lover_partner">
@@ -390,6 +418,7 @@ export function RemindersSection({ always = false, tasks = true, quiet = false, 
           </span>
         </div>
       </div>
+      <ErrorLine e={drink.error ?? undo.error} className="mt-xs" />
       {railOn && <StickyClose onClose={() => setOpen(false)} label="Close Water and reminders" opener={() => toggle.current} />}
       <WaterFill className="mt-sm" value={w?.ml} max={w?.goalMl} />
       {open && (
@@ -409,7 +438,7 @@ export function ReminderBubble() {
   const loc = useLocation();
   const here = loc.pathname === '/today' || loc.pathname.startsWith('/journal');
   const [open, setOpen] = useState(false);
-  const { q } = useReminders();
+  const { q } = useReminders(here);
   // Focus moves into the panel when it opens, Tab wraps at its ends, Escape closes it, and focus goes back to the Water button.
   const panel = useRef<HTMLDivElement>(null);
   useDialogFocus(panel, open && here, { modal: false, onEscape: () => setOpen(false) });
@@ -425,7 +454,9 @@ export function ReminderBubble() {
       {open && (
         // The water block on a strong card: its heading and round buttons on the card, the dark panel under them.
         // Its Close and the card's round buttons sit in the rail on its right, where a laptop always has room, and stay put as the panel scrolls.
-        <div ref={panel} className="dialog-frame relative mb-sm w-[380px]" role="dialog" aria-label="Water and reminders">
+        // Escape closes it only while focus is inside it (useDialogFocus), so a click on its words, the glass or a button Safari leaves
+        // unfocused keeps focus on the panel itself (tabindex -1, never a Tab stop of its own), as the assistant's does (2026-11-29).
+        <div ref={panel} tabIndex={-1} className="dialog-frame relative mb-sm w-[380px] focus-visible:outline-none" role="dialog" aria-label="Water and reminders">
           <div ref={setRail} className="dialog-rail" />
           <div className="dialog-panel max-h-[80vh] overflow-y-auto rounded-card border border-line bg-card-strong p-md shadow-toy-soft">
             <WaterBlock onClose={() => setOpen(false)} railIn={rail} />

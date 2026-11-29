@@ -1,15 +1,18 @@
 import { usePillarAccent } from '../lib/usePillarAccent';
-import type { CSSProperties } from 'react';
+import { lazy, Suspense, type ComponentType, type CSSProperties } from 'react';
 import { LISTING_TYPE_META, MODULE_GROUP_ACCENT, RELATIONSHIP_BY_KEY } from '@kreators/shared';
 import { useQuery } from '@tanstack/react-query';
 import { m as motion } from 'motion/react';
 import { BackLink } from '../components/PageHeader';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import { lazyNamed } from '../lib/lazy';
 import { Avatar } from '../components/Avatar';
 import { publicApi } from '../lib/api';
 import { useSession } from '../lib/store';
 import { keepTail } from '../lib/textNodes';
-import { featureFor, SITE_FEATURES } from './content';
+import { SITE_FEATURES } from './content';
+import { featureFor } from './featureCopy';
+import { siblingsOf } from './siblings';
 import { LISTING_COLS, ListingCard } from './ListingCard';
 import { GuideLine } from './GuideLine';
 import { useRise } from './useRise';
@@ -20,6 +23,20 @@ import { Books } from './Books';
 import { SiteArrow, SITE_CHIP, SITE_CHIP_BASE, SITE_LINK, SITE_PRIMARY, SITE_SECONDARY } from './buttons';
 import { evenGrid, evenTile } from '../lib/bento';
 import { usePageMeta } from '../lib/usePageMeta';
+
+// The not-found page, fetched only for an app slug the site has no page for.
+const NotFound = lazyNamed(() => import('./NotFound'), 'NotFound');
+
+/**
+ * The app's own steps and words for "How it works" (FeatureHowTo.tsx, with `@kreators/shared/help`): a chunk fetched only when a visitor
+ * opens the fold, so the page and the first download never carry that text. A failed fetch says so in one line instead of breaking the page.
+ */
+const HowToBody = lazy<ComponentType<{ moduleKey: string }>>(() =>
+  import('./FeatureHowTo').then(
+    (m) => ({ default: m.FeatureHowTo }),
+    () => ({ default: () => <p className="m-0 text-callout text-ink-soft">The steps could not load. Try again in a moment.</p> }),
+  ),
+);
 
 /** The rest of a feature's story: one short fact a line, as a list (CopyOS: lists for features, paragraphs only for a story). */
 function MoreList({ items }: { items: string[] }) {
@@ -56,20 +73,22 @@ function FeaturePage() {
     queryFn: () => publicApi.explore({ type: listingType }),
     enabled: Boolean(listingType),
   });
-  if (!found) return <Navigate to="/" replace />;
+  // An app the site has no page for is an address nobody has: the not-found page (2026-11-29), never a quiet jump home.
+  if (!found) return <NotFound />;
   const { module, copy } = found;
   const lead = RELATIONSHIP_BY_KEY[copy.relationships[0] ?? 'self'];
   const open = token ? module.path : `/signin?next=${encodeURIComponent(module.path)}`;
-  const others = SITE_FEATURES.filter((m) => m.group === module.group && m.key !== module.key).slice(0, 6);
+  // Small groups list every other app; Reflection and Creation list the six after this one, wrapping round, so each app is linked.
+  const others = siblingsOf(SITE_FEATURES, module);
 
   return (
     <SiteLayout>
-      {/* The guide sits beside the words only from 1200px, where it stands in the margin; narrower, a 128px guide beside them left its
-          line a word or two wide, so it sits under them, at the right. */}
+      {/* The header rises like the sections below (useRise): its words are drawn from the first paint, never at opacity 0 waiting on
+          motion's code, and under reduced motion it is simply in place. The guide sits beside the words only from 1200px, where it
+          stands in the margin; narrower, a 128px guide beside them left its line a word or two wide, so it sits under them, at the right. */}
       <motion.header
         data-pillar={lead.key}
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
+        {...rise}
         className="wash mt-lg grid gap-md rounded-card bg-card p-md shadow-toy-soft min-[1200px]:grid-cols-[3fr_2fr] min-[1200px]:items-center md:p-lg"
         style={{ '--wash': lead.color } as CSSProperties}
       >
@@ -125,22 +144,37 @@ function FeaturePage() {
         </GuideLine>
       </motion.header>
 
-      {/* Three equal steps (every app has three): the old wide first step held one line in a box its neighbours stretched to four. */}
-      <section className="mt-lg grid gap-sm sm:grid-cols-3" aria-label="How it goes">
-        {copy.steps.map((s, i) => (
-          // Only the lift animates; a step is never hidden, so a step below the fold (or a screenshot) never shows an empty card.
-          <motion.div
-            key={s}
-            {...rise}
-            className="rounded-tile bg-card p-md shadow-toy-soft"
-          >
-            {/* The deep token, not the raw relationship colour: the raw colour reads too faint on a thin glass card in dark mode. */}
-            <p className="m-0 type-hook text-display-3 leading-none" style={{ color: `var(--deep-${lead.key})` }}>
-              {i + 1}
-            </p>
-            <p className="mt-xs m-0 text-headline">{keepTail(s)}</p>
-          </motion.div>
-        ))}
+      {/* Three equal steps (every app has three): the old wide first step held one line in a box its neighbours stretched to four.
+          A visible heading names them, in the look of the page's other section titles, so a reader and a crawler both see what they are. */}
+      <section className="mt-lg" aria-labelledby="how-it-goes">
+        <h2 id="how-it-goes" className="text-title2 font-medium">
+          How {module.name} works
+        </h2>
+        <div className="mt-sm grid gap-sm sm:grid-cols-3">
+          {copy.steps.map((s, i) => (
+            // Only the lift animates; a step is never hidden, so a step below the fold (or a screenshot) never shows an empty card.
+            <motion.div
+              key={s}
+              {...rise}
+              className="rounded-tile bg-card p-md shadow-toy-soft"
+            >
+              {/* The deep token, not the raw relationship colour: the raw colour reads too faint on a thin glass card in dark mode. */}
+              <p className="m-0 type-hook text-display-3 leading-none" style={{ color: `var(--deep-${lead.key})` }}>
+                {i + 1}
+              </p>
+              <p className="mt-xs m-0 text-headline">{keepTail(s)}</p>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
+      {/* The app's real rules, the same steps its main screen ends with, folded so the page stays as light as it was (2026-11-29). */}
+      <section className="mt-lg" aria-label="How it works">
+        <Fold title="How it works" closeLabel={`Close How it works for ${module.name}`}>
+          <Suspense fallback={<p className="m-0 text-callout text-ink-soft">Loading the steps…</p>}>
+            <HowToBody moduleKey={module.key} />
+          </Suspense>
+        </Fold>
       </section>
 
       <section className="mt-lg" aria-labelledby="serves">

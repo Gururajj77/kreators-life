@@ -1,7 +1,7 @@
 import { LINK_BLOCK_META, LINK_BLOCK_TYPES, MAX_CAROUSEL_ITEMS, MAX_LINK_BLOCKS, type LinkBlock, type LinkBlockItem, type LinkBlockType } from '@kreators/shared';
 import { afterRemove } from '../lib/focusHeading';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { Button } from './Button';
@@ -74,6 +74,7 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
     setEditing(null);
   };
   const err = editing ? problem(editing) : '';
+  const errId = useId();
 
   return (
     <div>
@@ -95,7 +96,9 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
         ))}
       </div>
       <p className="mt-xs m-0 text-caption text-ink-soft">
-        {blocks.length} of {MAX_LINK_BLOCKS} blocks. {save.isPending ? 'Saving.' : save.isError ? 'Could not save. Try again.' : save.isSuccess ? 'Saved.' : ''}
+        {blocks.length} of {MAX_LINK_BLOCKS} blocks.{' '}
+        {/* Mounted empty, so a save from Up, Down, Hide or Remove is read out as it lands, a failed one too. */}
+        <span role="status">{save.isPending ? 'Saving.' : save.isError ? 'Could not save. Try again.' : save.isSuccess ? 'Saved.' : ''}</span>
       </p>
       {blocks.length === 0 ? (
         <p className="mt-sm m-0 rounded-tile bg-paper p-sm text-subhead text-ink-soft">Nothing here yet. Add a link to your best thing first; people tap the top one most.</p>
@@ -129,7 +132,12 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
                   <Button variant="outline" size="sm" onClick={() => move(i, 1)} disabled={i === blocks.length - 1} aria-label={`Move ${b.title || LINK_BLOCK_META[b.type].name} down`}>
                     Down
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => commit(blocks.map((x) => (x.id === b.id ? { ...x, on: !x.on } : x)))}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => commit(blocks.map((x) => (x.id === b.id ? { ...x, on: !x.on } : x)))}
+                    aria-label={`${b.on ? 'Hide' : 'Show'} ${b.title || LINK_BLOCK_META[b.type].name}`}
+                  >
                     {b.on ? 'Hide' : 'Show'}
                   </Button>
                   <Button
@@ -151,6 +159,7 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
                   variant="outline"
                   size="sm"
                   className="ml-auto"
+                  aria-label={`Edit ${b.title || LINK_BLOCK_META[b.type].name}`}
                   onClick={() => {
                     setEditing({ ...b, items: b.items.map((it) => ({ ...it })) });
                     setIsNew(false);
@@ -214,10 +223,10 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
                     return (
                       <li key={it.id} className="rounded-tile bg-paper p-sm">
                         <p className="m-0 text-eyebrow uppercase text-ink-soft">Card {i + 1}</p>
-                        <input value={it.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder="Title" className={FIELD} />
-                        <input value={it.image} onChange={(e) => set({ image: e.target.value })} maxLength={500} placeholder="Picture https://" inputMode="url" className={FIELD} />
-                        <input value={it.url} onChange={(e) => set({ url: e.target.value })} maxLength={500} placeholder="Link https:// (optional)" inputMode="url" className={FIELD} />
-                        <Button variant="ghost" size="sm" className="mt-xs" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}>
+                        <input value={it.title} onChange={(e) => set({ title: e.target.value })} maxLength={80} placeholder="Title" aria-label={`Card ${i + 1} title`} className={FIELD} />
+                        <input value={it.image} onChange={(e) => set({ image: e.target.value })} maxLength={500} placeholder="Picture https://" inputMode="url" aria-label={`Card ${i + 1} picture address`} className={FIELD} />
+                        <input value={it.url} onChange={(e) => set({ url: e.target.value })} maxLength={500} placeholder="Link https:// (optional)" inputMode="url" aria-label={`Card ${i + 1} link, optional`} className={FIELD} />
+                        <Button variant="ghost" size="sm" className="mt-xs" aria-label={`Remove card ${i + 1}`} onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}>
                           Remove card
                         </Button>
                       </li>
@@ -229,9 +238,13 @@ export function LinksEditor({ initial }: { initial: LinkBlock[] }) {
                 </Button>
               </fieldset>
             )}
-            {err && <p className="m-0 text-subhead text-ink-soft">{err}</p>}
+            {err && (
+              <p id={errId} className="m-0 text-subhead text-ink-soft">
+                {err}
+              </p>
+            )}
             <div className="flex gap-xs">
-              <Button type="submit" size="lg" className="flex-1" disabled={Boolean(err)}>
+              <Button type="submit" size="lg" className="flex-1" disabled={Boolean(err)} aria-describedby={err ? errId : undefined}>
                 {isNew ? 'Add to my page' : 'Save'}
               </Button>
               <Button variant="outline" size="lg" onClick={() => setEditing(null)}>

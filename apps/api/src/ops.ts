@@ -5,6 +5,7 @@ import type { AppEnv, Env } from './env';
 import { newId, nowIso, sessionUser } from './db';
 import { fetchT, TIMEOUT } from './http';
 import { tablesCalls } from './assistant/dispatch';
+import { addressKey } from './address';
 
 /**
  * The operator's plumbing: transactional email through an outbox, an event timeline per order or booking,
@@ -27,10 +28,15 @@ export async function sendEmail(db: D1Database, env: Env, msg: { userId?: string
     const said = msg.userId ? await db.prepare("SELECT granted FROM user_consents WHERE user_id = ? AND purpose = 'marketing'").bind(msg.userId).first<{ granted: number }>() : null;
     if (!msg.userId || said?.granted !== 1) blocked = 'no yes to marketing mail from this person';
     else if (!env.BUSINESS_ADDRESS?.trim()) blocked = 'no business address is set for the footer';
+    // The unsubscribe token's only secret is the salt: with the fallback in the code anyone could make one, so no marketing goes out without it.
+    else if (!env.CLICK_SALT) blocked = 'no CLICK_SALT on the server, so an unsubscribe link could be forged';
     else {
-      const link = `${env.PUBLIC_URL ?? ''}/unsubscribe/${await unsubscribeToken(env, msg.userId)}`;
+      const token = await unsubscribeToken(env, msg.userId);
+      const link = `${env.PUBLIC_URL ?? ''}/unsubscribe/${token}`;
       body = `${msg.body}\n\n--\nYou get this because you said yes to news and offers. Unsubscribe: ${link}\n${env.BUSINESS_NAME ?? 'kreators.app'}, ${env.BUSINESS_ADDRESS}`;
-      headers = { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+      // The words link the page a person opens; the header names the API route itself, since a mail provider's one-click button (RFC 8058)
+      // sends its POST to exactly that address, and the page is a static path the Worker never answers a POST on.
+      headers = { 'List-Unsubscribe': `<${env.PUBLIC_URL ?? ''}/api/public/unsubscribe/${token}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
     }
   }
   if (blocked) error = blocked;
@@ -70,19 +76,55 @@ export async function track(db: D1Database, userId: string | null, name: Tracked
   await db.prepare('INSERT INTO analytics_events (id, user_id, name, props_json, created_at) VALUES (?, ?, ?, ?, ?)').bind(newId(), userId, name, JSON.stringify(props).slice(0, 1000), nowIso()).run();
 }
 
-/** True when the key has gone over `max` hits in the current window. One row per key, reset when the window turns. */
-export async function limited(db: D1Database, key: string, max: number, windowSec: number): Promise<boolean> {
+/**
+ * A refusal this far past its limit leaves no line in Logs (2026-11-29): the first hundred refusals of a key in a window are lines, so the alert
+ * for 100 answers of 429 still fires, and a flood after them costs no write at all (`limitHit`, the logger's `logSkip`).
+ */
+export const LOG_OVER = 100;
+
+/**
+ * One hit on a count: 'ok' within the limit, 'over' past it, 'flood' more than LOG_OVER past it. One row per key, reset when the window turns.
+ * The count stops one past max + LOG_OVER: a hit after that writes nothing and no row comes back, so a caller far past a limit never spends the
+ * day's writes on requests the app refuses (2026-11-29).
+ */
+export async function limitHit(db: D1Database, key: string, max: number, windowSec: number): Promise<'ok' | 'over' | 'flood'> {
   const now = Math.floor(Date.now() / 1000);
   const windowStart = now - (now % windowSec);
-  // One round trip: the count comes back with the write.
+  // One round trip: the count comes back with the write, or nothing when the key was already far over and the write was skipped.
   const row = await db
-    .prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = ?2 THEN count + 1 ELSE 1 END, window_start = ?2 RETURNING count')
-    .bind(key, windowStart)
+    .prepare(
+      'INSERT INTO rate_limits (key, window_start, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window_start = ?2 THEN count + 1 ELSE 1 END, window_start = ?2 WHERE rate_limits.window_start != ?2 OR rate_limits.count <= ?3 RETURNING count',
+    )
+    .bind(key, windowStart, max + LOG_OVER)
     .first<{ count: number }>();
-  return (row?.count ?? 0) > max;
+  if (!row || row.count > max + LOG_OVER) return 'flood';
+  return row.count > max ? 'over' : 'ok';
 }
 
-export const ipOf = (c: Context<AppEnv>) => c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For') ?? 'local';
+/** True when the key has gone over `max` hits in the current window (`limitHit`, as a yes or no). */
+export async function limited(db: D1Database, key: string, max: number, windowSec: number): Promise<boolean> {
+  return (await limitHit(db, key, max, windowSec)) !== 'ok';
+}
+
+/**
+ * What a refusal past a limit says: how long until the window turns (windows are fixed, `now - now % windowSec`, the same for every key, so
+ * the words tell nothing about an email or a link). A day's says tomorrow; any other says the minutes left, "a minute" at the last.
+ */
+export function waitWords(windowSec: number, nowSec = Math.floor(Date.now() / 1000)): string {
+  if (windowSec >= 86_400) return 'too many tries today, try again tomorrow';
+  const mins = Math.ceil((windowSec - (nowSec % windowSec)) / 60);
+  return mins <= 1 ? 'too many tries, wait a minute' : mins >= 60 ? 'too many tries, try again in about an hour' : `too many tries, try again in about ${mins} minutes`;
+}
+
+/** The answer to a request past a limit: 429 with `waitWords`, and Retry-After in seconds to the window's turn. One rule for every limit. */
+export function tooMany(c: Context<AppEnv>, windowSec: number) {
+  const now = Math.floor(Date.now() / 1000);
+  c.header('Retry-After', String(windowSec - (now % windowSec)));
+  return c.json({ error: waitWords(windowSec, now) }, 429);
+}
+
+/** The address a per-address limit counts: an IPv6 address by its /64 (`addressKey` in address.ts), so one block cannot start every count again. */
+export const ipOf = (c: Context<AppEnv>) => addressKey(c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For') ?? 'local');
 
 /**
  * What a count's key holds in place of an address or a typed email (the founder, 2026-11-07): a salted hash, so rate_limits holds neither. The same words
@@ -125,8 +167,12 @@ export function rateLimit(route: LimitName, by?: 'address', when?: 'discountCode
     // runs before the session check (`session`, /admin/connect) reads the session itself, so a signed-in person is counted as themself.
     const userId = by === 'address' ? undefined : (c.get('user') ?? (when === 'session' ? await sessionUser(c) : null))?.id;
     const who = userId ?? (await limitKey(c.env, ipOf(c)));
-    // A daily limit says so: waiting a minute would not help.
-    if (await limited(c.env.DB, `${name}${by === 'address' ? ':ip' : ''}:${who}`, max, windowSec)) return c.json({ error: windowSec >= 86_400 ? 'too many tries today, try again tomorrow' : 'too many tries, wait a minute' }, 429);
+    // The words say how long the wait is (`tooMany`); a refusal far past the limit leaves no line in Logs.
+    const hit = await limitHit(c.env.DB, `${name}${by === 'address' ? ':ip' : ''}:${who}`, max, windowSec);
+    if (hit !== 'ok') {
+      if (hit === 'flood') c.set('logSkip', true);
+      return tooMany(c, windowSec);
+    }
     await next();
   };
 }
@@ -142,7 +188,11 @@ async function adminKeyDoor(c: Context<AppEnv>, next: Next, place: string, max: 
   const given = c.req.header('X-Admin-Key');
   if (!given) return next();
   if ((await sessionUser(c))?.role === 'admin') return next();
-  if (await limited(c.env.DB, place, max, windowSec)) return c.json({ error: 'too many tries, wait a minute' }, 429);
+  const hit = await limitHit(c.env.DB, place, max, windowSec);
+  if (hit !== 'ok') {
+    if (hit === 'flood') c.set('logSkip', true);
+    return tooMany(c, windowSec);
+  }
   if (c.env.ADMIN_KEY && safeEqual(await sha(given), await sha(c.env.ADMIN_KEY))) {
     await c.env.DB.prepare('UPDATE rate_limits SET count = count - 1 WHERE key = ? AND count > 0').bind(place).run();
     c.set('adminKeyOk', true);

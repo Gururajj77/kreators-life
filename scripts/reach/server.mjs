@@ -83,7 +83,8 @@ const send = (res, status, json) => {
 
 http
   .createServer(async (req, res) => {
-    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true, bin: BIN });
+    // Before the key check, so it says only that the bridge is up: never the binary's path on this machine.
+    if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true });
     if ((req.headers.authorization ?? '') !== `Bearer ${KEY}`) return send(res, 401, { ok: false, error: { code: 'UNAUTHORIZED' } });
     if (req.method !== 'POST' || req.url !== '/run') return send(res, 404, { ok: false, error: { code: 'NOT_FOUND' } });
     const { channel, action, params } = await body(req);
@@ -93,6 +94,8 @@ http
       if (!/^[a-z_]{1,20}$/.test(k)) continue;
       const val = String(v);
       if (!SAFE.test(val)) return send(res, 400, { ok: false, error: { code: 'BAD_INPUT', message: `parameter ${k} has characters the bridge will not pass on` } });
+      // A positional value that starts with a dash would be read by agent-reach as an option. The Worker refuses one too; the bridge never trusts its caller.
+      if (['target', 'query', 'username', 'name'].includes(k) && val.trimStart().startsWith('-')) return send(res, 400, { ok: false, error: { code: 'BAD_INPUT', message: `parameter ${k} cannot start with a dash` } });
       // Positional parameters first (target, query, username, name), then flags.
       if (['target', 'query', 'username', 'name'].includes(k)) args.push(val);
       else args.push(`--${k}`, val);

@@ -66,10 +66,10 @@ export function TeamSuggestions() {
             </span>
             {s.said === null && (
               <span className="ml-auto flex gap-xs">
-                <Button size="sm" variant="outline" disabled={busy === s.id} onClick={() => void answer(s, true)}>
+                <Button size="sm" variant="outline" aria-label={`Yes, be friends with ${s.other.name}`} disabled={busy === s.id} onClick={() => void answer(s, true)}>
                   Yes
                 </Button>
-                <Button size="sm" variant="ghost" disabled={busy === s.id} onClick={() => void answer(s, false)}>
+                <Button size="sm" variant="ghost" aria-label={`No, thanks to ${s.other.name}`} disabled={busy === s.id} onClick={() => void answer(s, false)}>
                   No, thanks
                 </Button>
               </span>

@@ -41,8 +41,8 @@ export function parseFaq(raw: unknown): ProductFaq[] {
   return out;
 }
 
-/** How many devices one account can be signed in on at once. A fourth sign-in signs the oldest one out. */
-export const MAX_DEVICES = 3;
+/** How many devices one account can be signed in on at once (4 since 2026-11-29). One more sign-in signs the oldest one out. */
+export const MAX_DEVICES = 4;
 export const MAX_BRAND_SOURCES = 40;
 export const BRAND_NAME_MAX = 80;
 export const BRIEF_MAX = 4000;
@@ -59,15 +59,17 @@ export const BRAND_SOURCE_META: Record<BrandSourceKind, { name: string; icon: Ic
   article: { name: 'Article', icon: 'Newspaper' },
   competitor: { name: 'Competitor', icon: 'Swords' },
 };
-/** Which kind a link is, from its address. A competitor is a choice, never a guess. */
+/** Which kind a link is, from its host (never a piece of the whole address, so netflix.com is not X). A competitor is a choice, never a guess. */
 export function sourceKindOf(url: string): BrandSourceKind {
   const u = url.toLowerCase();
-  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
-  if (u.includes('instagram.com')) return 'instagram';
-  if (u.includes('twitter.com') || u.includes('x.com/')) return 'x';
-  if (u.includes('tiktok.com')) return 'tiktok';
-  if (u.includes('reddit.com') || u.includes('redd.it')) return 'reddit';
-  if (/\/(blog|news|article|post)s?\//.test(u) || u.includes('medium.com') || u.includes('substack.com')) return 'article';
+  const host = /^https?:\/\/(?:[^/?#@]*@)?([^/?#:]+)/.exec(u)?.[1] ?? '';
+  const on = (d: string) => host === d || host.endsWith(`.${d}`);
+  if (on('youtube.com') || on('youtu.be')) return 'youtube';
+  if (on('instagram.com')) return 'instagram';
+  if (on('twitter.com') || on('x.com')) return 'x';
+  if (on('tiktok.com')) return 'tiktok';
+  if (on('reddit.com') || on('redd.it')) return 'reddit';
+  if (/\/(blog|news|article|post)s?\//.test(u) || on('medium.com') || on('substack.com')) return 'article';
   return 'site';
 }
 
@@ -325,8 +327,8 @@ export interface Certificate {
 export interface Customer {
   userId: string;
   name: string;
+  /** Their @username; never their account email, which a creator is not given (2026-11-29). */
   handle: string | null;
-  email: string | null;
   orders: number;
   points: number;
   cents: number;

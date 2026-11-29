@@ -46,11 +46,13 @@ import { api } from '../lib/api';
 import { evenGrid, evenTile } from '../lib/bento';
 import { prettyDate } from '../lib/date';
 import { useAuthed } from '../lib/queries';
+import { queryGone } from '../lib/queryGone';
 import { useParamState } from '../lib/useParamState';
 import { lazyNamed } from '../lib/lazy';
 import { AgencyCanContext, agencyCanFor, setAgencyTeam, useAgencyTeam, useAgencyCan } from '../lib/agencyWorkspace';
 import { TEAM_ROLE_META, type MyTeam, type TeamTab } from '@kreators/shared';
 import { ToggleChevron } from '../components/ToggleMark';
+import { ErrorLine } from '../components/ErrorLine';
 
 const AgencyTeam = lazyNamed(() => import('../components/AgencyTeam'), 'AgencyTeam');
 const ClientMemberView = lazyNamed(() => import('../components/AgencyTeam'), 'ClientMemberView');
@@ -316,7 +318,8 @@ function Overview({ onTab, onAdd }: { onTab: (t: TabKey, paper?: 'invoices' | 'a
   const [selected, setSelected] = useState<AgencyDeliverable | null>(null);
   const [allComing, setAllComing] = useState(false);
   const d = q.data;
-  if (q.isError)
+  // A refetch that fails keeps the overview on screen; only a real refusal, or a first read with nothing to show, swaps it for the line.
+  if (queryGone(q))
     return (
       <p role="alert" className="mt-md m-0 rounded-tile bg-card p-sm text-subhead">
         {COPY.fail}
@@ -544,9 +547,7 @@ function Clients({ onAdd }: { onAdd: () => void }) {
           ))}
       </div>
       {q.isError && (
-        <p role="alert" className="m-0 text-subhead">
-          {COPY.fail}
-        </p>
+        <ErrorLine e={COPY.fail} />
       )}
       {q.isPending && (
         <Busy label="Loading clients" className="flex flex-col gap-xs">
@@ -603,9 +604,7 @@ function Clients({ onAdd }: { onAdd: () => void }) {
         </>
       )}
       {move.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          That move did not save, so the card went back.
-        </p>
+        <ErrorLine e="That move did not save, so the card went back." className="mt-sm" />
       )}
     </Section>
   );

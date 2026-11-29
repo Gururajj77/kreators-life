@@ -1,4 +1,5 @@
 import type { AppPrefs, ConsentChoices, DatePrefs, LiveCallAnswer, LiveCallRequest } from '@kreators/shared';
+import { signedOutReasonOf } from '@kreators/shared';
 import type { BreakdownRequest, BreakdownResponse, DailyView, HiddenTasksResponse, PlaceDayRequest, PlaceDayResponse, TaskHide, TaskTab, TodayTabResponse } from '@kreators/shared';
 import type { AdminDiscountCode, DiscountArea, DiscountCheck } from '@kreators/shared';
 import type { ActivityYear, BadgesResponse, Page, Unlock } from '@kreators/shared';
@@ -18,7 +19,7 @@ import type { AdminAttendeeCode, AttendeeCodeHost, AttendeeCodeView, PublicEvent
 import type { AssistantContext, AssistantReceipt, AssistantReply, AssistantStatus, AssistantTurn, CompanionReply, CompanionStatus, CreditEntry, CreditsResponse, FeelingsReadResult, PlanKey } from '@kreators/shared';
 import type { Brand, BrandDetail, BrandPiece, BrandSource, PieceKind, ResearchKind, ResearchRun } from '@kreators/shared';
 import type { BlockKey, Contract, DayType, Fear, Insecurity, Placement, Practices, RealDay, RoutineBlock, Scores, SessionResponse } from '@kreators/shared';
-import type { FeedFilter, FeedSort, SocialAward, TrustScore } from '@kreators/shared';
+import type { FeedFilter, FeedSort, FeedWindow, SocialAward, TrustScore } from '@kreators/shared';
 import type { ListingDetail, MarketResponse, PreownedListing, PreownedMessage, PreownedOffer, StoreItem, StoreKit } from '@kreators/shared';
 import type { PeriodKind, Review, ReviewCalendarResponse, ReviewSummary, ReviewTemplate, ReviewTemplatesResponse, ReviewsResponse } from '@kreators/shared';
 import type { NotToDo, NotToDoStatus } from '@kreators/shared';
@@ -187,9 +188,33 @@ export class ApiError extends Error {
 /** Add a page query ("page=2&size=25") to a path that may already carry a query string. */
 const withQ = (path: string, q: string) => (q ? `${path}${path.includes('?') ? '&' : '?'}${q}` : path);
 
+/** A request that never reached the server, in plain words instead of the browser's own ("Failed to fetch", "Load failed"). */
+const NO_NET = 'Could not reach the server. Check your connection and try again.';
+/** An answer with no line of its own: an error page with no JSON, or a cut-off answer. */
+const BAD_ANSWER = 'That did not work. Try again in a moment.';
+
+/**
+ * `fetch`, with a failure to reach the server thrown as a plain Error in plain words. Never an ApiError: LinkTrouble (PortalLock.tsx)
+ * and ContractPublic branch on `instanceof ApiError`, and a plain Error keeps them as they were.
+ */
+async function reach(input: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw new Error(NO_NET);
+  }
+}
+
+/** The JSON of an answer that said ok, or the plain line when it is not JSON (a network's own page in its place). */
+const okJson = <T>(res: Response): Promise<T> =>
+  res.json().catch(() => {
+    throw new Error(BAD_ANSWER);
+  }) as Promise<T>;
+
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = useSession.getState().token;
-  const res = await fetch(`/api${path}`, {
+  const res = await reach(`/api${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -204,12 +229,19 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     const why = (await res.clone().json().catch(() => ({}))) as { reason?: string };
     if (why.reason === 'gone') markAgencyTeamGone();
   }
-  if (res.status === 401 && !path.startsWith('/auth/')) {
-    // A session pushed out by a fourth device says so, so the sign-in screen can explain it.
-    const why = (await res.clone().json().catch(() => ({}))) as { reason?: string };
-    if (why.reason === 'devices') {
+  // Only while the store still holds the token this request went with: a stale tab's late 401 must never sign out the session another
+  // tab has signed in with since (the store follows the other tab, lib/store.ts).
+  if (res.status === 401 && !path.startsWith('/auth/') && useSession.getState().token === token) {
+    // A session that was signed out says why (a fifth device, 90 days unused, Sign out everywhere, an account closed after a year unused),
+    // so the sign-in screen can explain it (components/SignedOutNote.tsx).
+    const why = (await res.clone().json().catch(() => ({}))) as { reason?: unknown; device?: unknown };
+    const reason = signedOutReasonOf(why.reason);
+    // A closed account that lives only on this device keeps its token: it is its only way back in, and the closed screen offers to open it
+    // again (components/ClosedAccount.tsx, drawn by Shell from the 401 on /me).
+    if (reason === 'closed' && why.device === true) throw new ApiError('This account is closed.', 401, why as Record<string, unknown>);
+    if (reason) {
       try {
-        localStorage.setItem('kreators.signedOutNote', 'devices');
+        localStorage.setItem('kreators.signedOutNote', reason);
       } catch {
         // not kept, the sign-in screen just does not explain
       }
@@ -218,9 +250,9 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(body.error ?? res.statusText, res.status, body);
+    throw new ApiError(body.error || res.statusText || BAD_ANSWER, res.status, body);
   }
-  return (await res.json()) as T;
+  return okJson<T>(res);
 }
 
 /** The words of an error for a person to read: the server's own line when there is one, else the fallback (lib/errors.ts). */
@@ -232,7 +264,7 @@ export { errorText } from './errors';
  */
 export async function downloadCsv(url: string, fileName: string): Promise<void> {
   const token = useSession.getState().token;
-  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await reach(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok) throw new Error('Could not build the file.');
   const blob = await res.blob();
   const href = URL.createObjectURL(blob);
@@ -317,8 +349,14 @@ export const api = {
   // accounts
   /** A new device session. While joining is by invite, `invite` is the code (403 reason invite without a working one). */
   anon: (ref?: string | null, invite?: string | null) => post<{ token: string; user: User }>('/auth/anon', { ref, invite: invite || undefined }),
-  signup: (body: { email: string; password: string; displayName?: string; phone: string; birthDate: string; acceptTerms: boolean; invite?: string }) => post<{ token: string; user: User }>('/auth/signup', body),
-  signin: (body: { email: string; password: string }) => post<{ token: string; user: User }>('/auth/signin', body),
+  /** Every form that makes an account goes through here, so each sends the device's own day: the server counts age on it (deviceDayOr in shared). */
+  signup: (body: { email: string; password: string; displayName?: string; phone: string; birthDate: string; acceptTerms: boolean; invite?: string }) => post<{ token: string; user: User }>('/auth/signup', { ...body, today: todayLocal() }),
+  /** `reopened` says the sign-in opened an account closed after a year unused. */
+  signin: (body: { email: string; password: string }) => post<{ token: string; user: User; reopened?: true }>('/auth/signin', body),
+  /** Open a device-only account closed after a year unused, from the device that holds its session (POST /auth/reopen). */
+  reopen: () => post<{ ok: true; reopened: boolean; user: User | null }>('/auth/reopen'),
+  /** Sign out every other device, and this one too with `here` (Profile, Account). Only for an account with an email. */
+  signOutEverywhere: (here: boolean) => post<{ ok: true; ended: number; here: boolean }>('/me/sign-out-everywhere', { here }),
   signout: () => post<{ ok: true }>('/auth/signout'),
   /** Forgot the password: the answer is the same for any email. */
   forgot: (email: string) => post<{ ok: true; minutes: number }>('/auth/forgot', { email }),
@@ -333,6 +371,8 @@ export const api = {
   activity: (day: string) => request<ActivityYear>(`/me/activity?day=${day}`),
   updateMe: (body: {
     displayName?: string;
+    /** A new phone number (Profile); checked by phoneProblem and normalizePhone on the server. */
+    phone?: string;
     focus?: string;
     leaderboardOptIn?: boolean;
     handle?: string | null;
@@ -365,8 +405,10 @@ export const api = {
       publicSettings?: Partial<PublicSettings>;
       links?: LinkBlock[];
   }) => patch<{ user: User; coach?: 'asked' | 'waiting' }>('/me', body),
-  exportMe: () => request<Record<string, unknown>>('/me/export'),
-  deleteMe: () => request<{ ok: true }>('/me', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE' }) }),
+  /** The whole export: an account with a password sends it in the body (POST); a device-only account has none and reads it plainly. */
+  exportMe: (password?: string) => (password === undefined ? request<Record<string, unknown>>('/me/export') : post<Record<string, unknown>>('/me/export', { password })),
+  /** Delete the account: the typed DELETE, and the current password when the account has one. */
+  deleteMe: (password?: string) => request<{ ok: true }>('/me', { method: 'DELETE', body: JSON.stringify({ confirm: 'DELETE', ...(password === undefined ? {} : { password }) }) }),
   trackEvent: (name: TrackedEvent, props?: Record<string, unknown>) => post<{ ok: true }>('/me/events', { name, props }),
   portfolio: () => request<{ items: PortfolioItem[] }>('/me/portfolio'),
   addPortfolio: (body: { title: string; url: string; description?: string; visibility?: 'public' | 'private' }) => post<{ item: PortfolioItem }>('/me/portfolio', body),
@@ -374,7 +416,8 @@ export const api = {
   setModule: (key: string, on: boolean) => patch<{ modules: Record<string, boolean> }>('/me/modules', { key, on }),
   /** Several apps in one write (Select on Apps): the server takes the whole list or none of it. */
   setModules: (changes: { key: string; on: boolean }[]) => patch<{ modules: Record<string, boolean> }>('/me/modules', { changes }),
-  reset: () => post<{ ok: true }>('/me/reset'),
+  /** Erase progress: the current password when the account has one. */
+  reset: (password?: string) => post<{ ok: true }>('/me/reset', password === undefined ? {} : { password }),
   linkClicks: () => request<{ clicks: Record<string, number> }>('/me/link-clicks'),
   // the assistant: typing (with a plan), and Confirm, Cancel and Undo on what it did
   assistantStatus: () => request<AssistantStatus>('/assistant'),
@@ -512,7 +555,7 @@ export const api = {
   agencyTeamLinkRequestClose: (id: string) => post<{ ok: true; closed: boolean }>(`/agency/clients/${id}/team-link/password-request/close`, {}),
   agencyTrialVideo: (id: string) => post<{ id: string }>(`/agency/clients/${id}/trial-video`),
   agencyRetainerOffer: (id: string, body: { options: RetainerOption[]; feeCents?: number; piecesPerMonth?: number; revisionsPerPiece?: number; autoSend?: boolean }) => post<{ id: string }>(`/agency/clients/${id}/retainer`, body),
-  agencyRetainerConfirm: (retainerId: string, body: { startDay?: string; autoSend?: boolean }) => post<{ ok: true; made: number }>(`/agency/retainers/${retainerId}/confirm?day=${todayLocal()}`, body),
+  agencyRetainerConfirm: (retainerId: string, body: { startDay?: string; autoSend?: boolean; months?: number }) => post<{ ok: true; made: number }>(`/agency/retainers/${retainerId}/confirm?day=${todayLocal()}`, body),
   agencyRetainerAutoSend: (retainerId: string, on: boolean) => post<{ ok: true; on: boolean }>(`/agency/retainers/${retainerId}/auto-send`, { on }),
   agencyRetainerEnd: (retainerId: string) => post<{ ok: true }>(`/agency/retainers/${retainerId}/end`),
   agencyRetainerWithdraw: (retainerId: string) => post<{ ok: true }>(`/agency/retainers/${retainerId}/withdraw`),
@@ -537,10 +580,10 @@ export const api = {
   agencyTemplateRemove: (id: string) => del<{ ok: true }>(`/agency/templates/${id}`),
   agencyInvoices: (q = '') => request<{ page: AgencyPage; invoices: Invoice[]; counts: { status: string; n: number; cents: number }[] }>(withQ('/agency/invoices', q)),
   agencyInvoiceBoard: (q = '') => request<{ columns: (BoardColumn<Invoice> & { cents: number })[] }>(withQ('/agency/invoices/board', q)),
-  agencyInvoice: (id: string) => request<{ invoice: Invoice }>(`/agency/invoices/${id}`),
+  agencyInvoice: (id: string) => request<{ invoice: Invoice; version?: string }>(`/agency/invoices/${id}`),
   agencyInvoiceAdd: (body: { clientId: string; templateId?: string; houseId?: string; starter?: string; items?: InvoiceItem[]; doc?: Partial<InvoiceDoc>; dueDate?: string | null; issueDate?: string | null; note?: string }) => post<{ invoice: Invoice }>(`/agency/invoices?day=${todayLocal()}`, body),
   agencyInvoiceFromClient: (clientId: string, month?: string) => post<{ invoice: Invoice }>(`/agency/clients/${clientId}/invoice?day=${todayLocal()}`, month ? { month } : {}),
-  agencyInvoiceUpdate: (id: string, body: { items?: InvoiceItem[]; doc?: Partial<InvoiceDoc> & { from?: InvoiceParty; to?: InvoiceParty }; dueDate?: string | null; issueDate?: string | null; note?: string; number?: string; status?: Invoice['status'] }) => patch<{ invoice: Invoice }>(`/agency/invoices/${id}`, body),
+  agencyInvoiceUpdate: (id: string, body: { items?: InvoiceItem[]; doc?: Partial<InvoiceDoc> & { from?: InvoiceParty; to?: InvoiceParty }; dueDate?: string | null; issueDate?: string | null; note?: string; number?: string; status?: Invoice['status']; ifVersion?: string }) => patch<{ invoice: Invoice; version?: string }>(`/agency/invoices/${id}`, body),
   agencyInvoiceDuplicate: (id: string, body: { issueDate?: string; dueDate?: string | null; number?: string; bumpMonths?: boolean } = {}) => post<{ invoice: Invoice }>(`/agency/invoices/${id}/duplicate?day=${todayLocal()}`, body),
   agencyInvoiceRemove: (id: string) => del<{ ok: true }>(`/agency/invoices/${id}`),
   agencyInvoiceRestore: (id: string) => post<{ invoice: Invoice; restoredTo: Invoice['status'] }>(`/agency/invoices/${id}/restore`),
@@ -690,8 +733,8 @@ export const api = {
   readOne: (id: string) => post<{ ok: true }>(`/inbox/${id}/read`),
   resources: (tag?: string, pq = '') => request<{ page: Page; resources: Resource[] }>(withQ(`/resources${tag ? `?tag=${encodeURIComponent(tag)}` : ''}`, pq)),
   resource: (id: string) => request<{ resource: Resource }>(`/resources/${id}`),
-  community: (category?: string, product?: string, all = false, sort: FeedSort = 'recent', filter: FeedFilter = 'all', pq = '') =>
-    request<{ page: Page; posts: CommunityPost[]; categories: readonly string[]; sort: FeedSort; filter: FeedFilter; muted: boolean }>(withQ(`/community?${new URLSearchParams({ ...(category ? { category } : {}), ...(product ? { product } : {}), ...(all ? { all: '1' } : {}), sort, filter })}`, pq)),
+  community: (category?: string, product?: string, all = false, sort: FeedSort = 'recent', filter: FeedFilter = 'all', pq = '', within?: FeedWindow) =>
+    request<{ page: Page; posts: CommunityPost[]; categories: readonly string[]; sort: FeedSort; filter: FeedFilter; within: FeedWindow | null; muted: boolean }>(withQ(`/community?${new URLSearchParams({ ...(category ? { category } : {}), ...(product ? { product } : {}), ...(all ? { all: '1' } : {}), sort, filter, ...(within ? { within } : {}) })}`, pq)),
   createPost: (body: { category: string; body: string; productId?: string | null; anonymous?: boolean }) => post<{ post: CommunityPost; awarded: SocialAward; held: boolean }>('/community', body),
   likePost: (id: string, kind?: ReactionKind) => post<{ post: CommunityPost; awarded: SocialAward }>(`/community/${id}/like`, kind ? { kind } : {}),
   followPost: (id: string) => post<{ following: boolean }>(`/community/${id}/follow-post`),
@@ -718,7 +761,7 @@ export const api = {
   click: (handle: string, ref: string) => post<{ ok: true }>(`/public/${encodeURIComponent(handle)}/click`, { ref }),
   lead: (handle: string, body: { name: string; email: string; message: string }) => post<{ ok: true }>(`/public/${encodeURIComponent(handle)}/lead`, body),
   follow: (handle: string) => post<{ following: boolean }>(`/store/follow/${encodeURIComponent(handle)}`),
-  checkout: (productId: string, body: { coupon?: string; discountCode?: string; affiliate?: string | null; pay: 'points' | 'test' | 'money'; points?: number; question?: string; intake?: string[]; replay?: boolean; click?: string | null; src?: string | null }) =>
+  checkout: (productId: string, body: { coupon?: string; discountCode?: string; affiliate?: string | null; pay: 'points' | 'test' | 'money'; points?: number; question?: string; intake?: string[]; replay?: boolean; click?: string | null; src?: string | null; /** A free lead magnet: the buyer's own yes to give the creator their email. */ shareEmail?: boolean }) =>
     post<{ order: Order; payment: { mode: 'razorpay'; keyId: string | null; providerOrderId: string | null; amountCents: number; currency: string } | null }>(`/store/${productId}/checkout`, body),
   order: (id: string) => request<{ order: Order }>(`/store/orders/${id}`),
   reschedule: (bookingId: string, startsAt: string) => post<{ booking: Booking }>(`/store/bookings/${bookingId}/reschedule`, { startsAt }),
@@ -844,10 +887,12 @@ export const api = {
   // party
   party: (pq = '') => request<{ page: Page; events: PartyEvent[]; hosting: PartyEvent[]; hostingPage: Page; canHostAll: boolean; club: boolean }>(withQ('/party', pq)),
   createEvent: (body: Partial<PartyEvent> & { title: string; startsAt: string; minutes?: number; attendeeXp?: number; attendeeCode?: string }) => post<{ event: PartyEvent; codeError: string | null }>('/party/events', body),
-  event: (id: string, pq = '') => request<{ event: PartyEvent; registrations: EventRegistration[]; registrationsPage?: Page | null; host: boolean; feedback: { average: number | null; count: number }; hostCode: AttendeeCodeHost | null; attendee: AttendeeCodeView | null }>(withQ(`/party/events/${id}`, pq)),
+  event: (id: string, pq = '') => request<{ event: PartyEvent; registrations: EventRegistration[]; registrationsPage?: Page | null; host: boolean; feedback: { average: number | null; count: number }; hostCode: AttendeeCodeHost | null; attendee: AttendeeCodeView | null; /** A private event's invite key, for its host and events staff only. */ inviteKey?: string | null }>(withQ(`/party/events/${id}`, pq)),
+  /** A private event's new invite link: the old key stops at once (2026-11-29). */
+  newEventInviteLink: (id: string) => post<{ inviteKey: string }>(`/party/events/${id}/invite-link`),
   setEventCode: (id: string, change: CodeChange) => put<{ hostCode: AttendeeCodeHost }>(`/party/events/${id}/attendee-code`, change),
   claimEventCode: (id: string, code: string) => post<{ xp: number; newBadges: string[] }>(`/party/events/${id}/claim`, { code }),
-  rsvp: (id: string, networking: boolean, discountCode?: string) => post<{ status: EventRegistration['status'] }>(`/party/events/${id}/rsvp`, { networking, ...(discountCode ? { discountCode } : {}) }),
+  rsvp: (id: string, networking: boolean, discountCode?: string, invite?: string) => post<{ status: EventRegistration['status'] }>(`/party/events/${id}/rsvp`, { networking, ...(discountCode ? { discountCode } : {}), ...(invite ? { invite } : {}) }),
   cancelRsvp: (id: string) => post<{ ok: true }>(`/party/events/${id}/cancel-rsvp`),
   /** Joining from the event's public page: marks an account still setting up as an attendee and switches its event apps on. Takes no seat. */
   arriveEvent: (id: string) => post<{ ok: true; attendee: boolean; modules: Record<string, boolean> }>(`/party/events/${id}/arrive`),
@@ -932,7 +977,7 @@ export const api = {
   setMedia: (type: MediaOwner, id: string, items: { url: string; caption: string }[]) => put<{ items: MediaItem[] }>(`/media/for/${type}/${id}`, { items }),
   uploadMedia: async (file: Blob) => {
     const token = useSession.getState().token;
-    const res = await fetch('/api/media/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+    const res = await reach('/api/media/upload', { method: 'POST', body: file, headers: { 'Content-Type': file.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
     const body = (await res.json().catch(() => ({}))) as { url?: string; kind?: MediaItem['kind']; error?: string };
     if (!res.ok || !body.url) throw new ApiError(body.error ?? 'That upload did not work.', res.status, body);
     return { url: body.url, kind: body.kind ?? 'image' };
@@ -974,8 +1019,14 @@ export const api = {
   channelUnsay: (scope: ChannelScope, id: string, mid: string) => del<{ ok: true }>(`/${scope}/channels/${id}/messages/${mid}`),
   channelReport: (scope: ChannelScope, id: string, mid: string, note = '') => post<{ ok: true }>(`/${scope}/channels/${id}/messages/${mid}/report`, { note }),
   channelBlockAuthor: (scope: ChannelScope, id: string, mid: string) => post<{ ok: true }>(`/${scope}/channels/${id}/messages/${mid}/block-author`),
-  chat: (id: string) => request<{ chat: BondChat; messages: BondMessage[] }>(`/bond/chats/${id}`),
+  /** `closed`: neither side can write (a block); `blockedByMe`: this person's own block from inside the chat (2026-11-29). */
+  chat: (id: string) => request<{ chat: BondChat; messages: BondMessage[]; closed?: boolean; blockedByMe?: boolean }>(`/bond/chats/${id}`),
   chatSay: (id: string, body: string) => post<{ ok: true; id: string }>(`/bond/chats/${id}/messages`, { body }),
+  /** Your own line leaves the chat for both sides; its words wait hidden thirty days for a report. */
+  chatDeleteLine: (id: string, lineId: string) => del<{ ok: true }>(`/bond/chats/${id}/messages/${lineId}`),
+  /** Block the other side behind the alias you see here: the chat closes both ways, nobody is named. */
+  chatBlock: (id: string) => post<{ ok: true }>(`/bond/chats/${id}/block`),
+  chatReport: (id: string, note: string) => post<{ ok: true }>(`/bond/chats/${id}/report`, { note }),
   block: (userId: string, reason?: string) => post<{ ok: true }>('/bond/block', { userId, reason }),
 
   // tools
@@ -1178,15 +1229,15 @@ export interface DiscountInput {
 /** Exported for the lazy screens that keep their own calls out of the first download (lib/connectApi.ts). */
 export async function adminRequest<T>(key: string, path: string, init: RequestInit = {}): Promise<T> {
   const token = useSession.getState().token;
-  const res = await fetch(`/api/admin${path}`, {
+  const res = await reach(`/api/admin${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Admin-Key': key } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(body.error ?? res.statusText, res.status);
+    throw new ApiError(body.error || res.statusText || BAD_ANSWER, res.status);
   }
-  return (await res.json()) as T;
+  return okJson<T>(res);
 }
 
 export const adminApi = {
@@ -1228,16 +1279,18 @@ export const adminApi = {
   addOverride: (key: string, moduleKey: string, body: { subjectType: FlagOverride['subjectType']; subjectId: string; enabled: boolean; expiresAt?: string | null; reason?: string }) =>
     adminRequest<{ override: FlagOverride }>(key, `/flags/${moduleKey}/overrides`, { method: 'POST', body: JSON.stringify(body) }),
   removeOverride: (key: string, id: string) => adminRequest<{ ok: true }>(key, `/flags/overrides/${id}`, { method: 'DELETE' }),
-  previewAccess: (key: string, userId: string) => adminRequest<{ name: string; role: Role; access: Record<string, ModuleAccess> }>(key, `/flags/preview/${userId}`),
+  previewAccess: (key: string, userId: string) => adminRequest<{ name: string; role: Role; access: Record<string, ModuleAccess>; overrides?: FlagOverride[] }>(key, `/flags/preview/${userId}`),
   audit: (key: string, pq = '') => adminRequest<{ page: Page; logs: AuditLog[] }>(key, withQ('/audit', pq)),
-  listings: (key: string, type?: ListingType, q = '', pq = '') => adminRequest<{ page: Page; listings: Listing[] }>(key, withQ(`/listings?${new URLSearchParams({ ...(type ? { type } : {}), q })}`, pq)),
+  listings: (key: string, type?: ListingType, q = '', pq = '') => adminRequest<{ page: Page; listings: Listing[]; eventsWithGuests?: string[]; superAdmin?: boolean }>(key, withQ(`/listings?${new URLSearchParams({ ...(type ? { type } : {}), q })}`, pq)),
+  /** A super admin's own session only: Party's cancel for an event with guests (tickets back, every guest told). `left` seats the cron finishes. */
+  cancelEvent: (key: string, id: string) => adminRequest<{ ok: true; done: boolean; left: number }>(key, `/listings/event/${id}/cancel`, { method: 'POST', body: '{}' }),
   createListing: (key: string, body: Record<string, unknown> & { type: ListingType; title: string }) => adminRequest<{ listing: Listing | null }>(key, '/listings', { method: 'POST', body: JSON.stringify(body) }),
   setListing: (key: string, type: ListingType, id: string, body: { live?: boolean; featured?: boolean }) => adminRequest<{ listing: Listing }>(key, `/listings/${type}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   orders: (key: string, q: string, status = '', pq = '') => adminRequest<{ page: Page; orders: AdminOrder[] }>(key, withQ(`/orders?${new URLSearchParams({ q, ...(status ? { status } : {}) })}`, pq)),
   order: (key: string, id: string) => adminRequest<{ order: AdminOrder; timeline: OrderEvent[]; webhooks: WebhookEvent[] }>(key, `/orders/${id}`),
   refundOrder: (key: string, id: string, reason: string) => adminRequest<{ order: AdminOrder | null }>(key, `/orders/${id}/refund`, { method: 'POST', body: JSON.stringify({ reason }) }),
   webhooks: (key: string, pq = '') => adminRequest<{ page: Page; webhooks: WebhookEvent[] }>(key, withQ('/webhooks', pq)),
-  replayWebhook: (key: string, id: string) => adminRequest<{ outcome: string }>(key, `/webhooks/${id}/replay`, { method: 'POST', body: '{}' }),
+  replayWebhook: (key: string, id: string) => adminRequest<{ outcome: string; error?: string | null; processedAt?: string }>(key, `/webhooks/${id}/replay`, { method: 'POST', body: '{}' }),
   kycQueue: (key: string, status = 'pending', pq = '') => adminRequest<{ page: Page; kyc: AdminKyc[] }>(key, withQ(`/kyc?status=${status}`, pq)),
   decideKyc: (key: string, userId: string, body: { status: 'approved' | 'rejected'; note?: string }) => adminRequest<{ ok: true }>(key, `/kyc/${userId}`, { method: 'POST', body: JSON.stringify(body) }),
   outbox: (key: string, pq = '') => adminRequest<{ page: Page; outbox: OutboxEmail[] }>(key, withQ('/outbox', pq)),
@@ -1252,21 +1305,21 @@ const portalHeaders = (): Record<string, string> => {
 };
 
 async function publicRequest<T>(path: string): Promise<T> {
-  const res = await fetch(`/api/public${path}`, { headers: portalHeaders() });
+  const res = await reach(`/api/public${path}`, { headers: portalHeaders() });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(body.error ?? res.statusText, res.status, body);
+    throw new ApiError(body.error || res.statusText || BAD_ANSWER, res.status, body);
   }
-  return (await res.json()) as T;
+  return okJson<T>(res);
 }
 
 async function publicSend<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T> {
-  const res = await fetch(`/api/public${path}`, { method, headers: { 'Content-Type': 'application/json', ...portalHeaders() }, body: JSON.stringify(body) });
+  const res = await reach(`/api/public${path}`, { method, headers: { 'Content-Type': 'application/json', ...portalHeaders() }, body: JSON.stringify(body) });
   if (!res.ok) {
     const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(b.error ?? res.statusText, res.status, b);
+    throw new ApiError(b.error || res.statusText || BAD_ANSWER, res.status, b);
   }
-  return (await res.json()) as T;
+  return okJson<T>(res);
 }
 
 /**
@@ -1275,16 +1328,16 @@ async function publicSend<T>(method: 'POST' | 'PUT', path: string, body: unknown
  */
 async function teamLinkCall<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   const kept = teamLinkSessionHeader();
-  const res = await fetch(`/api/public/team-link${path}`, {
+  const res = await reach(`/api/public/team-link${path}`, {
     method,
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(kept ? { 'X-Team-Link-Session': kept } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!res.ok) {
     const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(b.error ?? res.statusText, res.status, b);
+    throw new ApiError(b.error || res.statusText || BAD_ANSWER, res.status, b);
   }
-  return (await res.json()) as T;
+  return okJson<T>(res);
 }
 export const teamLinkApi = {
   page: (token: string) => teamLinkCall<TeamLinkView>('GET', `/${encodeURIComponent(token)}`),
@@ -1329,9 +1382,9 @@ export const publicApi = {
   contract: (token: string) => publicRequest<PublicContract>(`/contracts/${encodeURIComponent(token)}`),
   /** The brief's answers, saved as the client types, while the agreement is sent (409 once it is signed). */
   contractAnswers: (token: string, answers: Record<string, ContractAnswer>) => publicSend<{ ok: true }>('PUT', `/contracts/${encodeURIComponent(token)}/answers`, { answers }),
-  contractAccept: (token: string, body: { name: string; title: string; agree: boolean; answers: Record<string, ContractAnswer> }) => publicSend<{ ok: true }>('POST', `/contracts/${encodeURIComponent(token)}/accept`, body),
+  contractAccept: (token: string, body: { name: string; title: string; agree: boolean; answers: Record<string, ContractAnswer>; seenRevisedAt?: string | null }) => publicSend<{ ok: true }>('POST', `/contracts/${encodeURIComponent(token)}/accept`, body),
   agencyDoc: (token: string) => publicRequest<PublicAgencyDoc>(`/agency/doc/${encodeURIComponent(token)}`),
-  agencyDocApprove: (token: string, body: { name: string; title: string; agree: boolean; answers: Record<string, ContractAnswer> }) => publicSend<{ ok: true }>('POST', `/agency/doc/${encodeURIComponent(token)}/approve`, body),
+  agencyDocApprove: (token: string, body: { name: string; title: string; agree: boolean; answers: Record<string, ContractAnswer>; seenRevisedAt?: string | null }) => publicSend<{ ok: true }>('POST', `/agency/doc/${encodeURIComponent(token)}/approve`, body),
   agencyDocComment: (token: string, text: string) => publicSend<{ ok: true }>('POST', `/agency/doc/${encodeURIComponent(token)}/comments`, { body: text }),
   contractComment: (token: string, text: string) => publicSend<{ ok: true }>('POST', `/contracts/${encodeURIComponent(token)}/comments`, { body: text }),
   invoiceComment: (token: string, text: string) => publicSend<{ ok: true }>('POST', `/invoices/${encodeURIComponent(token)}/comments`, { body: text }),

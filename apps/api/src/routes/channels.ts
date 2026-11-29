@@ -442,12 +442,13 @@ function channelRouter(scope: ChannelScope) {
     if (problem) return c.json({ error: problem }, 400);
     const text = cleanChannelMessage(body.body);
     const anonymous = scope === 'community' && body.anonymous === true;
-    let parent: { id: string; user_id: string } | null = null;
+    // still_in: whether the answered writer may still read the channel, so a reply note never reaches someone removed from a private one.
+    let parent: { id: string; user_id: string; still_in: number } | null = null;
     if (typeof body.replyTo === 'string' && body.replyTo) {
       parent = await db
-        .prepare(`SELECT m.id, m.user_id FROM channel_messages m WHERE m.id = ?2 AND m.channel_id = ?3 AND m.deleted_at IS NULL AND ${LINE_SHOWN('m')}`)
+        .prepare(`SELECT m.id, m.user_id, EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = ?3 AND cm.user_id = m.user_id AND cm.status = 'member') AS still_in FROM channel_messages m WHERE m.id = ?2 AND m.channel_id = ?3 AND m.deleted_at IS NULL AND ${LINE_SHOWN('m')}`)
         .bind(user.id, body.replyTo, row.id)
-        .first<{ id: string; user_id: string }>();
+        .first<{ id: string; user_id: string; still_in: number }>();
       if (!parent) return c.json({ error: 'That line is gone.' }, 404);
     }
     const now = nowIso();
@@ -458,7 +459,7 @@ function channelRouter(scope: ChannelScope) {
     // Whoever is named in a notice is the made-up name when the writer chose one, never the real name.
     const label = anonymous ? await anonAlias(c.env, user.id, `channel:${row.id}`) : nameOf(user);
     const told = await tellMentioned(db, user, text, row, label, anonymous);
-    if (parent && !told.has(parent.user_id) && (await seenBy(db, user.id, anonymous, [parent.user_id])).has(parent.user_id)) await notify(db, parent.user_id, 'reply', `${label} replied to you in ${row.name}`, text.slice(0, 120), linkFor(row));
+    if (parent && !told.has(parent.user_id) && (row.kind === 'public' || parent.still_in === 1) && (await seenBy(db, user.id, anonymous, [parent.user_id])).has(parent.user_id)) await notify(db, parent.user_id, 'reply', `${label} replied to you in ${row.name}`, text.slice(0, 120), linkFor(row));
     const saved = await db
       .prepare('SELECT m.seq, m.id, m.user_id, m.body, m.anonymous, m.reply_to, m.created_at, u.display_name, u.handle, u.role, u.permissions FROM channel_messages m JOIN users u ON u.id = m.user_id WHERE m.id = ?')
       .bind(id)

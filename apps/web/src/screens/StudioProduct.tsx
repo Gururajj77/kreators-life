@@ -1,7 +1,7 @@
-import { PRODUCT_KIND_META, productPayWays, productStatusLabel, statusesFor, type ProductInvite, type ProductStatus, type CourseDraft, type Lesson, type QuizQuestion, PUBLIC_BADGES, HONORS, FAQ_A_MAX, FAQ_Q_MAX, MAX_FAQ, type ProductFaq, money, typedCents, formatCount } from '@kreators/shared';
+import { PRODUCT_KIND_META, productPayWays, productStatusLabel, statusesFor, type ProductInvite, type ProductStatus, type CourseDraft, type Lesson, type QuizQuestion, PUBLIC_BADGES, HONORS, FAQ_A_MAX, FAQ_Q_MAX, MAX_FAQ, type ProductFaq, type Product, money, typedCents, formatCount } from '@kreators/shared';
 import { eventTime, localDateTimeValue, longDate } from '../lib/date';
-import { useMutation } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { ConfirmDelete } from '../components/ConfirmDelete';
@@ -9,13 +9,17 @@ import { MoreMenu, type MoreMenuItem } from '../components/MoreMenu';
 import { Fold } from '../components/Fold';
 import { Segmented } from '../components/fx/Segmented';
 import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { MediaSection, useMediaMenuItem } from '../components/MediaSection';
 import { AppCover } from '../components/AppCover';
+import { BackLink } from '../components/PageHeader';
+import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { api } from '../lib/api';
 import { useAuthed, useRefreshAll, useStudio } from '../lib/queries';
+import { useSession } from '../lib/store';
 import { FIELD, FIELD_LINE, LABEL } from '../lib/ui';
 import { IconButton } from '../components/IconButton';
 import { CloseButton } from '../components/CloseButton';
@@ -49,7 +53,14 @@ export function StudioProduct() {
   const nav = useNavigate();
   const opg = usePage('o');
   const bpg = usePage('b');
-  const q = useAuthed(['studio-product', id, opg.query, bpg.query], () => api.studioProduct(id, `${opg.query}&${bpg.query}`));
+  const token = useSession((s) => s.token);
+  // The Buyers and Bookings pagers are part of the key, so while a page turns the last answer stays on screen (never another product's).
+  const q = useQuery({
+    queryKey: ['studio-product', id, opg.query, bpg.query],
+    queryFn: () => api.studioProduct(id, `${opg.query}&${bpg.query}`),
+    enabled: Boolean(token),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === id ? prev : undefined),
+  });
   // This product's coupons and the ones for every product, a page at a time (prefix `cp`, ten by default).
   const cpg = usePage('cp', TEN_A_PAGE);
   const coupons = useAuthed(['coupons', id, cpg.query], () => api.coupons(id, cpg.query));
@@ -90,36 +101,53 @@ export function StudioProduct() {
   const [couponCode, setCouponCode] = useState('');
   const [couponOff, setCouponOff] = useState('20');
 
+  const fill = (x: Product) => {
+    setTitle(x.title);
+    setDescription(x.description);
+    setPricePoints(String(x.pricePoints));
+    setPriceCents(typedFromCents(x.priceCents));
+    setUrl(x.url ?? '');
+    setStartsAt(x.startsAt ? localDateTimeValue(new Date(x.startsAt)) : '');
+    setDurationMin(String(x.durationMin ?? 30));
+    setCapacity(x.capacity ? String(x.capacity) : '');
+    setMeetingUrl(x.meetingUrl ?? '');
+    setCover(x.cover);
+    setPwyw(x.pwyw);
+    setIntake(x.intake.map((text) => ({ key: rowKey(), text })));
+    setFaq((x.faq ?? []).map((f) => ({ ...f, key: rowKey() })));
+    setReplayUrl(x.replayUrl ?? '');
+    setReplayPoints(String(x.replayPoints));
+    setBundleIds(x.bundleIds);
+    setLockedBody(x.lockedBody);
+    setResponseDays(String(x.responseDays ?? 3));
+    setLeadMagnet(x.leadMagnet);
+    setCertificate(x.certificate);
+    setBufferMin(String(x.bufferMin));
+    setNoticeHours(String(x.noticeHours));
+    setMaxDaysAhead(String(x.maxDaysAhead));
+    setPeriodMonths(x.periodMonths ? String(x.periodMonths) : '');
+    setMinPoints(String(x.minPoints));
+    setMinXp(String(x.minXp ?? 0));
+    setBadge(x.badge);
+  };
+  // The form is filled once for each product, and again only from this page's own save: a page turn of Buyers or Bookings, or a refetch
+  // after a sale or a review, brings a new copy of the product and must not wipe what the creator typed and has not saved. A copy kept from
+  // an earlier visit is filled at once and, when it was old enough to be fetched again on arrival, once more by that answer, so a change
+  // made elsewhere in the meantime is what the form shows and saves, never the old copy. Only that one fetch fills again; no later one does.
+  const filled = useRef<{ id: string; waiting: boolean } | null>(null);
   useEffect(() => {
     if (!p) return;
-    setTitle(p.title);
-    setDescription(p.description);
-    setPricePoints(String(p.pricePoints));
-    setPriceCents(typedFromCents(p.priceCents));
-    setUrl(p.url ?? '');
-    setStartsAt(p.startsAt ? localDateTimeValue(new Date(p.startsAt)) : '');
-    setDurationMin(String(p.durationMin ?? 30));
-    setCapacity(p.capacity ? String(p.capacity) : '');
-    setMeetingUrl(p.meetingUrl ?? '');
-    setCover(p.cover);
-    setPwyw(p.pwyw);
-    setIntake(p.intake.map((text) => ({ key: rowKey(), text })));
-    setFaq((p.faq ?? []).map((f) => ({ ...f, key: rowKey() })));
-    setReplayUrl(p.replayUrl ?? '');
-    setReplayPoints(String(p.replayPoints));
-    setBundleIds(p.bundleIds);
-    setLockedBody(p.lockedBody);
-    setResponseDays(String(p.responseDays ?? 3));
-    setLeadMagnet(p.leadMagnet);
-    setCertificate(p.certificate);
-    setBufferMin(String(p.bufferMin));
-    setNoticeHours(String(p.noticeHours));
-    setMaxDaysAhead(String(p.maxDaysAhead));
-    setPeriodMonths(p.periodMonths ? String(p.periodMonths) : '');
-    setMinPoints(String(p.minPoints));
-    setMinXp(String(p.minXp ?? 0));
-    setBadge(p.badge);
-  }, [p]);
+    const was = filled.current;
+    if (was?.id === p.id) {
+      if (!was.waiting || q.isFetching || q.isPlaceholderData) return;
+      filled.current = { id: p.id, waiting: false };
+      fill(p);
+      return;
+    }
+    filled.current = { id: p.id, waiting: q.isFetching && !q.isPlaceholderData };
+    fill(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p, q.isFetching, q.isPlaceholderData]);
 
   const save = useMutation({
     mutationFn: (status?: ProductStatus) =>
@@ -153,7 +181,11 @@ export function StudioProduct() {
         badge,
         ...(status ? { status } : {}),
       }),
-    onSuccess: () => refresh(),
+    // What the server kept (trimmed words, a cleaned price) goes back into the form, as the refill on [p] used to do.
+    onSuccess: (r) => {
+      if (r.product) fill(r.product);
+      return refresh();
+    },
   });
   const remove = useMutation({
     mutationFn: () => api.deleteProduct(id),
@@ -176,14 +208,29 @@ export function StudioProduct() {
   const [editingMedia, setEditingMedia] = useState(false);
   const mediaItem = useMediaMenuItem('product', id, () => setEditingMedia(true));
 
-  if (q.isError) {
+  // A refetch that fails keeps the product on screen (queryGone); only a real refusal, or a first read with nothing to show, swaps it out.
+  if (queryGone(q)) {
+    const out = refusedRead(q.error);
     return (
       <Screen>
-        <AppCover back={{ to: '/shop', label: 'Shop' }} title="Not yours, or gone" lede="That product is not yours or does not exist." />
+        <AppCover back={{ to: '/shop', label: 'Shop' }} title={out ? 'Not yours, or gone' : 'Could not load this'} lede={out ? 'That product is not yours or does not exist.' : errorText(q.error)} />
       </Screen>
     );
   }
-  if (!p || !d) return null;
+  if (!p || !d) {
+    // While the product loads, the way back and a placeholder, never an empty page.
+    return (
+      <Screen>
+        <header className="pt-lg">
+          <BackLink to="/shop">Shop</BackLink>
+        </header>
+        <Busy label="Loading the product" className="mt-md grid gap-md">
+          <Skeleton className="h-[36px] w-1/3" />
+          <SkeletonCard lines={6} />
+        </Busy>
+      </Screen>
+    );
+  }
   const meta = PRODUCT_KIND_META[p.kind];
   const mine = coupons.data?.coupons ?? [];
   // A private course never goes in a bundle: a bundle is sold to anyone.
@@ -265,7 +312,7 @@ export function StudioProduct() {
           {priced && (
             <label className="block">
               <span className="block text-subhead font-semibold">{pwyw ? 'Minimum points' : 'Points price'}</span>
-              <input type="number" min={0} value={pricePoints} onChange={(e) => setPricePoints(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={pricePoints} onChange={(e) => setPricePoints(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">{pwyw ? 'The least a buyer pays in points.' : 'Whole points. Zero means no points price.'}</span>
             </label>
           )}
@@ -291,12 +338,12 @@ export function StudioProduct() {
           <div className="mt-xs grid grid-cols-2 gap-xs">
             <label className="block">
               <span className="block text-subhead font-semibold">Xp of at least</span>
-              <input type="number" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">All the xp they have earned.</span>
             </label>
             <label className="block">
               <span className="block text-subhead font-semibold">Points of at least</span>
-              <input type="number" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">Points they hold. None are spent.</span>
             </label>
             {/* The third field takes the whole second row, so the row is filled (the form rules, 2026-11-06). */}
@@ -333,14 +380,14 @@ export function StudioProduct() {
             <input type="checkbox" checked={leadMagnet} onChange={(e) => setLeadMagnet(e.target.checked)} className="size-[20px] accent-ink" />
             <span>
               Capture the buyer as a lead
-              <span className="block text-caption text-ink-soft">Works when the price is zero: a free download in exchange for an email.</span>
+              <span className="block text-caption text-ink-soft">Works when the price is zero. Buyers who tick Share my email become a lead.</span>
             </span>
           </label>
         )}
         {(p.kind === 'digital' || p.kind === 'link') && (
           <label className="block">
             <span className="block text-subhead font-semibold">{p.kind === 'link' ? 'Link' : 'Download link, shown after purchase'}</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} className={FIELD} placeholder="https://" />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={500} className={FIELD} placeholder="https://" />
             <span className="mt-xs block text-caption text-ink-soft">{p.kind === 'link' ? 'Where the button on your page sends people.' : 'The file buyers get, as a web link.'}</span>
           </label>
         )}
@@ -362,7 +409,7 @@ export function StudioProduct() {
                   <label key={o.id} className="flex min-h-[44px] items-center gap-sm rounded-tile bg-paper p-xs text-subhead font-semibold">
                     <input type="checkbox" checked={on} onChange={(e) => setBundleIds((list) => (e.target.checked ? [...list, o.id] : list.filter((x) => x !== o.id)))} className="size-[20px] accent-ink" />
                     <span className="min-w-0 flex-1 truncate">
-                      {o.title} <span className="text-ink-soft">{PRODUCT_KIND_META[o.kind].name}, {formatCount(o.pricePoints)} pts</span>
+                      {o.title} <span className="text-ink-soft">{PRODUCT_KIND_META[o.kind].name}, {o.pricePoints === 0 && o.priceCents > 0 ? money(o.priceCents, o.currency) : `${formatCount(o.pricePoints)} pts`}</span>
                     </span>
                   </label>
                 );
@@ -374,7 +421,7 @@ export function StudioProduct() {
         {p.kind === 'dm' && (
           <label className="block">
             <span className="block text-subhead font-semibold">Answer within this many days</span>
-            <input type="number" min={1} max={30} value={responseDays} onChange={(e) => setResponseDays(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={1} max={30} value={responseDays} onChange={(e) => setResponseDays(e.target.value)} className={FIELD} />
             <span className="mt-xs block text-caption text-ink-soft">Questions arrive under Shop, Priority DMs.</span>
           </label>
         )}
@@ -387,17 +434,17 @@ export function StudioProduct() {
             </label>
             <label className="block">
               <span className="block text-subhead font-semibold">Capacity, blank for unlimited</span>
-              <input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">Sales stop once this many are sold.</span>
             </label>
             <label className="block">
               <span className="block text-subhead">Recording link, shown to ticket holders afterwards</span>
-              <input value={replayUrl} onChange={(e) => setReplayUrl(e.target.value)} className={FIELD} placeholder="https://" />
+              <input value={replayUrl} onChange={(e) => setReplayUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={500} className={FIELD} placeholder="https://" />
               <span className="mt-xs block text-caption text-ink-soft">A web link. Leave it empty until you have one.</span>
             </label>
             <label className="block">
               <span className="block text-subhead">Price for people who missed it, in points</span>
-              <input type="number" min={0} value={replayPoints} onChange={(e) => setReplayPoints(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={replayPoints} onChange={(e) => setReplayPoints(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">Zero means the replay is not for sale.</span>
             </label>
           </>
@@ -405,7 +452,7 @@ export function StudioProduct() {
         {(p.kind === 'event' || p.kind === 'session') && (
           <label className="block">
             <span className="block text-subhead">Joining link, shown to ticket holders</span>
-            <input value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)} className={FIELD} placeholder="Zoom, Meet, anything" />
+            <input value={meetingUrl} onChange={(e) => setMeetingUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={500} className={FIELD} placeholder="Zoom, Meet, anything" />
             <span className="mt-xs block text-caption text-ink-soft">A web link that starts with https:// or http://.</span>
           </label>
         )}
@@ -413,23 +460,23 @@ export function StudioProduct() {
           <>
             <label className="block">
               <span className="block text-subhead font-semibold">Length in minutes</span>
-              <input type="number" min={5} max={600} value={durationMin} onChange={(e) => setDurationMin(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={5} max={600} value={durationMin} onChange={(e) => setDurationMin(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">Slots come from your availability under Shop, Bookings.</span>
             </label>
             <div className="grid grid-cols-3 gap-xs">
               <label className="block">
                 <span className="block text-subhead font-semibold">Buffer, minutes</span>
-                <input type="number" min={0} max={120} step={5} value={bufferMin} onChange={(e) => setBufferMin(e.target.value)} className={FIELD} />
+                <input type="number" inputMode="numeric" min={0} max={120} step={5} value={bufferMin} onChange={(e) => setBufferMin(e.target.value)} className={FIELD} />
                 <span className="mt-xs block text-caption text-ink-soft">Kept free before and after.</span>
               </label>
               <label className="block">
                 <span className="block text-subhead font-semibold">Notice, hours</span>
-                <input type="number" min={0} max={720} value={noticeHours} onChange={(e) => setNoticeHours(e.target.value)} className={FIELD} />
+                <input type="number" inputMode="numeric" min={0} max={720} value={noticeHours} onChange={(e) => setNoticeHours(e.target.value)} className={FIELD} />
                 <span className="mt-xs block text-caption text-ink-soft">How soon someone can book.</span>
               </label>
               <label className="block">
                 <span className="block text-subhead font-semibold">Book up to, days</span>
-                <input type="number" min={1} max={365} value={maxDaysAhead} onChange={(e) => setMaxDaysAhead(e.target.value)} className={FIELD} />
+                <input type="number" inputMode="numeric" min={1} max={365} value={maxDaysAhead} onChange={(e) => setMaxDaysAhead(e.target.value)} className={FIELD} />
                 <span className="mt-xs block text-caption text-ink-soft">How far ahead it opens.</span>
               </label>
             </div>
@@ -438,7 +485,7 @@ export function StudioProduct() {
         {p.kind === 'membership' && (
           <label className="block">
             <span className="block text-subhead">Lasts this many months, blank for forever</span>
-            <input type="number" min={1} max={36} value={periodMonths} onChange={(e) => setPeriodMonths(e.target.value)} className={FIELD} placeholder="Forever" />
+            <input type="number" inputMode="numeric" min={1} max={36} value={periodMonths} onChange={(e) => setPeriodMonths(e.target.value)} className={FIELD} placeholder="Forever" />
             <span className="mt-xs block text-caption text-ink-soft">When it runs out the member sees a Renew button and buys again.</span>
           </label>
         )}
@@ -493,11 +540,7 @@ export function StudioProduct() {
             </span>
           </label>
         )}
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not save.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />}
         {/* The form runs well past a phone's screen: its Save stays in reach above the tab bar (StickyAction). */}
         <StickyAction>
           <Button type="submit" full disabled={save.isPending}>
@@ -590,17 +633,17 @@ export function StudioProduct() {
           >
             <label className="block min-w-0 flex-1">
               <span className="block text-caption">Code</span>
-              <input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} maxLength={24} className={FIELD} placeholder="LAUNCH20" />
+              <input value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} maxLength={24} autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" className={FIELD} placeholder="LAUNCH20" />
             </label>
             <label className="block w-[96px]">
               <span className="block text-caption">% off</span>
-              <input type="number" min={1} max={100} value={couponOff} onChange={(e) => setCouponOff(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={1} max={100} value={couponOff} onChange={(e) => setCouponOff(e.target.value)} className={FIELD} />
             </label>
             <Button type="submit" variant="outline" disabled={addCoupon.isPending}>
               Add
             </Button>
           </form>
-          {addCoupon.isError && <p className="mt-xs m-0 text-subhead">{addCoupon.error instanceof Error ? addCoupon.error.message : 'Could not add.'}</p>}
+          {addCoupon.isError && <ErrorLine e={addCoupon.error instanceof Error ? addCoupon.error.message : 'Could not add.'} className="mt-xs" />}
         </section>
       )}
 
@@ -734,6 +777,9 @@ function InviteFold({ productId }: { productId: string }) {
             }}
             maxLength={120}
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             className={`${FIELD_LINE} min-w-0 flex-1`}
           />
           <IconButton
@@ -817,11 +863,7 @@ function DraftSheet({ productId, title, open, onClose, onSaved }: { productId: s
         <Button variant="outline" onClick={() => preview.mutate()} disabled={preview.isPending || source.trim().length < 20}>
           {preview.isPending ? 'Drafting' : 'Preview draft'}
         </Button>
-        {preview.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {preview.error instanceof Error ? preview.error.message : 'Could not draft that.'}
-          </p>
-        )}
+        {preview.isError && <ErrorLine e={preview.error instanceof Error ? preview.error.message : 'Could not draft that.'} />}
         {draft && (
           <>
             <p className="m-0 text-subhead font-semibold">
@@ -841,11 +883,7 @@ function DraftSheet({ productId, title, open, onClose, onSaved }: { productId: s
                 </li>
               ))}
             </ol>
-            {save.isError && (
-              <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                {save.error instanceof Error ? save.error.message : 'Could not add them.'}
-              </p>
-            )}
+            {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not add them.'} />}
             <Button size="lg" full onClick={() => save.mutate()} disabled={save.isPending || draft.lessons.length === 0}>
               Add to course
             </Button>
@@ -910,17 +948,17 @@ function LessonSheet({ productId, lesson, onClose, onSaved }: { productId: strin
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Lesson text</span>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} className={FIELD} />
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={20000} className={FIELD} />
           <span className="mt-xs block text-caption text-ink-soft">Plain text, shown with the lesson.</span>
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Video link</span>
-          <input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} className={FIELD} placeholder="Optional" />
+          <input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={500} className={FIELD} placeholder="Optional" />
           <span className="mt-xs block text-caption text-ink-soft">A web link. Learners open it from the lesson.</span>
         </label>
         <label className="block">
           <span className="block text-subhead">Drip: unlock this many days after enrolling</span>
-          <input type="number" min={0} max={365} value={drip} onChange={(e) => setDrip(e.target.value)} className={FIELD} />
+          <input type="number" inputMode="numeric" min={0} max={365} value={drip} onChange={(e) => setDrip(e.target.value)} className={FIELD} />
           <span className="mt-xs block text-caption text-ink-soft">Zero opens it the day they enrol.</span>
         </label>
 
@@ -969,17 +1007,13 @@ function LessonSheet({ productId, lesson, onClose, onSaved }: { productId: strin
           {quiz.length > 0 && (
             <label className="mt-sm block">
               <span className="block text-subhead">Percent needed to pass, zero for no gate</span>
-              <input type="number" min={0} max={100} value={passScore} onChange={(e) => setPassScore(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} max={100} value={passScore} onChange={(e) => setPassScore(e.target.value)} className={FIELD} />
               <span className="mt-xs block text-caption text-ink-soft">A whole number from 0 to 100.</span>
             </label>
           )}
         </fieldset>
 
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not save.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />}
         {/* The main Save takes the width and Delete lesson sits at its right on the same line (2026-11-06, the form rules). */}
         <StickyAction className="flex gap-xs">
           <Button type="submit" size="lg" className="min-w-0 flex-1" disabled={save.isPending || !title.trim()}>

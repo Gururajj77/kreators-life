@@ -20,14 +20,31 @@ export interface Note {
 /** add: a new row. once: INSERT OR IGNORE on its fixed id. renew: the row with that id rewritten (words, link, time), back to unread and out of the archive. */
 export type NoteMode = 'add' | 'once' | 'renew';
 
-const COLUMNS = 'INTO notifications (id, user_id, kind, title, body, link, read_at, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)';
+const INTO = 'INTO notifications (id, user_id, kind, title, body, link, read_at, created_at)';
+const VALUES = 'VALUES (?, ?, ?, ?, ?, ?, NULL, ?)';
+const HEAD: Record<NoteMode, string> = { add: 'INSERT', once: 'INSERT OR IGNORE', renew: 'INSERT' };
+const RENEW = ' ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, link = excluded.link, created_at = excluded.created_at, read_at = NULL, archived_at = NULL';
 const SQL: Record<NoteMode, string> = {
-  add: `INSERT ${COLUMNS}`,
-  once: `INSERT OR IGNORE ${COLUMNS}`,
-  renew: `INSERT ${COLUMNS} ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, link = excluded.link, created_at = excluded.created_at, read_at = NULL, archived_at = NULL`,
+  add: `${HEAD.add} ${INTO} ${VALUES}`,
+  once: `${HEAD.once} ${INTO} ${VALUES}`,
+  renew: `${HEAD.renew} ${INTO} ${VALUES}${RENEW}`,
 };
 
-export function noteStmt(db: D1Database, n: Note, mode: NoteMode = 'add'): D1PreparedStatement {
+/**
+ * A condition the note waits on, checked inside the same statement (so inside the batch's transaction): the note lands only when it
+ * holds, as `WHERE <sql>` over the statements before it (2026-11-29: the weekly check's note says the times moved only when they did).
+ * The words are the caller's own fixed SQL, its values bound.
+ */
+export interface NoteWhen {
+  sql: string;
+  bind: readonly unknown[];
+}
+
+export function noteStmt(db: D1Database, n: Note, mode: NoteMode = 'add', when?: NoteWhen): D1PreparedStatement {
   if (mode !== 'add' && !n.id) throw new Error(`an inbox note written with ${mode} needs its fixed id`);
-  return db.prepare(SQL[mode]).bind(n.id ?? crypto.randomUUID(), n.userId, n.kind, n.title, n.body ?? '', n.link ?? null, n.at ?? new Date().toISOString());
+  const values = [n.id ?? crypto.randomUUID(), n.userId, n.kind, n.title, n.body ?? '', n.link ?? null, n.at ?? new Date().toISOString()];
+  if (!when) return db.prepare(SQL[mode]).bind(...values);
+  // INSERT … SELECT with a WHERE (which an upsert after a SELECT needs anyway, so SQLite reads ON CONFLICT as the upsert).
+  const sql = `${HEAD[mode]} ${INTO} SELECT ?, ?, ?, ?, ?, ?, NULL, ? WHERE ${when.sql}${mode === 'renew' ? RENEW : ''}`;
+  return db.prepare(sql).bind(...values, ...when.bind);
 }

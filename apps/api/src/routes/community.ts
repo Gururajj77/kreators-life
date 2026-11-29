@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { canModerate, canMute, canUndo, communityRankOf, FEED_FILTERS, MAX_REPLY_DEPTH, threadOrder, FEED_SORTS, isReaction, MAX_PINNED, mentionsIn, POST_CATEGORIES, type CommunityPost, type CommunityRank, type CommunityReply, type FeedFilter, type FeedSort, type ReactionCounts, type ReactionKind } from '@kreators/shared';
+import { canModerate, canMute, canUndo, communityRankOf, feedSortHasWindow, feedWindowSince, parseFeedWindow, type FeedWindow, FEED_FILTERS, MAX_REPLY_DEPTH, threadOrder, FEED_SORTS, isReaction, MAX_PINNED, mentionsIn, POST_CATEGORIES, type CommunityPost, type CommunityRank, type CommunityReply, type FeedFilter, type FeedSort, type ReactionCounts, type ReactionKind } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
 import { anonAlias, audit, blockedEither, hiddenByBlock, isGuide, isStaff, nameOf, newId, notify, notifyMany, nowIso, oneOf, parseList, rankOf, pageOf, paged, seenBy } from '../db';
 import { endLinksOnBlock } from '../coaching';
@@ -143,6 +143,10 @@ community.get('/', async (c) => {
   const showHidden = c.req.query('all') === '1' && isGuide(user);
   const sort: FeedSort = oneOf(c.req.query('sort'), FEED_SORTS, 'recent');
   const filter: FeedFilter = oneOf(c.req.query('filter'), FEED_FILTERS, 'all');
+  // Popular and Most replies look back over a window (2026-11-29): only posts written inside it are counted, so a load never counts every
+  // post's likes and replies. Recent has none. Read through the post's created_at index (idx_posts_created, or idx_posts_category in a topic).
+  const within: FeedWindow = parseFeedWindow(c.req.query('within'));
+  const since = feedSortHasWindow(sort) ? feedWindowSince(within) : null;
   const clauses: string[] = [];
   const binds: unknown[] = [user.id];
   if (!showHidden) clauses.push('p.hidden_at IS NULL');
@@ -157,10 +161,15 @@ community.get('/', async (c) => {
     clauses.push('p.category = ?');
     binds.push(category);
   }
+  if (since) {
+    // Inside a topic its pinned posts still come first, however old (a guide pinned them to stay on top).
+    clauses.push(category ? '(p.created_at >= ? OR p.pinned_at IS NOT NULL)' : 'p.created_at >= ?');
+    binds.push(since);
+  }
   if (productId) {
-    // Members-only feed: the owner, or anyone who bought the membership.
+    // Members-only feed: the owner, or anyone who bought the membership and whose period has not run out (as posting and the Shop's own `entitled` ask).
     const ok = await db
-      .prepare(`SELECT 1 FROM products WHERE id = ? AND (owner_id = ? OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = products.id AND o.buyer_id = ? AND o.status IN ('paid','test')))`)
+      .prepare(`SELECT 1 FROM products WHERE id = ? AND (owner_id = ? OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = products.id AND o.buyer_id = ? AND o.status IN ('paid','test') AND (o.expires_at IS NULL OR o.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))))`)
       .bind(productId, user.id, user.id)
       .first();
     if (!ok) return c.json({ error: 'members only' }, 403);
@@ -179,7 +188,7 @@ community.get('/', async (c) => {
   ]);
   const pg = paged(rows.results, ask);
   const muted = Boolean(mutedRow);
-  return c.json({ page: pg.page, posts: await presentPosts(c, pg.items), categories: POST_CATEGORIES, sort, filter, muted });
+  return c.json({ page: pg.page, posts: await presentPosts(c, pg.items), categories: POST_CATEGORIES, sort, filter, within: feedSortHasWindow(sort) ? within : null, muted });
 });
 
 community.post('/', async (c) => {
@@ -213,15 +222,18 @@ community.post('/', async (c) => {
 });
 
 /**
- * A post in a members-only feed is seen, reacted to and answered only by the product's owner and the people who bought it; any other post is open.
+ * A post in a members-only feed is seen, reacted to and answered only by the product's owner and the people who bought it, while their period runs
+ * (postSeen in the shared tables registry says this clause word for word); any other post is open.
  * A block keeps a post away from reacting, following and answering just as it does from the feed (`hiddenByBlock`). `throughBlock` is only for a guide
  * reading replies from the view that shows everything.
  */
 async function canSeePost(db: D1Database, userId: string, postId: string, throughBlock = false): Promise<boolean> {
   const unblocked = throughBlock ? '' : `AND NOT ${hiddenByBlock('?1', 'p.user_id', 'p.anonymous')}`;
+  // A post a guide hid, or one still held for a guide's okay (unless it is yours), is not there, nor are its replies; a guide reads through.
+  const shown = throughBlock ? '' : 'AND p.hidden_at IS NULL AND (p.held_at IS NULL OR p.user_id = ?1)';
   return Boolean(
     await db
-      .prepare(`SELECT 1 FROM community_posts p WHERE p.id = ?2 ${unblocked} AND (p.product_id IS NULL OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = p.product_id AND (pr.owner_id = ?1 OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = pr.id AND o.buyer_id = ?1 AND o.status IN ('paid','test')))))`)
+      .prepare(`SELECT 1 FROM community_posts p WHERE p.id = ?2 ${unblocked} ${shown} AND (p.product_id IS NULL OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = p.product_id AND (pr.owner_id = ?1 OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = pr.id AND o.buyer_id = ?1 AND o.status IN ('paid','test') AND (o.expires_at IS NULL OR o.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))))))`)
       .bind(userId, postId)
       .first(),
   );
@@ -242,9 +254,12 @@ community.post('/:id/like', async (c) => {
   if (had && (!kind || kind === had.kind)) await db.prepare('DELETE FROM community_likes WHERE post_id = ? AND user_id = ?').bind(id, user.id).run();
   else if (had && kind) await db.prepare('UPDATE community_likes SET kind = ? WHERE post_id = ? AND user_id = ?').bind(kind, id, user.id).run();
   else {
-    await db.prepare('INSERT INTO community_likes (post_id, user_id, created_at, kind) VALUES (?, ?, ?, ?)').bind(id, user.id, nowIso(), kind ?? 'like').run();
-    awarded = await rewardSocial(db, user.id, 'like', id);
-    if (post.user_id !== user.id) await rewardSocial(db, post.user_id, 'liked', `${id}:${user.id}`);
+    // Two taps at once both find no reaction: the second writes nothing and pays nothing, rather than a server error.
+    const added = await db.prepare('INSERT INTO community_likes (post_id, user_id, created_at, kind) VALUES (?, ?, ?, ?) ON CONFLICT (post_id, user_id) DO NOTHING').bind(id, user.id, nowIso(), kind ?? 'like').run();
+    if (added.meta.changes) {
+      awarded = await rewardSocial(db, user.id, 'like', id);
+      if (post.user_id !== user.id) await rewardSocial(db, post.user_id, 'liked', `${id}:${user.id}`);
+    }
   }
   const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?2`).bind(user.id, id).first<PostRow>();
   return c.json({ post: await presentPost(c, row), awarded });
@@ -381,7 +396,7 @@ community.get('/posts/:id', async (c) => {
 community.post('/:id/replies', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const post = await db.prepare('SELECT id, user_id, body, anonymous FROM community_posts WHERE id = ? AND hidden_at IS NULL AND held_at IS NULL').bind(c.req.param('id')).first<{ id: string; user_id: string; body: string; anonymous: number }>();
+  const post = await db.prepare('SELECT id, user_id, body, anonymous, product_id FROM community_posts WHERE id = ? AND hidden_at IS NULL AND held_at IS NULL').bind(c.req.param('id')).first<{ id: string; user_id: string; body: string; anonymous: number; product_id: string | null }>();
   if (!post || !(await canSeePost(db, user.id, c.req.param('id')))) return c.json({ error: 'not found' }, 404);
   if (await db.prepare('SELECT 1 FROM community_mutes WHERE user_id = ?').bind(user.id).first()) return c.json({ error: 'You are muted in Community for now. A guide or admin can lift it.' }, 403);
   const body = await c.req.json<{ body?: string; anonymous?: boolean; parentId?: string | null }>().catch(() => ({}) as { body?: string; anonymous?: boolean; parentId?: string | null });
@@ -403,7 +418,14 @@ community.post('/:id/replies', async (c) => {
   const label = anonymous ? await anonAlias(c.env, user.id, post.id) : nameOf(user);
   // Every note about a reply opens the post's replies on that reply.
   const at = `/community?post=${post.id}#reply-${id}`;
-  const followers = await db.prepare('SELECT user_id FROM community_post_follows WHERE post_id = ? AND user_id != ? AND user_id != ? LIMIT 200').bind(post.id, user.id, post.user_id).all<{ user_id: string }>();
+  // On a members' post only a follower who may still see it (the owner, or a member whose period runs) hears of a reply, so a lapsed member reads no new line.
+  const followers = await db
+    .prepare(
+      `SELECT f.user_id FROM community_post_follows f WHERE f.post_id = ?1 AND f.user_id != ?2 AND f.user_id != ?3
+         AND (?4 IS NULL OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = ?4 AND (pr.owner_id = f.user_id OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = pr.id AND o.buyer_id = f.user_id AND o.status IN ('paid','test') AND (o.expires_at IS NULL OR o.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now')))))) LIMIT 200`,
+    )
+    .bind(post.id, user.id, post.user_id, post.product_id)
+    .all<{ user_id: string }>();
   // Whoever a block keeps this line from hears nothing about it (`seenBy`); a block by name still lets an anonymous line through, or the note would say who wrote it.
   const reach = await seenBy(db, user.id, anonymous, [post.user_id, parent?.user_id, ...followers.results.map((f) => f.user_id)]);
   if (reach.has(post.user_id)) await notify(db, post.user_id, 'reply', `${label} replied to your post`, text.slice(0, 120), at);
@@ -458,8 +480,9 @@ export async function blockBehind(c: Context<AppEnv>, target: string | undefined
 community.post('/replies/:id/react', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const reply = await db.prepare(`SELECT r.id FROM community_replies r WHERE r.id = ?2 AND r.hidden_at IS NULL AND NOT ${hiddenByBlock('?1', 'r.user_id', 'r.anonymous')}`).bind(user.id, c.req.param('id')).first<{ id: string }>();
-  if (!reply) return c.json({ error: 'not found' }, 404);
+  const reply = await db.prepare(`SELECT r.id, r.post_id FROM community_replies r WHERE r.id = ?2 AND r.hidden_at IS NULL AND NOT ${hiddenByBlock('?1', 'r.user_id', 'r.anonymous')}`).bind(user.id, c.req.param('id')).first<{ id: string; post_id: string }>();
+  // A reply is only as open as its post: a members' feed, a block on the post or a post a guide hid keep it out of reach.
+  if (!reply || !(await canSeePost(db, user.id, reply.post_id))) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<{ kind?: unknown }>().catch(() => ({}) as { kind?: unknown });
   const kind = isReaction(body.kind) ? body.kind : 'like';
   const had = await db.prepare('SELECT kind FROM community_reply_reactions WHERE reply_id = ? AND user_id = ?').bind(reply.id, user.id).first<{ kind: string }>();
@@ -475,8 +498,8 @@ community.put('/replies/:id/reaction', async (c) => {
   const user = c.get('user');
   const body = await c.req.json<{ kind?: unknown }>().catch(() => ({}) as { kind?: unknown });
   if (!isReaction(body.kind)) return c.json({ error: 'Pick one of the six reactions.' }, 400);
-  const reply = await db.prepare(`SELECT r.id FROM community_replies r WHERE r.id = ?2 AND r.hidden_at IS NULL AND NOT ${hiddenByBlock('?1', 'r.user_id', 'r.anonymous')}`).bind(user.id, c.req.param('id')).first<{ id: string }>();
-  if (!reply) return c.json({ error: 'not found' }, 404);
+  const reply = await db.prepare(`SELECT r.id, r.post_id FROM community_replies r WHERE r.id = ?2 AND r.hidden_at IS NULL AND NOT ${hiddenByBlock('?1', 'r.user_id', 'r.anonymous')}`).bind(user.id, c.req.param('id')).first<{ id: string; post_id: string }>();
+  if (!reply || !(await canSeePost(db, user.id, reply.post_id))) return c.json({ error: 'not found' }, 404);
   await db.prepare('INSERT INTO community_reply_reactions (reply_id, user_id, kind, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(reply_id, user_id) DO UPDATE SET kind = excluded.kind').bind(reply.id, user.id, body.kind, nowIso()).run();
   return c.json({ ok: true, kind: body.kind });
 });
@@ -580,10 +603,13 @@ community.post('/follow/:userId', async (c) => {
   let awarded = { xp: 0, points: 0 };
   if (had) await db.prepare('DELETE FROM follows WHERE follower_id = ? AND owner_id = ?').bind(user.id, other.id).run();
   else {
-    await db.prepare('INSERT INTO follows (follower_id, owner_id, created_at) VALUES (?, ?, ?)').bind(user.id, other.id, nowIso()).run();
-    awarded = await rewardSocial(db, other.id, 'follower', user.id);
-    // The note is about the follower, so it opens their page, by id: a handle can pass to someone else once they leave.
-    await notify(db, other.id, 'follow', `${nameOf(user)} followed you`, '', `/people/${user.id}`);
+    // Two taps at once both find no follow: the second writes nothing, pays nothing and tells nobody, rather than a server error.
+    const added = await db.prepare('INSERT INTO follows (follower_id, owner_id, created_at) VALUES (?, ?, ?) ON CONFLICT (follower_id, owner_id) DO NOTHING').bind(user.id, other.id, nowIso()).run();
+    if (added.meta.changes) {
+      awarded = await rewardSocial(db, other.id, 'follower', user.id);
+      // The note is about the follower, so it opens their page, by id: a handle can pass to someone else once they leave.
+      await notify(db, other.id, 'follow', `${nameOf(user)} followed you`, '', `/people/${user.id}`);
+    }
   }
   const n = await db.prepare('SELECT COUNT(*) AS n FROM follows WHERE owner_id = ?').bind(other.id).first<{ n: number }>();
   return c.json({ following: !had, followers: n?.n ?? 0, awarded });
@@ -604,9 +630,14 @@ community.get('/mutes', async (c) => {
 community.post('/members/:userId/mute', async (c) => {
   const db = c.env.DB;
   const me = c.get('user');
-  const target = await db.prepare('SELECT * FROM users WHERE id = ?').bind(c.req.param('userId')).first<UserRow>();
+  const [target, had] = await Promise.all([
+    db.prepare('SELECT * FROM users WHERE id = ?').bind(c.req.param('userId')).first<UserRow>(),
+    db.prepare('SELECT muter_rank FROM community_mutes WHERE user_id = ?').bind(c.req.param('userId')).first<{ muter_rank: CommunityRank }>(),
+  ]);
   if (!target) return c.json({ error: 'not found' }, 404);
   if (!canMute(rankOf(me), rankOf(target))) return c.json({ error: 'you can only mute someone of a lower rank than yours' }, 403);
+  // A mute a higher rank set stays as it is, with no second note or audit row: muting again would make this rank its owner, and then able to lift it.
+  if (had && !canUndo(rankOf(me), had.muter_rank)) return c.json({ ok: true });
   const body = await c.req.json<{ reason?: string }>().catch(() => ({}) as { reason?: string });
   await db.prepare('INSERT OR REPLACE INTO community_mutes (user_id, muted_by, muter_rank, reason, created_at) VALUES (?, ?, ?, ?, ?)').bind(target.id, me.id, rankOf(me), typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '', nowIso()).run();
   await audit(c.env.DB, me.id, 'community.mute', 'user', target.id, '', rankOf(me));
@@ -659,8 +690,15 @@ moderate.post('/posts/:id', async (c) => {
   const me = rankOf(mod);
   if (!canModerate(me, await rankOfId(db, post.user_id))) return c.json(OUTRANKED, 403);
   if (!hide && post.hidden_by && !canUndo(me, await rankOfId(db, post.hidden_by))) return c.json(OUTRANKED, 403);
-  await db.prepare('UPDATE community_posts SET hidden_at = ?, hidden_by = ? WHERE id = ?').bind(hide ? nowIso() : null, hide ? mod.id : null, post.id).run();
-  if (hide) await notify(db, post.user_id, 'moderation', 'A post of yours was hidden', typeof body.reason === 'string' ? body.reason.slice(0, 200) : 'A guide hid it from the community.', null);
+  // A post already hidden keeps who hid it unless this rank could undo that hide (the same or higher), as a mute does: hiding it again
+  // never lets a lower rank take it over and then undo it. Its writer is told once.
+  if (hide) {
+    const hid = await db.prepare('UPDATE community_posts SET hidden_at = ?, hidden_by = ? WHERE id = ? AND hidden_at IS NULL').bind(nowIso(), mod.id, post.id).run();
+    if (hid.meta.changes === 1) await notify(db, post.user_id, 'moderation', 'A post of yours was hidden', typeof body.reason === 'string' ? body.reason.slice(0, 200) : 'A guide hid it from the community.', null);
+    else if (post.hidden_by !== mod.id && (!post.hidden_by || canUndo(me, await rankOfId(db, post.hidden_by)))) await db.prepare('UPDATE community_posts SET hidden_by = ? WHERE id = ? AND hidden_at IS NOT NULL AND hidden_by IS ?').bind(mod.id, post.id, post.hidden_by).run();
+  } else {
+    await db.prepare('UPDATE community_posts SET hidden_at = NULL, hidden_by = NULL WHERE id = ?').bind(post.id).run();
+  }
   const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?2`).bind(mod.id, post.id).first<PostRow>();
   return c.json({ post: await presentPost(c, row) });
 });
@@ -668,10 +706,20 @@ moderate.post('/posts/:id', async (c) => {
 moderate.post('/replies/:id', async (c) => {
   const db = c.env.DB;
   const body = await c.req.json<{ hidden?: boolean }>().catch(() => ({}) as { hidden?: boolean });
-  const reply = await db.prepare('SELECT id, user_id FROM community_replies WHERE id = ?').bind(c.req.param('id')).first<{ id: string; user_id: string }>();
+  const reply = await db.prepare('SELECT id, user_id, hidden_at, hidden_rank FROM community_replies WHERE id = ?').bind(c.req.param('id')).first<{ id: string; user_id: string; hidden_at: string | null; hidden_rank: CommunityRank | null }>();
   if (!reply) return c.json({ error: 'not found' }, 404);
-  if (!canModerate(rankOf(c.get('user')), await rankOfId(db, reply.user_id))) return c.json(OUTRANKED, 403);
-  await db.prepare('UPDATE community_replies SET hidden_at = ? WHERE id = ?').bind(body.hidden === false ? null : nowIso(), reply.id).run();
+  const me = rankOf(c.get('user'));
+  if (!canModerate(me, await rankOfId(db, reply.user_id))) return c.json(OUTRANKED, 403);
+  // A reply keeps the rank that hid it (migration 0176), so only that rank or a higher one shows it again, as for a post; hiding it again
+  // keeps the first rank unless this one could undo it (the same or higher). One hidden before then has none and any guide may show it again.
+  if (body.hidden === false) {
+    if (reply.hidden_rank && !canUndo(me, reply.hidden_rank)) return c.json(OUTRANKED, 403);
+    await db.prepare('UPDATE community_replies SET hidden_at = NULL, hidden_rank = NULL WHERE id = ?').bind(reply.id).run();
+  } else if (!reply.hidden_at) {
+    await db.prepare('UPDATE community_replies SET hidden_at = ?, hidden_rank = ? WHERE id = ? AND hidden_at IS NULL').bind(nowIso(), me, reply.id).run();
+  } else if (!reply.hidden_rank || canUndo(me, reply.hidden_rank)) {
+    await db.prepare('UPDATE community_replies SET hidden_rank = ? WHERE id = ? AND hidden_at IS NOT NULL AND hidden_rank IS ?').bind(me, reply.id, reply.hidden_rank).run();
+  }
   return c.json({ ok: true });
 });
 
@@ -689,7 +737,10 @@ moderate.post('/posts/:id/pin', async (c) => {
     const n = await db.prepare('SELECT COUNT(*) AS n FROM community_posts WHERE category = ? AND product_id IS ? AND pinned_at IS NOT NULL AND hidden_at IS NULL').bind(post.category, post.product_id).first<{ n: number }>();
     if ((n?.n ?? 0) >= MAX_PINNED) return c.json({ error: `${post.category} already has ${MAX_PINNED} pinned posts. Unpin one first.` }, 409);
   }
-  await db.prepare('UPDATE community_posts SET pinned_at = ?, pinned_by = ? WHERE id = ?').bind(pin ? (post.pinned_at ?? nowIso()) : null, pin ? mod.id : null, post.id).run();
+  // A pin already on keeps who put it there unless this rank could take it off (the same or higher), so pinning again never hands a lower
+  // rank the power to take it off.
+  const keepPinner = pin && Boolean(post.pinned_at) && Boolean(post.pinned_by) && post.pinned_by !== mod.id && !canUndo(rankOf(mod), await rankOfId(db, post.pinned_by));
+  await db.prepare('UPDATE community_posts SET pinned_at = ?, pinned_by = ? WHERE id = ?').bind(pin ? (post.pinned_at ?? nowIso()) : null, pin ? (keepPinner ? post.pinned_by : mod.id) : null, post.id).run();
   const row = await db.prepare(`${POST_SELECT} WHERE p.id = ?2`).bind(mod.id, post.id).first<PostRow>();
   return c.json({ post: await presentPost(c, row) });
 });
@@ -709,7 +760,9 @@ moderate.post('/posts/:id/approve', async (c) => {
   const mod = c.get('user');
   const post = await db.prepare('SELECT p.id, p.user_id, p.body, p.anonymous FROM community_posts p WHERE p.id = ? AND p.held_at IS NOT NULL').bind(c.req.param('id')).first<{ id: string; user_id: string; body: string; anonymous: number }>();
   if (!post) return c.json({ error: 'not found' }, 404);
-  await db.prepare('UPDATE community_posts SET held_at = NULL WHERE id = ?').bind(post.id).run();
+  // Two guides saying okay at once: only the one whose change landed pays and tells, so nobody hears it twice.
+  const up = await db.prepare('UPDATE community_posts SET held_at = NULL WHERE id = ? AND held_at IS NOT NULL').bind(post.id).run();
+  if (!up.meta.changes) return c.json({ error: 'not found' }, 404);
   await rewardSocial(db, post.user_id, 'post', post.id);
   const author = await db.prepare('SELECT * FROM users WHERE id = ?').bind(post.user_id).first<UserRow>();
   if (author) await tellMentioned(db, author, post.body, post.id, post.anonymous === 1 ? await anonAlias(c.env, author.id, post.id) : nameOf(author), post.anonymous === 1);

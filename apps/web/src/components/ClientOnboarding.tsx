@@ -6,7 +6,9 @@ import { ApiError, publicApi } from '../lib/api';
 import { FIELD } from '../lib/ui';
 import { Button } from './Button';
 import { GlideFill, StepSlide } from './fx/StepSlide';
+import { isLockedAnswer } from './PortalLock';
 import { Busy, SkeletonCard } from './Skeleton';
+import { ErrorLine } from './ErrorLine';
 import { StickyAction } from './StickyAction';
 
 /** The words on the form. Short lines, plain words, one idea each. */
@@ -101,12 +103,7 @@ function Question({ q, answer, onChange, onBlur, error }: { q: ContractQuestion;
   );
 }
 
-const Problem = ({ text }: { text: string | null }) =>
-  text ? (
-    <p role="alert" className="mt-xs m-0 text-subhead">
-      {text}
-    </p>
-  ) : null;
+const Problem = ({ text }: { text: string | null }) => (text ? <ErrorLine e={text} className="mt-xs" /> : null);
 
 /** The answer part of a question: the lines of a brand guide, a set of links, a box for words, or tick boxes with an Other line. */
 function Answer({ q, id, answer, onChange, onBlur, error }: { q: ContractQuestion; id: string; answer: ContractAnswer; onChange: (a: ContractAnswer) => void; onBlur: () => void; error: string | null }) {
@@ -174,11 +171,7 @@ function Answer({ q, id, answer, onChange, onBlur, error }: { q: ContractQuestio
           {q.label || q.group}
         </label>
         <textarea id={id} value={answer.text} onChange={(e) => onChange({ ...answer, text: e.target.value })} onBlur={onBlur} rows={4} maxLength={1500} aria-invalid={error ? true : undefined} className={FIELD} />
-        {error && (
-          <p role="alert" className="mt-xs m-0 text-subhead">
-            {error}
-          </p>
-        )}
+        {error && <ErrorLine e={error} className="mt-xs" />}
       </div>
     );
   }
@@ -207,11 +200,7 @@ function Answer({ q, id, answer, onChange, onBlur, error }: { q: ContractQuestio
           <input value={answer.other} onChange={(e) => onChange({ ...answer, other: e.target.value })} onBlur={onBlur} maxLength={200} className={FIELD} />
         </label>
       )}
-      {error && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      {error && <ErrorLine e={error} className="mt-xs" />}
     </fieldset>
   );
 }
@@ -237,6 +226,8 @@ export function ClientOnboarding({ token, agencyName, clientName, onDone }: { to
   const top = useRef<HTMLHeadingElement>(null);
   const timer = useRef<number | null>(null);
   const latest = useRef<Draft | null>(null);
+  // Failed saves in a row, for the wait before the next try.
+  const tries = useRef(0);
   // The link boxes as typed (empty ones too); the draft keeps only the filled ones.
   const [refInputs, setRefInputs] = useState<string[]>(['', '', '']);
 
@@ -264,9 +255,20 @@ export function ClientOnboarding({ token, agencyName, clientName, onDone }: { to
     setStatus('saving');
     try {
       await publicApi.onboardingSave(token, d);
+      tries.current = 0;
       setStatus('saved');
-    } catch {
+    } catch (e) {
+      // The page locked again while it stayed open: reading it again brings the lock screen.
+      if (isLockedAnswer(e)) {
+        onDone();
+        return;
+      }
       setStatus('failed');
+      // A refusal a retry cannot change is left; anything else (offline, busy, too many tries) is tried again, as the line says: 5 s,
+      // then twice as long each time, never more than a minute. A field left or Next in between replaces the wait (save clears it).
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429) return;
+      timer.current = window.setTimeout(() => void save(), Math.min(60_000, 5_000 * 2 ** tries.current));
+      tries.current += 1;
     }
   };
   // A field left saves after a short pause, so a run of fields left one after the other saves once.
@@ -332,6 +334,10 @@ export function ClientOnboarding({ token, agencyName, clientName, onDone }: { to
       if (r.contractToken) nav(`/k/${r.contractToken}`);
       else onDone();
     } catch (e) {
+      if (isLockedAnswer(e)) {
+        onDone();
+        return;
+      }
       if (e instanceof ApiError && typeof e.data.step === 'number') {
         moveTo(e.data.step as number);
         setError({ field: String(e.data.field ?? ''), message: e.message });
@@ -404,11 +410,7 @@ export function ClientOnboarding({ token, agencyName, clientName, onDone }: { to
                       </option>
                     ))}
                   </select>
-                  {errOf('state') && (
-                    <p role="alert" className="mt-xs m-0 text-subhead">
-                      {errOf('state')}
-                    </p>
-                  )}
+                  {errOf('state') && <ErrorLine e={errOf('state')} className="mt-xs" />}
                 </div>
                 <Text k="pin" draft={draft} set={(p) => set({ pin: (p.pin ?? '').replace(/\D/g, '').slice(0, 6) })} onBlur={blur} error={live('pin')} />
                 <Text k="gstin" draft={draft} set={(p) => set({ gstin: (p.gstin ?? '').toUpperCase().slice(0, 20) })} onBlur={blur} error={live('gstin')} />
@@ -442,22 +444,14 @@ export function ClientOnboarding({ token, agencyName, clientName, onDone }: { to
                     </Button>
                   </div>
                 )}
-                {errOf('references') && (
-                  <p role="alert" className="mt-xs m-0 text-subhead">
-                    {errOf('references')}
-                  </p>
-                )}
+                {errOf('references') && <ErrorLine e={errOf('references')} className="mt-xs" />}
               </fieldset>
             )}
           </div>
         )}
       </StepSlide>
 
-      {sendError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {sendError}
-        </p>
-      )}
+      {sendError && <ErrorLine e={sendError} className="mt-sm" />}
       {/* A step can run past a phone's screen: Back and Next (or Send) stay in reach at the bottom edge (StickyAction). */}
       <StickyAction className="mt-md flex items-center justify-between gap-sm">
         <Button variant="outline" onClick={() => (review ? moveTo(ONBOARDING_STEPS.length - 1) : moveTo(step - 1))} disabled={!review && step === 0}>

@@ -170,7 +170,7 @@ export function tablesRoutes(appFetch: AppFetch) {
   const viaAi = (c: Ctx) => c.req.header('X-Kreators-Via') === 'assistant';
   r.use('*', async (c, next) => {
     if (!viaAi(c)) return next();
-    const parts = new URL(c.req.url).pathname.split('/').filter(Boolean);
+    const parts = c.req.path.split('/').filter(Boolean);
     const at = parts.indexOf('tables');
     const rest = at < 0 ? parts : parts.slice(at + 1);
     if (c.req.method !== 'GET' || rest.length > 1 || rest[0] === 'coach' || rest[0] === 'admin') return c.json({ error: 'AI chat can only read the tables you open to it.' }, 403);

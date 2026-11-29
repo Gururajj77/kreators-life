@@ -7,9 +7,9 @@ import { finishCancelledEvents } from './routes/party';
 import { matchDueCircles, rollWeeklyCircles } from './routes/circles';
 import { fetchMetrics } from './social';
 import { closeSeason, sendEventReminders } from './engage';
-import { DEFAULT_ZONE, money, parseFocusSettings, RETENTION_DAYS, nextOccurrence, nextOnOrAfter, parseRepeat, reviewNameFor, reviewPeriodFor, zonedToUtc, type PeriodKind } from '@kreators/shared';
+import { DEFAULT_ZONE, money, parseFocusSettings, RETENTION_DAYS, SESSION_IDLE_DAYS, nextOccurrence, nextOnOrAfter, parseRepeat, reviewNameFor, reviewPeriodFor, zonedToUtc, type PeriodKind } from '@kreators/shared';
 import { flaggedFor } from './routes/reviews';
-import { securityAlerts } from './alerts';
+import { saltMissing, securityAlerts } from './alerts';
 import { sendEmail } from './ops';
 import { runAgencyCycles } from './agencyCycles';
 import { syncStageFromAgreements } from './lifecycle';
@@ -20,6 +20,9 @@ import { LOG_KEEP_DAYS, writeLog } from './logs';
 import { countingD1, newTally } from './d1Guard';
 import { batchedReads } from './d1Batch';
 import { Tick, TICK_TRIPS, type Job, type Turn } from './cronTick';
+import { judgeRoutineWeeks } from './routineWeeks';
+import { runInactivity } from './inactivity';
+import { hashOldSessions } from './sessions';
 
 /** The cron runs every fifteen minutes, so 23:45 is the last tick of a day: a reminder set for 23:46 to 23:59 goes out then and not at 00:00, when its day has already turned over. */
 const LAST_TICK = 23 * 60 + 45;
@@ -65,8 +68,17 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
   const tick = new Tick(db, tally, TICK_TRIPS, Math.floor(now.getTime() / (15 * 60_000)));
 
   // Money orders nobody paid for within half an hour are closed so the product is buyable again. In one trip with the one thing every tick must know.
-  const [, stateRows] = await db.batch<{ key: string; value: string }>([
-    db.prepare("UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 minutes')"),
+  // A creator coupon's use goes back for every order that expires here, counted, so two expiring orders on one coupon give two back (go.ts takes
+  // it again on a late capture, and gives it back on payment.failed). Both statements share one cutoff, since SQLite's 'now' is per statement,
+  // and every read of orders goes through idx_orders_pending, so a quiet tick reads nothing more and the trip count is unchanged.
+  const cutoff = new Date(now.getTime() - 30 * 60_000).toISOString();
+  const [, , stateRows] = await db.batch<{ key: string; value: string }>([
+    db
+      .prepare(
+        "UPDATE coupons SET uses = MAX(0, uses - (SELECT COUNT(*) FROM orders o INDEXED BY idx_orders_pending WHERE o.status = 'pending' AND o.created_at < ?1 AND o.owner_id = coupons.owner_id AND o.coupon_code = coupons.code)) WHERE id IN (SELECT c.id FROM orders o INDEXED BY idx_orders_pending JOIN coupons c ON c.owner_id = o.owner_id AND c.code = o.coupon_code WHERE o.status = 'pending' AND o.created_at < ?1 AND o.coupon_code IS NOT NULL)",
+      )
+      .bind(cutoff),
+    db.prepare("UPDATE orders SET status = 'expired' WHERE status = 'pending' AND created_at < ?").bind(cutoff),
     db.prepare('SELECT key, value FROM cron_state'),
   ]);
   const state = (key: string) => stateRows?.results.find((r) => r.key === key)?.value ?? null;
@@ -80,7 +92,8 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
   const reminders = (name: string, run: (w: When, turn: Turn) => Promise<number>, timed = true): Job => ({ name, timed, run: (turn) => run(when, turn) });
   const jobs: Job[] = [
     // Security first in line: an alert is the one thing that must not wait for a tick that is busy with reminders.
-    { name: 'alerts', first: true, run: (turn) => securityAlerts(db, { ready: Boolean(env.RESEND_API_KEY), site: env.PUBLIC_URL, send: async (msg) => { await sendEmail(db, env, msg); } }, now, turn) },
+    // A live site with no CLICK_SALT is told once a day too (`saltMissing` reads only the env, never a value).
+    { name: 'alerts', first: true, run: (turn) => securityAlerts(db, { ready: Boolean(env.RESEND_API_KEY), site: env.PUBLIC_URL, send: async (msg) => { await sendEmail(db, env, msg); } }, now, turn, { saltMissing: saltMissing(env) }) },
     reminders('checkins', sendReminders),
     reminders('custom', sendCustomReminders),
     reminders('tasks', sendTaskReminders),
@@ -89,6 +102,8 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
     reminders('agencyDue', sendAgencyDueNotes, false),
     reminders('focus', sendFocusReminders),
     reminders('supplements', sendSupplementReminders),
+    // The strategy session's weekly check: once a person's Sunday is over, the week's ramp or what a short week costs (routineWeeks.ts).
+    { name: 'routineWeeks', run: (turn) => judgeRoutineWeeks(db, now, turn) },
     // Worth nothing once the event starts, so up front: a rush of notes at nine must not use up the hour before a ten o'clock event.
     { name: 'events', first: true, run: (turn) => sendEventReminders(db, turn) },
     { name: 'circles', run: (turn) => matchDueCircles(db, turn) },
@@ -110,6 +125,11 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
       // A discount code's use is given back when the order it was taken for failed or expired.
       hourlyJob('orders', (turn) => releaseDeadOrders(db, turn)),
       hourlyJob('suppNotes', (turn) => clearPastSupplementNotes(db, turn)),
+      // An account nobody used for a year (inactivity.ts): warned a month ahead, closed, and deleted a month after that unless it is opened again.
+      hourlyJob('inactive', (turn) => runInactivity(db, env, now, turn)),
+      // Sessions written before the hash (2026-11-29) still hold the token itself until used; this rewrites them, fifty a run (sessions.ts).
+      // Before the tidy-up below, which runs after the jobs, so a session it removes as unused is moved to its evictions as a hash.
+      hourlyJob('sessions', (turn) => hashOldSessions(db, turn)),
     );
   }
   const done = await tick.run(jobs);
@@ -139,10 +159,23 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
   };
 }
 
+/**
+ * Whether a read that gave no numbers should stop the job for this tick: only when the provider itself failed (`retry` from fetchMetrics, an
+ * error answer or no answer), since every row after it would fail the same way. A row that cannot be read (a link with no video id, a video
+ * deleted or made private) is marked tried instead (`metrics_tried_at`, migration 0178) and the job goes on, so one bad link never stops
+ * every later post or entry from being read; it is tried again after six hours. Read through a cast, so it holds before `retry` exists.
+ */
+const providerFailed = (r: object): boolean => (r as { retry?: boolean }).retry === true;
+
 /** Fresh view and comment numbers for posts: a few a tick, and nothing at all while there is no key to read them with. */
 async function readContentMetrics(env: Env, db: D1Database, turn: Turn): Promise<number> {
   if (!env.YOUTUBE_API_KEY) return 0;
-  const stale = await db.prepare("SELECT id, url FROM content_items WHERE platform = 'youtube' AND (synced_at IS NULL OR synced_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) LIMIT ?").bind(METRICS_A_TICK).all<{ id: string; url: string }>();
+  const stale = await db
+    .prepare(
+      "SELECT id, url FROM content_items WHERE platform = 'youtube' AND (synced_at IS NULL OR synced_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) AND (metrics_tried_at IS NULL OR metrics_tried_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) LIMIT ?",
+    )
+    .bind(METRICS_A_TICK)
+    .all<{ id: string; url: string }>();
   if (!stale.results.length) return 0;
   const share = await turn();
   let content = 0;
@@ -153,7 +186,12 @@ async function readContentMetrics(env: Env, db: D1Database, turn: Turn): Promise
     }
     share.outbound();
     const r = await fetchMetrics(item.url, env);
-    if (!r.reading) break;
+    if (!r.reading) {
+      if (providerFailed(r)) break;
+      // Never synced_at: the owner reads it as when the numbers were read, and none were.
+      await db.prepare('UPDATE content_items SET metrics_tried_at = ? WHERE id = ?').bind(nowIso(), item.id).run();
+      continue;
+    }
     await db.prepare('UPDATE content_items SET views = ?, likes = ?, comments = ?, synced_at = ? WHERE id = ?').bind(r.reading.views, r.reading.likes, r.reading.comments, nowIso(), item.id).run();
     content += 1;
   }
@@ -164,7 +202,9 @@ async function readContentMetrics(env: Env, db: D1Database, turn: Turn): Promise
 async function readSubmissionMetrics(env: Env, db: D1Database, turn: Turn): Promise<number> {
   if (!env.YOUTUBE_API_KEY) return 0;
   const subs = await db
-    .prepare("SELECT s.id, s.url FROM bounty_submissions s WHERE s.platform = 'youtube' AND s.status IN ('submitted','verified') AND NOT EXISTS (SELECT 1 FROM social_metrics m WHERE m.submission_id = s.id AND m.source = 'auto' AND m.fetched_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) LIMIT ?")
+    .prepare(
+      "SELECT s.id, s.url FROM bounty_submissions s WHERE s.platform = 'youtube' AND s.status IN ('submitted','verified') AND (s.metrics_tried_at IS NULL OR s.metrics_tried_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) AND NOT EXISTS (SELECT 1 FROM social_metrics m WHERE m.submission_id = s.id AND m.source = 'auto' AND m.fetched_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-6 hours')) LIMIT ?",
+    )
     .bind(METRICS_A_TICK)
     .all<{ id: string; url: string }>();
   if (!subs.results.length) return 0;
@@ -177,7 +217,12 @@ async function readSubmissionMetrics(env: Env, db: D1Database, turn: Turn): Prom
     }
     share.outbound();
     const r = await fetchMetrics(s.url, env);
-    if (!r.reading) break;
+    if (!r.reading) {
+      if (providerFailed(r)) break;
+      // Its own mark, never updated_at, which says when the entry itself changed.
+      await db.prepare('UPDATE bounty_submissions SET metrics_tried_at = ? WHERE id = ?').bind(nowIso(), s.id).run();
+      continue;
+    }
     const at = nowIso();
     await db.batch([
       db.prepare('INSERT INTO social_metrics (id, submission_id, views, likes, comments, shares, source, note, recorded_by, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)').bind(crypto.randomUUID(), s.id, r.reading.views, r.reading.likes, r.reading.comments, 0, 'auto', r.why, at),
@@ -234,12 +279,16 @@ function indiaTimes({ now, windowMin }: When): [string, string] {
  */
 export async function tidyOld(db: D1Database): Promise<void> {
   const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const idleCut = shiftDate(nowIso().slice(0, 10), -SESSION_IDLE_DAYS);
   await db.batch([
     db.prepare('DELETE FROM email_outbox WHERE created_at < ?').bind(ago(RETENTION_DAYS.outbox)),
     db.prepare('DELETE FROM password_resets WHERE (used_at IS NOT NULL AND used_at < ?) OR expires_at < ?').bind(ago(RETENTION_DAYS.resets), ago(RETENTION_DAYS.resets)),
     db.prepare("UPDATE webhook_events SET payload = '' WHERE received_at < ? AND payload != ''").bind(ago(RETENTION_DAYS.webhooks)),
     db.prepare('DELETE FROM link_clicks WHERE created_at < ?').bind(ago(RETENTION_DAYS.clicks)),
     db.prepare('DELETE FROM channel_messages WHERE created_at < ?').bind(ago(RETENTION_DAYS.channelLines)),
+    // A Bond chat line its writer deleted keeps its words hidden for thirty days, for a report (migration 0185), then goes; idx_bond_messages_deleted
+    // holds only deleted lines, so a quiet tick reads none of the rest.
+    db.prepare('DELETE FROM bond_messages WHERE deleted_at IS NOT NULL AND deleted_at < ?').bind(ago(RETENTION_DAYS.chatDeletedLines)),
     // A run's discussion is a channel for that run: its lines are kept as long as a channel's.
     db.prepare('DELETE FROM run_messages WHERE created_at < ?').bind(ago(RETENTION_DAYS.channelLines)),
     // A cohort's discussion is kept as long as a channel's lines, a whole thread at a time once its newest line is that old, so a
@@ -265,6 +314,14 @@ export async function tidyOld(db: D1Database): Promise<void> {
     db.prepare('DELETE FROM app_logs WHERE at < ?').bind(ago(LOG_KEEP_DAYS)),
     db.prepare('DELETE FROM web_vitals WHERE created_at < ?').bind(ago(VITALS_KEEP_DAYS)),
     db.prepare('DELETE FROM session_evictions WHERE created_at < ?').bind(ago(30)),
+    // A session of an account with an email unused for SESSION_IDLE_DAYS (the day `sessionIdleEnded` reads as ended) goes, its token kept a
+    // month as signed out 'expired' so that device is told why, as the session check does when it is sent (RETENTION promises the 90 days,
+    // and a row left would hold a device place). Through idx_sessions_seen (migration 0184), so a quiet hour reads none of the rest; only
+    // hashed rows, so a raw one waits for hashOldSessions and no token itself ever lands in the evictions. Two statements, one transaction.
+    db
+      .prepare("INSERT OR IGNORE INTO session_evictions (token, user_id, created_at, reason) SELECT s.token, s.user_id, ?2, 'expired' FROM sessions s INDEXED BY idx_sessions_seen JOIN users u ON u.id = s.user_id WHERE s.last_seen_at < ?1 AND s.token >= 'h:' AND u.email IS NOT NULL")
+      .bind(idleCut, nowIso()),
+    db.prepare("DELETE FROM sessions INDEXED BY idx_sessions_seen WHERE last_seen_at < ?1 AND token >= 'h:' AND user_id IN (SELECT id FROM users WHERE email IS NOT NULL)").bind(idleCut),
     // Sessions past their twelve hours and links retired a year ago. The session checks read the expiry themselves; this only clears the rows.
     db.prepare('DELETE FROM portal_sessions WHERE expires_at <= ?').bind(nowIso()),
     db.prepare('DELETE FROM team_link_sessions WHERE expires_at <= ?').bind(nowIso()),
@@ -678,27 +735,43 @@ const INVOICE_LATE_REACH = 7;
 
 /**
  * Invoices the person sent and nobody has paid: one inbox note on the due day and one on the first day after it ("past due"), from 09:00 in
- * the owner's zone. The ids `invoice-<id>-due` and `invoice-<id>-late` make each one once, however often the cron runs. An agency invoice
- * is noted only while Agency is on for its owner and lands in the Agency tab; the note names the number, the client and the amount, and
- * goes to the owner only. A paid, void or draft invoice is never noted.
+ * the owner's zone. The ids `invoice-<id>-due` and `invoice-<id>-late` make each one once, however often the cron runs, and the invoice's own
+ * mark (`due_note_day`, `late_note_day`, migration 0178: the due day it was sent for, written in the same batch as the note) keeps it once
+ * after the person deletes the note from their archive. An agency invoice is noted only while Agency is on for its owner and lands in the
+ * Agency tab; the note names the number, the client and the amount, and goes to the owner only. A paid, void or draft invoice is never noted.
  */
 async function sendInvoiceNotes({ db, now }: When, turn: Turn): Promise<number> {
   const back = new Date(now.getTime() - (INVOICE_LATE_REACH + 2) * 86_400_000).toISOString().slice(0, 10);
   const ahead = new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10);
   const rows = await db
     .prepare(
-      `SELECT i.id, i.user_id, i.number, i.due_date, i.total_cents, i.currency, i.agency_client_id, COALESCE(k.name, i.client_name) AS client, u.timezone
+      `SELECT i.id, i.user_id, i.number, i.due_date, i.total_cents, i.currency, i.agency_client_id, COALESCE(k.name, i.client_name) AS client, u.timezone,
+              i.due_note_day, i.late_note_day
        FROM invoices i JOIN users u ON u.id = i.user_id LEFT JOIN agency_clients k ON k.id = i.agency_client_id AND k.user_id = i.user_id
        WHERE i.status = 'sent' AND i.due_date IS NOT NULL AND i.due_date >= ? AND i.due_date <= ? LIMIT 2000`,
     )
     .bind(back, ahead)
-    .all<{ id: string; user_id: string; number: string; due_date: string; total_cents: number; currency: string; agency_client_id: string | null; client: string; timezone: string | null }>();
+    .all<{
+      id: string;
+      user_id: string;
+      number: string;
+      due_date: string;
+      total_cents: number;
+      currency: string;
+      agency_client_id: string | null;
+      client: string;
+      timezone: string | null;
+      due_note_day: string | null;
+      late_note_day: string | null;
+    }>();
   const due = rows.results.flatMap((r) => {
     const at = localNow(r.timezone || DEFAULT_ZONE, now);
     if (!at || at.minutes < INVOICE_NOTE_TIME) return [];
     const late = r.due_date < at.day;
     if (!late && r.due_date !== at.day) return [];
     if (late && r.due_date < shiftDate(at.day, -INVOICE_LATE_REACH)) return [];
+    // Already sent for this due day, even if the note was deleted since.
+    if ((late ? r.late_note_day : r.due_note_day) === r.due_date) return [];
     return [{ r, late, noteId: `invoice-${r.id}-${late ? 'late' : 'due'}` }];
   });
   if (!due.length) return 0;
@@ -708,21 +781,28 @@ async function sendInvoiceNotes({ db, now }: When, turn: Turn): Promise<number> 
   const fresh = notSent.filter((d) => d.r.agency_client_id === null || isAgencyOn.has(d.r.user_id));
   if (!fresh.length) return 0;
   const share = await turn();
+  // Two statements a note, the note and its mark, side by side: fifty to a trip is even, so a pair is never split across two trips.
   const writes = share
-    .fit(fresh, 1)
-    .map(({ r, late, noteId }) => {
+    .fit(fresh, 2)
+    .flatMap(({ r, late, noteId }) => {
       const isAgency = r.agency_client_id !== null;
       const title = late ? `Invoice ${r.number} is past due` : `Invoice ${r.number} is due today`;
       const body = `${money(r.total_cents, r.currency)} from ${r.client || 'your client'}, due ${r.due_date}. ${late ? 'Send a reminder, or mark it paid if it came in.' : 'Mark it paid when it comes in.'}`;
-      return noteStmt(db, { id: noteId, userId: r.user_id, kind: isAgency ? 'agency' : 'invoice', title: title.slice(0, 160), body: body.slice(0, 300), link: isAgency ? `/agency/invoices/${r.id}` : '/finance#owed-heading' }, 'once');
+      return [
+        noteStmt(db, { id: noteId, userId: r.user_id, kind: isAgency ? 'agency' : 'invoice', title: title.slice(0, 160), body: body.slice(0, 300), link: isAgency ? `/agency/invoices/${r.id}` : '/finance#owed-heading' }, 'once'),
+        db.prepare(`UPDATE invoices SET ${late ? 'late_note_day' : 'due_note_day'} = ? WHERE id = ?`).bind(r.due_date, r.id),
+      ];
     });
-  return changed(await share.send(writes));
+  // Only the notes count toward the job's number, never their marks.
+  return changed((await share.send(writes)).filter((_, i) => i % 2 === 0));
 }
 
 /**
  * Agency pieces due today: one inbox line a person a day (id `agency-due-<user>-<day>`, so once however often the cron runs), from 09:00 in
  * the owner's zone, only while Agency is on for them, naming the piece and its client when there is one and the count when there are more.
  * A piece already approved or published, or a client that ended, is never counted. It links to that client's page, or the pipeline.
+ * The pieces it named keep the day (`agency_items.due_note_day`, migration 0178, written in the same batch as the note), so a note the person
+ * deleted from their archive is not written again for them; a piece due that day that came later can still be noted.
  * The same pieces sit on Daily (`agencyToday` in routes/today.ts) and in the calendar link, so it is one thing in three places.
  */
 async function sendAgencyDueNotes({ db, now }: When, turn: Turn): Promise<number> {
@@ -733,6 +813,7 @@ async function sendAgencyDueNotes({ db, now }: When, turn: Turn): Promise<number
       `SELECT i.user_id, i.title, i.client_id, i.due_date, i.created_at, k.name AS client, u.timezone FROM agency_items i
        JOIN agency_clients k ON k.id = i.client_id AND k.user_id = i.user_id JOIN users u ON u.id = i.user_id
        WHERE i.stage NOT IN ('approved', 'published') AND i.due_date IS NOT NULL AND i.due_date >= ? AND i.due_date <= ? AND k.status != 'ended'
+         AND (i.due_note_day IS NULL OR i.due_note_day != i.due_date)
        LIMIT 3000`,
     )
     .bind(from, to)
@@ -755,14 +836,19 @@ async function sendAgencyDueNotes({ db, now }: When, turn: Turn): Promise<number
   const fresh = notSent.filter(([userId]) => isAgencyOn.has(userId));
   if (!fresh.length) return 0;
   const share = await turn();
+  // The note and the mark on that person's pieces due that day, side by side (fifty to a trip is even, so a pair is never split).
   const writes = share
-    .fit(fresh, 1)
-    .map(([userId, { day, items }]) => {
+    .fit(fresh, 2)
+    .flatMap(([userId, { day, items }]) => {
       const first = items[0]!;
       const oneClient = items.every((x) => x.client_id === first.client_id);
       const title = items.length === 1 ? `${first.title} is due today` : `${items.length} pieces are due today`;
       const body = items.length === 1 ? `For ${first.client}. Move it on in Agency, or change its due day.` : `${items.slice(0, 3).map((x) => `${x.title} (${x.client})`).join(', ')}${items.length > 3 ? ` and ${items.length - 3} more` : ''}.`;
-      return noteStmt(db, { id: noteId(userId, day), userId, kind: 'agency', title: title.slice(0, 160), body: body.slice(0, 300), link: oneClient ? `/agency/${first.client_id}` : '/agency?tab=pipeline' }, 'once');
+      return [
+        noteStmt(db, { id: noteId(userId, day), userId, kind: 'agency', title: title.slice(0, 160), body: body.slice(0, 300), link: oneClient ? `/agency/${first.client_id}` : '/agency?tab=pipeline' }, 'once'),
+        db.prepare("UPDATE agency_items SET due_note_day = ?1 WHERE user_id = ?2 AND due_date = ?1 AND stage NOT IN ('approved', 'published')").bind(day, userId),
+      ];
     });
-  return changed(await share.send(writes));
+  // Only the notes count toward the job's number, never their marks.
+  return changed((await share.send(writes)).filter((_, i) => i % 2 === 0));
 }

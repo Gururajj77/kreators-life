@@ -882,9 +882,10 @@ function Grid({ table, subject }: { table: DataTable; subject: TablesSubject }) 
               )}
             </div>
           )}
+          {/* useCopy says "Copied" itself, so here it is only seen; a failure is still read out. */}
           {said && (
             <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
-              {said}
+              <span aria-hidden={said === 'Copied' || undefined}>{said}</span>
             </p>
           )}
           {statusLine && (

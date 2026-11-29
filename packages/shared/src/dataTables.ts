@@ -785,7 +785,7 @@ export const MAP_LEVEL_OPTIONS = opts([
 export const MAP_BAND_OPTIONS = opts([['realization', 'At ease'], ['empowerment', 'Owning it'], ['victim', 'Stuck']]);
 const ASSESSMENT_KIND_OPTIONS = opts([['onboard', 'Strategy session'], ['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['biannual', 'Half-yearly']]);
 const DAY_TYPE_OPTIONS = opts([['general', 'Normal day'], ['exceptional', 'Exceptional day']]);
-export const PENALTY_OPTIONS = opts([['streak', 'The streak breaks'], ['unlock', 'Unlocks wait'], ['roster', 'The coach sees it']]);
+export const PENALTY_OPTIONS = opts([['streak', 'The streak breaks'], ['unlock', 'Only the times wait'], ['roster', 'The coach sees it']]);
 export const MOOD_OPTIONS = opts([['1', 'Low'], ['2', 'Sad'], ['3', 'Neutral'], ['4', 'Happy'], ['5', 'Overjoyed']]);
 const MOOD_OR_NONE = [...MOOD_OPTIONS, { value: 'none', label: 'Not said', isNull: true }];
 export const STRESS_OPTIONS = opts([['1', 'Calm'], ['2', 'Fine'], ['3', 'Tense'], ['4', 'Stressed'], ['5', 'Overwhelmed']]);
@@ -2952,7 +2952,10 @@ const AGENCY_TIME: DataTable = {
  */
 export const RETAINER_DISCOUNT_CAP_BPS = 5000;
 // The CAST keeps the division whole even if a number ever reached SQLite as a real one (both columns are INTEGER, so it never moves a stored row).
-export const RETAINER_MONTH_SQL = `(t.fee_cents - CAST((t.fee_cents * MIN(MAX(t.discount_bps, 0), ${RETAINER_DISCOUNT_CAP_BPS}) + 5000) / 10000 AS INTEGER))`;
+const RETAINER_MONTH_PAISE_SQL = `(t.fee_cents - CAST((t.fee_cents * MIN(MAX(t.discount_bps, 0), ${RETAINER_DISCOUNT_CAP_BPS}) + 5000) / 10000 AS INTEGER))`;
+// In rupees a whole rupee, half a rupee up, as `roundRupee` (2026-11-29, the founder: "always round off to nearest rupee not paise"):
+// integer division of a fee that is never below zero (the offer refuses one), so still never a float. Agency's currency is the `s` join.
+export const RETAINER_MONTH_SQL = `(CASE WHEN ${AGENCY_CURRENCY} = 'INR' THEN CAST((${RETAINER_MONTH_PAISE_SQL} + 50) / 100 AS INTEGER) * 100 ELSE ${RETAINER_MONTH_PAISE_SQL} END)`;
 
 const AGENCY_RETAINERS: DataTable = {
   key: 'agencyRetainers',
@@ -3054,8 +3057,10 @@ const AGENCY_TEAM: DataTable = {
     call: { method: 'DELETE', path: '/agency/team/:id' },
   },
   columns: [
-    c('member', 'Teammate', 'text', `CASE WHEN u.display_name IS NULL OR u.display_name = ${DELETED} THEN 'A former member' ELSE u.display_name END`, { sortable: true, searchable: true, notNull: true }),
-    c('handle', 'Username', 'text', `CASE WHEN u.display_name = ${DELETED} THEN NULL ELSE u.handle END`, { searchable: true, format: 'handle' }),
+    // An ask typed as an email reads the masked address the owner typed (migration 0175), never whose account it is, until they say yes,
+    // as Agency's Team tab shows it (maskedAsk in routes/agencyTeam.ts).
+    c('member', 'Teammate', 'text', `CASE WHEN t.asked_email IS NOT NULL AND t.joined_at IS NULL THEN t.asked_email WHEN u.display_name IS NULL OR u.display_name = ${DELETED} THEN 'A former member' ELSE u.display_name END`, { sortable: true, searchable: true, notNull: true }),
+    c('handle', 'Username', 'text', `CASE WHEN u.display_name = ${DELETED} OR (t.asked_email IS NOT NULL AND t.joined_at IS NULL) THEN NULL ELSE u.handle END`, { searchable: true, format: 'handle' }),
     c('role', 'Role', 'enum', 't.role', {
       options: TEAM_ROLE_OPTIONS,
       sortable: true,
@@ -4466,7 +4471,7 @@ export const VERSION_REVIEW_OPTIONS = opts([['pending', 'Waiting'], ['approved',
 /** The steps Army's campaign log records (logEvent in routes/army.ts), in words. */
 export const CAMPAIGN_EVENT_OPTIONS = opts([
   ['created', 'Started'], ['status', 'Stage moved'], ['deliverable', 'Piece added'], ['assignment', 'A creator’s role'], ['version', 'Work sent'],
-  ['approved', 'Work approved'], ['changes', 'Changes asked'], ['details', 'Name or days changed'],
+  ['approved', 'Work approved'], ['changes', 'Changes asked'], ['details', 'Name or days changed'], ['terms', 'Brief or terms changed'],
 ]);
 export const ORG_TYPE_OPTIONS = opts([['brand', 'Brand'], ['agency', 'Agency'], ['partner', 'Partner']]);
 export const ORG_ROLE_OPTIONS = opts([['owner', 'Owner'], ['member', 'Member']]);
@@ -5160,8 +5165,13 @@ const CLUB_MEMBERSHIP: DataTable = {
 
 // Words copied from events.ts, circles.ts and the screens (Party.tsx, Run.tsx, Circles.tsx); the batch's test checks each.
 export const EVENT_TYPE_OPTIONS = opts([['meetup', 'Meetup'], ['party', 'Party'], ['workshop', 'Workshop'], ['camp', 'Camp'], ['day', 'Kreators Day']]);
-/** An event's or a run's state as Party's cards say it. */
+/** A run's state as Kreators Run's cards say it (a run is never a draft). */
 export const EVENT_STATE_OPTIONS = opts([['published', 'Live'], ['cancelled', 'Cancelled'], ['done', 'Done']]);
+/**
+ * A Party event's state as Party's Hosting list says it (EVENT_STATE in Party.tsx). A draft is an event not on the site: one the team took off
+ * (Admin's Hide of an event with no guests) or one an admin made and never published. It reads Not live, never its key.
+ */
+export const PARTY_EVENT_STATE_OPTIONS = opts([['published', 'Live'], ['draft', 'Not live'], ['cancelled', 'Cancelled'], ['done', 'Done']]);
 /** Who can see an event, in the words of Party's form. */
 export const EVENT_VISIBILITY_OPTIONS = opts([['public', 'Everyone'], ['club', 'Club members'], ['private', 'People with the link']]);
 /** A seat at an event, by its state. */
@@ -5226,7 +5236,7 @@ const PARTY_HOSTED: DataTable = {
     c('title', 'Event', 'text', 't.title', { sortable: true, searchable: true, notNull: true, edit: patch(PARTY_EVENT_PATH, 'title', 'text', { param: 'eventId', minLength: 1, maxLength: 120 }) }),
     c('kind', 'Kind', 'enum', 't.event_type', { options: EVENT_TYPE_OPTIONS, ordered: true, sortable: true, filter: 'pick', notNull: true }),
     c('state', 'State', 'enum', 't.status', {
-      options: EVENT_STATE_OPTIONS,
+      options: PARTY_EVENT_STATE_OPTIONS,
       ordered: true,
       sortable: true,
       filter: 'pick',
@@ -5322,7 +5332,7 @@ const PARTY_JOINED: DataTable = {
     c('kind', 'Kind', 'enum', 'e.event_type', { options: EVENT_TYPE_OPTIONS, ordered: true, filter: 'pick' }),
     c('starts', 'Starts', 'datetime', 'e.starts_at', { sortable: true, filter: 'range' }),
     c('venue', 'Where', 'text', "NULLIF(e.venue, '')", { searchable: true }),
-    c('eventState', 'Event is', 'enum', 'e.status', { options: EVENT_STATE_OPTIONS, ordered: true, filter: 'pick' }),
+    c('eventState', 'Event is', 'enum', 'e.status', { options: PARTY_EVENT_STATE_OPTIONS, ordered: true, filter: 'pick' }),
     c('status', 'Your seat', 'enum', 't.status', { options: SEAT_STATUS_OPTIONS, ordered: true, sortable: true, filter: 'pick', notNull: true }),
     c('checkedIn', 'Checked in', 'datetime', 't.checked_in_at', { sortable: true, filter: 'range' }),
     c('paid', 'Ticket in points', 'number', 't.paid_points', { sortable: true }),
@@ -5942,17 +5952,27 @@ export const PROGRAM_ABOUT_MOST = 5000;
 
 /**
  * Whether a block keeps a line from a viewer: `hiddenByBlock` in db.ts, word for word (a test holds the two together), since this leaf may not
- * import it. The writer's own block, of any kind, always hides; the viewer's own reaches only its kind (by name, or behind a made-up name).
+ * import it. The writer's own block, of any kind, always hides; the viewer's own reaches only its kind (by name, or behind a made-up name). A
+ * block made inside a Bond chat (`chat_id`, migration 0188) closes only that chat, so it is never read here.
  */
 export const blockHides = (viewer: string, writer: string, anon: string): string =>
-  `(EXISTS (SELECT 1 FROM blocks bw WHERE bw.blocker_id = ${writer} AND bw.blocked_id = ${viewer}) OR CASE WHEN ${anon} = 1 THEN EXISTS (SELECT 1 FROM block_aliases ba WHERE ba.blocker_id = ${viewer} AND ba.blocked_id = ${writer}) ELSE EXISTS (SELECT 1 FROM blocks bv WHERE bv.by_name = 1 AND bv.blocker_id = ${viewer} AND bv.blocked_id = ${writer}) END)`;
+  `(EXISTS (SELECT 1 FROM blocks bw WHERE bw.blocker_id = ${writer} AND bw.blocked_id = ${viewer}) OR CASE WHEN ${anon} = 1 THEN EXISTS (SELECT 1 FROM block_aliases ba WHERE ba.blocker_id = ${viewer} AND ba.blocked_id = ${writer} AND ba.chat_id IS NULL) ELSE EXISTS (SELECT 1 FROM blocks bv WHERE bv.by_name = 1 AND bv.blocker_id = ${viewer} AND bv.blocked_id = ${writer}) END)`;
+/**
+ * Whether the reader may read a line of a Bond chat (2026-11-29): their own, or one the other side wrote before closing the chat on them, as
+ * routes/bond.ts closes it (THEY_CLOSED): the other side's block by name (a table chat's, any block of theirs), or their block from inside
+ * this chat. Nobody reads someone who blocked them, so the lines written after it stay with their writer; the chat's earlier lines stay as its
+ * history. `reader` is SQL (a numbered parameter), `line` and `chat` the aliases of bond_messages and bond_chats. Bond's own reads use this.
+ * The reader comes first in its comparison, so it is never read as a table's owner column.
+ */
+export const bondLineShown = (reader: string, line: string, chat: string): string =>
+  `(${reader} = ${line}.user_id OR NOT (EXISTS (SELECT 1 FROM blocks bk WHERE bk.blocker_id = ${line}.user_id AND ${reader} = bk.blocked_id AND (${chat}.source = 'circle' OR bk.by_name = 1) AND bk.created_at <= ${line}.created_at) OR EXISTS (SELECT 1 FROM block_aliases bka WHERE bka.blocker_id = ${line}.user_id AND ${reader} = bka.blocked_id AND bka.chat_id = ${chat}.id AND bka.created_at <= ${line}.created_at)))`;
 /**
  * A post the person may still see, as Community's own reads say it (the feed's conditions and `canSeePost` in routes/community.ts): not hidden by
  * a guide, not held for a guide unless it is theirs, no block either way that hides it, and a members' post only while they own or bought the
- * membership. `?1` is the person (these tables are only ever read by their owner).
+ * membership, while its period runs. `?1` is the person (these tables are only ever read by their owner).
  */
 export const postSeen = (p: string): string =>
-  `${p}.hidden_at IS NULL AND (${p}.held_at IS NULL OR ${p}.user_id = ?1) AND NOT ${blockHides('?1', `${p}.user_id`, `${p}.anonymous`)} AND (${p}.product_id IS NULL OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = ${p}.product_id AND (pr.owner_id = ?1 OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = pr.id AND o.buyer_id = ?1 AND o.status IN ('paid','test')))))`;
+  `${p}.hidden_at IS NULL AND (${p}.held_at IS NULL OR ${p}.user_id = ?1) AND NOT ${blockHides('?1', `${p}.user_id`, `${p}.anonymous`)} AND (${p}.product_id IS NULL OR EXISTS (SELECT 1 FROM products pr WHERE pr.id = ${p}.product_id AND (pr.owner_id = ?1 OR EXISTS (SELECT 1 FROM orders o WHERE o.product_id = pr.id AND o.buyer_id = ?1 AND o.status IN ('paid','test') AND (o.expires_at IS NULL OR o.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))))))`;
 /** Who wrote a post or a reply, as the feed names them: the person's own is "You", one written under a made-up name never says who. */
 const writerOf = (row: string, user: string): string => `CASE WHEN ${row}.user_id = ?1 THEN 'You' WHEN ${row}.anonymous = 1 THEN 'Under a made-up name' ELSE ${personName(user)} END`;
 /** How many are in a channel (members only, never who: a Community channel's lines can be written under a made-up name). */
@@ -6405,9 +6425,11 @@ const BOND_CHATS: DataTable = {
     c('them', 'They go by', 'text', 'CASE WHEN t.a_user_id = ?1 THEN t.b_alias ELSE t.a_alias END', { sortable: true, searchable: true, notNull: true }),
     c('you', 'You go by', 'text', 'CASE WHEN t.a_user_id = ?1 THEN t.a_alias ELSE t.b_alias END', { searchable: true, notNull: true }),
     c('from', 'Started from', 'enum', 't.source', { options: CHAT_SOURCE_OPTIONS, sortable: true, filter: 'pick', notNull: true }),
-    c('lines', 'Lines', 'number', '(SELECT COUNT(*) FROM bond_messages m WHERE m.chat_id = t.id)', { sortable: true, notNull: true }),
-    c('lastLine', 'Last line', 'longtext', '(SELECT m.body FROM bond_messages m WHERE m.chat_id = t.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)', { format: 'inert' }),
-    c('lastAt', 'Last line at', 'datetime', 't.last_message_at', { sortable: true, filter: 'range' }),
+    // A line its writer deleted is gone for both sides (kept hidden thirty days for a report, migration 0185), so it is never counted or shown,
+    // and neither is a line the other side wrote after closing the chat on the person (`bondLineShown`, as Bond itself reads a chat).
+    c('lines', 'Lines', 'number', `(SELECT COUNT(*) FROM bond_messages m WHERE m.chat_id = t.id AND m.deleted_at IS NULL AND ${bondLineShown('?1', 'm', 't')})`, { sortable: true, notNull: true }),
+    c('lastLine', 'Last line', 'longtext', `(SELECT m.body FROM bond_messages m WHERE m.chat_id = t.id AND m.deleted_at IS NULL AND ${bondLineShown('?1', 'm', 't')} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`, { format: 'inert' }),
+    c('lastAt', 'Last line at', 'datetime', `(SELECT m.created_at FROM bond_messages m WHERE m.chat_id = t.id AND m.deleted_at IS NULL AND ${bondLineShown('?1', 'm', 't')} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`, { sortable: true, filter: 'range' }),
     stamp('started', 'Started', 't.created_at'),
   ],
 };
@@ -6424,7 +6446,9 @@ const BOND_CHAT_LINES: DataTable = {
   // never an id. The person's chats are found by either side's index (the subquery's own `ch`), and the lines are walked chat by chat through
   // idx_bond_messages_chat: CROSS JOIN keeps the lines the outer loop, so a page reads only its own rows, never every line of every chat.
   from: 'bond_messages t CROSS JOIN bond_chats ch ON ch.id = t.chat_id',
-  owner: 't.chat_id IN (SELECT ch.id FROM bond_chats ch WHERE ch.a_user_id = ?1 UNION ALL SELECT ch.id FROM bond_chats ch WHERE ch.b_user_id = ?1)',
+  // A deleted line is gone for both sides (migration 0185): its words wait hidden for a report, never here. A line the other side wrote after
+  // closing the chat on the person stays with its writer, as in Bond (`bondLineShown`).
+  owner: `t.chat_id IN (SELECT ch.id FROM bond_chats ch WHERE ch.a_user_id = ?1 UNION ALL SELECT ch.id FROM bond_chats ch WHERE ch.b_user_id = ?1) AND t.deleted_at IS NULL AND ${bondLineShown('?1', 't', 'ch')}`,
   idSql: 't.rowid',
   // By chat, then its lines newest first, so a page reads as a conversation. The chats come in the order their index keeps them, which stays
   // the same from page to page. Tap Sent to sort by the time alone.
@@ -6447,7 +6471,7 @@ const BOND_CHAT_LINES: DataTable = {
     verb: 'Delete',
     did: 'deleted',
     ask: 'twice',
-    warn: 'It leaves the chat for both of you. The other side’s words stay.',
+    warn: 'It leaves the chat for both of you. The other side’s words stay. Its words are kept hidden for thirty days in case the chat is reported.',
     only: { where: { cell: 'from', is: ['You'] }, why: 'Only your own lines can be deleted. The other side’s words stay.' },
     call: { method: 'DELETE', path: '/bond/chats/:chatId/messages/:lineId' },
   },
@@ -7189,17 +7213,17 @@ const CALENDAR_LINK: DataTable = {
   idSql: "'calendar'",
   defaultSort: { key: 'made', dir: 'desc' },
   read: 'sql',
-  // Close: the Profile tab's own Off, through the same route (on again brings back the same link).
+  // Close: the Profile tab's own Off, through the same route (on again makes a new link).
   remove: {
     verb: 'Close',
     did: 'switched off',
     ask: 'twice',
-    warn: 'The link stops at once. Switching it on again brings back the same link.',
+    warn: 'The link stops at once. Switching it on again makes a new link.',
     only: { where: { cell: 'on', is: [true] }, why: 'It is off already.' },
     call: { method: 'POST', path: '/me/calendar', body: { on: false } },
   },
   columns: [
-    c('on', 'On', 'bool', 't.enabled', { filter: 'pick', notNull: true, edit: { method: 'POST', path: '/me/calendar', field: 'on', input: 'toggle', note: 'Off stops the link at once. On again brings back the same link.' } }),
+    c('on', 'On', 'bool', 't.enabled', { filter: 'pick', notNull: true, edit: { method: 'POST', path: '/me/calendar', field: 'on', input: 'toggle', note: 'Off stops the link at once. On again makes a new link.' } }),
     stamp('made', 'First made', 't.created_at', { filter: undefined }),
   ],
 };

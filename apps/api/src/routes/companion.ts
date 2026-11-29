@@ -24,7 +24,7 @@ import { accountOf, creditAccount, spend, usedToday } from '../credits';
 import { summaryFor } from './wellbeing';
 import { ToolError } from '../assistant/dispatch';
 import { checkArgs, TOOL_BY_NAME, type Tool } from '../assistant/tools';
-import { chat, MAX_OUT, ModelError, modelKeepsNothing, modelOf, tokensOf, tokensOfMessages, type Message, type ModelConfig, type ToolCall, type ToolSpec } from '../assistant/model';
+import { chat, CUT_NOTE, MAX_OUT, ModelError, modelKeepsNothing, modelOf, tokensOf, tokensOfMessages, type Message, type ModelConfig, type ToolCall, type ToolSpec } from '../assistant/model';
 import { closeRun, dateFrom, fit, ioFor, markStop, openRun, parseToolArgs, runIdOf, stopAsked, toolsOn, zoneFrom, type AppFetch, type Turn } from '../assistant/run';
 import { heldBack, modelOnly, readsOf, withReads } from '../aiOpen';
 
@@ -358,7 +358,8 @@ export function companionRoutes(appFetch: AppFetch) {
       tokens.input += res.usage.input;
       tokens.output += res.usage.output;
       if (!res.toolCalls.length) {
-        reply = res.content;
+        // Cut short by its room (`cut`): the words stand and the line says so, inside the 4,000 a saved line keeps.
+        reply = res.cut && res.content ? `${res.content.slice(0, 4000 - CUT_NOTE.length - 2)}\n\n${CUT_NOTE}` : res.content;
         break;
       }
       // Stop tapped while the model was thinking: its calls are not run.

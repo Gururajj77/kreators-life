@@ -26,13 +26,16 @@ export interface PartyEvent {
   hostName: string;
   venue: string;
   onlineUrl: string | null;
+  /** Whether it is held online. The link itself (onlineUrl) reaches only its host, events staff and seated guests; everyone else gets null. */
+  online?: boolean;
   timezone: string;
   startsAt: string;
   endsAt: string;
   capacity: number | null;
   pricePoints: number;
   visibility: 'public' | 'private' | 'club';
-  status: 'published' | 'cancelled' | 'done';
+  /** draft: hidden by the team from Admin (an event with no guests); its host still sees it, as Not live. */
+  status: 'published' | 'draft' | 'cancelled' | 'done';
   registered: number;
   waitlisted: number;
   mine: EventRegistration | null;

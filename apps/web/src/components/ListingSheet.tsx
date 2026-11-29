@@ -1,12 +1,14 @@
-import { PREOWNED_CONDITION_META, typedCents, type PreownedOffer } from '@kreators/shared';
+import { PREOWNED_CONDITION_META, formatCount, typedCents, type PreownedOffer } from '@kreators/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Inert } from './Inert';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
 import { prettyDate } from '../lib/date';
 import { useSession } from '../lib/store';
 import { Button } from './Button';
 import { ConfirmDelete } from './ConfirmDelete';
+import { ConfirmSpend } from './ConfirmSpend';
+import { ErrorLine } from './ErrorLine';
 import { MediaSection } from './MediaSection';
 import { money } from './PeriodPanel';
 import { Sheet } from './Sheet';
@@ -44,6 +46,7 @@ export function ListingSheet({ id, onClose, feature }: Props) {
   const [buyer, setBuyer] = useState<string | null>(null);
   const [soldFor, setSoldFor] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [featureAsk, setFeatureAsk] = useState(false);
   const thread = useQuery({ queryKey: ['market', 'thread', id, buyer], queryFn: () => api.marketMessages(id!, buyer!), enabled: Boolean(token && id && buyer && l?.mine), refetchInterval: 10_000 });
 
   // A typed amount is read from its digits with `typedCents` ("1,250.50" reads right); anything that is not an amount is refused here
@@ -70,7 +73,20 @@ export function ListingSheet({ id, onClose, feature }: Props) {
   const status = useMutation({ mutationFn: (s: 'live' | 'withdrawn') => api.marketUpdateListing(id!, { status: s }), onSuccess: (_r, s) => { if (s === 'withdrawn') setAsk(null); refresh(); } });
   const promote = useMutation({ mutationFn: () => api.marketFeature('listing', id!), onSuccess: refresh });
   const remove = useMutation({ mutationFn: () => api.marketRemoveListing(id!), onSuccess: () => { setAsk(null); refresh(); onClose(); } });
-  const err = (m: { isError: boolean; error: unknown }) => (m.isError ? <p role="alert" className="mt-xs m-0 text-subhead">{m.error instanceof Error ? m.error.message : 'That did not work. Try again.'}</p> : null);
+  // The sheet stays mounted for every listing, so a different listing starts clean: no offer, chat draft, picked buyer or old error
+  // carried over from the last one. Closing and opening the same listing keeps a half-typed draft.
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (!id || id === last.current) return;
+    if (last.current !== null) {
+      setCents(''); setNote(''); setText(''); setBuyer(null); setSoldFor(''); setAsk(null); setFeatureAsk(false);
+      offer.reset(); send.reset(); sold.reset(); status.reset(); promote.reset(); decide.reset(); remove.reset();
+    }
+    last.current = id;
+    // Only a change of listing resets; the mutation objects change every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  const err = (m: { isError: boolean; error: unknown }) => (m.isError ? <ErrorLine e={m.error instanceof Error ? m.error.message : 'That did not work. Try again.'} className="mt-xs" /> : null);
 
   const messages = l?.mine ? (thread.data?.messages ?? []) : (d?.messages ?? []);
   const accepted = d?.offers.find((o) => o.status === 'accepted') ?? null;
@@ -81,7 +97,8 @@ export function ListingSheet({ id, onClose, feature }: Props) {
       {l && (
         <div className="flex flex-col gap-md pb-xl">
           {l.images.length > 0 && (
-            <div className="-mx-xs flex gap-xs overflow-x-auto px-xs scrollbar-none">
+            // Safari does not make a scroller focusable by itself, so a strip of several pictures takes a stop of its own for the arrow keys.
+            <div className="-mx-xs flex gap-xs overflow-x-auto px-xs scrollbar-none" tabIndex={l.images.length > 1 ? 0 : undefined} role="group" aria-label={l.images.length > 1 ? 'Pictures, scroll sideways for more' : 'Picture'}>
               {l.images.map((src, n) => (
                 <img key={src} src={src} alt={`${l.title}, picture ${n + 1} of ${l.images.length}`} loading="lazy" decoding="async" className="h-[180px] w-[240px] shrink-0 rounded-tile bg-paper object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
               ))}
@@ -167,7 +184,7 @@ export function ListingSheet({ id, onClose, feature }: Props) {
                   </form>
                 )}
               </section>
-              <Chat messages={messages} text={text} setText={setText} onSend={() => send.mutate()} busy={send.isPending} error={err(send)} title={`Chat with ${l.sellerName}`} />
+              <Chat messages={messages} loading={false} text={text} setText={setText} onSend={() => send.mutate()} busy={send.isPending} error={err(send)} title={`Chat with ${l.sellerName}`} />
             </>
           )}
 
@@ -187,7 +204,7 @@ export function ListingSheet({ id, onClose, feature }: Props) {
                       {o.note && <p className="mt-xs m-0 text-subhead text-ink-soft">{o.note}</p>}
                       {o.status === 'open' && (
                         <div className="mt-sm flex gap-xs">
-                          <Button size="sm" onClick={() => decide.mutate({ offerId: o.id, action: 'accept' })} disabled={decide.isPending}>
+                          <Button size="sm" onClick={() => decide.mutate({ offerId: o.id, action: 'accept' })} disabled={decide.isPending} aria-label={`Accept: ${money(o.cents, l.currency)} from ${o.buyerName}`}>
                             Accept
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => { decide.reset(); setAsk({ kind: 'decline', offerId: o.id, who: o.buyerName }); }} disabled={decide.isPending}>
@@ -214,7 +231,7 @@ export function ListingSheet({ id, onClose, feature }: Props) {
                     ))}
                   </div>
                 )}
-                {buyer && <Chat messages={messages} text={text} setText={setText} onSend={() => send.mutate()} busy={send.isPending} error={err(send)} title="" />}
+                {buyer && <Chat key={buyer} messages={messages} loading={Boolean(l.mine && thread.isPending)} text={text} setText={setText} onSend={() => send.mutate()} busy={send.isPending} error={err(send)} title="" />}
               </section>
               <section aria-labelledby="seller-heading" className="rounded-card bg-paper p-sm">
                 <h3 id="seller-heading" className="m-0 text-headline">
@@ -239,8 +256,8 @@ export function ListingSheet({ id, onClose, feature }: Props) {
                 )}
                 <div className="mt-sm flex flex-wrap gap-xs">
                   {l.status === 'live' && (
-                    <Button variant="outline" size="sm" onClick={() => promote.mutate()} disabled={promote.isPending || Boolean(l.featuredUntil && l.featuredUntil > new Date().toISOString())}>
-                      {l.featuredUntil && l.featuredUntil > new Date().toISOString() ? `Featured until ${prettyDate(l.featuredUntil)}` : `Feature for ${feature.days} days · ${feature.feePoints} points`}
+                    <Button variant="outline" size="sm" onClick={() => { promote.reset(); setFeatureAsk(true); }} disabled={promote.isPending || Boolean(l.featuredUntil && l.featuredUntil > new Date().toISOString())}>
+                      {l.featuredUntil && l.featuredUntil > new Date().toISOString() ? `Featured until ${prettyDate(l.featuredUntil)}` : `Feature for ${feature.days} days · ${formatCount(feature.feePoints)} points`}
                     </Button>
                   )}
                   {l.status === 'live' && (
@@ -257,7 +274,7 @@ export function ListingSheet({ id, onClose, feature }: Props) {
                     Delete
                   </Button>
                 </div>
-                <p className="mt-xs m-0 text-caption text-ink-soft">You have {feature.points} points.</p>
+                <p className="mt-xs m-0 text-caption text-ink-soft">You have {formatCount(feature.points)} points.</p>
                 {err(promote)}
                 {err(sold)}
                 {err(status)}
@@ -289,16 +306,27 @@ export function ListingSheet({ id, onClose, feature }: Props) {
         }}
         onClose={() => setAsk(null)}
       />
+      <ConfirmSpend
+        open={featureAsk}
+        onClose={() => setFeatureAsk(false)}
+        title={l ? `Feature ${l.title} for ${feature.days} days?` : 'Feature this listing?'}
+        body={`It costs ${formatCount(feature.feePoints)} points. It shows first in the Store for ${feature.days} days. This cannot be undone.`}
+        action={`Yes, spend ${formatCount(feature.feePoints)} points`}
+        onConfirm={() => promote.mutate()}
+        busy={promote.isPending}
+      />
     </Sheet>
   );
 }
 
-function Chat({ messages, text, setText, onSend, busy, error, title }: { messages: { id: string; mine: boolean; senderName: string; body: string; createdAt: string }[]; text: string; setText: (v: string) => void; onSend: () => void; busy: boolean; error: React.ReactNode; title: string }) {
+function Chat({ messages, loading, text, setText, onSend, busy, error, title }: { messages: { id: string; mine: boolean; senderName: string; body: string; createdAt: string }[]; loading: boolean; text: string; setText: (v: string) => void; onSend: () => void; busy: boolean; error: React.ReactNode; title: string }) {
+  // While a buyer's chat is still loading the list is not live yet, so the history it brings is not read out line by line; lines that land
+  // after it are. Once it can scroll it takes a stop of its own, since Safari does not make a scroller focusable by itself.
   return (
     <section aria-label={title || 'Chat'}>
       {title && <h3 className="m-0 text-headline">{title}</h3>}
-      <ul className="mt-xs flex max-h-[280px] list-none flex-col gap-xs overflow-y-auto p-0 m-0" aria-live="polite">
-        {messages.length === 0 && <li className="text-subhead text-ink-soft">Nothing said yet. Ask about the condition or the handover.</li>}
+      <ul className="mt-xs flex max-h-[280px] list-none flex-col gap-xs overflow-y-auto p-0 m-0" aria-live={loading ? undefined : 'polite'} aria-label={title || 'Chat'} tabIndex={messages.length > 3 ? 0 : undefined}>
+        {!loading && messages.length === 0 && <li className="text-subhead text-ink-soft">Nothing said yet. Ask about the condition or the handover.</li>}
         {messages.map((m) => (
           <li key={m.id} className={`max-w-[85%] rounded-tile px-sm py-xs ${m.mine ? 'self-end bg-ink text-on-ink' : 'self-start bg-paper'}`}>
             <span className="block text-subhead"><Inert text={m.body} /></span>
@@ -315,7 +343,7 @@ function Chat({ messages, text, setText, onSend, busy, error, title }: { message
           if (text.trim()) onSend();
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder="Write a message" aria-label="Message" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-md py-sm text-body" />
+        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder="Write a message" aria-label="Message" enterKeyHint="send" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-md py-sm text-body" />
         <Button type="submit" disabled={!text.trim() || busy}>
           Send
         </Button>

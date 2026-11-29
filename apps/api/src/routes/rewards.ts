@@ -60,30 +60,49 @@ rewards.post('/:key/redeem', async (c) => {
   if (reward.kind === 'unlock' && reward.game) {
     const mine = parseModules(user.modules);
     mine.cards = true;
-    // The points come off first and only if they are there: two taps at once cannot both spend the same balance.
-    const took = await db.prepare('UPDATE users SET points = points - ?, modules = ? WHERE id = ? AND points >= ?').bind(reward.cost, JSON.stringify(mine), user.id, reward.cost).run();
-    if (took.meta.changes !== 1) return c.json({ error: `you need ${reward.cost} points` }, 400);
-    await db.batch([
+    // The unlock row is the claim, and the points, the redemption and the ledger line follow it in the same batch (one transaction): the
+    // claim lands only while the balance holds the price, and only once per game (card_unlocks' key), so two unlocks sent together take
+    // the points once and the take and its records never part. The redemption id is new for each request, so each EXISTS names only
+    // this request's claim.
+    const ours = 'SELECT 1 FROM card_unlocks WHERE user_id = ? AND game_key = ? AND redemption_id = ?';
+    const [claim] = await db.batch([
       db
-        .prepare('INSERT INTO redemptions (id, user_id, reward_key, points, status, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, user.id, reward.key, reward.cost, 'fulfilled', 'Unlocked', now, now),
-      db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(user.id, -reward.cost, 'redeem', id, now),
-      db.prepare('INSERT INTO card_unlocks (user_id, game_key, redemption_id, unlocked_at) VALUES (?, ?, ?, ?)').bind(user.id, reward.game, id, now),
+        .prepare('INSERT OR IGNORE INTO card_unlocks (user_id, game_key, redemption_id, unlocked_at) SELECT ?, ?, ?, ? WHERE (SELECT points FROM users WHERE id = ?) >= ?')
+        .bind(user.id, reward.game, id, now, user.id, reward.cost),
+      db
+        .prepare(`UPDATE users SET points = points - ?, modules = ? WHERE id = ? AND points >= ? AND EXISTS (${ours})`)
+        .bind(reward.cost, JSON.stringify(mine), user.id, reward.cost, user.id, reward.game, id),
+      db
+        .prepare(`INSERT INTO redemptions (id, user_id, reward_key, points, status, note, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (${ours})`)
+        .bind(id, user.id, reward.key, reward.cost, 'fulfilled', 'Unlocked', now, now, user.id, reward.game, id),
+      db
+        .prepare(`INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (${ours})`)
+        .bind(user.id, -reward.cost, 'redeem', id, now, user.id, reward.game, id),
     ]);
+    if (claim?.meta.changes !== 1) {
+      if (await db.prepare('SELECT 1 AS x FROM card_unlocks WHERE user_id = ? AND game_key = ?').bind(user.id, reward.game).first()) return c.json({ error: 'you already have this game' }, 409);
+      return c.json({ error: `you need ${reward.cost} points` }, 400);
+    }
     const fresh = await getUser(db, user.id);
     const row = await db.prepare('SELECT * FROM redemptions WHERE id = ?').bind(id).first<RedemptionRow>();
     return c.json({ redemption: row ? toRedemption(row) : null, points: fresh?.points ?? user.points, game: reward.game }, 201);
   }
   const took = await db.prepare('UPDATE users SET points = points - ? WHERE id = ? AND points >= ?').bind(reward.cost, user.id, reward.cost).run();
   if (took.meta.changes !== 1) return c.json({ error: `you need ${reward.cost} points` }, 400);
-  await db.batch([
-    db
-      .prepare('INSERT INTO redemptions (id, user_id, reward_key, points, status, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, reward.key, reward.cost, 'reserved', '', now, now),
-    db
-      .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(user.id, -reward.cost, 'redeem', id, now),
-  ]);
+  try {
+    await db.batch([
+      db
+        .prepare('INSERT INTO redemptions (id, user_id, reward_key, points, status, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, user.id, reward.key, reward.cost, 'reserved', '', now, now),
+      db
+        .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(user.id, -reward.cost, 'redeem', id, now),
+    ]);
+  } catch (err) {
+    // Nothing of the batch stayed, so the points taken above go back before the error answers.
+    await db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(reward.cost, user.id).run();
+    throw err;
+  }
   const fresh = await getUser(db, user.id);
   const row = await db.prepare('SELECT * FROM redemptions WHERE id = ?').bind(id).first<RedemptionRow>();
   return c.json({ redemption: row ? toRedemption(row) : null, points: fresh?.points ?? user.points }, 201);

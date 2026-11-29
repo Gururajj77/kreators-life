@@ -1,4 +1,5 @@
-import { earningGuide, formatCount, HELP_FAQ, termGroups, type SupportTicket } from '@kreators/shared';
+import { earningGuide, formatCount, HELP_FAQ, type SupportTicket } from '@kreators/shared';
+import { termGroups } from '@kreators/shared/terms';
 import { longDate } from '../lib/date';
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -47,17 +48,24 @@ function Ticket({ t, agent, onChange }: { t: SupportTicket; agent: boolean; onCh
           </span>
         }
       >
-        <p className="m-0 text-card-title">{t.subject}</p>
+        <p className="m-0 text-card-title [overflow-wrap:anywhere]">{t.subject}</p>
       </CardHead>
       <p className="text-card-note text-ink-soft">
         {agent ? `${t.userName}, ` : ''}
         {longDate(t.createdAt)}
       </p>
-      <p className="mt-xs m-0 whitespace-pre-wrap text-prose">{t.body}</p>
+      <p className="mt-xs m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]">{t.body}</p>
+      {/* A report's lines for the team alone (a reported chat, lines its writer deleted in the last thirty days among them). */}
+      {agent && t.teamNote && (
+        <div className="mt-sm rounded-tile bg-paper p-sm">
+          <p className="m-0 text-caption text-ink-soft">For the team only</p>
+          <p className="mt-xs m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]">{t.teamNote}</p>
+        </div>
+      )}
       {t.reply && (
         <div className="mt-sm rounded-tile bg-paper p-sm">
           <p className="m-0 text-caption text-ink-soft">{t.repliedByName || 'The team'} replied</p>
-          <p className="mt-xs m-0 whitespace-pre-wrap text-prose">{t.reply}</p>
+          <p className="mt-xs m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]">{t.reply}</p>
         </div>
       )}
       {agent && t.status !== 'closed' && (
@@ -83,7 +91,7 @@ function Ticket({ t, agent, onChange }: { t: SupportTicket; agent: boolean; onCh
               </select>
             </label>
             {/* An outline on every ticket in the queue: the page's one solid button is the form's Send to the team. */}
-            <Button type="submit" variant="outline" disabled={send.isPending || (!reply.trim() && status === t.status)}>
+            <Button type="submit" variant="outline" disabled={send.isPending || (!reply.trim() && (status === t.status || (status === 'answered' && !t.reply)))}>
               Send reply
             </Button>
           </div>
@@ -246,11 +254,10 @@ export function Help() {
         <h2 id="write-heading" className="text-title2">
           Write to the team
         </h2>
-        {sent && (
-          <p role="status" className="mt-xs m-0 rounded-tile p-sm text-subhead" style={{ background: 'var(--tint-green)' }}>
-            Got it. A reply lands in your Inbox and below.
-          </p>
-        )}
+        {/* Kept mounted, hidden only from sight and empty until sent, so the words are read out when they arrive. */}
+        <p role="status" className={sent ? 'mt-xs m-0 rounded-tile p-sm text-subhead' : 'sr-only'} style={sent ? { background: 'var(--tint-green)' } : undefined}>
+          {sent ? 'Got it. A reply lands in your Inbox and below.' : ''}
+        </p>
         <form
           className="mt-sm flex flex-col gap-md rounded-card bg-card p-md shadow-toy-soft"
           onSubmit={(e) => {
@@ -273,6 +280,8 @@ export function Help() {
         </form>
       </section>
 
+      {/* A failed read of your messages and the team's queue says so, instead of leaving them out with no words. */}
+      <ErrorLine e={q.isError ? q.error : null} className="mt-lg" />
       {d && (d.tickets.length > 0 || tp.page > 1) && (
         <section className="mt-lg" aria-labelledby="mine-heading">
           <h2 id="mine-heading" className="text-title2">

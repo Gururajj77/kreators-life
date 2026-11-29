@@ -114,6 +114,8 @@ export function EditableText({ value, onChange, label, as = 'span', multiline = 
     if (el.textContent !== shown) el.textContent = shown;
   }, [shown, focused]);
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // A key that finishes a word still being composed (an IME, a phone's suggestion) belongs to it, never to a block's Enter or Backspace.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const el = ref.current;
     if (!el) return;
     if (e.key === 'Enter' && !(multiline && e.shiftKey) && (onEnter || !multiline)) {
@@ -146,15 +148,18 @@ export function EditableText({ value, onChange, label, as = 'span', multiline = 
     }
   };
   if (readOnly) return createElement(as, { className, 'data-var-text': '' }, shown || placeholder || '');
+  // A heading or a table cell keeps its own role (still editable), so the headings list and the price table read as they look;
+  // with words in it, it is named by them, and an empty one keeps its label.
+  const native = as === 'h1' || as === 'h2' || as === 'h3' || as === 'td' || as === 'th';
   return createElement(as, {
     ref,
     contentEditable: supportsPlainOnly() ? 'plaintext-only' : 'true',
     suppressContentEditableWarning: true,
-    role: 'textbox',
+    role: native ? undefined : 'textbox',
     tabIndex: 0,
     spellCheck: true,
-    'aria-label': label,
-    'aria-multiline': multiline ? 'true' : 'false',
+    'aria-label': native && value ? undefined : label,
+    'aria-multiline': native ? undefined : multiline ? 'true' : 'false',
     'data-paper-edit': '',
     'data-placeholder': placeholder ?? '',
     'data-empty': value ? undefined : '',
@@ -212,7 +217,8 @@ export function MoneyCell({ cents, onChange, label, currency, as = 'td', classNa
       value={txt}
       display={cents > 0 ? `${money(cents, currency)}${suffix}` : '—'}
       onChange={(v) => {
-        const digits = v.replace(/[^0-9.]/g, '');
+        // The comma stays, so `typedCents` decides: "12,50" is 12.50 and "1,00,000" one lakh.
+        const digits = v.replace(/[^0-9.,]/g, '');
         setTxt(digits);
         const n = typedCents(digits || '0');
         if (Number.isFinite(n) && n >= 0) onChange(n);
@@ -365,8 +371,10 @@ export function BlocksEditor({ body, onChange, vars, label }: { body: string; on
   });
   const write = (next: BodyBlock[]) => onChange(joinBodyBlocks(next));
   const setBlock = (i: number, b: BodyBlock) => write(blocks.map((x, j) => (j === i ? b : x)));
-  const insertAfter = (i: number, b: BodyBlock) => {
-    const next = [...blocks];
+  /** Adds a block after block i. `self` is block i's own new words when the split changes them too (Enter in the middle of a block), so
+   * the split is one write: two writes from the same blocks would leave block i whole and repeat its tail in the new one. */
+  const insertAfter = (i: number, b: BodyBlock, self?: BodyBlock) => {
+    const next = blocks.map((x, j) => (j === i && self ? self : x));
     next.splice(i + 1, 0, b);
     focusNext.current = { index: i + 1, where: 'start' };
     write(next);
@@ -392,7 +400,7 @@ export function BlocksEditor({ body, onChange, vars, label }: { body: string; on
           label={name}
           placeholder={b.kind === 'h3' ? 'Subhead' : 'Type here'}
           onChange={(v) => setBlock(i, { ...b, segments: v ? [v] : [] })}
-          onEnter={(_before, after) => insertAfter(i, { kind: nextKind(b.kind), segments: after ? [after] : [], sep: '' })}
+          onEnter={(before, after) => insertAfter(i, { kind: nextKind(b.kind), segments: after ? [after] : [], sep: '' }, { ...b, segments: before ? [before] : [] })}
           onBackspaceEmpty={() => remove(i)}
         />
       );

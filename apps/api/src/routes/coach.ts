@@ -3,14 +3,14 @@ import { COACH_REPORT_KINDS, parseCoachSections } from '@kreators/shared/coachRe
 import { COACH_ABOUT_MAX, COACH_ASK_AGAIN_DAYS, COACH_NOTE_MAX, COACH_SHARE_PARTS, DEFAULT_COACH_SHARE, MAX_COACH_ASKS, MAX_COACHES, NEW_LINK_SHARE, normalizeCode, parentKind, parseCoachShare, type CoachAskResult, type CoachDirectoryEntry, type CoachHub, type CoachJoinCard, type CoachJoinState, type CoachLinkStatus, type CoachLookup, type CoachPrefs, type CoachProfile, type CoachShare, type MyCoachResponse, type PeriodKind } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
 import { LIMITS } from '../limits';
-import { blockedByName, blockedEither, DATE_RE, getNode, liveUser, nameOf, newId, notify, nowIso, pageOf, paged, personBy, randomCode, str, toNode } from '../db';
+import { blockedByName, blockedEither, DATE_RE, getNode, liveUser, nameOf, newId, notify, nowIso, openToOthersById, openToOthersSql, pageOf, paged, personBy, randomCode, str, toNode } from '../db';
 import { activeLink, askToCoach, coachNode, endLink, isCoach, LINK, linkById, linkFor, linkOut, linksFor, logCoach, logPage, notePage, rosterRow, shareChange, studentAppsOn, studentView, toPerson, type LinkRow } from '../coaching';
 import { dataTableByKey, keepHiddenTables, TABLE_LIST_MAX, tableReach } from '@kreators/shared/dataTables';
 import { sharedTables, tablesChange } from '../tablesShare';
 import { coachPatterns, coachReport } from '../coachReport';
 import { emailProblem, maskEmail, publicUrl } from '../agencyPaper';
-import { limited, sendEmail, sha } from '../ops';
-import { createNode, DATES_PROBLEM, editNode, type NodeBody } from './nodes';
+import { limited, sendEmail, sha, tooMany } from '../ops';
+import { createNode, DATES_PROBLEM, editNode, taskDayProblem, type NodeBody } from './nodes';
 import { connectionsCameTrue } from '../invites';
 import { appsOnForMany } from '../access';
 
@@ -41,7 +41,11 @@ async function profileOf(db: D1Database, userId: string): Promise<CoachProfile> 
 /** Why a new link between these two cannot start, or null. The same checks for every way a link starts. */
 export async function linkProblem(db: D1Database, coachId: string, studentId: string): Promise<{ error: string; status: 400 | 409 } | null> {
   if (coachId === studentId) return { error: 'A coach cannot coach themselves.', status: 400 };
-  if (await blockedEither(db, coachId, studentId)) return { error: 'These two cannot work together.', status: 409 };
+  // A coach whose account is not open to others (closed after a year unused, or a device one: `openToOthers` in db.ts) takes no new
+  // student by any way in, in the words a closed directory card uses; asked beside the block (one trip).
+  const [blocked, coachOpen] = await Promise.all([blockedEither(db, coachId, studentId), openToOthersById(db, coachId)]);
+  if (blocked) return { error: 'These two cannot work together.', status: 409 };
+  if (!coachOpen) return { error: 'This coach is not taking new students right now.', status: 409 };
   const open = await db.prepare("SELECT status FROM coach_links WHERE coach_id = ? AND student_id = ? AND status IN ('pending','active')").bind(coachId, studentId).first<{ status: CoachLinkStatus }>();
   if (open) return { error: open.status === 'active' ? 'They already work together.' : 'There is already an ask waiting between them.', status: 409 };
   const no = await db.prepare("SELECT answered_at FROM coach_links WHERE coach_id = ? AND student_id = ? AND status = 'declined' AND answered_at >= ? ORDER BY answered_at DESC LIMIT 1").bind(coachId, studentId, new Date(Date.now() - COACH_ASK_AGAIN_DAYS * DAY).toISOString()).first<{ answered_at: string }>();
@@ -236,7 +240,7 @@ coach.get('/directory', async (c) => {
         (SELECT COUNT(*) FROM coach_links x WHERE x.coach_id = u.id AND x.status = 'active') AS students,
         (SELECT y.status FROM coach_links y WHERE y.coach_id = u.id AND y.student_id = ?1 AND y.status IN ('pending','active')) AS mine
        FROM users u LEFT JOIN coach_profiles p ON p.user_id = u.id
-       WHERE u.permissions LIKE '%"coach"%' AND COALESCE(p.open, 1) = 1 AND u.id != ?1 AND NOT ${blockedByName('?1', 'u.id')}
+       WHERE u.permissions LIKE '%"coach"%' AND COALESCE(p.open, 1) = 1 AND ${openToOthersSql('u')} AND u.id != ?1 AND NOT ${blockedByName('?1', 'u.id')}
        ORDER BY u.display_name COLLATE NOCASE, u.id LIMIT ?2 OFFSET ?3`,
     )
     .bind(user.id, ask.limit, ask.offset)
@@ -286,8 +290,9 @@ coach.post('/requests', async (c) => {
   if ((waiting?.n ?? 0) >= MAX_COACH_ASKS) return c.json({ error: `You have ${MAX_COACH_ASKS} asks waiting. Wait for answers, or take some back.` }, 429);
   const bad = await linkProblem(db, user.id, student.id);
   if (bad) return c.json({ error: bad.error }, bad.status);
-  const link = await startLink(db, { coachId: user.id, studentId: student.id, askedBy: 'coach', createdBy: user.id, active: false });
-  if (!link) return c.json({ error: 'not found' }, 404);
+  // Two asks at once both pass linkProblem; the unique open link (coach_links_open) lets one in, and the other reads as an ask waiting.
+  const link = await startLink(db, { coachId: user.id, studentId: student.id, askedBy: 'coach', createdBy: user.id, active: false }).catch(() => null);
+  if (!link) return c.json({ error: 'There is already an ask waiting between them.' }, 409);
   await logCoach(db, { linkId: link.id, coachId: user.id, studentId: student.id, actorId: user.id, action: 'link.ask', label: `${nameOf(user)} asked to coach ${nameOf(student)}` });
   await notify(db, student.id, 'coach', `${nameOf(user)} would like to be your life coach`, 'Say yes or no on your Profile tab. Nothing is shared until you say yes, and you pick what they see.', '/you#coach');
   const res: CoachAskResult = { link: (await linkOut(db, link)) ?? undefined };
@@ -304,8 +309,8 @@ coach.post('/ask/:coachId', async (c) => {
   if (!(await profileOf(db, target.id)).open) return c.json({ error: 'This coach is not taking new students right now.' }, 409);
   const bad = await linkProblem(db, target.id, user.id);
   if (bad) return c.json({ error: bad.error }, bad.status);
-  const link = await startLink(db, { coachId: target.id, studentId: user.id, askedBy: 'student', createdBy: user.id, active: false });
-  if (!link) return c.json({ error: 'not found' }, 404);
+  const link = await startLink(db, { coachId: target.id, studentId: user.id, askedBy: 'student', createdBy: user.id, active: false }).catch(() => null);
+  if (!link) return c.json({ error: 'There is already an ask waiting between them.' }, 409);
   await logCoach(db, { linkId: link.id, coachId: target.id, studentId: user.id, actorId: user.id, action: 'link.ask', label: `${nameOf(user)} asked ${nameOf(target)} to be their life coach` });
   await notify(db, target.id, 'coach', `${nameOf(user)} asked you to be their life coach`, 'Say yes or no under Coaching.', '/coaching#asks-heading');
   return c.json({ link: await linkOut(db, link) }, 201);
@@ -457,6 +462,9 @@ coach.patch('/students/:id/tasks/:taskId', async (c) => {
   if (!row || row.kind !== 'task') return c.json({ error: 'not found' }, 404);
   if (row.status !== 'active') return c.json({ error: 'Only open tasks can be changed.' }, 400);
   const body = coachTaskFields(await c.req.json<NodeBody>().catch(() => ({}) as NodeBody));
+  // A day that is not on the calendar is refused out loud, as the student's own edit refuses it; editNode would keep the old day quietly.
+  const dayProblem = taskDayProblem(body);
+  if (dayProblem) return c.json({ error: dayProblem }, 400);
   // The do date cannot end up after the deadline, whichever of the two the coach changed.
   const doAfter = 'doDate' in body ? (typeof body.doDate === 'string' && DATE_RE.test(body.doDate) ? body.doDate : null) : row.do_date;
   const dueAfter = 'dueDate' in body ? (typeof body.dueDate === 'string' && DATE_RE.test(body.dueDate) ? body.dueDate : null) : row.due_date;
@@ -536,7 +544,7 @@ myCoach.post('/join/:token', async (c) => {
   if ('closed' in found) return c.json({ error: 'closed' }, 410);
   const { coach: coachRow } = found;
   if (await blockedEither(db, coachRow.id, user.id)) return c.json({ error: 'closed' }, 410);
-  if (await joinLimited(db, coachRow.id)) return c.json({ error: 'too many tries, wait a minute' }, 429);
+  if (await joinLimited(db, coachRow.id)) return tooMany(c, LIMITS.coachJoinLink.windowSec);
   const body = await c.req.json<{ share?: unknown }>().catch(() => ({}) as { share?: unknown });
   const asked = body.share && typeof body.share === 'object' ? (body.share as Record<string, unknown>) : {};
   const share: CoachShare = { ...NEW_LINK_SHARE };
@@ -556,8 +564,8 @@ myCoach.post('/join/:token', async (c) => {
   } else {
     const bad = await linkProblem(db, coachRow.id, user.id);
     if (bad) return c.json({ error: bad.error }, bad.status);
-    const made = await startLink(db, { coachId: coachRow.id, studentId: user.id, askedBy: 'coach', createdBy: user.id, active: true, share });
-    if (!made) return c.json({ error: 'not found' }, 404);
+    const made = await startLink(db, { coachId: coachRow.id, studentId: user.id, askedBy: 'coach', createdBy: user.id, active: true, share }).catch(() => null);
+    if (!made) return c.json({ error: 'There is already an ask waiting between them.' }, 409);
     linkId = made.id;
   }
   await logCoach(db, { linkId, coachId: coachRow.id, studentId: user.id, actorId: user.id, action: 'link.join', label: `${nameOf(user)} said yes through ${nameOf(coachRow)}’s invite link`, after: share });
@@ -672,7 +680,7 @@ coachJoinPublic.get('/:token', async (c) => {
   const found = await inviteCoach(db, c.req.param('token'));
   if (!found) return c.json({ error: 'not found' }, 404);
   if ('closed' in found) return c.json({ error: 'closed' }, 410);
-  if (await joinLimited(db, found.coach.id)) return c.json({ error: 'too many tries, wait a minute' }, 429);
+  if (await joinLimited(db, found.coach.id)) return tooMany(c, LIMITS.coachJoinLink.windowSec);
   c.header('Cache-Control', 'no-store');
   return c.json(await joinCard(db, found.coach));
 });

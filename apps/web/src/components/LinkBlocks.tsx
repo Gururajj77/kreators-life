@@ -35,7 +35,7 @@ export function LinkBlocks({ blocks, onOpen }: { blocks: LinkBlock[]; onOpen?: (
               <a
                 href={b.url}
                 target="_blank"
-                rel="noreferrer"
+                rel="noreferrer ugc"
                 onClick={open(b.id)}
                 data-pillar={b.featured ? 'parent_child' : undefined}
                 style={b.featured ? FEATURED : undefined}
@@ -61,7 +61,7 @@ export function LinkBlocks({ blocks, onOpen }: { blocks: LinkBlock[]; onOpen?: (
             {b.type === 'image' && (
               <figure className="m-0 overflow-hidden rounded-card bg-card shadow-toy-soft">
                 {b.url ? (
-                  <a href={b.url} target="_blank" rel="noreferrer" onClick={open(b.id)} className="block">
+                  <a href={b.url} target="_blank" rel="noreferrer ugc" onClick={open(b.id)} className="block">
                     <FadeImage src={b.image} alt={b.title} loading="lazy" decoding="async" className="block max-h-[360px] w-full object-cover" />
                   </a>
                 ) : (
@@ -79,7 +79,7 @@ export function LinkBlocks({ blocks, onOpen }: { blocks: LinkBlock[]; onOpen?: (
                   {b.title && <figcaption className="px-md py-sm text-subhead">{b.title}</figcaption>}
                 </figure>
               ) : (
-                <a href={b.url} target="_blank" rel="noreferrer" onClick={open(b.id)} className="group toy toy-soft flex min-h-[64px] items-center gap-sm rounded-tile bg-card px-md py-sm text-ink">
+                <a href={b.url} target="_blank" rel="noreferrer ugc" onClick={open(b.id)} className="group toy toy-soft flex min-h-[64px] items-center gap-sm rounded-tile bg-card px-md py-sm text-ink">
                   <span className="flex size-[44px] shrink-0 items-center justify-center rounded-pill bg-paper" aria-hidden="true">
                     <Icon icon={Play} size={18} filled />
                   </span>
@@ -107,7 +107,7 @@ export function LinkBlocks({ blocks, onOpen }: { blocks: LinkBlock[]; onOpen?: (
                       return (
                         <li key={it.id} className="w-[200px] shrink-0 snap-start md:w-[220px]">
                           {it.url ? (
-                            <a href={it.url} target="_blank" rel="noreferrer" onClick={open(b.id)} className="toy toy-soft block h-full overflow-hidden rounded-tile bg-card text-ink">
+                            <a href={it.url} target="_blank" rel="noreferrer ugc" onClick={open(b.id)} className="toy toy-soft block h-full overflow-hidden rounded-tile bg-card text-ink">
                               {card}
                             </a>
                           ) : (

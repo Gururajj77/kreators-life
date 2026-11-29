@@ -156,10 +156,14 @@ export const PRODUCT_MONEY_MAX = 100_000_000;
 /** Whole currency units with two decimals, e.g. 1234.50. */
 /**
  * An amount typed in whole units ("1,250.50", "1.005") as integer cents, read from the digits and never through a float, so 1.005 is 101 and
- * not 100. Anything that is not a plain decimal is NaN, and an empty field is 0. A third decimal rounds half up.
+ * not 100. Anything that is not a plain decimal is NaN, and an empty field is 0. A third decimal rounds half up. Commas are lakh or
+ * thousands grouping, which always ends in three digits, so one comma with one or two digits after it and no dot is a decimal comma (a phone
+ * keypad in much of Europe has no dot): "12,50" is 1250. A comma after a dot ("1.234,56") is never grouping and is NaN.
  */
 export function typedCents(typed: string | number): number {
-  const t = String(typed).trim().replace(/[\s,₹$€£]/g, '');
+  let t = String(typed).trim().replace(/[\s₹$€£]/g, '');
+  if (/\..*,/.test(t)) return Number.NaN;
+  t = /^-?\d+,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
   if (t === '') return 0;
   const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[2] === '' && !m[3])) return Number.NaN;

@@ -11,10 +11,13 @@ import { lazyNamed } from '../lib/lazy';
 import { useNow } from '../lib/useNow';
 import { useKept } from '../lib/kept';
 import { useAuthed, useMe, useRefreshAll } from '../lib/queries';
+import { afterRemove } from '../lib/focusHeading';
+import { sayStatus } from '../lib/sayStatus';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { Fold } from './Fold';
 import { AppIcon } from './AppIcon';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { tick } from './fx/haptics';
 import { Pager, usePage } from './Pager';
 import { SkeletonList } from './Skeleton';
@@ -468,22 +471,18 @@ export function LetGoList() {
       void q.refetch();
       void refresh();
     },
-    onError: (x) => setSaid(x instanceof Error ? x.message : 'That did not work. Try again.'),
+    onError: (x) => {
+      const words = x instanceof Error ? x.message : 'That did not work. Try again.';
+      setSaid(words);
+      sayStatus(words);
+    },
   });
   if (q.isPending) return <SkeletonList className="mt-xs" count={2} lines={1} label="Loading what you let go" />;
-  if (q.isError || !q.data)
-    return (
-      <p role="alert" className="mt-xs m-0 text-subhead">
-        Could not load this. Try again.
-      </p>
-    );
+  if (q.isError || !q.data) return <ErrorLine e="Could not load this. Try again." className="mt-xs" />;
   return (
     <div className="mt-xs">
-      {said && (
-        <p role="status" className="m-0 mb-xs text-subhead text-ink-soft">
-          {said}
-        </p>
-      )}
+      {/* Said once through the app's one live region (afterRemove on a bring back, sayStatus on a failure), so this line has no role. */}
+      {said && <p className="m-0 mb-xs text-subhead text-ink-soft">{said}</p>}
       {q.data.tasks.length === 0 ? (
         <p className="m-0 text-subhead text-ink-soft">Nothing let go.</p>
       ) : (
@@ -494,7 +493,7 @@ export function LetGoList() {
                 <span className="block text-card-title">{t.title}</span>
                 <span className="block text-card-note text-ink-soft">{RELATIONSHIP_BY_KEY[t.relationship].name}</span>
               </span>
-              <Button variant="outline" size="sm" disabled={back.isPending} onClick={() => back.mutate(t)} aria-label={`Bring back: ${t.title}`}>
+              <Button variant="outline" size="sm" disabled={back.isPending} onClick={() => back.mutate(t, { onSuccess: afterRemove(`“${t.title}” is back.`) })} aria-label={`Bring back: ${t.title}`}>
                 Bring back
               </Button>
             </li>

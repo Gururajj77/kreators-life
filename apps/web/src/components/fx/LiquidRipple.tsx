@@ -50,6 +50,10 @@ export function LiquidRipple({ width, height, className = '', children }: { widt
     if (still.current || !running) return;
     const s = state.current;
     const grain = { f: 0.011 };
+    // The drift is slow, so the filter is written on every fourth frame only (about 15 times a second): it looks the same and the page
+    // redraws the filter a quarter as often while a cover sits on screen.
+    let grainTick = 0;
+    let spotTick = 0;
     const tweens = [
       gsap.to(s, { scale: s.hover ? s.scale : IDLE, duration: 1.2, ease: 'power2.out', onUpdate: draw }),
       gsap.to(grain, {
@@ -58,7 +62,9 @@ export function LiquidRipple({ width, height, className = '', children }: { widt
         ease: 'sine.inOut',
         yoyo: true,
         repeat: -1,
-        onUpdate: () => turbRef.current?.setAttribute('baseFrequency', `${grain.f.toFixed(4)} ${(grain.f * 2.6).toFixed(4)}`),
+        onUpdate: () => {
+          if (++grainTick % 4 === 0) turbRef.current?.setAttribute('baseFrequency', `${grain.f.toFixed(4)} ${(grain.f * 2.6).toFixed(4)}`);
+        },
       }),
       gsap.to(s, {
         keyframes: [
@@ -69,7 +75,7 @@ export function LiquidRipple({ width, height, className = '', children }: { widt
         ease: 'sine.inOut',
         repeat: -1,
         onUpdate: () => {
-          if (!s.hover) draw();
+          if (!s.hover && ++spotTick % 4 === 0) draw();
         },
       }),
     ];

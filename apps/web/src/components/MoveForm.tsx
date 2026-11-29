@@ -119,7 +119,7 @@ export function MoveForm({ kinds, onSave, initial, solid = true, saveLabel = 'Sa
       <ErrorLine e={save.error} />
       {/* The one main action (solid) stays in reach on a phone while the form runs past the screen (StickyAction). */}
       {solid ? <StickyAction>{saveButton}</StickyAction> : saveButton}
-      <p role="status" className="m-0 text-center text-caption text-ink-soft empty:hidden">
+      <p role="status" className="m-0 text-center text-caption text-ink-soft empty:sr-only">
         {said}
       </p>
     </form>

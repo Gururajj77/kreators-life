@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { DISCOUNT_AREAS, DISCOUNT_CODE_MAX, DISCOUNT_CODE_MIN, DISCOUNT_PER_PERSON_MAX, discountCodeKey, isDiscountArea, typedCents, typedPercentBps, type AdminDiscountCode, type DiscountArea } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { actorOf, audit, can, likeFit, newId, nowIso, pageOf, paged, randomCode, str, auditStmt } from '../db';
+import { actorOf, audit, can, likeFit, newId, nowIso, objectBody, pageOf, paged, randomCode, str, auditStmt } from '../db';
 import { areasOf, toAdminCode, type AdminCodeRow, type CodeRow } from '../discounts';
 
 /**
@@ -67,7 +67,7 @@ const wholeOrNull = (v: unknown, lo: number, hi: number): number | null | undefi
 adminDiscounts.post('/', async (c) => {
   if (!mayManage(c)) return c.json({ error: 'the finance permission manages discount codes' }, 403);
   const db = c.env.DB;
-  const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const b = await objectBody<Record<string, unknown>>(c);
   const typedCode = str(b.code, 60);
   const random = !typedCode;
   const key = random ? randomCode(8) : discountCodeKey(typedCode);
@@ -120,7 +120,7 @@ adminDiscounts.patch('/:id', async (c) => {
   const db = c.env.DB;
   const prev = await db.prepare('SELECT * FROM discount_codes WHERE id = ?').bind(c.req.param('id')).first<CodeRow>();
   if (!prev) return c.json({ error: 'not found' }, 404);
-  const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const b = await objectBody<Record<string, unknown>>(c);
   const sets: string[] = [];
   const binds: unknown[] = [];
   const changed: Record<string, unknown> = {};
@@ -130,6 +130,8 @@ adminDiscounts.patch('/:id', async (c) => {
     changed.note = str(b.note, 200);
   }
   if ('active' in b) {
+    // A string or anything else is never read as off.
+    if (b.active !== true && b.active !== false && b.active !== 1 && b.active !== 0) return c.json({ error: 'active must be true or false' }, 400);
     sets.push('active = ?');
     binds.push(b.active === true || b.active === 1 ? 1 : 0);
     changed.active = b.active === true || b.active === 1;
@@ -204,10 +206,12 @@ adminDiscounts.patch('/:id', async (c) => {
 adminDiscounts.post('/bulk', async (c) => {
   if (!mayManage(c)) return c.json({ error: 'the finance permission manages discount codes' }, 403);
   const db = c.env.DB;
-  const b = await c.req.json<{ ids?: unknown; active?: unknown }>().catch(() => ({}) as { ids?: unknown; active?: unknown });
+  const b = await objectBody<{ ids?: unknown; active?: unknown }>(c);
   const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string').slice(0, 100) : [];
   if (ids.length === 0) return c.json({ error: 'Tick some codes first.' }, 400);
-  const active = b.active === true ? 1 : 0;
+  // Missing or mistyped, it never switches every ticked code off.
+  if (typeof b.active !== 'boolean') return c.json({ error: 'active must be true or false' }, 400);
+  const active = b.active ? 1 : 0;
   // Each moves only if it was the other way, in one batch, and an audit line for each that moved in the next: a hundred codes in two trips.
   const moved = await db.batch(ids.map((id) => db.prepare('UPDATE discount_codes SET active = ?, updated_at = ? WHERE id = ? AND active != ?').bind(active, nowIso(), id, active)));
   const changed = ids.filter((_, i) => moved[i]?.meta.changes === 1);

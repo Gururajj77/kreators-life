@@ -22,7 +22,14 @@ import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { Pencil, X } from 'lucide-react';
 import { clockOf } from '../lib/date';
+import { sayStatus } from '../lib/sayStatus';
+import { focusHeading } from '../lib/focusHeading';
 
+
+/** Two frames after the editor closes, so Edit is on the page again: the keyboard's place goes back to it without moving the page. */
+function backToEdit() {
+  requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('routine-edit')?.focus({ preventScroll: true })));
+}
 
 /**
  * The routine on the life map, for a general day and for an exceptional one: each block with its times and how
@@ -43,6 +50,10 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
     onSuccess: async () => {
       await refresh();
       setDraft(null);
+      // The form goes away, so the news is said through the app's one live region.
+      sayStatus('Routine saved.');
+      // The editor went with the focused Save, so the keyboard's place goes back to Edit once it is drawn again.
+      backToEdit();
     },
   });
   const edit = (key: RoutineBlock['key'], change: Partial<RoutineBlock>) => {
@@ -68,7 +79,7 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
     setProblem(null);
     save.mutate(next);
   };
-  const start = () =>
+  const start = () => {
     setDraft(
       blocks.map((b) => ({
         ...b,
@@ -76,6 +87,9 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
         minutes: b.steps.map((_, i) => b.minutes?.[i] ?? 0),
       })),
     );
+    // Edit goes as the editor opens, so the keyboard's place moves to the line that says what the editor does (no time picker opens on a phone).
+    requestAnimationFrame(() => focusHeading('routine-editor-intro', { preventScroll: true }));
+  };
 
   return (
     <div>
@@ -99,7 +113,7 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
           ))}
         </div>
         {!draft && (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={start} aria-label="Edit my routine">
+          <Button id="routine-edit" variant="outline" size="sm" className="ml-auto" onClick={start} aria-label="Edit my routine">
             <Icon icon={Pencil} size={16} strokeWidth={2.4} />
             Edit
           </Button>
@@ -137,7 +151,7 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
         </>
       ) : (
         <>
-          <p className="mt-sm m-0 text-subhead text-ink-soft">Change the times, add or remove morning steps, and say how many minutes each one takes. Then save.</p>
+          <p id="routine-editor-intro" className="mt-sm m-0 text-subhead text-ink-soft">Change the times, add or remove morning steps, and say how many minutes each one takes. Then save.</p>
           <ol className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
             {draft.map((b) => (
               <li key={b.key} className="rounded-tile bg-card p-sm shadow-toy-soft">
@@ -147,7 +161,7 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
                 </p>
                 <div className="mt-xs grid grid-cols-2 gap-xs">
                   <label className="block text-caption text-ink-soft">
-                    Starts
+                    Starts<span className="sr-only">, {b.name}</span>
                     <input
                       id={`routine-start-${b.key}`}
                       type="time"
@@ -159,7 +173,7 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
                     />
                   </label>
                   <label className="block text-caption text-ink-soft">
-                    Ends
+                    Ends<span className="sr-only">, {b.name}</span>
                     <input
                       id={`routine-end-${b.key}`}
                       type="time"
@@ -248,24 +262,21 @@ export function RoutinePanel({ general, exceptional, date }: { general: RoutineB
                   </div>
                 ) : (
                   <label className="mt-sm block text-caption text-ink-soft">
-                    What happens here
+                    What happens here<span className="sr-only">, {b.name}</span>
                     <input value={b.note} onChange={(e) => edit(b.key, { note: e.target.value })} maxLength={ROUTINE_NOTE_MAX} className={`${FIELD} text-ink`} />
                   </label>
                 )}
               </li>
             ))}
           </ol>
-          {save.isError && (
-            <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead font-semibold">
-              That did not save. {errorText(save.error, 'Try again.')}
-            </p>
-          )}
+          {save.isError && <ErrorLine e={`That did not save. ${errorText(save.error, 'Try again.')}`} className="mt-sm font-semibold" />}
           <div className="mt-sm flex flex-wrap items-center gap-sm">
             <Button
               variant="outline"
               onClick={() => {
                 setDraft(null);
                 setProblem(null);
+                backToEdit();
               }}
               disabled={save.isPending}
             >

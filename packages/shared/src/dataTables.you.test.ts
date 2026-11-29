@@ -143,7 +143,8 @@ describe('All tables: You (2026-11-14)', () => {
     expect(pairs(KYC_STATE_OPTIONS).map(([k]) => k)).toEqual(unionOf(read('./studio.ts').split('export interface KycProfile')[1] ?? '', 'status'));
     expect(read('../../../apps/web/src/screens/Customers.tsx')).toContain("pending: { label: 'waiting for review'");
     expect(pairs(TICKET_STATE_OPTIONS).map(([k]) => k)).toEqual(['open', 'answered', 'closed']);
-    expect(read('../../../apps/api/src/routes/support.ts')).toContain("oneOf(body.status, ['open', 'answered', 'closed'] as const");
+    expect(read('../../../apps/api/src/routes/support.ts')).toContain("const STATUSES = ['open', 'answered', 'closed'] as const;");
+    expect(read('../../../apps/api/src/routes/support.ts')).toContain("oneOf(body.status, STATUSES, 'answered')");
     expect(pairs(CONSENT_SOURCE_OPTIONS).map(([k]) => k)).toEqual(['popup', 'profile', 'unsubscribe']);
     expect(read('../../../apps/api/src/routes/legal.ts')).toContain("source: 'popup' | 'profile' | 'unsubscribe'");
     for (const k of ['vibeQuestion', 'vibeAnswer', 'discoverResult', 'discoverAddOn', 'answeredBy'] as const) expect(SERVER_DERIVES).toContain(k);
@@ -203,10 +204,10 @@ describe('All tables: You (2026-11-14)', () => {
     expect(editValue(about, 'x'.repeat(COACH_ABOUT_MAX + 1))).toHaveProperty('error');
     expect(coach).toContain("const about = typeof body.about === 'string' ? str(body.about, COACH_ABOUT_MAX) : before.about;");
     expect(coach).toContain("const open = typeof body.open === 'boolean' ? body.open : before.open;");
-    // The calendar link: on or off through the Profile tab's own route, which keeps the same link when switched on again.
+    // The calendar link: on or off through the Profile tab's own route, which makes a new link when switched on again.
     const on = dataTableByKey.calendarLink!.columns.find((col) => col.key === 'on')!;
     expect(plainCall(on, 'calendar', {}, false, '2026-11-14')).toEqual({ method: 'POST', path: '/me/calendar', body: { on: false } });
-    expect(read('../../../apps/api/src/routes/calendar.ts')).toContain('const token = !prev || body.fresh ? randomCode(24) : prev.token;');
+    expect(read('../../../apps/api/src/routes/calendar.ts')).toContain('const token = !prev || body.fresh || (on && prev.enabled !== 1) ? randomCode(24) : prev.token;');
   });
 
   it('reads a share, a code’s state, a plan and Discover’s own yes for AI chat as the app does', async () => {

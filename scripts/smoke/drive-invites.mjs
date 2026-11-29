@@ -51,7 +51,7 @@ async function fresh() {
     try {
       localStorage.setItem('kreators.theme', JSON.stringify({ state: { mode }, version: 0 }));
       // The privacy card answered, so it never sits over a field being typed into.
-      localStorage.setItem('kreators.consent', JSON.stringify({ v: 99, decided: true, choices: {} }));
+      localStorage.setItem('kreators.consent', JSON.stringify({ v: 99, decided: true, own: true, choices: {} }));
     } catch {
       // storage may be blocked
     }

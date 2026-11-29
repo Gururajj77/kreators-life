@@ -1,4 +1,4 @@
-import { formatCount } from './core.ts';
+import { byKey, formatCount } from './core.ts';
 import { LISTING_TYPES } from './work.ts';
 import type { ListingType } from './work.ts';
 import type { IconName, Role } from './roles.ts';
@@ -346,6 +346,33 @@ export const FEED_SORT_META: Record<FeedSort, string> = { recent: 'Recent', popu
 export const FEED_FILTERS = ['all', 'following', 'mine'] as const;
 export type FeedFilter = (typeof FEED_FILTERS)[number];
 export const FEED_FILTER_META: Record<FeedFilter, string> = { all: 'Everyone', following: 'Following', mine: 'Mine' };
+/**
+ * How far back Popular and Most replies look (2026-11-29, the founder: "give sorts durations like last week, last month, last 3 months or last
+ * year or all time"). Rolling windows by when a post was written, so a window is never empty on the first of a month; Recent has none. The
+ * past month is the default: all time would keep the same old posts on top for ever and count every post's likes and replies on each load,
+ * while a week can be empty in a quiet community. The server reads the post's `created_at` through its index, and every other rule of the
+ * feed holds; a category's pinned posts still come first, whatever their age.
+ */
+export const FEED_WINDOWS = ['week', 'month', 'quarter', 'year', 'all'] as const;
+export type FeedWindow = (typeof FEED_WINDOWS)[number];
+export const FEED_WINDOW_META: Record<FeedWindow, { label: string; days: number | null }> = {
+  week: { label: 'Past week', days: 7 },
+  month: { label: 'Past month', days: 30 },
+  quarter: { label: 'Past 3 months', days: 91 },
+  year: { label: 'Past year', days: 365 },
+  all: { label: 'All time', days: null },
+};
+export const FEED_WINDOW_DEFAULT: FeedWindow = 'month';
+const FEED_WINDOW_BY_KEY: Record<string, FeedWindow> = byKey(FEED_WINDOWS.map((k) => [k, k]));
+/** The one reader of `?within=`: a known window, else the past month. Read through own keys only, so "constructor" is the default. */
+export const parseFeedWindow = (v: unknown): FeedWindow => (typeof v === 'string' && FEED_WINDOW_BY_KEY[v] !== undefined ? FEED_WINDOW_BY_KEY[v]! : FEED_WINDOW_DEFAULT);
+/** Whether a sort looks back over a window: Popular and Most replies do, Recent never. */
+export const feedSortHasWindow = (sort: FeedSort): boolean => sort === 'popular' || sort === 'talked';
+/** The first instant a window takes in, as an ISO string, or null for all time. */
+export function feedWindowSince(window: FeedWindow, now: Date = new Date()): string | null {
+  const days = FEED_WINDOW_META[window].days;
+  return days === null ? null : new Date(now.getTime() - days * 86_400_000).toISOString();
+}
 
 /** What a social action pays, and how many times a day it can. Small on purpose: the point is to show up, not to farm. */
 export const SOCIAL_REWARDS = {
@@ -452,6 +479,8 @@ export interface MediaEmbed {
 function splitLink(raw: string): { host: string; path: string; query: Record<string, string> } | null {
   const m = /^https:\/\/([^/?#\s]+)([^?#\s]*)(?:\?([^#\s]*))?(?:#.*)?$/i.exec(raw.trim());
   if (!m) return null;
+  // A backslash or a user@ in the host: a browser would open another host than the one read here.
+  if (/[\\@]/.test(m[1] ?? '')) return null;
   const query: Record<string, string> = {};
   for (const pair of (m[3] ?? '').split('&')) {
     const [k, v = ''] = pair.split('=');

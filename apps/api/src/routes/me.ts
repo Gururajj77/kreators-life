@@ -17,11 +17,14 @@ import {
 } from '@kreators/shared';
 import { keepHiddenTables, knownTableKeys, parseAiTables, TABLE_LIST_MAX, tablesShownNow } from '@kreators/shared/dataTables';
 import type { AppEnv } from '../env';
-import { badgeState, badgesFor, DELETED_NAME_PROBLEM, keptStats, getUser, honorKeys, httpUrl, isDeletedName, LINK_PROBLEM, newFriendCode, newId, nowIso, objectBody, parseModules, randomCode, str, toUser, publicOf } from '../db';
+import { badgeState, badgesFor, badLink, DELETED_NAME_PROBLEM, keptStats, getUser, honorKeys, httpUrl, inBatches, isDeletedName, isStaff, LINK_PROBLEM, newFriendCode, newId, nowIso, objectBody, parseModules, randomCode, str, toUser, publicOf } from '../db';
 import { appsOn, resolveAccess } from '../access';
 import { tableSwitchesOn } from '../tablesShare';
 import { hashPassword, randomHex, safeEqual } from './auth';
-import { sendEmail, track } from '../ops';
+import { limitHit, sendEmail, tooMany, track } from '../ops';
+import { asStoredHash, bearerOf, sessionKey } from '../sessions';
+import { LIMITS } from '../limits';
+import type { Context } from 'hono';
 import { deleteAccount, StillClosing } from '../account';
 import { askToCoach, isCoach } from '../coaching';
 import { currencyOf, GONE_NOW, parseSocials } from '../db';
@@ -37,7 +40,9 @@ me.get('/', async (c) => {
     await db.prepare('UPDATE users SET referral_code = ? WHERE id = ? AND referral_code IS NULL').bind(randomCode(), user.id).run();
     user = (await getUser(db, user.id)) ?? user;
   }
-  const [scores, counts, stats, honors, resolved, unread, orgs, answeredRows, switches] = await Promise.all([
+  // The badges' own reads (what was earned before, what the team gave) go out with the rest, waiting only on the counts.
+  const statsP = keptStats(db, user);
+  const [scores, counts, stats, honors, resolved, unread, orgs, answeredRows, switches, held] = await Promise.all([
     db
       .prepare('SELECT relationship, score, xp FROM relationship_scores WHERE user_id = ?')
       .bind(user.id)
@@ -47,7 +52,7 @@ me.get('/', async (c) => {
       .prepare("SELECT relationship, COUNT(*) AS pillars, MIN(created_at) AS first_pillar FROM nodes INDEXED BY idx_nodes_user_done WHERE user_id = ? AND kind = 'pillar' AND status != 'archived' GROUP BY relationship")
       .bind(user.id)
       .all<{ relationship: RelationshipKey; pillars: number; first_pillar: string | null }>(),
-    keptStats(db, user),
+    statsP,
     honorKeys(db, user),
     resolveAccess(db, user),
     db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').bind(user.id).first<{ n: number }>(),
@@ -55,9 +60,9 @@ me.get('/', async (c) => {
     db.prepare('SELECT DISTINCT relationship FROM onboarding_answers WHERE user_id = ?').bind(user.id).all<{ relationship: string }>(),
     // The settings inside an app that a table needs on too (Business metrics), one row by its key in the same round trip.
     tableSwitchesOn(db, user.id),
+    // The badges: what the counts earn, what was earned before, and what the team gave. New ones are written down here.
+    badgeState(db, user, { stats: statsP }),
   ]);
-  // The badges: what the counts earn, what was earned before, and what the team gave. New ones are written down here.
-  const held = await badgeState(db, user, { stats });
 
   const scoreBy = new Map(scores.results.map((s) => [s.relationship, s]));
   const countBy = new Map(counts.results.map((s) => [s.relationship, s]));
@@ -126,7 +131,7 @@ me.get('/link-clicks', async (c) => {
 me.post('/password', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<{ current?: string; password?: string }>().catch(() => ({}) as { current?: string; password?: string });
+  const body = await objectBody<{ current?: string; password?: string }>(c);
   const current = typeof body.current === 'string' ? body.current : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!user.email || !user.password_hash || !user.password_salt) return c.json({ error: 'create an account first' }, 400);
@@ -134,14 +139,44 @@ me.post('/password', async (c) => {
   const weak = passwordProblem(password, user.email);
   if (weak) return c.json({ error: weak.charAt(0).toLowerCase() + weak.slice(1) }, 400);
   const salt = randomHex(16);
-  const token = (c.req.header('Authorization') ?? '').slice(7).trim();
+  // This device's session stays, in whichever form it is stored (sessions.ts keeps the hash; an older row the raw token until its first use).
+  const token = bearerOf(c.req.header('Authorization'));
+  const key = (await sessionKey(token)) ?? token;
   await db.batch([
     db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?').bind(await hashPassword(password, salt), salt, user.id),
-    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').bind(user.id, token),
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)').bind(user.id, key, token),
   ]);
   // A short note that the password changed, so a change nobody asked for is noticed. A failed mail never stops the change.
   await sendEmail(db, c.env, { userId: user.id, to: user.email, subject: 'Your kreators.app password was changed', body: 'Your password was just changed and your other devices were signed out.\n\nIf this was you, there is nothing to do. If it was not, reset your password from the sign-in page and write to us.' }).catch(() => undefined);
   return c.json({ ok: true });
+});
+
+/**
+ * Sign out everywhere (2026-11-29, the founder), from the Profile tab beside Change password: every other session of this account ends, and
+ * this one too when `here` is true. Only for an account with an email, since a device-only account's session is its only way in. Each ended
+ * device is told why on its next try ('everywhere' in session_evictions, kept as the hash). Asked first in a sheet; limit `signOutAll`.
+ */
+me.post('/sign-out-everywhere', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<{ here?: unknown }>(c);
+  if (!user.email) return c.json({ error: 'This account lives only on this device, so signing it out would lose it. Add an email first.' }, 400);
+  const token = bearerOf(c.req.header('Authorization'));
+  const key = (await sessionKey(token)) ?? token;
+  const here = body.here === true;
+  const rows = await db.prepare('SELECT token FROM sessions WHERE user_id = ?').bind(user.id).all<{ token: string }>();
+  const ending = rows.results.filter((r) => here || (r.token !== key && r.token !== token));
+  const now = nowIso();
+  const hashes = await Promise.all(ending.map((r) => asStoredHash(r.token)));
+  await inBatches(
+    db,
+    ending.flatMap((r, i) => [
+      db.prepare("INSERT OR IGNORE INTO session_evictions (token, user_id, created_at, reason) VALUES (?, ?, ?, 'everywhere')").bind(hashes[i], user.id, now),
+      // Both forms: a raw row read above may be rewritten to its hash before this lands (that device's first use, or the cron's hashOldSessions).
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token IN (?, ?)').bind(user.id, r.token, hashes[i]),
+    ]),
+  );
+  return c.json({ ok: true, ended: ending.length, here });
 });
 
 // A new friend code, when the old one (or a QR code with it) has spread too far. The old code stops working at once, as a code nobody has.
@@ -155,14 +190,15 @@ me.post('/friend-code', async (c) => {
 });
 
 /** The first path parts the public API answers itself under /api/public (index.ts and routes/store.ts), never a person's page name. */
-const PAGE_NAMES_IN_USE = new Set(['agency', 'books', 'business', 'calendar', 'certificates', 'config', 'contracts', 'events', 'explore', 'invoices', 'media', 'people', 'products', 'unsubscribe', 'vitals']);
+// 'join' answers the Invite only switch (2026-11-10), 'invite' and 'waitlist' a longer path or a POST, listed so a later GET cannot clash.
+const PAGE_NAMES_IN_USE = new Set(['agency', 'books', 'business', 'calendar', 'certificates', 'config', 'contracts', 'events', 'explore', 'invite', 'invoices', 'join', 'media', 'people', 'products', 'unsubscribe', 'vitals', 'waitlist']);
+/** Names that read as the team, so a member cannot write as @support or @kreators (2026-11-29). Only staff may take one; a name already held stays. */
+const TEAM_NAMES = new Set(['admin', 'administrator', 'help', 'kreators', 'kreatorsapp', 'mod', 'moderator', 'official', 'root', 'security', 'staff', 'support', 'system', 'team']);
 
 me.patch('/', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req
-    .json<Record<string, unknown>>()
-    .catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const displayName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 40) : user.display_name;
   if (isDeletedName(displayName)) return c.json({ error: DELETED_NAME_PROBLEM }, 400);
   const focus = typeof body.focus === 'string' ? body.focus.trim().slice(0, 40) : user.creator_type;
@@ -183,7 +219,7 @@ me.patch('/', async (c) => {
     if (!/^[a-z0-9_]{3,20}$/.test(h)) return c.json({ error: 'a page name is 3 to 20 letters, numbers or underscores' }, 400);
     if (h !== user.handle) {
       // A name the public API already answers at /api/public/<name> would hide that person's page (2026-11-07: /public/events came in), so it reads as taken.
-      if (PAGE_NAMES_IN_USE.has(h)) return c.json({ error: 'that page name is taken' }, 409);
+      if (PAGE_NAMES_IN_USE.has(h) || (TEAM_NAMES.has(h) && !isStaff(user))) return c.json({ error: 'that page name is taken' }, 409);
       const taken = await db.prepare('SELECT id FROM users WHERE handle = ? AND id != ?').bind(h, user.id).first();
       if (taken) return c.json({ error: 'that page name is taken' }, 409);
     }
@@ -241,6 +277,8 @@ me.patch('/', async (c) => {
     dailyView = view.hidden.length ? JSON.stringify(view) : null;
   }
   const avatarUrl = 'avatarUrl' in body ? (/^https?:\/\//.test(str(body.avatarUrl, 500)) ? str(body.avatarUrl, 500) : '') : user.avatar_url;
+  // A social link is opened by everyone who visits the page, so one that is not http or https is refused out loud, never quietly dropped.
+  if (body.socials && typeof body.socials === 'object') for (const k of ['instagram', 'youtube', 'x', 'website'] as const) if (badLink((body.socials as Record<string, unknown>)[k], 200)) return c.json({ error: `each social link needs ${LINK_PROBLEM}` }, 400);
   const socials = body.socials && typeof body.socials === 'object' ? JSON.stringify(parseSocials(JSON.stringify(body.socials))) : user.socials_json;
   const publicJson = body.publicSettings && typeof body.publicSettings === 'object' ? JSON.stringify(parsePublicSettings({ ...publicOf(user), ...(body.publicSettings as Record<string, unknown>) })) : user.public_json;
   // Link blocks: cleaned in shared, every block gets an id here so clicks can be counted.
@@ -266,7 +304,7 @@ me.get('/portfolio', async (c) => {
 });
 
 me.post('/portfolio', async (c) => {
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const title = str(body.title, 120);
   const url = httpUrl(body.url);
   if (!title || !url) return c.json({ error: `a title and ${LINK_PROBLEM}` }, 400);
@@ -338,7 +376,36 @@ me.patch('/ai-tables', async (c) => {
   return c.json({ error: 'That changed somewhere else just now. Try again.' }, 409);
 });
 
-me.get('/export', async (c) => {
+/**
+ * The current password, before the export, erasing progress or deleting the account (2026-11-29, the founder: "ask password"), for an
+ * account that has one; a device-only account has none to give. Checked with auth's own hashing and constant-time compare. A wrong one
+ * answers the same words every time, and each password tried counts against `accountPassword` per person (as sign-in counts per email),
+ * so a session left open on someone else's device cannot guess it. Null when it may go on, else the answer to send.
+ */
+const WRONG_PASSWORD = { error: 'That password is not right.', reason: 'password' } as const;
+async function passwordAsk(c: Context<AppEnv>, given: unknown): Promise<Response | null> {
+  const user = c.get('user');
+  if (!user.password_hash || !user.password_salt) return null;
+  const typed = typeof given === 'string' ? given : '';
+  // Nothing typed (an older tab that does not ask yet) spends no try.
+  if (!typed || typed.length > 1024) return c.json(WRONG_PASSWORD, 403);
+  const hit = await limitHit(c.env.DB, `account-password:${user.id}`, LIMITS.accountPassword.max, LIMITS.accountPassword.windowSec);
+  if (hit !== 'ok') {
+    if (hit === 'flood') c.set('logSkip', true);
+    return tooMany(c, LIMITS.accountPassword.windowSec);
+  }
+  if (!safeEqual(await hashPassword(typed, user.password_salt), user.password_hash)) return c.json(WRONG_PASSWORD, 403);
+  return null;
+}
+
+// The whole export. An account with a password asks for it in the body of a POST (a password never rides in an address); a GET is left only
+// for a device-only account, and answers an account with a password with 403 and `reason: 'password'`, which the screen reads.
+me.get('/export', (c) => (c.get('user').password_hash ? c.json({ error: 'Type your password to download your data.', reason: 'password' }, 403) : exportAll(c)));
+me.post('/export', async (c) => {
+  const body = await objectBody<{ password?: unknown }>(c);
+  return (await passwordAsk(c, body.password)) ?? exportAll(c);
+});
+async function exportAll(c: Context<AppEnv>) {
   const db = c.env.DB;
   const user = c.get('user');
   const asked = nowIso();
@@ -423,7 +490,8 @@ me.get('/export', async (c) => {
     // What the person added to events, listings and lessons, and who they blocked. Uploaded files are listed without their bytes.
     ['uploads', 'SELECT id, mime, size, created_at FROM media_files WHERE owner_id = ?'],
     ['mediaItems', 'SELECT * FROM media_items WHERE added_by = ?'],
-    ['eventMessages', 'SELECT * FROM event_messages WHERE user_id = ?'],
+    // Named columns: removed_by would say which host or guide took a line down (as channel, run and cohort lines leave out who deleted them).
+    ['eventMessages', 'SELECT id, app, event_id, body, created_at, anonymous, parent_id, depth, CASE WHEN removed_by IS NULL THEN 0 ELSE 1 END AS removed FROM event_messages WHERE user_id = ?'],
     ['channelLines', 'SELECT seq, id, channel_id, body, anonymous, reply_to, created_at, deleted_at FROM channel_messages WHERE user_id = ?'],
     ['channelSeats', 'SELECT * FROM channel_members WHERE user_id = ?'],
     ['channelsMade', 'SELECT * FROM channels WHERE created_by = ?'],
@@ -473,12 +541,14 @@ me.get('/export', async (c) => {
     // The product events kept against you (checkout started, paid, failed, refunded), so the export covers what delete removes.
     ['productEvents', 'SELECT name, props_json, created_at FROM analytics_events WHERE user_id = ?'],
     ['payoutDetails', 'SELECT user_id, status, legal_name, pan_last4, bank_last4, ifsc, address, submitted_at, decided_at FROM kyc_profiles WHERE user_id = ?'],
-    ['posts', 'SELECT * FROM community_posts WHERE user_id = ?'],
+    // Named columns: hidden_by and pinned_by would say which guide hid or pinned the post.
+    ['posts', 'SELECT id, category, body, product_id, hidden_at, created_at, anonymous, pinned_at, held_at FROM community_posts WHERE user_id = ?'],
     ['replies', 'SELECT * FROM community_replies WHERE user_id = ?'],
     ['bondMessages', 'SELECT * FROM bond_messages WHERE user_id = ?'],
     ['circleMessages', 'SELECT * FROM circle_messages WHERE user_id = ?'],
     ['listingMessages', 'SELECT * FROM preowned_messages WHERE sender_id = ?'],
-    ['supportTickets', 'SELECT * FROM support_tickets WHERE user_id = ?'],
+    // A report's team note (migration 0187) is the other side's words for the team alone, deleted ones among them, so it never comes back here.
+    ['supportTickets', 'SELECT id, user_id, subject, body, status, reply, replied_by, created_at, updated_at FROM support_tickets WHERE user_id = ?'],
     ['financeDues', 'SELECT * FROM finance_dues WHERE user_id = ?'],
     ['financeGoals', 'SELECT * FROM finance_goals WHERE user_id = ?'],
     ['financeRecurring', 'SELECT * FROM finance_recurring WHERE user_id = ?'],
@@ -507,7 +577,8 @@ me.get('/export', async (c) => {
     // Events: your seats and what you said about them, and what you host. A code is a live key, so a host's code is never in here. A circle's seat is your own row only.
     ['eventSeats', 'SELECT id, event_id, status, registered_at, checked_in_at, networking_opt_in, paid_points FROM event_registrations WHERE user_id = ?'],
     ['eventFeedback', 'SELECT event_id, rating, comment, created_at FROM event_feedback WHERE user_id = ?'],
-    ['eventsHosted', 'SELECT * FROM events WHERE host_user_id = ?'],
+    // A private event's invite key is a live key to it, so the export says only whether one is set (2026-11-29).
+    ['eventsHosted', "SELECT id, title, description, event_type, host_user_id, venue, online_url, timezone, starts_at, ends_at, capacity, price_points, visibility, status, created_at, featured, (invite_key IS NOT NULL AND invite_key != '') AS has_link FROM events WHERE host_user_id = ?"],
     ['eventPhotoLinks', 'SELECT app, event_id, url, note, updated_at FROM event_photos WHERE set_by = ?'],
     ['attendeeCodesSet', 'SELECT app, thing_id, xp, created_at, updated_at FROM attendee_codes WHERE created_by = ?'],
     ['circleSignups', 'SELECT event_id, note, status, created_at FROM circle_signups WHERE user_id = ?'],
@@ -578,7 +649,8 @@ me.get('/export', async (c) => {
     ['auditTrail', "SELECT action, resource_type, resource_id, created_at FROM audit_logs WHERE actor_user_id = ? OR (resource_type = 'user' AND resource_id = ?)"],
     ['accountTimeline', "SELECT entity, type, data_json, created_at FROM timeline_events WHERE entity IN ('user', 'kyc') AND entity_id = ?"],
   ];
-  const out: Record<string, unknown> = { exportedAt: nowIso(), user: toUser(user) };
+  // The day the account was last used (it moves with each visit), and when it was told it would close after a year unused (inactivity.ts).
+  const out: Record<string, unknown> = { exportedAt: nowIso(), user: toUser(user), lastActiveOn: user.last_active_on ?? null, closingNoticeAt: user.inactive_warned_at ?? null, closingMailedAt: user.inactive_mailed_at ?? null };
   // Nothing of their own to export yet: the starting set is the app's, kept in code until their first change. Said plainly, since a date, a weekday or a task can name one by its id.
   if (!user.time_blocks_seeded_at) out.timeBlocksNote = 'You have not changed your time blocks or day templates, so those lists are empty and you are on the app’s starting set. An id like t-deep-… or b-deep-… on a day, a weekday or a task names a starting one.';
   // Every table in a few batches (one round trip each) instead of one trip per table.
@@ -591,14 +663,16 @@ me.get('/export', async (c) => {
   }
   await db.prepare("INSERT INTO data_requests (id, kind, requested_at, completed_at, outcome) VALUES (?, 'export', ?, ?, 'sent')").bind(newId(), asked, nowIso()).run();
   return c.json(out);
-});
+}
 
 // Delete the account: personal details go, money records stay anonymised for the books.
 me.delete('/', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<{ confirm?: string }>().catch(() => ({}) as { confirm?: string });
+  const body = await objectBody<{ confirm?: string; password?: unknown }>(c);
   if (body.confirm !== 'DELETE') return c.json({ error: 'send confirm: DELETE' }, 400);
+  const asks = await passwordAsk(c, body.password);
+  if (asks) return asks;
   // The request is logged without a name: the date, and that it was done.
   const requestId = newId();
   const asked = nowIso();
@@ -616,7 +690,7 @@ me.delete('/', async (c) => {
 
 // The web app reports a few product events of its own, for the funnels under Admin.
 me.post('/events', async (c) => {
-  const body = await c.req.json<{ name?: string; props?: Record<string, unknown> }>().catch(() => ({}) as Record<string, never>);
+  const body = await objectBody<{ name?: string; props?: Record<string, unknown> }>(c);
   if (!(TRACKED_EVENTS as readonly string[]).includes(String(body.name))) return c.json({ error: 'unknown event' }, 400);
   await track(c.env.DB, c.get('user').id, body.name as TrackedEvent, body.props && typeof body.props === 'object' ? body.props : {});
   return c.json({ ok: true });
@@ -662,10 +736,12 @@ me.patch('/modules', async (c) => {
   return c.json({ modules: mine });
 });
 
-// Wipe progress but keep the device session, so the person can start over.
+// Wipe progress but keep the device session, so the person can start over. An account with a password types it first (passwordAsk).
 me.post('/reset', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
+  const asks = await passwordAsk(c, (await objectBody<{ password?: unknown }>(c)).password);
+  if (asks) return asks;
   await db.batch([
     db.prepare('DELETE FROM nodes WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM not_to_do WHERE user_id = ?').bind(user.id),
@@ -691,6 +767,8 @@ me.post('/reset', async (c) => {
     db.prepare('DELETE FROM discover_results WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM discover_extras WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM points_ledger WHERE user_id = ?').bind(user.id),
+    // The public home's points paid is carried forward from the kept answer by ledger id (routes/explore.ts), so rows deleted here must drop it to be summed in full again.
+    db.prepare("DELETE FROM board_cache WHERE key = 'explore-stats'").bind(),
     db.prepare("DELETE FROM redemptions WHERE user_id = ? AND status = 'reserved'").bind(user.id),
     db.prepare('UPDATE relationship_scores SET score = 0, xp = 0 WHERE user_id = ?').bind(user.id),
     db

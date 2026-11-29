@@ -1,8 +1,40 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { siteUrl } from '../../packages/shared/src/siteMeta.ts';
+
+// The shell's share picture as a full address on the production origin: Open Graph wants one, and a relative /og.png shows no picture on
+// some networks. The shell names no og:url, so a link to a page it serves (a creator's page, a product, an invite) is read as the address
+// it was fetched from, never as the home; each page scripts/seo/build-static.mjs writes names its own, and the Worker writes its own.
+function absoluteShareImage(): Plugin {
+  const tag = '<meta property="og:image" content="/og.png" />';
+  return {
+    name: 'kreators-absolute-og-image',
+    apply: 'build',
+    transformIndexHtml(html) {
+      if (!html.includes(tag)) throw new Error(`index.html no longer holds ${tag}; keep the two in step.`);
+      const href = `${siteUrl(process.env.SITE_URL)}/og.png`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return html.replace(tag, `<meta property="og:image" content="${href}" />`);
+    },
+  };
+}
+
+// What the built index.html loads from /assets (the entry, its modulepreloads and the stylesheet), read once the files are written, so the
+// service worker precaches only those (see manifestTransforms below). The worker is written later, in vite-plugin-pwa's closeBundle.
+let shellLoads: Set<string> | null = null;
+function readShellLoads(): Plugin {
+  return {
+    name: 'kreators-shell-loads',
+    apply: 'build',
+    writeBundle(_options, bundle) {
+      const html = bundle['index.html'];
+      if (html?.type !== 'asset') return;
+      const text = typeof html.source === 'string' ? html.source : new TextDecoder().decode(html.source);
+      shellLoads = new Set([...text.matchAll(/\b(?:src|href)="\/(assets\/[^"]+)"/g)].flatMap((m) => (m[1] ? [m[1]] : [])));
+    },
+  };
+}
 
 export default defineConfig({
   // The production origin a public page's canonical names (lib/usePageMeta.ts), the same one scripts/seo/build-static.mjs writes into the
@@ -11,23 +43,41 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    absoluteShareImage(),
+    readShellLoads(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'],
+      // The same /registerSW.js tag, deferred, so it no longer holds the parser at the end of every page's head (it waits for load anyway).
+      injectRegister: 'script-defer',
+      // The icons and favicons (scripts/icons/build.mjs draws them from the logo, 2026-11-29). icon-1024.png is left out on purpose: it is
+      // for a store listing, not for a device, so it is never precached.
+      includeAssets: ['favicon.ico', 'favicon-16.png', 'favicon-32.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'icon-monochrome-512.png', 'apple-touch-icon.png'],
       manifest: {
+        // The installed app's identity: exactly what start_url gave it before an id was named, so every existing install stays the same app.
+        id: '/today',
         name: 'kreators.app',
         short_name: 'kreators',
         description: 'A daily game for the seven relationships, with a creator\'s tools built in.',
-        theme_color: '#262626',
-        background_color: '#F4F4F4',
+        // The light page's base (app.css): a manifest cannot change with the theme. index.html and lib/theme.ts carry both themes' colours.
+        theme_color: '#eceffd',
+        background_color: '#eceffd',
         display: 'standalone',
         start_url: '/today',
         scope: '/',
+        categories: ['productivity', 'lifestyle'],
+        // A long press on the icon: the three main tabs every account has (they are locked on).
+        shortcuts: [
+          { name: 'Daily', url: '/today', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Home', url: '/home', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Pillars', url: '/tower', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+        ],
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          // Every mark inside the centre 80% circle on a full-bleed tile, for Android's shaped icons.
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+          // The mark alone in white on clear, laid out as the maskable one: Android's themed icons read only its shape.
+          { src: 'icon-monochrome-512.png', sizes: '512x512', type: 'image/png', purpose: 'monochrome' },
         ],
       },
       workbox: {
@@ -36,11 +86,49 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // The main script is close to 2 MiB; a little room so one more screen does not stop the build.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // The service worker never answers these with the app shell: the API, the Worker's redirects, /.well-known, and the files written
-        // for crawlers (robots.txt, llms.txt, llms-full.txt, sitemap.xml), which must reach the network as themselves.
-        navigateFallbackDenylist: [/^\/api\//, /^\/(?:go|out)\//, /^\/\.well-known\//, /\.(?:txt|xml|md)$/],
-        // The fonts are ours (public/fonts), so they are precached with the rest and work offline.
+        // The service worker never answers these with the app shell: the API, the Worker's redirects, /.well-known, the files written
+        // for crawlers (robots.txt, llms.txt, llms-full.txt, sitemap.xml), which must reach the network as themselves, and the password
+        // reset page, whose link carries a one-time token: from the network it keeps its own Referrer-Policy: no-referrer (_headers).
+        navigateFallbackDenylist: [/^\/api\//, /^\/(?:go|out)\//, /^\/\.well-known\//, /\.(?:txt|xml|md)$/, /^\/signin\/reset/],
         globPatterns: ['**/*.{js,css,html,woff2}'],
+        // Precached: only what index.html loads (the entry, its modulepreloads, the stylesheet), the root files (index.html, registerSW.js,
+        // theme-init.js) and the two Flex fonts; the icons and the manifest come in through includeAssets. Every other script (a screen, the
+        // team's own screens) is kept the first time it is opened, by the rule below, so a screen opened before still opens offline, and a
+        // release no longer makes every device download every screen again. Before (2026-11-29): 298 files, about 1.8 MB of gzip.
+        manifestTransforms: [
+          (entries) => {
+            const loads = shellLoads;
+            if (!loads?.size) throw new Error('vite.config.ts: index.html was not read before the service worker was written.');
+            const manifest = entries.filter((e) => (e.url.startsWith('assets/') ? loads.has(e.url) : !e.url.startsWith('fonts/') || e.url.startsWith('fonts/google-sans-flex-')));
+            const missing = [...loads].filter((url) => !manifest.some((e) => e.url === url));
+            if (missing.length) throw new Error(`vite.config.ts: index.html loads files the service worker would not precache: ${missing.join(', ')}`);
+            return { manifest, warnings: [] };
+          },
+        ],
+        runtimeCaching: [
+          {
+            // A file under /assets/ carries its hash in its name, so a kept copy is never stale. A name the server does not have now (a file
+            // of an older release, or of a newer one during a `wrangler rollback`, a version split or the seconds a deploy takes to spread)
+            // is not a 404: with run_worker_first as a list, the asset server answers it with the app shell, a 200 of text/html
+            // (not_found_handling; see public/_headers). Workbox keeps any 200 by default, and a page kept under a script's name would break
+            // that screen on this device for 60 days once the name is real again, since an unchanged chunk keeps its name from release to
+            // release. So only a 200 that is not HTML is kept (given a plugin, Workbox leaves the whole choice to it; this arrow is written
+            // into sw.js as it stands, so it uses nothing from outside itself). The failed import then reloads through lazyNamed
+            // (lib/lazy.ts), which waits for the newer service worker first, so the reload gets the release that is live.
+            urlPattern: ({ url, sameOrigin, request }) => sameOrigin && request.mode !== 'navigate' && url.pathname.startsWith('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'assets',
+              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              plugins: [
+                {
+                  cacheWillUpdate: async ({ response }) =>
+                    response && response.status === 200 && !(response.headers.get('Content-Type') || '').includes('text/html') ? response : null,
+                },
+              ],
+            },
+          },
+        ],
       },
     }),
   ],
@@ -66,7 +154,7 @@ export default defineConfig({
           // How each app works (HOW_TO, about 40 kB of text) left the barrel on 2026-11-07: help.ts is the subpath export
           // `@kreators/shared/help`, read only by the How it works card (components/HowItWorksPanel.tsx, fetched the first time a screen
           // shows the section) and the tests. It imports the rest of shared and nothing in the barrel imports it, so no cycle; the glossary
-          // (TERMS) stayed in the barrel as terms.ts. Before: entry 477.9 kB, first download 1,495.6 kB, shared 399.9 kB.
+          // (TERMS) followed on 2026-11-29 as shared-terms. Before: entry 477.9 kB, first download 1,495.6 kB, shared 399.9 kB.
           if (id.includes('/packages/shared/src/help.ts')) return 'shared-help';
           // A lesson's resources (a subpath export that reads the rest of shared, like blockHints, and that nothing in the barrel imports), read only by the lazy cohort page.
           if (id.includes('/packages/shared/src/lessonResources.ts')) return 'lesson-resources';
@@ -112,6 +200,10 @@ export default defineConfig({
           if (id.includes('/packages/shared/src/tipPlace.ts')) return 'tip-place';
           // What each map level sounds like in each relationship (2026-11-17; a leaf, a type import only), read by the session's map card.
           if (id.includes('/packages/shared/src/levelLines.ts')) return 'shared-level-lines';
+          // The change log's and the growth funnel's shape and words (2026-11-29; a leaf, it imports only a type), read only by Dev Tools' two lazy blocks. The log's entries never come here: the Worker serves them to a super admin.
+          if (id.includes('/packages/shared/src/changeLog.ts')) return 'shared-changelog';
+          // The glossary (TERMS, about 20 kB of text) left the barrel on 2026-11-29: terms.ts is the subpath @kreators/shared/terms and a leaf (it imports nothing), read only by How it works, a glossary word on a lesson, lib/explain, Help and a feature page's How it works, all lazy.
+          if (id.includes('/packages/shared/src/terms.ts')) return 'shared-terms';
           // eventJoin (an event attendee's paths and the public event's type, importing only a type) joined on 2026-11-07, since Shell reads it.
           if (/\/packages\/shared\/src\/(core|dates|books|store|activity|circles|dayKinds|dayTypes|money|eventJoin)\.ts$/.test(id)) return 'shared-base';
           if (id.includes('/packages/shared/src/')) return 'shared';

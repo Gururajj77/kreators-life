@@ -174,7 +174,7 @@ export const BADGES: readonly Badge[] = [
 
   badge('lesson_1', 'First lesson', 'BookBookmark', 'Learning', 'bronze', 'lessons_done', 1, 'Finish a lesson in School'),
   badge('lesson_10', 'Ten lessons', 'Backpack', 'Learning', 'silver', 'lessons_done', 10, 'Finish ten lessons in School'),
-  badge('cert_1', 'Certified', 'GraduationCap', 'Learning', 'gold', 'certificates', 1, 'Earn a School certificate'),
+  badge('cert_1', 'Certified', 'GraduationCap', 'Learning', 'gold', 'certificates', 1, 'Earn a course certificate'),
 
   badge('level_5', 'Level five', 'Star', 'Milestones', 'silver', 'level', 5, 'Reach level five'),
   badge('club_member', 'Club member', 'IdCard', 'Milestones', 'silver', 'club', 1, 'Be accepted into the Club'),

@@ -11,6 +11,7 @@ import { useCelebrate } from './Celebration';
 import { WeekDots } from './Charts';
 import { CheckRow } from './CheckRow';
 import { DELETE_BTN } from './ConfirmDelete';
+import { ErrorLine } from './ErrorLine';
 import { StickyClose, useTallOpen } from './StickyClose';
 import { ToggleChevron, ToggleIcon } from './ToggleMark';
 import { Ellipsis } from 'lucide-react';
@@ -81,7 +82,8 @@ export function NotToDoList({ items, date, queue }: Props) {
   };
   // Removing is a second tap in the item's own panel (the founder, 2026-11-13: a small personal item, never a popup); the panel stays
   // open with the reason when it fails. An item already gone (removed in another tab or by the assistant, a 404) counts as removed.
-  const remove = (item: NotToDo) =>
+  // `done` says it and moves the keyboard's place, only once the remove is in.
+  const remove = (item: NotToDo, done: () => void) =>
     queue.run(`ntd-${item.id}`, async () => {
       try {
         await api.notToDoRemove(item.id);
@@ -90,6 +92,7 @@ export function NotToDoList({ items, date, queue }: Props) {
       }
       void refreshInsights();
       setOpenId(null);
+      done();
     });
 
   return (
@@ -140,7 +143,7 @@ export function NotToDoList({ items, date, queue }: Props) {
                     </button>
                   }
                 />
-                {open && <NotToDoMore item={item} busy={queue.isPending(`ntd-${item.id}`)} onSlipped={() => slipped(item)} onRemove={() => remove(item)} onClose={() => setOpenId(null)} />}
+                {open && <NotToDoMore item={item} busy={queue.isPending(`ntd-${item.id}`)} onSlipped={() => slipped(item)} onRemove={(done) => remove(item, done)} onClose={() => setOpenId(null)} />}
               </li>
             );
           })}
@@ -176,11 +179,7 @@ export function NotToDoList({ items, date, queue }: Props) {
                   </option>
                 ))}
               </select>
-              {queue.hint('ntd-add') && (
-                <p role="alert" className="mt-sm m-0 text-subhead">
-                  {queue.hint('ntd-add')}
-                </p>
-              )}
+              <ErrorLine e={queue.hint('ntd-add')} className="mt-sm" />
               <div className="mt-md">
                 <Button type="submit" disabled={!title.trim() || queue.isPending('ntd-add')}>
                   Add
@@ -198,7 +197,7 @@ export function NotToDoList({ items, date, queue }: Props) {
  * The row opened in place: its streak line, "I slipped today" and "Remove from the list" under the row it belongs to. Focus moves
  * in when it opens and Escape folds it again, back to the three-dot button.
  */
-function NotToDoMore({ item, busy, onSlipped, onRemove, onClose }: { item: NotToDo; busy: boolean; onSlipped: () => void; onRemove: () => void; onClose: () => void }) {
+function NotToDoMore({ item, busy, onSlipped, onRemove, onClose }: { item: NotToDo; busy: boolean; onSlipped: () => void; onRemove: (done: () => void) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const ask = useTapTwice();
   useEffect(() => {
@@ -222,7 +221,7 @@ function NotToDoMore({ item, busy, onSlipped, onRemove, onClose }: { item: NotTo
         <Button variant="outline" onClick={onSlipped} disabled={item.today === 'slipped' || busy}>
           I slipped today
         </Button>
-        <button type="button" onClick={() => ask.tap(true, () => { const said = afterRemove('Removed from the list.'); onRemove(); said(); })} disabled={busy} className={`${DELETE_BTN} ${ask.isArmed(true) ? 'red-armed' : ''}`}>
+        <button type="button" onClick={() => ask.tap(true, () => onRemove(afterRemove('Removed from the list.')))} disabled={busy} className={`${DELETE_BTN} ${ask.isArmed(true) ? 'red-armed' : ''}`}>
           <span aria-hidden={ask.isArmed(true) || undefined}>{ask.isArmed(true) ? 'Tap again to remove' : 'Remove from the list'}</span>
 <span className="sr-only" aria-live="polite">{ask.isArmed(true) ? 'Tap again to remove' : ''}</span>
         </button>
@@ -295,11 +294,7 @@ function YesterdayMarks({ items, date, queue }: { items: NotToDo[]; date: string
                     </Button>
                   </span>
                 </div>
-                {hint && (
-                  <p role="alert" className="mt-xs m-0 text-subhead text-r1">
-                    {hint}
-                  </p>
-                )}
+                <ErrorLine e={hint} className="mt-xs" />
               </li>
             );
           })}

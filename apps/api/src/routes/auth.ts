@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
-import { birthDateProblem, normalizePhone, passwordProblem, phoneProblem, RELATIONSHIPS, MAX_DEVICES } from '@kreators/shared';
-import { limited, limitKey, safeEqual, sendEmail, track } from '../ops';
+import { birthDateProblem, deviceDayOr, normalizePhone, passwordProblem, phoneProblem, RELATIONSHIPS, MAX_DEVICES } from '@kreators/shared';
+import { limited, limitHit, limitKey, safeEqual, sendEmail, tooMany, track } from '../ops';
 import { recordAcceptance } from './legal';
 import { isBootstrapAdmin, promoteBootstrapAdmin } from '../admins';
 import { INVITE_GATE_LINE, INVITE_UNUSABLE, normalizeInviteCode } from '@kreators/shared/invites';
@@ -8,6 +8,7 @@ import { afterInviteJoin, inviteGate, inviteOnly, inviteWorks, payInviteOnSetup,
 import { LIMITS } from '../limits';
 import type { AppEnv, UserRow } from '../env';
 import { DELETED_NAME_PROBLEM, getUser, isDeletedName, newFriendCode, newHandle, newId, nowIso, randomCode, sessionUser, toUser } from '../db';
+import { asStoredHash, bearerOf, reopenAccount, sessionKey, sessionRow } from '../sessions';
 
 export const auth = new Hono<AppEnv>();
 
@@ -31,20 +32,37 @@ export function randomHex(bytes = 16): string {
 // A salt and hash for a password nobody has, so an unknown email takes as long to answer as a wrong password.
 const DECOY_SALT = 'decoy-salt-for-unknown-emails';
 
-async function newSession(db: D1Database, userId: string): Promise<string> {
+/** A session was not made: the account was closed or deleted between the checks and the insert (inactivity.ts runs beside the doors). */
+export class SessionRefused extends Error {}
+
+/**
+ * The one place a session is made. The browser gets the token; the database keeps only its hash (sessions.ts). Making one is a use of
+ * the account, so its last day of use moves to today and any warning that it is about to close is cleared, in the same round trip. The
+ * insert asks that the account is open and not deleted in the same statement (a deleted member has no handle), so a sign-in that raced the
+ * cron's close or delete never leaves a session on it: `SessionRefused` is thrown, and the door answers as for no account.
+ */
+export async function newSession(db: D1Database, userId: string): Promise<string> {
   const token = `${newId()}${newId().replace(/-/g, '')}`;
+  const key = (await sessionKey(token)) as string;
   const now = nowIso();
-  await db.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)').bind(token, userId, now).run();
-  // At most MAX_DEVICES at once: the oldest give way. Their tokens are kept for a while so that device can be told why it was signed out.
+  const today = now.slice(0, 10);
+  const [made] = await db.batch([
+    db.prepare('INSERT INTO sessions (token, user_id, created_at, last_seen_at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?2 AND closed_at IS NULL AND handle IS NOT NULL)').bind(key, userId, now, today),
+    db.prepare('UPDATE users SET last_active_on = ?1, inactive_warned_at = NULL, inactive_mailed_at = NULL WHERE id = ?2 AND closed_at IS NULL AND handle IS NOT NULL AND (last_active_on IS NULL OR last_active_on < ?1 OR inactive_warned_at IS NOT NULL)').bind(today, userId),
+  ]);
+  if ((made?.meta.changes ?? 0) !== 1) throw new SessionRefused('that account is closed');
+  // At most MAX_DEVICES at once: the oldest give way. Their tokens are kept for a while, as hashes, so that device can be told why it was signed out.
   const extra = await db
     .prepare('SELECT token FROM sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET ?')
     .bind(userId, MAX_DEVICES)
     .all<{ token: string }>();
   if (extra.results.length > 0) {
+    const gone = await Promise.all(extra.results.map(async (r) => ({ stored: r.token, hash: await asStoredHash(r.token) })));
     await db.batch(
-      extra.results.flatMap((r) => [
-        db.prepare('INSERT OR IGNORE INTO session_evictions (token, user_id, created_at) VALUES (?, ?, ?)').bind(r.token, userId, now),
-        db.prepare('DELETE FROM sessions WHERE token = ? AND user_id = ?').bind(r.token, userId),
+      gone.flatMap((r) => [
+        db.prepare('INSERT OR IGNORE INTO session_evictions (token, user_id, created_at) VALUES (?, ?, ?)').bind(r.hash, userId, now),
+        // Both forms: a raw row read here may be rewritten to its hash before this lands (its own first use, or the cron's hashOldSessions).
+        db.prepare('DELETE FROM sessions WHERE user_id = ? AND token IN (?, ?)').bind(userId, r.stored, r.hash),
       ]),
     );
   }
@@ -67,7 +85,8 @@ auth.post('/anon', async (c) => {
   const ref = gate.referral ?? (typeof body.ref === 'string' && body.ref.trim() ? body.ref.trim().toUpperCase().slice(0, 12) : null);
   try {
     await db.batch([
-      db.prepare('INSERT INTO users (id, created_at, referral_code, referred_by, handle, friend_code) VALUES (?, ?, ?, ?, ?, ?)').bind(id, now, randomCode(), ref, newHandle(), newFriendCode()),
+      // Off the leaderboard until the person says yes (Help and the privacy page promise an opt-in); the column's old default is 1.
+      db.prepare('INSERT INTO users (id, created_at, referral_code, referred_by, handle, friend_code, leaderboard_opt_in) VALUES (?, ?, ?, ?, ?, ?, 0)').bind(id, now, randomCode(), ref, newHandle(), newFriendCode()),
       ...RELATIONSHIPS.map((r) =>
         db.prepare('INSERT INTO relationship_scores (user_id, relationship, score, xp) VALUES (?, ?, 0, 0)').bind(id, r.key),
       ),
@@ -86,7 +105,7 @@ auth.post('/anon', async (c) => {
 // survives a new phone. Without a session, it creates a fresh account.
 auth.post('/signup', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<{ email?: string; password?: string; displayName?: string; phone?: string; birthDate?: string; acceptTerms?: boolean; invite?: string }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ email?: string; password?: string; displayName?: string; phone?: string; birthDate?: string; acceptTerms?: boolean; invite?: string; today?: string }>().catch(() => ({}) as Record<string, never>);
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!EMAIL_RE.test(email) || email.length > EMAIL_MAX) return c.json({ error: 'that email does not look right' }, 400);
@@ -99,9 +118,20 @@ auth.post('/signup', async (c) => {
   if (phoneBad) return c.json({ error: phoneBad.charAt(0).toLowerCase() + phoneBad.slice(1) }, 400);
   const phone = normalizePhone(body.phone as string);
   const birthDate = typeof body.birthDate === 'string' ? body.birthDate.trim() : '';
-  const ageBad = birthDateProblem(birthDate);
+  // Age on the person's own day (2026-11-29): the device's date when it is within a day of the server's, so just past midnight in India
+  // nobody is a day younger than they are; anything else the device sends is not trusted.
+  const ageBad = birthDateProblem(birthDate, deviceDayOr(body.today, nowIso().slice(0, 10)));
   if (ageBad) return c.json({ error: ageBad.charAt(0).toLowerCase() + ageBad.slice(1) }, 400);
   let user = await sessionUser(c);
+  if (!user) {
+    // A device-only account closed after a year unused (inactivity.ts) whose device signs up: the email goes onto that account, opened again
+    // with nothing lost, as its "Open my account again" would, never onto a new one that leaves it to be deleted at the end of its month. The
+    // session is the proof, as on POST /auth/reopen. Once its delete has begun ('deleting') it is gone, and a new account is made as before.
+    const bearer = bearerOf(c.req.header('Authorization'));
+    const key = bearer ? await sessionKey(bearer) : null;
+    const held = key ? await sessionRow(db, key, bearer) : null;
+    if (held?.closed_at && !held.email && held.closed_why === 'inactive' && (await reopenAccount(db, held.id))) user = await getUser(db, held.id);
+  }
   if (user && user.email) user = null; // already an account; make a new one rather than overwrite
   // A new account while Invite only is on: the code is looked at first (the safety review, 2026-11-10), before "that email already has
   // an account" and before the password is hashed, so without a code that works this door says nothing about who has an account and
@@ -138,8 +168,9 @@ auth.post('/signup', async (c) => {
     if (!gate.ok) return c.json(gateRefusal(gate), 403);
     try {
       await db.batch([
+        // Off the leaderboard until the person opts in, as above.
         db
-          .prepare('INSERT INTO users (id, created_at, email, password_hash, password_salt, display_name, referral_code, referred_by, phone, birth_date, handle, friend_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .prepare('INSERT INTO users (id, created_at, email, password_hash, password_salt, display_name, referral_code, referred_by, phone, birth_date, handle, friend_code, leaderboard_opt_in) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)')
           .bind(id, now, email, hash, salt, displayName, randomCode(), gate.referral, phone, birthDate, newHandle(), newFriendCode()),
         ...RELATIONSHIPS.map((r) =>
           db.prepare('INSERT INTO relationship_scores (user_id, relationship, score, xp) VALUES (?, ?, 0, 0)').bind(id, r.key),
@@ -167,8 +198,13 @@ auth.post('/signin', async (c) => {
   const password = typeof body.password === 'string' ? body.password : '';
   const wrong = { error: 'no account with that email and password' };
   if (!EMAIL_RE.test(email) || email.length > EMAIL_MAX || !password || password.length > 1024) return c.json(wrong, 401);
-  // One account can only be tried so often, whatever the address it is tried from.
-  if (await limited(db, `signin-email:${await limitKey(c.env, email)}`, LIMITS.signinEmail.max, LIMITS.signinEmail.windowSec)) return c.json({ error: 'too many tries, wait a minute' }, 429);
+  // One account can only be tried so often, whatever the address it is tried from. The words say how long (`tooMany`), and a refusal far past
+  // the limit leaves no line in Logs, as on every other limit.
+  const emailHit = await limitHit(db, `signin-email:${await limitKey(c.env, email)}`, LIMITS.signinEmail.max, LIMITS.signinEmail.windowSec);
+  if (emailHit !== 'ok') {
+    if (emailHit === 'flood') c.set('logSkip', true);
+    return tooMany(c, LIMITS.signinEmail.windowSec);
+  }
   const user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<UserRow>();
   if (!user || !user.password_hash || !user.password_salt) {
     await hashPassword(password, DECOY_SALT);
@@ -176,10 +212,26 @@ auth.post('/signin', async (c) => {
   }
   const hash = await hashPassword(password, user.password_salt);
   if (!safeEqual(hash, user.password_hash)) return c.json(wrong, 401);
-  const token = await newSession(db, user.id);
+  // An account closed after a year unused (inactivity.ts) opens again on a sign-in, with nothing lost, until its month is over and the
+  // delete has begun: then it answers as an account that is not here.
+  if (user.closed_why === 'deleting') return c.json(wrong, 401);
+  // The row was read before the hashing above, and the cron may have begun the delete since: a reopen that missed is read again, and passes
+  // only when another sign-in opened it at the same moment. The session's own insert asks once more (`SessionRefused`).
+  const reopened = user.closed_at ? await reopenAccount(db, user.id) : false;
+  if (user.closed_at && !reopened) {
+    const now = await getUser(db, user.id);
+    if (!now || now.closed_at || now.email !== user.email) return c.json(wrong, 401);
+  }
+  let token: string;
+  try {
+    token = await newSession(db, user.id);
+  } catch (e) {
+    if (e instanceof SessionRefused) return c.json(wrong, 401);
+    throw e;
+  }
   const promoted = await promoteBootstrapAdmin(db, c.env, user);
-  const fresh = promoted ? await getUser(db, user.id) : user;
-  return c.json({ token, user: toUser(fresh ?? user) });
+  const fresh = promoted || reopened ? await getUser(db, user.id) : user;
+  return c.json({ token, user: toUser(fresh ?? user), ...(reopened ? { reopened: true } : {}) });
 });
 
 const RESET_MINUTES = 30;
@@ -199,21 +251,31 @@ auth.post('/forgot', async (c) => {
   if (await limited(db, `forgot-email:${await limitKey(c.env, email)}`, LIMITS.forgotEmail.max, LIMITS.forgotEmail.windowSec)) return c.json({ ok: true, minutes: RESET_MINUTES });
   const user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<UserRow>();
   if (user && user.password_hash) {
-    const now = new Date();
-    const token = randomHex(32);
-    await db.batch([
-      db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').bind(now.toISOString(), user.id),
-      db.prepare('INSERT INTO password_resets (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').bind(newId(), user.id, await sha256Hex(token), now.toISOString(), new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString()),
-    ]);
     // The link is built from the site's own configured address, never from the Host header of the request. (Without PUBLIC_URL, as in local development, the request's own origin is the only choice left.)
-    const link = `${(c.env.PUBLIC_URL ?? '').trim().replace(/\/+$/, '') || new URL(c.req.url).origin}/signin/reset?token=${token}`;
-    await sendEmail(db, c.env, {
-      private: true,
-      userId: user.id,
-      to: email,
-      subject: 'Reset your kreators.app password',
-      body: `Tap this link to choose a new password. It works once, for ${RESET_MINUTES} minutes.\n\n${link}\n\nIf you did not ask for it, ignore this mail. Your password stays as it is.`,
-    });
+    const base = (c.env.PUBLIC_URL ?? '').trim().replace(/\/+$/, '') || new URL(c.req.url).origin;
+    // After the answer (2026-11-29, as the waitlist does): a known account and an unknown email answer at the same moment, so the time says
+    // nothing about who is here. The reset row and the mail still happen; a failed mail was never told to the caller.
+    const after = (async () => {
+      const now = new Date();
+      const token = randomHex(32);
+      await db.batch([
+        db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').bind(now.toISOString(), user.id),
+        db.prepare('INSERT INTO password_resets (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').bind(newId(), user.id, await sha256Hex(token), now.toISOString(), new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString()),
+      ]);
+      const link = `${base}/signin/reset?token=${token}`;
+      await sendEmail(db, c.env, {
+        private: true,
+        userId: user.id,
+        to: email,
+        subject: 'Reset your kreators.app password',
+        body: `Tap this link to choose a new password. It works once, for ${RESET_MINUTES} minutes.\n\n${link}\n\nIf you did not ask for it, ignore this mail. Your password stays as it is.`,
+      });
+    })().catch(() => undefined);
+    try {
+      c.executionCtx.waitUntil(after);
+    } catch {
+      await after;
+    }
   }
   return c.json({ ok: true, minutes: RESET_MINUTES });
 });
@@ -231,26 +293,57 @@ auth.post('/reset', async (c) => {
   const row = await db.prepare('SELECT * FROM password_resets WHERE token_hash = ?').bind(await sha256Hex(raw)).first<{ id: string; user_id: string; expires_at: string; used_at: string | null }>();
   if (!row || row.used_at || row.expires_at < now) return c.json(gone, 400);
   const user = await getUser(db, row.user_id);
-  if (!user || !user.email) return c.json(gone, 400);
+  if (!user || !user.email || user.closed_why === 'deleting') return c.json(gone, 400);
   const weak = passwordProblem(password, user.email);
   if (weak) return c.json({ error: weak.charAt(0).toLowerCase() + weak.slice(1) }, 400);
   const claimed = await db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL').bind(now, row.id).run();
   if (!claimed.meta.changes) return c.json(gone, 400);
+  // A reset is a sign-in, so an account closed after a year unused opens again here, before the password changes: one the cron began to
+  // delete since the read above keeps its password and hears the link no longer works (another reset opening it at once still passes).
+  if (user.closed_at && !(await reopenAccount(db, user.id))) {
+    const fresh = await getUser(db, user.id);
+    if (!fresh || fresh.closed_at || fresh.email !== user.email) return c.json(gone, 400);
+  }
   const salt = randomHex(16);
-  await db.batch([
-    db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?').bind(await hashPassword(password, salt), salt, user.id),
+  const [changed] = await db.batch([
+    db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ? AND closed_at IS NULL AND email = ?').bind(await hashPassword(password, salt), salt, user.id, user.email),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
   ]);
+  if ((changed?.meta.changes ?? 0) !== 1) return c.json(gone, 400);
   // A short note that the password changed, so a change nobody asked for is noticed. A failed mail never stops the reset.
   await sendEmail(db, c.env, { userId: user.id, to: user.email, subject: 'Your kreators.app password was changed', body: 'Your password was just changed and every device was signed out.\n\nIf this was you, there is nothing to do. If it was not, reset your password again from the sign-in page and write to us.' }).catch(() => undefined);
-  const token = await newSession(db, user.id);
+  let token: string;
+  try {
+    token = await newSession(db, user.id);
+  } catch (e) {
+    if (e instanceof SessionRefused) return c.json(gone, 400);
+    throw e;
+  }
   const fresh = await getUser(db, user.id);
   return c.json({ token, user: fresh ? toUser(fresh) : null });
 });
 
 auth.post('/signout', async (c) => {
-  const header = c.req.header('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (token) await c.env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(token).run();
+  const token = bearerOf(c.req.header('Authorization'));
+  const key = token ? await sessionKey(token) : null;
+  if (key) await c.env.DB.prepare('DELETE FROM sessions WHERE token IN (?1, ?2)').bind(key, token).run();
   return c.json({ ok: true });
+});
+
+// A device-only account closed after a year unused (inactivity.ts) opens again from the device that holds its session: the session is its
+// only way in, so it was kept. Within the month after it closed, with nothing lost. An account with an email signs in instead (the
+// password is the proof); one whose month is over is being deleted. Its own limit, per address (`reopen`).
+auth.post('/reopen', async (c) => {
+  const db = c.env.DB;
+  const token = bearerOf(c.req.header('Authorization'));
+  const key = token ? await sessionKey(token) : null;
+  const row = key ? await sessionRow(db, key, token) : null;
+  if (!row) return c.json({ error: 'unauthorized' }, 401);
+  if (!row.closed_at) return c.json({ ok: true, reopened: false });
+  if (row.email) return c.json({ error: 'Sign in with your email and password to open your account again.', reason: 'signin' }, 403);
+  if (row.closed_why !== 'inactive') return c.json({ error: 'This account was closed more than a month ago, so it is being deleted.' }, 410);
+  const reopened = await reopenAccount(db, row.id);
+  if (reopened) await db.prepare('UPDATE sessions SET token = ?1, last_seen_at = ?2 WHERE token = ?3').bind(key, nowIso().slice(0, 10), row.session_key).run();
+  const fresh = await getUser(db, row.id);
+  return c.json({ ok: true, reopened, user: fresh ? toUser(fresh) : null });
 });

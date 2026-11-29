@@ -1,5 +1,5 @@
 import { PUBLIC_BADGES, typedCents, isFeatured, PREOWNED_CONDITION_META, PREOWNED_CONDITIONS, STORE_CATEGORIES, STORE_STAGE_META, STORE_STAGES, unlockAt, type MarketCard, type PreownedListing, type StoreItem, type StoreKit, type StoreStage } from '@kreators/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { LockedButton } from '../components/LockedButton';
@@ -13,7 +13,8 @@ import { SkeletonList } from '../components/Skeleton';
 import { Sheet } from '../components/Sheet';
 import { api } from '../lib/api';
 import { useParamState } from '../lib/useParamState';
-import { useAuthed, useMe } from '../lib/queries';
+import { useMe } from '../lib/queries';
+import { useSession } from '../lib/store';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { chip, FIELD } from '../lib/ui';
 import { ErrorLine } from '../components/ErrorLine';
@@ -62,9 +63,6 @@ export function Store() {
   // Your own listings and offers, each a page at a time (prefixes `ml` and `mo`, ten by default).
   const mp = usePage('ml', TEN_A_PAGE);
   const op = usePage('mo', TEN_A_PAGE);
-  const mq = `${ip.query}&${lp.query}&${mp.query}&${op.query}`;
-  const q = useAuthed(['market', mq], () => api.market(mq));
-  const d = q.data;
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['market'] });
   };
@@ -90,6 +88,15 @@ export function Store() {
     setBudgetRaw(c === null ? '' : String(c));
     firstPages();
   };
+  // The three filters go to the server with the pages, so a page holds only what matches and the pager walks the matches.
+  const filtering = cat !== 'all' || stage !== 'all' || budget !== null;
+  const fq = [cat !== 'all' ? `cat=${encodeURIComponent(cat)}` : '', stage !== 'all' ? `stage=${stage}` : '', budget !== null ? `budget=${budget}` : ''].filter(Boolean).join('&');
+  const mq = `${ip.query}&${lp.query}&${mp.query}&${op.query}${fq ? `&${fq}` : ''}`;
+  const token = useSession((s) => s.token);
+  // A filter or a page turn keeps the last answer on screen (cut on the device by `fits`) until the new one lands, never the loading cards:
+  // the filters were instant before they went to the server.
+  const q = useQuery({ queryKey: ['market', mq], queryFn: () => api.market(mq), enabled: Boolean(token), placeholderData: (prev) => prev });
+  const d = q.data;
   // The open listing lives in the address (`?listing=<id>`), so an inbox note about an offer or a message opens that listing's sheet.
   const [listingParam, setListingParam] = useParamState('listing', '');
   const open = listingParam || null;
@@ -99,7 +106,10 @@ export function Store() {
   const feature = useMutation({ mutationFn: (v: { type: 'item' | 'kit' | 'listing'; id: string }) => api.marketFeature(v.type, v.id), onSuccess: refresh });
   const hideItem = useMutation({ mutationFn: (id: string) => api.marketUpdateItem(id, { hidden: true }), onSuccess: refresh });
   const hideKit = useMutation({ mutationFn: (id: string) => api.marketUpdateKit(id, { hidden: true }), onSuccess: refresh });
+  // A team action that was refused says why on the card it was about.
+  const teamError = (id: string): unknown => (feature.variables?.id === id ? feature.error : null) ?? (hideItem.variables === id ? hideItem.error : null) ?? (hideKit.variables === id ? hideKit.error : null);
 
+  // Still applied to what came back: a no-op once the server has cut the page, and today's behaviour against a server that does not yet.
   const fits = (category: string, s: StoreStage | null, cents: number) => (cat === 'all' || category === cat) && (stage === 'all' || !s || s === 'any' || s === stage) && (budget === null || cents <= budget);
   const items = (d?.items ?? []).filter((i) => fits(i.category, i.stage, i.priceCents));
   const listings = (d?.listings ?? []).filter((l) => fits(l.category, null, l.priceCents));
@@ -147,11 +157,7 @@ export function Store() {
         </FilterBar>
       </section>
 
-      {q.isError && (
-        <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          Could not load the store. Try again in a moment.
-        </p>
-      )}
+      {q.isError && <ErrorLine e="Could not load the store. Try again in a moment." className="mt-md" />}
 
       {q.isPending && <SkeletonList className="mt-lg" count={3} lines={3} label="Loading the store" />}
 
@@ -182,7 +188,7 @@ export function Store() {
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {kits.map((k, n) => (
             <Reveal as="li" key={k.id} index={n} className={cardClass(isFeatured(k.featuredUntil))}>
-              <KitBody kit={k} team={teamItems('kit', k.id, k.featuredUntil)} />
+              <KitBody kit={k} team={teamItems('kit', k.id, k.featuredUntil)} error={teamError(k.id)} />
             </Reveal>
           ))}
         </ul>
@@ -193,11 +199,11 @@ export function Store() {
           New
         </h2>
         <p className="mt-xs m-0 text-subhead text-ink-soft">Picked by the team. Each link opens the seller's site.</p>
-        {items.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">{d?.items.length ? 'Nothing here for these filters.' : 'Nothing on the shelf yet.'}</p>}
+        {d && !q.isPlaceholderData && items.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">{filtering ? 'Nothing here for these filters.' : 'Nothing on the shelf yet.'}</p>}
         <ul data-tile-list="paged" className={`mt-sm grid list-none gap-xs p-0 m-0 ${evenGrid(items.length, PAIR_COLS)}`}>
           {items.map((i, n) => (
             <Reveal as="li" key={i.id} index={n} className={`${cardClass(isFeatured(i.featuredUntil))} ${evenTile(n, items.length, PAIR_COLS)}`}>
-              <ItemBody item={i} team={teamItems('item', i.id, i.featuredUntil)} />
+              <ItemBody item={i} team={teamItems('item', i.id, i.featuredUntil)} error={teamError(i.id)} />
             </Reveal>
           ))}
         </ul>
@@ -209,7 +215,7 @@ export function Store() {
           Pre-owned
         </h2>
         <p className="mt-xs m-0 text-subhead text-ink-soft">Tap one to make an offer or ask a question. Sold ones stay two weeks, so you see prices.</p>
-        {listings.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">{d?.listings.length ? 'Nothing here for these filters.' : 'Nothing listed yet. Yours could be first.'}</p>}
+        {d && !q.isPlaceholderData && listings.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">{filtering ? 'Nothing here for these filters.' : 'Nothing listed yet. Yours could be first.'}</p>}
         <ul data-tile-list="paged" className={`mt-sm grid list-none gap-xs p-0 m-0 ${evenGrid(listings.length, PAIR_COLS)}`}>
           {listings.map((l, n) => (
             <Reveal as="li" key={l.id} index={n} className={`flex ${evenTile(n, listings.length, PAIR_COLS)}`}>
@@ -284,7 +290,7 @@ function TagRow({ children }: { children: ReactNode }) {
 
 // A store card is placed like every card (2026-11-05): the title at the top left, the price in the top right corner, the words under
 // them, then at the foot the tags on the left and the main action at the bottom right, so the cards of a row line up.
-function ItemBody({ item, team = [] }: { item: StoreItem; team?: MoreMenuItem[] }) {
+function ItemBody({ item, team = [], error = null }: { item: StoreItem; team?: MoreMenuItem[]; error?: unknown }) {
   // Pictures and videos are edited from the card's More menu (the team's), never a button of their own.
   const [editingMedia, setEditingMedia] = useState(false);
   const mediaItem = useMediaMenuItem('item', item.id, () => setEditingMedia(true));
@@ -310,20 +316,22 @@ function ItemBody({ item, team = [] }: { item: StoreItem; team?: MoreMenuItem[] 
           <span className="flex shrink-0 items-center gap-xs">
             <TeamMenu title={item.title} items={menu} />
             {item.unlock.ok ? (
-              // The outline look Tools uses for Open and Get it, so the screen keeps one solid button, Sell something.
-              <a href={`/out/item/${item.id}`} target="_blank" rel="noreferrer" className="toy toy-ink inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 border-ink bg-card px-sm text-subhead font-semibold">
+              // The outline look Tools uses for Open and Get it, so the screen keeps one solid button, Sell something. A locked item's /out
+              // sends to /store (that door has no session), so one this person unlocked links straight to the address the API gave them.
+              <a href={item.minPoints > 0 || item.minXp > 0 || item.badge ? item.url : `/out/item/${item.id}`} target="_blank" rel="noreferrer" className="toy toy-ink inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 border-ink bg-card px-sm text-subhead font-semibold">
                 Get it
               </a>
             ) : null}
           </span>
         </div>
+        <ErrorLine e={error} />
       </div>
       <MediaSection type="item" id={item.id} title="More pictures, GIFs and video" trigger={null} open={editingMedia} onOpenChange={setEditingMedia} />
     </div>
   );
 }
 
-function KitBody({ kit, team = [] }: { kit: StoreKit; team?: MoreMenuItem[] }) {
+function KitBody({ kit, team = [], error = null }: { kit: StoreKit; team?: MoreMenuItem[]; error?: unknown }) {
   const over = kit.budgetCents > 0 && kit.totalCents > kit.budgetCents;
   return (
     <div className="flex h-full flex-col">
@@ -357,6 +365,7 @@ function KitBody({ kit, team = [] }: { kit: StoreKit; team?: MoreMenuItem[] }) {
         </span>
         <TeamMenu title={kit.title} items={team} />
       </div>
+      <ErrorLine e={error} className="mt-xs" />
     </div>
   );
 }
@@ -370,8 +379,8 @@ function ListingButton({ l, onOpen }: { l: PreownedListing; onOpen: (id: string)
         lead={l.images[0] ? <FadeImage src={l.images[0]} alt={l.title} loading="lazy" decoding="async" frame="size-[64px] rounded-inner bg-paper" className="h-full w-full object-cover" /> : null}
         tag={<Price cents={l.priceCents} original={l.originalCents} currency={l.currency} />}
       >
-        <span className="block text-balance text-headline">{l.title}</span>
-        <span className="block text-caption text-ink-soft">
+        <span className="block text-balance text-headline [overflow-wrap:anywhere]">{l.title}</span>
+        <span className="block text-caption text-ink-soft [overflow-wrap:anywhere]">
           {l.offers > 0 ? `${l.offers} ${l.offers === 1 ? 'offer' : 'offers'}` : 'No offers yet'}
           {l.city ? ` · ${l.city}` : ''}
           {l.mine ? ' · yours' : ` · ${l.sellerName}`}
@@ -596,10 +605,10 @@ function ItemSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => v
         </Field>
         <div className="grid grid-cols-2 gap-xs">
           <Field label="Xp of at least">
-            <input type="number" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
           </Field>
           <Field label="Points of at least">
-            <input type="number" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
           </Field>
           {/* The third field takes the whole second row, so the row is filled (the form rules, 2026-11-06). */}
           <Field label="Holds the badge" className="col-span-2">

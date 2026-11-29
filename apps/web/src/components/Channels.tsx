@@ -20,6 +20,7 @@ import gsap from 'gsap';
 import { useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api, errorText } from '../lib/api';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { useAuthed, useMe } from '../lib/queries';
 import { useSession } from '../lib/store';
 import { useParamState } from '../lib/useParamState';
@@ -214,16 +215,16 @@ function ChannelList({ scope, onOpen, create }: { scope: ChannelScope; onOpen: (
               </button>
               {c.invited && (
                 <span className="flex shrink-0 flex-col gap-xs">
-                  <Button size="sm" variant="outline" disabled={join.isPending} onClick={() => join.mutate(c.id)}>
+                  <Button size="sm" variant="outline" aria-label={`Say yes to ${c.name}`} disabled={join.isPending} onClick={() => join.mutate(c.id)}>
                     Say yes
                   </Button>
-                  <Button size="sm" variant="outline" disabled={decline.isPending} onClick={() => decline.mutate(c.id)}>
+                  <Button size="sm" variant="outline" aria-label={`No thanks to ${c.name}`} disabled={decline.isPending} onClick={() => decline.mutate(c.id)}>
                     No thanks
                   </Button>
                 </span>
               )}
               {!c.invited && !c.joined && scope === 'community' && !c.archived && (
-                <Button size="sm" variant="outline" className="shrink-0" disabled={join.isPending} onClick={() => join.mutate(c.id)}>
+                <Button size="sm" variant="outline" className="shrink-0" aria-label={`Join ${c.name}`} disabled={join.isPending} onClick={() => join.mutate(c.id)}>
                   Join
                 </Button>
               )}
@@ -311,9 +312,12 @@ function useChannelLines(scope: ChannelScope, id: string, read: boolean, active:
           setStatus('ready');
           break;
         }
+        // Merge into what is held now, not what was held before the wait: Load earlier may have added a block meanwhile. Nothing new
+        // and nothing taken down leaves the list as it is, so a quiet poll neither redraws it nor spends Load earlier's place.
         const gone = new Set(r.gone);
-        for (const l of r.lines) if (!cur.some((x) => x.seq === l.seq)) fresh.current.add(l.seq);
-        apply(mergeChannelLines(cur.filter((l) => !gone.has(l.seq)), r.lines));
+        const now = held.current;
+        for (const l of r.lines) if (!now.some((x) => x.seq === l.seq)) fresh.current.add(l.seq);
+        if (r.lines.length > 0 || now.some((l) => gone.has(l.seq))) apply(mergeChannelLines(now.filter((l) => !gone.has(l.seq)), r.lines));
         if (!r.more) break;
       }
     } catch (e) {
@@ -375,12 +379,16 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
   const lastSeen = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [reply, setReply] = useState<ChannelLine | null>(null);
+  // Reply puts the cursor in the message box, right under "Replying to", instead of leaving it on the line's Reply.
+  const composerWrap = useRef<HTMLDivElement>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [anonymous, setAnonymous] = useState(false);
   const [editing, setEditing] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [quiet, setQuiet] = useState(true);
+  const earlierRow = useRef<HTMLDivElement>(null);
 
   const refreshMeta = () => {
     void qc.invalidateQueries({ queryKey: ['channel', scope, id] });
@@ -435,7 +443,15 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
     stick.current = true;
     setUnseen(0);
     setReply(null);
+    setQuiet(true);
   }, [id]);
+  // The log stays quiet while a whole page of lines lands in it (the first page on open, an earlier page from Load earlier), so a screen
+  // reader is not read the history; once the page is in, it speaks again and only lines that poll in after are read.
+  useEffect(() => {
+    if (!quiet || status !== 'ready' || loadingEarlier) return;
+    const t = window.setTimeout(() => setQuiet(false), 300);
+    return () => window.clearTimeout(t);
+  }, [quiet, status, loadingEarlier, lines]);
   // Lines that arrived by a poll ease in. Under reduced motion they just appear.
   useEffect(() => {
     const els = box.current?.querySelectorAll('[data-fresh]');
@@ -454,13 +470,18 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
     setUnseen(0);
   };
 
-  if (meta.isError || (status === 'gone' && !ch?.invited))
+  // A lines read can answer 404 before the meta says this person was only asked in, so the
+  // not-available screen waits for the meta.
+  // A failed refetch keeps the channel drawn (React Query keeps its data); a real refusal, or a first read with nothing, shows this.
+  if (queryGone(meta) || (status === 'gone' && meta.isSuccess && !ch?.invited))
     return (
       <div>
         <Button variant="outline" size="sm" onClick={onBack}>
           All channels
         </Button>
-        <p className="mt-md m-0 font-semibold">That channel is not available to you. It may have closed, or you may have been taken out.</p>
+        <p className="mt-md m-0 font-semibold">
+          {meta.isError && !refusedRead(meta.error) ? errorText(meta.error) : 'That channel is not available to you. It may have closed, or you may have been taken out.'}
+        </p>
       </div>
     );
 
@@ -540,18 +561,24 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
         <>
           <div className="relative mt-md">
             {earlier && (
-              <div className="mb-xs flex justify-center">
+              <div ref={earlierRow} className="mb-xs flex justify-center">
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={loadingEarlier}
                   onClick={async () => {
+                    setQuiet(true);
                     setLoadingEarlier(true);
                     anchor.current = box.current?.scrollHeight ?? null;
                     try {
                       await loadEarlier();
                     } finally {
                       setLoadingEarlier(false);
+                      // The last earlier page takes this button with it: the keyboard's place goes back to the button, or to the log, never the page.
+                      window.requestAnimationFrame(() => {
+                        if (document.activeElement !== document.body) return;
+                        (earlierRow.current?.querySelector('button') ?? box.current)?.focus({ preventScroll: true });
+                      });
                     }
                   }}
                 >
@@ -562,7 +589,7 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
             <ol
               ref={box}
               role="log"
-              aria-live="polite"
+              aria-live={quiet ? 'off' : 'polite'}
               aria-relevant="additions"
               aria-label={`Lines in ${ch?.name ?? 'this channel'}`}
               tabIndex={0}
@@ -601,7 +628,10 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
                     canWrite={Boolean(writable)}
                     canTakeDown={l.mine || (canManage && (scope === 'bond' || l.rank === null || canModerate(myRank, l.rank)))}
                     canMuteIt={scope === 'community' && !l.mine && Boolean(l.userId) && l.rank !== null && canMute(myRank, l.rank)}
-                    onReply={() => setReply(l)}
+                    onReply={() => {
+                      setReply(l);
+                      composerWrap.current?.querySelector('textarea')?.focus();
+                    }}
                     onTakeDown={() => (l.mine ? unsay.mutate(l.id) : setAsk({ title: 'Take this line down?', body: 'The line is removed for everyone in the channel. This cannot be undone.', action: 'Yes, take it down', run: () => unsay.mutate(l.id) }))}
                     onReport={() => setAsk({ title: 'Tell the team about this line?', body: 'The team reads the line and decides what to do. The writer is not told who sent it.', action: 'Yes, tell the team', run: () => report.mutate(l.id) })}
                     onBlock={() => setAsk({ title: `Block ${l.name}?`, body: "You will not see each other's lines, and any friendship ends. You can undo it under Bond.", action: 'Yes, block', run: () => block.mutate(l.id) })}
@@ -639,7 +669,7 @@ function ChannelView({ scope, id, onBack }: { scope: ChannelScope; id: string; o
           )}
           {ch?.archived && <p className="mt-sm m-0 text-subhead text-ink-soft">This channel is closed. You can still read it.</p>}
           {writable && (
-            <div className="mt-sm">
+            <div ref={composerWrap} className="mt-sm">
               {reply && (
                 <p className="mb-xs m-0 flex items-center justify-between gap-xs rounded-tile bg-paper p-xs text-caption text-ink-soft">
                   <span className="min-w-0 truncate">
@@ -807,7 +837,7 @@ function InviteSheet({ channel, open, onClose, onAsked, seats }: { channel: Chan
               {f.name}
               {f.handle ? <span className="text-ink-soft"> @{f.handle}</span> : ''}
             </span>
-            <Button size="sm" variant="outline" disabled={ask.isPending || asked.has(f.userId)} onClick={() => ask.mutate(f.userId)}>
+            <Button size="sm" variant="outline" aria-label={`${asked.has(f.userId) ? 'Asked' : 'Ask'} ${f.name}`} disabled={ask.isPending || asked.has(f.userId)} onClick={() => ask.mutate(f.userId)}>
               {asked.has(f.userId) ? 'Asked' : 'Ask'}
             </Button>
           </li>

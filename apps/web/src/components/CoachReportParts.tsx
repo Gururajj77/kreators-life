@@ -2,6 +2,7 @@ import { MOVE_KIND_META, isMoveKind } from '@kreators/shared/fitness';
 import { formatCount, KIND_META, LIFE_AREAS, PERIOD_META, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type CoachPeriodNumbers, type CoachPillarRow, type CoachReport, type CoachStudentView, type Node, type NodeKind, type PaceStatus, type TagTone } from '@kreators/shared';
 import type { ReactElement, ReactNode } from 'react';
 import { evenGrid, evenTile } from '../lib/bento';
+import { lineWords } from '../lib/chartWords';
 import { shortDay, weekday } from '../lib/date';
 import { fillVar } from '../lib/relFill';
 import { Button } from './Button';
@@ -179,6 +180,7 @@ export function ReportCharts({ report, view }: { report: CoachReport; view: Coac
     const labels = reflection.days.map((x) => shortDay(x.date));
     const moved = reflection.days.filter((x) => x.move > 0).length;
     const minutes = reflection.days.reduce((a, x) => a + x.move, 0);
+    const sleepWords = lineWords(reflection.days.map((x) => x.sleep));
     cards.push(
       <ChartCard key="feel" title="Mood, stress and eating, 30 days">
         <MultiLine
@@ -194,7 +196,7 @@ export function ReportCharts({ report, view }: { report: CoachReport; view: Coac
         />
       </ChartCard>,
       <ChartCard key="sleep" title="Sleep, 30 days">
-        <AreaLine label="Hours of sleep over thirty days" values={reflection.days.map((x) => x.sleep)} max={10} color="var(--color-r6)" labels={labels} />
+        <AreaLine label={`Hours of sleep over thirty days${sleepWords ? `, ${sleepWords}` : ''}`} values={reflection.days.map((x) => x.sleep)} max={10} color="var(--color-r6)" labels={labels} />
       </ChartCard>,
       <ChartCard key="move" title="Movement, 30 days">
         <AreaLine label={`Active minutes a day over thirty days, ${minutes} in all`} values={reflection.days.map((x) => (x.move > 0 ? x.move : null))} max={Math.max(30, ...reflection.days.map((x) => x.move))} color="var(--color-r5)" labels={labels} />
@@ -321,7 +323,7 @@ export function ReportPillars({ rows, nodes, onAdd, onEdit }: { rows: CoachPilla
   const here = rows.filter((r) => nodes.some((n) => n.relationship === r.key));
   return (
     <>
-      <HBars label="Xp in each pillar" rows={RELATIONSHIPS.map((r) => ({ key: r.key, label: r.name, value: (rows.find((x) => x.key === r.key)?.xp ?? 0) / top, text: `${formatCount(rows.find((x) => x.key === r.key)?.xp ?? 0)} xp`, color: r.color }))} />
+      <HBars label={`Xp in each pillar: ${RELATIONSHIPS.map((r) => `${r.name} ${formatCount(rows.find((x) => x.key === r.key)?.xp ?? 0)} xp`).join(', ')}`} rows={RELATIONSHIPS.map((r) => ({ key: r.key, label: r.name, value: (rows.find((x) => x.key === r.key)?.xp ?? 0) / top, text: `${formatCount(rows.find((x) => x.key === r.key)?.xp ?? 0)} xp`, color: r.color }))} />
       {here.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">No pyramid yet. It fills in once they build one.</p>}
       <div className="mt-sm flex flex-col gap-xs">
         {here.map((r) => (

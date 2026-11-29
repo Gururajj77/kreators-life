@@ -4,24 +4,30 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  // Workers Logs keeps console lines, cron lines and errors, but no line per request: a request's address can hold a link key, an
+  // invite code or typed search words, which the app's own log (logs.ts) is built to leave out. `pnpm cf:logs` (wrangler tail) is a
+  // live stream and is not changed by this; the dashboard's Metrics still count requests, errors and CPU time.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // Smart placement runs the Worker near the database, since nearly every request makes several round trips to it.
   "placement": { "mode": "smart" },
   // Every fifteen minutes: post-purchase sequences, content and reward view refreshes.
   "triggers": { "crons": ["*/15 * * * *"] },
   // The built web app is served as static assets by the same Worker.
   // Any /api/* request runs the Worker; everything else is a file or the SPA shell.
-  // The site home ("/"), the events list and each public event ("/events", "/events/*") also run the Worker, which writes their head
-  // (title, share tags, canonical, JSON-LD, a <noscript> summary) from the database and @kreators/shared/siteMeta (routes/go.ts).
+  // The site home ("/"), the events list, each public event ("/events", "/events/*"), each public page ("/u/*") and each product ("/p/*")
+  // also run the Worker, which writes their head (title, share tags, canonical, JSON-LD, a <noscript> summary) from the database and
+  // @kreators/shared/siteMeta (routes/go.ts).
   "assets": {
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // The second list sends paths that should hold nothing (hidden files, backups, dumps, config) to the Worker, which answers 404
-    // instead of the app shell (see blockedPath in src/headers.ts, the real rule; keep the two in step). /.well-known/ is left alone.
+    // instead of the app shell (see blockedPath in src/headers.ts, the real rule; keep the two in step). /.well-known/ also runs the
+    // Worker first (2026-11-29), through the dotfile rule "/.*": never add "/.well-known/*" beside it, since wrangler refuses a rule
+    // another one makes redundant and dev and deploy then stop. A file the build wrote there (the store apps' asset links) is handed on
+    // as it is, with its type, and an address with no file answers a real 404 instead of the app shell (wellKnown in src/index.ts).
     "run_worker_first": [
-      "/", "/api/*", "/go/*", "/out/*", "/__scheduled", "/sitemap.xml", "/events", "/events/*",
-      "!/.well-known/*",
+      "/", "/api/*", "/go/*", "/out/*", "/__scheduled", "/sitemap.xml", "/events", "/events/*", "/u/*", "/p/*",
       "/.*", "/*/.*", "/*.map", "/*.sql", "/*.bak", "/*.zip", "/*.tar", "/*.tar.gz", "/*.tgz", "/*.php", "/*.log", "/*.pem", "/*.key", "/*.env",
       "/backup*", "/db.*", "/dump.*", "/database.*", "/config.*", "/configuration.*", "/settings.json", "/secret*", "/credentials.*",
       "/package.json", "/package-lock.json", "/pnpm-lock.yaml", "/yarn.lock", "/composer.*", "/tsconfig.json", "/vite.config.*", "/wrangler.*",

@@ -59,7 +59,8 @@ function SignedIn({ token }: { token: string }) {
   }, [closed, state, token]);
   if (me.data && !me.data.user.onboardedAt) return <Navigate to="/onboarding" replace />;
   if (closed) return <Closed />;
-  if (q.isError) return <ErrorLine e={q.error} className="mt-md" />;
+  // A failed background read keeps the last good card on screen; only a read with nothing to show says the error.
+  if (q.isError && !q.data) return <ErrorLine e={q.error} className="mt-md" />;
   const d = q.data;
   if (!d) return <Skeleton className="mt-md h-[320px] rounded-card" />;
   const leave = (to: string) => {
@@ -106,11 +107,14 @@ function SignedIn({ token }: { token: string }) {
 function SignedOut({ token }: { token: string }) {
   const nav = useNavigate();
   const q = useQuery({ queryKey: ['coach-join-public', token], queryFn: () => publicApi.coachJoinCard(token), retry: false });
+  const closed = q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 410);
   useEffect(() => {
-    if (q.data) keepCoachJoin(token);
-    if (q.isError) keepCoachJoin(null);
-  }, [q.data, q.isError, token]);
-  if (q.isError) return q.error instanceof ApiError && (q.error.status === 404 || q.error.status === 410) ? <Closed /> : <ErrorLine e={q.error} className="mt-md" />;
+    // A failed background read keeps the token while the card is still on screen; a closed link forgets it.
+    if (q.data && !closed) keepCoachJoin(token);
+    if (q.isError && (closed || !q.data)) keepCoachJoin(null);
+  }, [q.data, q.isError, closed, token]);
+  if (closed) return <Closed />;
+  if (q.isError && !q.data) return <ErrorLine e={q.error} className="mt-md" />;
   const d = q.data;
   if (!d) return <Skeleton className="mt-md h-[240px] rounded-card" />;
   return (

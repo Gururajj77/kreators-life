@@ -4,6 +4,7 @@ import { useParams } from 'react-router';
 import { Avatar } from '../components/Avatar';
 import { BackLink } from '../components/PageHeader';
 import { publicApi } from '../lib/api';
+import { pageTitle, usePageMeta } from '../lib/usePageMeta';
 import { SiteLayout } from './SiteLayout';
 
 /** Anyone with the code can check a certificate is real. */
@@ -11,6 +12,7 @@ export function CertificatePage() {
   const { code = '' } = useParams();
   const q = useQuery({ queryKey: ['certificate', code], queryFn: () => publicApi.certificate(code) });
   const c = q.data?.certificate;
+  usePageMeta(null, c ? { title: pageTitle(`Certificate, ${c.productTitle}`) } : q.isError ? { title: pageTitle('No certificate with that code') } : undefined);
   return (
     <SiteLayout wide={false}>
       <div className="pt-lg">
@@ -30,7 +32,7 @@ export function CertificatePage() {
               ))}
             </div>
             <p className="mt-md m-0 type-eyebrow text-ink-mute">Certificate of completion</p>
-            <h1 className="mt-xs text-display-3">{c.learnerName}</h1>
+            <h1 className="mt-xs text-display-3 [overflow-wrap:anywhere]">{c.learnerName}</h1>
             <p className="mt-xs m-0 text-headline text-ink-soft">completed</p>
             <p className="mt-xs m-0 text-title2">{c.productTitle}</p>
             <p className="mt-sm m-0 text-callout text-ink-soft">

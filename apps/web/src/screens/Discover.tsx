@@ -18,6 +18,8 @@ import { AskDelete, MoreScreen, MoreSection } from '../components/DiscoverMore';
 import { ConfirmDelete } from '../components/ConfirmDelete';
 import { IconTag } from '../components/FactTag';
 import { CardHead } from '../components/CardHead';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 import { TabRow } from '../components/TabRow';
 import { EmergenceSlot } from '../components/EmergenceSlot';
 import { evenGrid, evenTile } from '../lib/bento';
@@ -45,13 +47,18 @@ const STEPS: Step[] = (() => {
 
 const fillOf = (color: string): CSSProperties => ({ background: `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 72%, var(--fill-shade)))` });
 
-/** A round pick button. role radio so a screen reader hears "least like you, not selected". */
+/** A round pick button. A toggle (aria-pressed), not a radio: the words part checks up to three in a column and a second tap takes one back, so a screen reader hears "least like you: …, pressed".
+ *  A picked "least" circle keeps its orange fill inside an edge in the deep orange of its column's heading (2026-11-29, the founder: "fix
+ *  best ui/ux practices"; WCAG 1.4.11): the orange alone read about 2.5:1 on its card, the edge holds 3.5:1 or better on every light
+ *  surface and 6.8:1 or better on the dark ones. A picked "most" circle does the same in green: its fill kept, its edge the deep green of
+ *  its column's heading (`--deep-lover_partner`), since in dark mode the green alone read 2.4 to 3.3:1 on its row (2.0:1 on the lightest
+ *  dark surface); the edge holds 4:1 or better on every light surface and 7.7:1 or better on the dark ones. */
 function Pick({ on, label, tone, onClick }: { on: boolean; label: string; tone: 'least' | 'most'; onClick: () => void }) {
   return (
-    <button type="button" role="radio" aria-checked={on} aria-label={label} onClick={onClick} className="flex size-[44px] shrink-0 items-center justify-center rounded-pill">
+    <button type="button" aria-pressed={on} aria-label={label} onClick={onClick} className="flex size-[44px] shrink-0 items-center justify-center rounded-pill">
       <span
         className="flex size-[24px] items-center justify-center rounded-pill border-2 transition-colors"
-        style={{ borderColor: on ? (tone === 'most' ? 'var(--color-r4)' : 'var(--color-r2)') : 'var(--color-line)', background: on ? (tone === 'most' ? 'var(--color-r4)' : 'var(--color-r2)') : 'transparent' }}
+        style={{ borderColor: on ? (tone === 'most' ? 'var(--deep-lover_partner)' : 'var(--deep-friendship)') : 'var(--tick-empty)', background: on ? (tone === 'most' ? 'var(--color-r4)' : 'var(--color-r2)') : 'transparent' }}
       >
         {on && <span className="size-[8px] rounded-pill bg-white" />}
       </span>
@@ -62,13 +69,13 @@ function Pick({ on, label, tone, onClick }: { on: boolean; label: string; tone: 
 function Head({ least, most }: { least: string; most: string }) {
   return (
     <div className="grid items-end gap-xs text-center text-caption font-semibold" style={{ gridTemplateColumns: '64px 1fr 64px' }}>
-      <span style={{ color: 'var(--color-r2)' }}>
+      <span style={{ color: 'var(--deep-friendship)' }}>
         Choose
         <br />
         {least}
       </span>
       <span />
-      <span style={{ color: 'var(--color-r4)' }}>
+      <span style={{ color: 'var(--deep-lover_partner)' }}>
         Choose
         <br />
         {most}
@@ -187,10 +194,26 @@ const PIPS: Record<number, [number, number][]> = {
   6: [[18, 16], [42, 16], [18, 30], [42, 30], [18, 44], [42, 44]],
 };
 
+/** "1, 3 and 5": a short list read out in words. */
+const andList = (ns: number[]) => (ns.length <= 1 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
+const countOf = (n: number | undefined, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What a puzzle piece shows, in words, so a screen reader can tell the pieces apart. */
+function cellWords(kind: PuzzleKind, cell: PuzzleCell | null): string {
+  if (!cell) return 'the missing piece';
+  if (kind === 'numbers') return `the number ${cell.text}`;
+  if (kind === 'dice' || kind === 'odd') return countOf(cell.n, 'dot', 'dots');
+  if (kind === 'turn') return `an arrow turned ${(cell.rot ?? 0) * 90} degrees with ${countOf(cell.dots, 'dot', 'dots')}`;
+  const on = Array.from({ length: 9 }, (_, b) => b).filter((b) => ((cell.mask ?? 0) >> b) & 1).map((b) => b + 1);
+  return on.length === 0 ? 'no squares filled' : `${on.length === 1 ? 'square' : 'squares'} ${andList(on)} of 9 filled`;
+}
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 function CellArt({ kind, cell, tone }: { kind: PuzzleKind; cell: PuzzleCell | null; tone: string }) {
+  const label = capital(cellWords(kind, cell));
   if (!cell) {
     return (
-      <svg viewBox="0 0 60 60" className="size-full" aria-label="The missing piece">
+      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={label}>
         <rect x="4" y="4" width="52" height="52" rx="10" fill="var(--color-paper)" stroke="var(--color-line)" strokeWidth="2" strokeDasharray="5 4" />
         <text x="30" y="40" textAnchor="middle" fontSize="28" fontWeight="500" fill="var(--color-ink-soft)">?</text>
       </svg>
@@ -198,14 +221,14 @@ function CellArt({ kind, cell, tone }: { kind: PuzzleKind; cell: PuzzleCell | nu
   }
   if (kind === 'numbers')
     return (
-      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={`The number ${cell.text}`}>
+      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={label}>
         <rect x="4" y="4" width="52" height="52" rx="10" fill={tone} />
         <text x="30" y="39" textAnchor="middle" fontSize={(cell.text ?? '').length > 2 ? 20 : 26} fontWeight="500" fill="var(--color-on-fill)">{cell.text}</text>
       </svg>
     );
   if (kind === 'dice' || kind === 'odd')
     return (
-      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={`${cell.n} dots`}>
+      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={label}>
         <rect x="4" y="4" width="52" height="52" rx="10" fill={tone} />
         {PIPS[cell.n ?? 1]!.map(([x, y]) => (
           <circle key={`${x}${y}`} cx={x} cy={y} r="4.5" fill="var(--color-on-fill)" />
@@ -214,7 +237,7 @@ function CellArt({ kind, cell, tone }: { kind: PuzzleKind; cell: PuzzleCell | nu
     );
   if (kind === 'turn')
     return (
-      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={`An arrow turned ${(cell.rot ?? 0) * 90} degrees with ${cell.dots} dots`}>
+      <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={label}>
         <rect x="4" y="4" width="52" height="52" rx="10" fill={tone} />
         <g transform={`rotate(${(cell.rot ?? 0) * 90} 30 28)`}>
           <path d="M30 10 L44 36 H16 Z" fill="var(--color-on-fill)" />
@@ -225,7 +248,7 @@ function CellArt({ kind, cell, tone }: { kind: PuzzleKind; cell: PuzzleCell | nu
       </svg>
     );
   return (
-    <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label="A pattern of squares">
+    <svg viewBox="0 0 60 60" className="size-full" role="img" aria-label={label}>
       <rect x="2" y="2" width="56" height="56" rx="10" fill="var(--color-card-strong)" stroke="var(--color-line)" strokeWidth="2" />
       {Array.from({ length: 9 }, (_, b) => (
         <rect key={b} x={9 + (b % 3) * 15} y={9 + Math.floor(b / 3) * 15} width="13" height="13" rx="3" fill={((cell.mask ?? 0) >> b) & 1 ? tone : 'var(--color-line)'} opacity={((cell.mask ?? 0) >> b) & 1 ? 1 : 0.5} />
@@ -243,7 +266,12 @@ function Puzzle({ puzzle: p, index, value, onChange }: { puzzle: DiscoverPuzzle;
       {p.cells.length > 0 && (
         <>
           <p className="m-0 text-center text-subhead text-ink-soft">Look over the picture.</p>
-          <div className="grid gap-xs rounded-card bg-card p-sm shadow-toy-soft" style={{ gridTemplateColumns: `repeat(${p.cols}, ${size}px)` }}>
+          <div
+            role="group"
+            aria-label={`The picture: ${Math.ceil(p.cells.length / p.cols)} rows of ${p.cols}, read left to right, top to bottom`}
+            className="grid gap-xs rounded-card bg-card p-sm shadow-toy-soft"
+            style={{ gridTemplateColumns: `repeat(${p.cols}, ${size}px)` }}
+          >
             {p.cells.map((c, k) => (
               <div key={k} style={{ width: size, height: size }}>
                 <CellArt kind={p.kind} cell={c} tone={tone} />
@@ -260,7 +288,7 @@ function Puzzle({ puzzle: p, index, value, onChange }: { puzzle: DiscoverPuzzle;
             type="button"
             role="radio"
             aria-checked={value === k}
-            aria-label={`Piece ${k + 1}`}
+            aria-label={`Piece ${k + 1}: ${cellWords(p.kind, o)}`}
             onClick={() => onChange(k, Math.round(performance.now() - started.current))}
             className="toy rounded-tile border-2 bg-card p-xs"
             style={{ width: 72, height: 72, borderColor: value === k ? 'var(--color-ink)' : 'var(--color-line)' }}
@@ -298,10 +326,10 @@ function Feelings({ index, value, onChange }: { index: number; value: number[] |
                 type="button"
                 role="radio"
                 aria-checked={rates[k] === v}
-                aria-label={`${label}: ${it.text}`}
+                aria-label={`${v + 1}, ${label}: ${it.text}`}
                 onClick={() => rate(k, v)}
                 className="flex size-[44px] items-center justify-center rounded-pill border-2 text-subhead font-medium transition-colors"
-                style={{ borderColor: rates[k] === v ? 'var(--color-r4)' : 'var(--color-line)', background: rates[k] === v ? 'var(--color-r4)' : 'transparent', color: rates[k] === v ? 'var(--color-on-fill)' : 'var(--color-ink)' }}
+                style={{ borderColor: rates[k] === v ? 'var(--color-r4)' : 'var(--tick-empty)', background: rates[k] === v ? 'var(--color-r4)' : 'transparent', color: rates[k] === v ? 'var(--color-on-fill)' : 'var(--color-ink)' }}
               >
                 {v + 1}
               </button>
@@ -372,6 +400,10 @@ function Quiz({ answers, setAnswers, onLeave, onDone, busy, error }: { answers: 
   const [at, setAt] = useState(firstOpen === -1 ? STEPS.length - 1 : firstOpen);
   const [intro, setIntro] = useState<number | null>(STEPS[firstOpen === -1 ? 0 : firstOpen]!.at === 0 ? STEPS[firstOpen === -1 ? 0 : firstOpen]!.section : null);
   const top = useRef<HTMLDivElement>(null);
+  // The step line takes the keyboard's place on every step change, so a screen reader hears where it is (Next, Back and Start this part
+  // can be disabled or go away with the step). The first run is the quiz opening, which keeps focus where it is.
+  const stepLine = useRef<HTMLParagraphElement>(null);
+  const shownStep = useRef(`${at}|${intro}|false`);
   const st = STEPS[at]!;
   const sec = DISCOVER_SECTIONS[st.section]!;
   const last = at === STEPS.length - 1;
@@ -380,6 +412,12 @@ function Quiz({ answers, setAnswers, onLeave, onDone, busy, error }: { answers: 
   // After the core parts the quiz can end, or carry on into emotional intelligence.
   const [gate, setGate] = useState(false);
   const ready = stepAnswered(answers, st);
+  useEffect(() => {
+    const now = `${at}|${intro}|${gate}`;
+    if (shownStep.current === now) return;
+    shownStep.current = now;
+    stepLine.current?.focus({ preventScroll: true });
+  }, [at, intro, gate]);
 
   const go = (to: number) => {
     setAt(to);
@@ -443,16 +481,14 @@ function Quiz({ answers, setAnswers, onLeave, onDone, busy, error }: { answers: 
           Save and leave
         </button>
         <h1 className="mt-xs text-title2">{sec.name}</h1>
-        <p className="m-0 text-subhead text-ink-soft">
+        <p ref={stepLine} tabIndex={-1} className="m-0 text-subhead text-ink-soft">
           {gate ? 'Core parts done' : intro === null ? `Question ${st.at + 1} of ${sec.count}${sec.optional ? ', optional' : ''}` : 'Before you start'}
         </p>
         <Segmented answers={answers} at={at} />
       </header>
       <div className="focus-target mt-md">{body}</div>
       {error && (
-        <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {error}
-        </p>
+        <ErrorLine e={error} className="mt-md" />
       )}
       {intro === null && !gate && (
         <div className="mt-md flex items-center justify-between gap-sm">
@@ -663,13 +699,14 @@ function ReasoningTab({ result }: { result: DiscoverResult }) {
   );
 }
 
-function UseTab({ settings, onChange }: { settings: { steps: boolean; assistant: boolean; mind: boolean }; onChange: (s: Partial<{ steps: boolean; assistant: boolean; mind: boolean }>) => void }) {
+function UseTab({ settings, onChange, error }: { settings: { steps: boolean; assistant: boolean; mind: boolean }; onChange: (s: Partial<{ steps: boolean; assistant: boolean; mind: boolean }>) => void; error?: unknown }) {
   return (
     <Section id="use-results" title="Let your results help" lede="Your call, and you can change it any time. Your answers are never shared.">
       <div className="flex flex-col gap-xs">
         <Toggle on={settings.steps} onChange={(v) => onChange({ steps: v })} label="Shape my next steps" hint="Home’s daily brief picks steps that fit you, such as one small task if you start many things. Plain rules, no AI." />
         <Toggle on={settings.mind} onChange={(v) => onChange({ mind: v })} label="Include how my mind works" hint="Off until you switch it on. It never names a condition." />
         <Toggle on={settings.assistant} onChange={(v) => onChange({ assistant: v })} label="Let the assistant learn from them" hint="Only a model that keeps no data can read it." />
+        <ErrorLine e={error} />
       </div>
       <Fold title="What is used" className="mt-sm">
         <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-subhead text-ink-soft">
@@ -683,7 +720,7 @@ function UseTab({ settings, onChange }: { settings: { steps: boolean; assistant:
   );
 }
 
-function ResultView({ id, at, result, settings, onSettings, onRetake, onDelete, deleting, deleteFailed, onOpenMore }: { onOpenMore: (k: ExtraKind) => void; deleteFailed: boolean; id: string; at: string; result: DiscoverResult; settings: { steps: boolean; assistant: boolean; mind: boolean }; onSettings: (s: Partial<{ steps: boolean; assistant: boolean; mind: boolean }>) => void; onRetake: () => void; onDelete: (id: string) => void; deleting: boolean }) {
+function ResultView({ id, at, result, settings, onSettings, settingsError, onRetake, onDelete, deleting, deleteFailed, onOpenMore }: { onOpenMore: (k: ExtraKind) => void; deleteFailed: boolean; id: string; at: string; result: DiscoverResult; settings: { steps: boolean; assistant: boolean; mind: boolean }; onSettings: (s: Partial<{ steps: boolean; assistant: boolean; mind: boolean }>) => void; settingsError?: unknown; onRetake: () => void; onDelete: (id: string) => void; deleting: boolean }) {
   const [tabAsked, setTab] = useParamState('tab', 'strengths');
   const [asking, setAsking] = useState(false);
   // A link to the emotional intelligence tab only works when that part was taken.
@@ -698,7 +735,7 @@ function ResultView({ id, at, result, settings, onSettings, onRetake, onDelete, 
       {tab === 'eq' && <EqTab result={result} />}
       {tab === 'reasoning' && <ReasoningTab result={result} />}
       {tab === 'more' && <MoreSection onOpen={onOpenMore} />}
-      {tab === 'use' && <UseTab settings={settings} onChange={onSettings} />}
+      {tab === 'use' && <UseTab settings={settings} onChange={onSettings} error={settingsError} />}
       {tab === 'strengths' && (
         <>
       <Section id="top" title="Your top three strengths">
@@ -899,11 +936,7 @@ export function Discover() {
     <Screen>
       <AppCover back={{ to: '/apps', label: 'Apps' }} title="Discover" lede="A quiz on how you think, feel and act, and where your strengths are." />
 
-      {q.isPending && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Opening your quiz
-        </p>
-      )}
+      {q.isPending && <SkeletonList className="mt-md" count={3} lines={2} label="Opening your quiz" />}
       {q.isError && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft flex flex-wrap-reverse items-center justify-between gap-sm" role="alert">
           <p className="m-0 font-semibold min-w-0 flex-1 basis-[60%]">Could not load Discover.</p>
@@ -914,7 +947,7 @@ export function Discover() {
       )}
 
       {data && mode === 'result' && result && (
-        <ResultView onOpenMore={(k) => setMore(k)} id={result.id} at={result.createdAt} result={result.result} settings={data.settings} onSettings={(v) => saveSettings.mutate(v)} onRetake={() => { if (prog.done > 0) { setAskingRestart('quiz'); return; } setAnswersState(emptyDiscoverAnswers()); dirty.current = true; setMode('quiz'); }} onDelete={(id) => remove.mutate(id)} deleting={remove.isPending} deleteFailed={remove.isError} />
+        <ResultView onOpenMore={(k) => setMore(k)} id={result.id} at={result.createdAt} result={result.result} settings={data.settings} onSettings={(v) => saveSettings.mutate(v)} settingsError={saveSettings.error} onRetake={() => { if (prog.done > 0) { setAskingRestart('quiz'); return; } setAnswersState(emptyDiscoverAnswers()); dirty.current = true; setMode('quiz'); }} onDelete={(id) => remove.mutate(id)} deleting={remove.isPending} deleteFailed={remove.isError} />
       )}
 
       {data && mode !== 'result' && (
@@ -989,7 +1022,7 @@ export function Discover() {
                   {data.history.map((h) => (
                     <li key={h.id} className="flex items-center justify-between gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
                       <span className="text-subhead">{longDate(h.createdAt)}: {h.result.top.map((k) => DISCOVER_STRENGTHS[k].name).join(', ')}</span>
-                      <Button size="sm" variant="ghost" onClick={() => { setShown(h); setMode('result'); }}>
+                      <Button size="sm" variant="ghost" onClick={() => { setShown(h); setMode('result'); }} aria-label={`Open the result of ${longDate(h.createdAt)}`}>
                         Open
                       </Button>
                     </li>

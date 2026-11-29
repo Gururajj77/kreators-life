@@ -125,7 +125,7 @@ function GoalForm({ goal, onSaved }: { goal: number | null; onSaved: () => void 
         </Button>
       </div>
       <ErrorLine e={save.error} />
-      <p role="status" className="m-0 text-caption text-ink-soft empty:hidden">
+      <p role="status" className="m-0 text-caption text-ink-soft empty:sr-only">
         {said}
       </p>
     </div>

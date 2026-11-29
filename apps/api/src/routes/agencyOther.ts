@@ -9,6 +9,7 @@ import {
   DOC_COMMENT_MAX,
   docDate,
   docRef,
+  fillProposalFee,
   isAgencyDocKind,
   MAX_AGENCY_DOCS,
   monthBounds,
@@ -30,6 +31,7 @@ import {
 } from '@kreators/shared';
 import type { AppEnv } from '../env';
 import { audit, objectBody, dayFromDevice, nameOf, newId, notify, nowIso, oneOf, pageOf, paged, randomCode, str } from '../db';
+import { closedLinkAnswer } from '../portalAccess';
 import { coverFrom, emailCopy, logDoc, logOtherPapers, maskEmail, ownLogo, publicUrl } from '../agencyPaper';
 import { settingsFor } from './agency';
 import { activeHouse, clientBits, clientFacts, docOf, houseContract, jsonOr, ownTemplate, recipientFor, templateDoc } from './agencyDocs';
@@ -147,6 +149,8 @@ agencyOther.post('/', async (c) => {
     doc = house ? houseContract(house, settings.profile) : templateDoc(own!).contract!;
     kind = isAgencyDocKind(doc.templateKey) ? doc.templateKey : isAgencyDocKind(body.kind) ? body.kind : 'brief';
     fromTemplate = true;
+    // A proposal whose months carry no fee (a house template without the admin's prices) is priced from the client's monthly fee.
+    if (kind === 'retainer_proposal') doc = { ...doc, sections: fillProposalFee(doc.sections, client) };
   } else {
     if (!isAgencyDocKind(body.kind)) return c.json({ error: `pick a kind of document: ${AGENCY_DOC_KINDS.join(', ')}` }, 400);
     kind = body.kind;
@@ -309,7 +313,8 @@ async function sentDoc(db: D1Database, token: string): Promise<(DocRow & { owner
 
 docsPublic.get('/:token', async (c) => {
   const row = await sentDoc(c.env.DB, c.req.param('token'));
-  if (!row) return c.json({ error: 'no document at this link' }, 404);
+  // A link closed with its client (the client was deleted) says so (410), instead of a bare 404.
+  if (!row) return (await closedLinkAnswer(c, c.req.param('token'))) ?? c.json({ error: 'no document at this link' }, 404);
   const doc = docOf(row.body_json);
   const comments = doc.show.comments
     ? await c.env.DB.prepare("SELECT id, author, body, created_at FROM agency_doc_comments WHERE doc_type = 'doc' AND doc_id = ? ORDER BY created_at LIMIT 100").bind(row.id).all<{ id: string; author: 'me' | 'client'; body: string; created_at: string }>()
@@ -337,6 +342,11 @@ docsPublic.post('/:token/approve', async (c) => {
   if (!row) return c.json({ error: 'no document at this link' }, 404);
   if (row.status === 'approved') return c.json({ error: 'this document is already approved' }, 400);
   const body = await objectBody(c);
+  // The revised mark of the words the client read: words the owner changed since the page was drawn are never approved unseen (409, and
+  // the page reads them again). A body without the field (a tab of the older page) keeps the old rule.
+  const seen = 'seenRevisedAt' in body ? (typeof body.seenRevisedAt === 'string' ? body.seenRevisedAt : '') : null;
+  const changedSince = { error: 'This document was changed after you opened it. Read it again, then approve.' };
+  if (seen !== null && seen !== (row.revised_at ?? '')) return c.json(changedSince, 409);
   const name = str(body.name, 80);
   const title = str(body.title, 80);
   if (!name) return c.json({ error: 'type your full name' }, 400);
@@ -344,10 +354,10 @@ docsPublic.post('/:token/approve', async (c) => {
   const answers = cleanAnswers(docOf(row.body_json), body.answers);
   const now = nowIso();
   const res = await db
-    .prepare("UPDATE agency_docs SET status = 'approved', approved_at = ?, approval_json = ?, answers_json = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'revised')")
-    .bind(now, JSON.stringify({ name, title, at: now }), JSON.stringify(answers), now, row.id)
+    .prepare(`UPDATE agency_docs SET status = 'approved', approved_at = ?, approval_json = ?, answers_json = ?, updated_at = ? WHERE id = ? AND status IN ('sent', 'revised')${seen !== null ? " AND COALESCE(revised_at, '') = ?" : ''}`)
+    .bind(now, JSON.stringify({ name, title, at: now }), JSON.stringify(answers), now, row.id, ...(seen !== null ? [seen] : []))
     .run();
-  if (!res.meta.changes) return c.json({ error: 'this document is already approved' }, 400);
+  if (!res.meta.changes) return seen !== null ? c.json(changedSince, 409) : c.json({ error: 'this document is already approved' }, 400);
   await logDoc(db, row.user_id, 'doc', row.id, 'approved', name.slice(0, 80));
   await notify(db, row.user_id, 'agency', `${name} approved ${row.title}`, '', `/agency/docs/${row.id}`);
   return c.json({ ok: true });

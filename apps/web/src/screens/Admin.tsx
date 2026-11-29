@@ -41,6 +41,7 @@ import {
 } from '@kreators/shared';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { lazyNamed } from '../lib/lazy';
+import { useKept } from '../lib/kept';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '../components/Button';
 import { DataTable, Select } from '../components/DataTable';
@@ -54,7 +55,8 @@ import { Toggle } from '../components/Toggle';
 import { AppIcon } from '../components/AppIcon';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { Icon } from '../components/Icon';
-import { Link2, Table2, X } from 'lucide-react';
+import { CalendarX, Link2, Table2, X } from 'lucide-react';
+import { MoreMenu } from '../components/MoreMenu';
 import { IconButton } from '../components/IconButton';
 import { adminApi } from '../lib/api';
 import { useMe } from '../lib/queries';
@@ -71,6 +73,7 @@ import { Fold } from '../components/Fold';
 import { ConfirmDelete } from '../components/ConfirmDelete';
 import { evenGrid, evenTile } from '../lib/bento';
 import { TileGroups } from '../components/TileGroups';
+import { sayStatus } from '../lib/sayStatus';
 
 /** Connect people (2026-11-09): the tab and People's Connections sheet, their own chunk. */
 const AdminConnect = lazyNamed(() => import('../components/AdminConnect'), 'AdminConnect');
@@ -78,6 +81,7 @@ const PersonConnectionsSheet = lazyNamed(() => import('../components/AdminConnec
 /** Invites (2026-11-10): the Invite only switch, the waitlist and every invite code, its own chunk. */
 const AdminInvites = lazyNamed(() => import('../components/AdminInvites'), 'AdminInvites');
 const ADMIN_HONORS = HONORS.filter((h) => h.source === 'admin' && h.key !== 'pro');
+/** Where an older build kept the admin key for the tab. Kept only to remove that copy: the key now lives in memory (useKept). */
 const KEY_STORE = 'kreators.adminKey';
 /** What a person sees: one app a row on a phone, two on a small tablet, three from md, in even rows (lib/bento.ts). */
 const APP_LIST_COLS = { base: 1, sm: 2, md: 3 } as const;
@@ -116,14 +120,6 @@ function rowOpener(table: HTMLElement | null, opened: HTMLElement | null): HTMLE
   return table.querySelector<HTMLElement>('tbody tr.bg-paper');
 }
 
-function readKey(): string {
-  try {
-    return sessionStorage.getItem(KEY_STORE) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 const Label = ({ children, text }: { children: ReactNode; text: string }) => (
   <label className="block">
     <span className="block text-subhead">{text}</span>
@@ -143,7 +139,16 @@ export function Admin() {
   const me = useMe();
   const sessionAdmin = me.data?.user.role === 'admin';
   const navigate = useNavigate();
-  const [key, setKey] = useState(readKey);
+  // The shared key is held in memory only: it lasts while moving round the app in this tab and goes on sign-out or a reload, so the next
+  // person at a tab never finds it filled in (it was kept in sessionStorage before, which outlived a sign-out).
+  const [key, setKey] = useKept('admin', 'key', '');
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(KEY_STORE);
+    } catch {
+      // Storage blocked: nothing was kept there either.
+    }
+  }, []);
   // The tab lives in the address, so Back, a reload and a shared link land on it.
   const [tabParam, setTabParam] = useParamState('tab', 'people');
   const tab = asTab(tabParam);
@@ -182,7 +187,9 @@ export function Admin() {
   const [planDays, setPlanDays] = useState(String(PLAN_DAYS));
   const [grant, setGrant] = useState('1000');
   const [grantNote, setGrantNote] = useState('');
-  const [preview, setPreview] = useState<{ name: string; access: Record<string, ModuleAccess> } | null>(null);
+  // What one person sees, with whose picture it is, so a row tapped after another never shows the last person's tiles. `overrides` is
+  // that person's own (every one, from the preview answer), so an older one past the Flags tab's page is still found and removed.
+  const [preview, setPreview] = useState<{ userId: string; name: string; access: Record<string, ModuleAccess>; overrides?: FlagOverride[] } | null>(null);
   // life coaches: asks to become one, every coach, every link
   const [coachAsks, setCoachAsks] = useState<AdminCoachAsk[] | null>(null);
   const [coaches, setCoaches] = useState<{ id: string; name: string; handle: string | null; email: string | null; students: number }[]>([]);
@@ -207,6 +214,9 @@ export function Admin() {
   const [ovReason, setOvReason] = useState('');
   // listings
   const [listings, setListings] = useState<Listing[]>([]);
+  // Events on this page that have guests: Hide is refused for them, and a super admin's row offers Cancel event instead (2026-11-29).
+  const [withGuests, setWithGuests] = useState<ReadonlySet<string>>(new Set());
+  const [canCancel, setCanCancel] = useState(false);
   const [creating, setCreating] = useState<ListingType | null>(null);
   const [form, setForm] = useState<Record<string, string | boolean>>({});
   // redemptions, audit
@@ -273,11 +283,6 @@ export function Admin() {
 
   const load = () =>
     run(async () => {
-      try {
-        sessionStorage.setItem(KEY_STORE, key);
-      } catch {
-        // Private mode: the key just will not be remembered.
-      }
       const [u, r, f, l, a] = await Promise.all([adminApi.users(key, q, pq('users')), adminApi.redemptions(key, 'reserved', pq('redemptions')), adminApi.flags(key, pq('overrides')), adminApi.listings(key, undefined, '', pq('listings')), adminApi.audit(key, pq('audit'))]);
       setUsers(u.users);
       gotPage('users', u.page);
@@ -288,6 +293,8 @@ export function Admin() {
       setOverrideCounts(f.overrideCounts);
       gotPage('overrides', f.page);
       setListings(l.listings);
+      setWithGuests(new Set(l.eventsWithGuests ?? []));
+      setCanCancel(l.superAdmin === true);
       gotPage('listings', l.page);
       setLogs(a.logs);
       gotPage('audit', a.page);
@@ -321,11 +328,31 @@ export function Admin() {
     setOverrideCounts(f.overrideCounts);
     gotPage('overrides', f.page);
   };
+  /** Reads what one person sees and marks it as theirs. */
+  const previewFor = async (userId: string) => {
+    const r: { name: string; access: Record<string, ModuleAccess>; overrides?: FlagOverride[] } = await adminApi.previewAccess(key, userId);
+    setPreview({ userId, ...r });
+  };
   const refreshListings = async (ask?: Ask) => {
     const l = await adminApi.listings(key, undefined, '', pq('listings', ask));
     setListings(l.listings);
+    setWithGuests(new Set(l.eventsWithGuests ?? []));
+    setCanCancel(l.superAdmin === true);
     gotPage('listings', l.page);
   };
+  /** A super admin cancels an event with guests: Party's own cancel, so tickets come back and every guest is told (2026-11-29). */
+  const askCancelEvent = (l: Listing) =>
+    askFirst({
+      title: `Cancel ${l.title}?`,
+      body: 'Every guest gets back the points they paid for a ticket, and a note. The host is told too. A cancelled event stays cancelled.',
+      yes: 'Yes, cancel the event',
+      keep: 'Keep the event',
+      act: async () => {
+        const r = await adminApi.cancelEvent(key, l.id);
+        await refreshListings();
+        sayStatus(r.done ? `${l.title} is cancelled. Every guest was told.` : `${l.title} is cancelled. ${count(r.left, 'guest is', 'guests are')} still being told, within minutes.`);
+      },
+    });
   const refreshAudit = async (ask?: Ask) => {
     const a = await adminApi.audit(key, pq('audit', ask));
     setLogs(a.logs);
@@ -408,18 +435,39 @@ export function Admin() {
     });
   // The effect above fetches what the new tab needs.
   const openTab = (k: Tab) => setTabParam(k);
-  /** The same change on every ticked row, one after the other, then one refresh. */
+  /** The same change on every ticked row, one after the other. A refused row never stops the rest: every row is tried, and the end says how
+   *  many did not change and why (the first reason), so the sheet can say it. Every route here is guarded on its own state. */
   const each = async <T,>(rows: T[], fn: (row: T) => Promise<void>) => {
-    for (const r of rows) await fn(r);
+    const failed: string[] = [];
+    for (const r of rows) {
+      try {
+        await fn(r);
+      } catch (e) {
+        failed.push(e instanceof Error && e.message ? e.message : 'did not change');
+      }
+    }
+    if (failed.length) throw new Error(rows.length === 1 ? failed[0]! : `${formatCount(failed.length)} of ${formatCount(rows.length)} did not change: ${failed[0]}`);
+  };
+  /** `each`, then the list read again even when some rows were refused, so a part-done set never leaves rows already done in the table. */
+  const eachThen = async <T,>(rows: T[], fn: (row: T) => Promise<void>, refresh: () => Promise<unknown>) => {
+    try {
+      await each(rows, fn);
+    } finally {
+      await refresh();
+    }
   };
 
+  // Redemptions waiting, up to and including the page shown, with a plus while more pages wait: the list is one server page,
+  // so its own length would read 25 with 140 waiting, or 7 on page 2. On the last page it is the true total.
+  const rp = pages.redemptions;
+  const waitingUpTo = (rp ? (rp.page - 1) * rp.size : 0) + redemptions.length;
   // Most used first: the row shows what fits and puts the rest behind More.
   const tabs: [Tab, string][] = [
     ['people', 'People'],
     ['connect', 'Connect people'],
     ['invites', 'Invites'],
     ['listings', 'Listings'],
-    ['redemptions', `Redemptions${redemptions.length ? ` (${redemptions.length})` : ''}`],
+    ['redemptions', `Redemptions${waitingUpTo ? ` (${formatCount(waitingUpTo)}${rp?.more ? '+' : ''})` : ''}`],
     ['orders', 'Orders'],
     ['kyc', 'KYC'],
     ['coaches', 'Life coaches'],
@@ -501,6 +549,8 @@ export function Admin() {
                   page={pages.users}
                   onPage={turn('users', refreshUsers)}
                   rowKey={(u) => u.id}
+                  // The name with the @username, which is never blank and never shared, so two people both called "Anonymous climber" are told apart.
+                  rowName={(u) => (u.handle ? `${u.displayName || 'Anonymous climber'} @${u.handle}` : u.displayName || 'Anonymous climber')}
                   label="People"
                   selectable
                   busy={busy}
@@ -537,6 +587,14 @@ export function Admin() {
                               yes: 'Yes, change the role',
                               act: change,
                             });
+                          // Making someone an admin hands over every power (roles, account deletes, apps for everyone), so it asks first too. A move up to Staff stays one tap.
+                          else if (next === 'admin' && u.role !== 'admin')
+                            askFirst({
+                              title: `Make ${u.displayName || 'this person'} an admin?`,
+                              body: 'An admin can change roles, delete accounts and switch apps for everyone. You can change it back later.',
+                              yes: 'Yes, make them admin',
+                              act: change,
+                            });
                           else return run(change);
                         },
                       },
@@ -557,7 +615,7 @@ export function Admin() {
                     { key: 'perms', label: 'Permissions', get: (u) => (u.role === 'admin' ? 'all' : u.permissions.map((p) => PERMISSION_NAMES[p]).join(', ')), wide: true, wrap: true },
                     { key: 'xp', label: 'XP', get: (u) => u.xp, render: (u) => formatCount(u.xp), align: 'right' },
                     { key: 'points', label: 'Points', get: (u) => u.points, render: (u) => formatCount(u.points), align: 'right' },
-                    { key: 'honors', label: 'Honors', get: (u) => u.honors.map((h) => HONOR_BY_KEY[h]?.name ?? h).join(', '), render: (u) => <span role="img" aria-label={u.honors.map((h) => HONOR_BY_KEY[h]?.name ?? h).join(', ')} className="inline-flex gap-xs">{u.honors.map((h) => <AppIcon key={h} name={HONOR_BY_KEY[h]?.icon} size={16} />)}</span>, wide: true },
+                    { key: 'honors', label: 'Honors', get: (u) => u.honors.map((h) => HONOR_BY_KEY[h]?.name ?? h).join(', '), render: (u) => (u.honors.length > 0 ? <span role="img" aria-label={u.honors.map((h) => HONOR_BY_KEY[h]?.name ?? h).join(', ')} className="inline-flex gap-xs">{u.honors.map((h) => <AppIcon key={h} name={HONOR_BY_KEY[h]?.icon} size={16} />)}</span> : null), wide: true },
                     { key: 'joined', label: 'Joined', get: (u) => u.createdAt.slice(0, 10), render: (u) => day(u.createdAt), wide: true },
                     {
                       key: 'links',
@@ -634,7 +692,11 @@ export function Admin() {
                       confirm: { title: (n) => (n === 1 ? 'Make 1 person staff?' : `Make ${formatCount(n)} people staff?`), body: 'An admin among them loses every admin power and keeps only their staff permissions. You can give it back later.', yes: 'Yes, change the role' },
                       onClick: (rows) => runOrThrow(() => each(rows, async (u) => applyUser((await adminApi.setRole(key, u.id, 'sub_admin')).user))),
                     },
-                    { label: 'Make admin', onClick: (rows) => run(() => each(rows, async (u) => applyUser((await adminApi.setRole(key, u.id, 'admin')).user))) },
+                    {
+                      label: 'Make admin',
+                      confirm: { title: (n) => (n === 1 ? 'Make 1 person an admin?' : `Make ${formatCount(n)} people admins?`), body: 'An admin can change roles, delete accounts and switch apps for everyone. You can change it back later.', yes: 'Yes, make them admins' },
+                      onClick: (rows) => runOrThrow(() => each(rows, async (u) => applyUser((await adminApi.setRole(key, u.id, 'admin')).user))),
+                    },
                     { label: 'Make life coach', onClick: (rows) => run(() => each(rows, (u) => makeCoach(u.id, true))) },
                     { label: 'Start Pro', onClick: (rows) => run(() => each(rows, async (u) => applyUser((await adminApi.setPlan(key, u.id, 'pro', PLAN_DAYS)).user))) },
                     {
@@ -717,19 +779,32 @@ export function Admin() {
                     <p className="mt-xs m-0 text-caption text-ink-soft">Saved with each honor, points, xp or badge you give, and in the audit log.</p>
 
                     <p className="mt-md m-0 text-subhead font-semibold">Points</p>
-                    <p className="m-0 text-caption text-ink-soft">A whole number. A minus takes some away, down to zero.</p>
+                    <p className="m-0 text-caption text-ink-soft">They have {count(selected.points, 'point', 'points')}. A whole number. A minus takes some away, down to zero.</p>
                     <div className="mt-xs grid grid-cols-[1fr_auto] gap-xs">
                       <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" className={FIELD_LINE} />
-                      <Button variant="outline" disabled={busy || !Number(amount)} onClick={() => run(async () => applyUser((await adminApi.addPoints(key, selected.id, Number(amount), note)).user))}>
+                      <Button variant="outline" disabled={busy || !Number(amount)} onClick={() =>
+                          run(async () => {
+                            const u = (await adminApi.addPoints(key, selected.id, Number(amount), note)).user;
+                            applyUser(u);
+                            // Said with the new balance, so it stays true when a take stopped at zero.
+                            sayStatus(`They have ${count(u.points, 'point', 'points')} now.`);
+                          })
+                        }>
                         Add
                       </Button>
                     </div>
 
                     <p className="mt-md m-0 text-subhead font-semibold">XP</p>
-                    <p className="m-0 text-caption text-ink-soft">Moves their level and the leaderboard. A minus takes some away, down to zero. The note and your name are kept in the audit log.</p>
+                    <p className="m-0 text-caption text-ink-soft">They have {formatCount(selected.xp)} xp. Moves their level and the leaderboard. A minus takes some away, down to zero. The note and your name are kept in the audit log.</p>
                     <div className="mt-xs grid grid-cols-[1fr_auto] gap-xs">
                       <input type="number" value={xpAmount} onChange={(e) => setXpAmount(e.target.value)} aria-label="XP amount" className={FIELD_LINE} />
-                      <Button variant="outline" disabled={busy || !Number(xpAmount)} onClick={() => run(async () => applyUser((await adminApi.addXp(key, selected.id, Number(xpAmount), note)).user))}>
+                      <Button variant="outline" disabled={busy || !Number(xpAmount)} onClick={() =>
+                          run(async () => {
+                            const u = (await adminApi.addXp(key, selected.id, Number(xpAmount), note)).user;
+                            applyUser(u);
+                            sayStatus(`They have ${formatCount(u.xp)} xp now.`);
+                          })
+                        }>
                         Add
                       </Button>
                     </div>
@@ -762,7 +837,7 @@ export function Admin() {
                     <p className="mt-md m-0 text-subhead font-semibold">Plan and credits</p>
                     <p className="m-0 text-caption text-ink-soft">
                       {planName(selected.plan)}
-                      {selected.planUntil ? ` until ${selected.planUntil.slice(0, 10)}` : ''}. {formatCount(selected.planCredits)} plan credits, {formatCount(selected.extraCredits)} extra. Payments are not live, so plans start here. A new plan grants its credits fresh; extra credits stay until used.
+                      {selected.planUntil ? ` until ${day(selected.planUntil)}` : ''}. {formatCount(selected.planCredits)} plan credits, {formatCount(selected.extraCredits)} extra. Payments are not live, so plans start here. A new plan grants its credits fresh; extra credits stay until used.
                     </p>
                     <div className="mt-xs grid grid-cols-[1fr_auto_auto] gap-xs">
                       <select value={plan} onChange={(e) => setPlan(e.target.value as PlanKey)} aria-label="Plan" className={FIELD_LINE}>
@@ -793,10 +868,10 @@ export function Admin() {
                     <input value={grantNote} onChange={(e) => setGrantNote(e.target.value)} placeholder="Why, for the history (optional)" aria-label="Why the credits" className={FIELD} />
                     <p className="mt-xs m-0 text-caption text-ink-soft">They see it in their credit history. Empty reads Added by the team.</p>
 
-                    <Button variant="ghost" className="mt-md" disabled={busy} onClick={() => run(async () => { await refreshFlags(); setPreview(await adminApi.previewAccess(key, selected.id)); })}>
+                    <Button variant="ghost" className="mt-md" disabled={busy} onClick={() => run(async () => { await refreshFlags(); await previewFor(selected.id); })}>
                       What does this person see?
                     </Button>
-                    {preview && (
+                    {preview && preview.userId === selected.id && (
                       <>
                         <p className="mt-sm m-0 text-caption text-ink-soft">Tick to allow, untick to block. Struck through means not allowed, and locked apps cannot be blocked. Reset returns an app to the usual rules.</p>
                         {/* Every app, by the groups in their one order, each with its own even rows (TileGroups). */}
@@ -808,13 +883,14 @@ export function Admin() {
                           render={(m, tileClass) => {
                             const a = preview.access[m.key];
                             const allowed = Boolean(a?.available);
-                            const mine = overrides.filter((o) => o.flagKey === m.key && o.subjectType === 'user' && o.subjectId === selected.id);
+                            // This person's own overrides from the preview answer; the Flags tab's page only while a server sends none.
+                            const mine = (preview.overrides ?? overrides).filter((o) => o.flagKey === m.key && o.subjectType === 'user' && o.subjectId === selected.id);
                             const setAccess = (allow: boolean) =>
                               run(async () => {
                                 for (const o of mine) await adminApi.removeOverride(key, o.id);
                                 await adminApi.addOverride(key, m.key, { subjectType: 'user', subjectId: selected.id, enabled: allow, reason: 'Set from People' });
                                 await refreshFlags();
-                                setPreview(await adminApi.previewAccess(key, selected.id));
+                                await previewFor(selected.id);
                               });
                             const reset = () =>
                               askFirst({
@@ -824,7 +900,7 @@ export function Admin() {
                                 act: async () => {
                                   for (const o of mine) await adminApi.removeOverride(key, o.id);
                                   await refreshFlags();
-                                  setPreview(await adminApi.previewAccess(key, selected.id));
+                                  await previewFor(selected.id);
                                 },
                               });
                             return (
@@ -881,7 +957,32 @@ export function Admin() {
                   columns={[
                     { key: 'module', label: 'Module', get: (s) => MODULE_BY_KEY[s.key]?.name ?? s.key, render: (s) => <span className="inline-flex items-center gap-xs font-semibold"><AppIcon name={MODULE_BY_KEY[s.key]?.icon} size={16} />{MODULE_BY_KEY[s.key]?.name ?? s.key}</span> },
                     { key: 'group', label: 'Group', get: (s) => MODULE_GROUPS[MODULE_BY_KEY[s.key]?.group ?? 'core'], filter: true, wide: true },
-                    { key: 'enabled', label: 'On', get: (s) => s.enabled, filter: true, edit: { kind: 'toggle', onEdit: (s, v) => run(async () => { await adminApi.setModuleSetting(key, s.key, { enabled: Boolean(v) }); await refreshFlags(); }) } },
+                    {
+                      key: 'enabled',
+                      label: 'On',
+                      get: (s) => s.enabled,
+                      filter: true,
+                      edit: {
+                        kind: 'toggle',
+                        onEdit: (s, v) => {
+                          const change = async () => {
+                            await adminApi.setModuleSetting(key, s.key, { enabled: Boolean(v) });
+                            await refreshFlags();
+                          };
+                          // Off closes an app for every member, so it asks first, like hiding a listing; switching on runs at once.
+                          if (!v && s.enabled)
+                            askFirst({
+                              title: `Switch ${MODULE_BY_KEY[s.key]?.name ?? s.key} off for everyone?`,
+                              // An override that allows it still wins over the switch (accessFor), so the words say so only when one exists.
+                              body: (overrideCounts[s.key] ?? 0) > 0 ? 'Nobody can open it until you switch it back on, unless an override lets them in. What people saved stays.' : 'Nobody can open it until you switch it back on. What people saved stays.',
+                              yes: 'Yes, switch it off',
+                              keep: 'Keep it on',
+                              act: change,
+                            });
+                          else return run(change);
+                        },
+                      },
+                    },
                     { key: 'minRole', label: 'Minimum role', get: (s) => ROLE_META[s.minRole].name, filter: true, edit: { kind: 'select', options: ROLE_OPTIONS, onEdit: (s, v) => run(async () => { await adminApi.setModuleSetting(key, s.key, { minRole: roleByName(String(v)) }); await refreshFlags(); }) } },
                     { key: 'rollout', label: 'Rollout %', get: (s) => s.rollout, align: 'right', edit: { kind: 'number', min: 0, max: 100, step: 5, onEdit: (s, v) => run(async () => { await adminApi.setModuleSetting(key, s.key, { rollout: Math.max(0, Math.min(100, Number(v))) }); await refreshFlags(); }) } },
                     { key: 'overrides', label: 'Overrides', get: (s) => overrideCounts[s.key] ?? 0, align: 'right' },
@@ -898,6 +999,7 @@ export function Admin() {
                 <DataTable<FlagOverride>
                   rows={overrides}
                   rowKey={(o) => o.id}
+                  rowName={(o) => `${MODULE_BY_KEY[o.flagKey]?.name ?? o.flagKey}, ${o.subjectType} ${o.subjectId}`}
                   label="Overrides"
                   busy={busy}
                   selectable
@@ -920,7 +1022,7 @@ export function Admin() {
                       label: 'Remove',
                       variant: 'ghost',
                       confirm: { title: (n) => `Remove ${count(n, 'override', 'overrides')}?`, body: 'Each app goes back to the usual rules for whoever it was set for.', yes: 'Yes, remove them' },
-                      onClick: (rows) => runOrThrow(async () => { await each(rows, (o) => adminApi.removeOverride(key, o.id).then(() => undefined)); await refreshFlags(asks.overrides); }),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (o) => adminApi.removeOverride(key, o.id).then(() => undefined), () => refreshFlags(asks.overrides))),
                     },
                   ]}
                   page={pages.overrides}
@@ -991,6 +1093,7 @@ export function Admin() {
                   page={pages.listings}
                   onPage={turn('listings', refreshListings)}
                   rowKey={(l) => `${l.type}-${l.id}`}
+                  rowName={(l) => l.title}
                   label="Listings"
                   selectable
                   busy={busy}
@@ -998,11 +1101,13 @@ export function Admin() {
                   columns={[
                     { key: 'type', label: 'Type', get: (l) => LISTING_TYPE_META[l.type].name, filter: true, render: (l) => <span className="inline-flex items-center gap-xs"><AppIcon name={LISTING_TYPE_META[l.type].icon} size={16} /> {LISTING_TYPE_META[l.type].name}</span> },
                     { key: 'title', label: 'Title', get: (l) => l.title, wrap: true, render: (l) => <span className="font-semibold">{l.title}</span> },
-                    { key: 'by', label: 'By', get: (l) => l.by, filter: true, wide: true },
+                    { key: 'by', label: 'By', get: (l) => l.by, filter: true, wide: true, wrap: true },
                     { key: 'facts', label: 'Facts', get: (l) => l.facts.map((f) => f.text).join(', '), wide: true, wrap: true },
                     { key: 'live', label: 'Live', get: (l) => l.live, filter: true, edit: {
                         kind: 'toggle',
                         onEdit: (l, v) => {
+                          // An event with guests is never hidden: a super admin cancels it instead; anyone else hears why from the server.
+                          if (!v && l.live && l.type === 'event' && withGuests.has(l.id) && canCancel) return askCancelEvent(l);
                           // Hiding takes it off the public site, so it asks first, like the bulk Hide; publishing runs at once.
                           if (!v && l.live)
                             askFirst({
@@ -1018,20 +1123,26 @@ export function Admin() {
                     { key: 'featured', label: 'Featured', get: (l) => l.featured, filter: true, edit: { kind: 'toggle', disabled: (l) => l.type === 'tool' || l.type === 'campaign' || l.type === 'circle', onEdit: (l, v) => run(async () => { await adminApi.setListing(key, l.type, l.id, { featured: Boolean(v) }); await refreshListings(); }) } },
                     { key: 'created', label: 'Created', get: (l) => l.createdAt.slice(0, 10), render: (l) => day(l.createdAt), wide: true },
                   ]}
+                  // Open stays in sight; an event with guests keeps Cancel event in the row's More (one action, so a round button named by its tip),
+                  // stacked under Open, so the column stays one button wide and the table fits its box at 1024 and 1280 (round 3, 2026-11-29).
+                  // It still asks in ConfirmDelete with the red yes.
                   actions={(l) => (
-                    <Link to={l.path} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-subhead text-ink-soft underline-offset-4 hover:underline">
-                      Open
-                    </Link>
+                    <span className="flex flex-col items-center gap-xs">
+                      <Link to={l.path} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-subhead text-ink-soft underline-offset-4 hover:underline">
+                        Open
+                      </Link>
+                      {l.type === 'event' && l.live && withGuests.has(l.id) && canCancel && <MoreMenu label={`More for ${l.title}`} items={[{ key: 'cancel', label: 'Cancel event', icon: CalendarX, destructive: true, onSelect: () => askCancelEvent(l) }]} />}
+                    </span>
                   )}
                   bulk={[
-                    { label: 'Publish', onClick: (rows) => run(async () => { await each(rows, (l) => adminApi.setListing(key, l.type, l.id, { live: true }).then(() => undefined)); await refreshListings(); }) },
+                    { label: 'Publish', onClick: (rows) => run(() => eachThen(rows, (l) => adminApi.setListing(key, l.type, l.id, { live: true }).then(() => undefined), () => refreshListings())) },
                     {
                       label: 'Hide',
                       confirm: { title: (n) => `Hide ${count(n, 'listing', 'listings')}?`, body: 'They leave the public site until you publish them again.', yes: 'Yes, hide them' },
-                      onClick: (rows) => runOrThrow(async () => { await each(rows, (l) => adminApi.setListing(key, l.type, l.id, { live: false }).then(() => undefined)); await refreshListings(); }),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (l) => adminApi.setListing(key, l.type, l.id, { live: false }).then(() => undefined), () => refreshListings())),
                     },
-                    { label: 'Feature', onClick: (rows) => run(async () => { await each(rows.filter((l) => l.type !== 'tool' && l.type !== 'campaign' && l.type !== 'circle'), (l) => adminApi.setListing(key, l.type, l.id, { featured: true }).then(() => undefined)); await refreshListings(); }) },
-                    { label: 'Unfeature', variant: 'ghost', onClick: (rows) => run(async () => { await each(rows.filter((l) => l.type !== 'tool' && l.type !== 'campaign' && l.type !== 'circle'), (l) => adminApi.setListing(key, l.type, l.id, { featured: false }).then(() => undefined)); await refreshListings(); }) },
+                    { label: 'Feature', onClick: (rows) => run(() => eachThen(rows.filter((l) => l.type !== 'tool' && l.type !== 'campaign' && l.type !== 'circle'), (l) => adminApi.setListing(key, l.type, l.id, { featured: true }).then(() => undefined), () => refreshListings())) },
+                    { label: 'Unfeature', variant: 'ghost', onClick: (rows) => run(() => eachThen(rows.filter((l) => l.type !== 'tool' && l.type !== 'campaign' && l.type !== 'circle'), (l) => adminApi.setListing(key, l.type, l.id, { featured: false }).then(() => undefined), () => refreshListings())) },
                   ]}
                 />
               </div>
@@ -1263,6 +1374,8 @@ export function Admin() {
                   page={pages.redemptions}
                   onPage={turn('redemptions', refreshRedemptions)}
                   rowKey={(r) => r.id}
+                  // The person and the reward, since one person can have several rewards waiting.
+                  rowName={(r) => `${r.userName}, ${REWARD_BY_KEY[r.rewardKey]?.name ?? r.rewardKey}`}
                   label="Reserved rewards"
                   selectable
                   busy={busy}
@@ -1284,12 +1397,17 @@ export function Admin() {
                     </>
                   )}
                   bulk={[
-                    { label: 'Mark fulfilled', onClick: (rows) => run(async () => { await each(rows, (r) => adminApi.setRedemption(key, r.id, 'fulfilled').then(() => undefined)); setRedemptions((all) => all.filter((x) => !rows.some((r) => r.id === x.id))); }) },
+                    {
+                      label: 'Mark fulfilled',
+                      // Final: a fulfilled reward can no longer be cancelled and refunded, so the set asks once first.
+                      confirm: { title: (n) => `Mark ${count(n, 'reward', 'rewards')} fulfilled?`, body: 'A fulfilled reward cannot be cancelled or refunded here.', yes: 'Yes, mark fulfilled' },
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (r) => adminApi.setRedemption(key, r.id, 'fulfilled').then(() => undefined), () => refreshRedemptions(asks.redemptions))),
+                    },
                     {
                       label: 'Cancel and refund',
                       variant: 'ghost',
                       confirm: { title: (n) => `Cancel and refund ${count(n, 'reward', 'rewards')}?`, body: 'Each reservation ends and its points go back. This cannot be undone.', yes: 'Yes, cancel and refund', keep: 'Keep them reserved' },
-                      onClick: (rows) => runOrThrow(async () => { await each(rows, (r) => adminApi.setRedemption(key, r.id, 'cancelled').then(() => undefined)); setRedemptions((all) => all.filter((x) => !rows.some((r) => r.id === x.id))); }),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (r) => adminApi.setRedemption(key, r.id, 'cancelled').then(() => undefined), () => refreshRedemptions(asks.redemptions))),
                     },
                   ]}
                 />
@@ -1463,7 +1581,7 @@ export function Admin() {
                   ]}
                   actions={(h) => (
                     <>
-                      <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => { const r = await adminApi.replayWebhook(key, h.id); setReplayOutcome((m) => ({ ...m, [h.id]: r.outcome })); })}>
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => run(async () => { const r = await adminApi.replayWebhook(key, h.id); setReplayOutcome((m) => ({ ...m, [h.id]: r.outcome })); setHooks((all) => (all ?? []).map((x) => (x.id === h.id ? { ...x, processedAt: r.processedAt ?? x.processedAt, error: r.error ?? null } : x))); })}>
                         Replay
                       </Button>
                       {replayOutcome[h.id] && <span className="text-caption text-ink-soft">{replayOutcome[h.id]}</span>}
@@ -1517,7 +1635,8 @@ export function Admin() {
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => { await adminApi.decideKyc(key, k.userId, { status: 'approved', note: kycNote[k.userId] ?? '' }); await loadKyc(); })}>
                           Approve
                         </Button>
-                        <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => { await adminApi.decideKyc(key, k.userId, { status: 'rejected', note: kycNote[k.userId] ?? '' }); await loadKyc(); })}>
+                        {/* Final, and the person is told by inbox and email, so Reject asks first. */}
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => askFirst({ title: `Reject ${k.userName}'s payout details?`, body: (kycNote[k.userId] ?? '').trim() ? 'They are told by inbox and email, with your note. They can send them again.' : 'They are told by inbox and email. They can send them again.', yes: 'Yes, reject them', act: async () => { await adminApi.decideKyc(key, k.userId, { status: 'rejected', note: kycNote[k.userId] ?? '' }); await loadKyc(); } })}>
                           Reject
                         </Button>
                       </>
@@ -1656,12 +1775,12 @@ export function Admin() {
                     },
                   ]}
                   bulk={[
-                    { label: 'Make life coach', onClick: (rows) => run(() => each(rows, (r) => makeCoach(r.userId, true)).then(() => loadCoaches())) },
+                    { label: 'Make life coach', onClick: (rows) => run(() => eachThen(rows, (r) => makeCoach(r.userId, true), () => loadCoaches())) },
                     {
                       label: 'Say no',
                       variant: 'ghost',
                       confirm: { title: (n) => `Say no to ${count(n, 'ask', 'asks')}?`, body: 'Each ask is closed and the person is told. They can ask again later.', yes: 'Yes, say no', keep: 'Keep them waiting' },
-                      onClick: (rows) => runOrThrow(() => each(rows, (r) => adminApi.declineCoachAsk(key, r.userId).then(() => undefined)).then(() => loadCoaches())),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (r) => adminApi.declineCoachAsk(key, r.userId).then(() => undefined), () => loadCoaches())),
                     },
                   ]}
                 />
@@ -1688,7 +1807,7 @@ export function Admin() {
                       label: 'Take the badge',
                       variant: 'ghost',
                       confirm: { title: (n) => `Take the Life coach badge from ${count(n, 'coach', 'coaches')}?`, body: 'Every coaching link of theirs ends and their students are told. You can give it back later.', yes: 'Yes, take it away' },
-                      onClick: (rows) => runOrThrow(() => each(rows, (r) => makeCoach(r.id, false)).then(() => loadCoaches())),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows, (r) => makeCoach(r.id, false), () => loadCoaches())),
                     },
                   ]}
                 />
@@ -1721,6 +1840,7 @@ export function Admin() {
                   page={pages.coachLinks}
                   onPage={turn('coachLinks', reloadCoachPart('coachLinks'))}
                   rowKey={(r) => r.id}
+                  rowName={(r) => `${r.coachName} and ${r.studentName}`}
                   label="Coaching links"
                   selectable
                   busy={busy}
@@ -1738,7 +1858,7 @@ export function Admin() {
                       label: 'End',
                       variant: 'ghost',
                       confirm: { title: (n) => `End ${count(n, 'coaching link', 'coaching links')}?`, body: 'The coach stops seeing what the student shared. Links already over stay as they are. This cannot be undone.', yes: 'Yes, end them' },
-                      onClick: (rows) => runOrThrow(() => each(rows.filter((r) => r.status === 'pending' || r.status === 'active'), (r) => adminApi.endCoachLink(key, r.id).then(() => undefined)).then(() => loadCoaches())),
+                      onClick: (rows) => runOrThrow(() => eachThen(rows.filter((r) => r.status === 'pending' || r.status === 'active'), (r) => adminApi.endCoachLink(key, r.id).then(() => undefined), () => loadCoaches())),
                     },
                   ]}
                 />
@@ -1786,6 +1906,7 @@ export function Admin() {
                   page={pages.codes}
                   onPage={turn('codes', (ask) => loadCodes(codeApp, ask))}
                   rowKey={(r) => `${r.app}:${r.thingId}`}
+                  rowName={(r) => r.title}
                   label="Attendee codes"
                   selectable
                   busy={busy}
@@ -1840,7 +1961,7 @@ export function Admin() {
                   ]}
                   bulk={[
                     // Only events that already have a code get a new one: a code with xp is made through the xp cell, on purpose.
-                    { label: 'New random codes', onClick: (rows) => run(() => each(rows.filter((r) => r.status !== 'cancelled' && r.code), (r) => adminApi.setAttendeeCode(key, r.app, r.thingId, { fresh: true }).then(() => undefined)).then(() => loadCodes())) },
+                    { label: 'New random codes', onClick: (rows) => run(() => eachThen(rows.filter((r) => r.status !== 'cancelled' && r.code), (r) => adminApi.setAttendeeCode(key, r.app, r.thingId, { fresh: true }).then(() => undefined), () => loadCodes())) },
                   ]}
                 />
               </div>
@@ -1855,7 +1976,7 @@ export function Admin() {
               <SectionHead
                 id="audit-heading"
                 title="Audit log"
-                lede="Who changed what, with the before and after. The last two hundred entries."
+                lede="Who changed what, with the before and after. Newest first."
                 action={
                   <Button variant="outline" size="sm" disabled={busy} onClick={() => run(refreshAudit)}>
                     Refresh
@@ -1894,6 +2015,8 @@ export function Admin() {
         keep={confirming?.keep}
         pending={busy}
         failed={confirmFailed}
+        // The server's own words (runOrThrow has put them in `error`), so a refusal that a retry cannot change is said in the sheet itself.
+        error={error ?? undefined}
         onClose={() => setConfirming(null)}
         onYes={() => {
           const c = confirming;

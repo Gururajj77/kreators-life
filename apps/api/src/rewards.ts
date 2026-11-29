@@ -4,6 +4,9 @@ import { nowIso } from './db';
 /**
  * Pay a social action once, within its daily cap. Xp goes through xp_events and points through
  * points_ledger, both under `social:<kind>`, with the thing it was for as the ref so nothing pays twice.
+ * The claim is the paying statement: the ledger insert carries both rules (not paid for this ref, under the
+ * day's cap) and the balance moves only when it landed (`changes() = 1`), in one batch, so requests sent
+ * together pay once and never past the cap.
  */
 export async function rewardSocial(db: D1Database, userId: string, kind: SocialRewardKind, ref: string): Promise<SocialAward> {
   const r = SOCIAL_REWARDS[kind];
@@ -12,27 +15,29 @@ export async function rewardSocial(db: D1Database, userId: string, kind: SocialR
   const dayStart = `${now.slice(0, 10)}T00:00:00`;
   const none: SocialAward = { xp: 0, points: 0 };
   if (r.xp > 0) {
-    const [paid, today] = await Promise.all([
-      db.prepare('SELECT 1 FROM xp_events WHERE user_id = ? AND source = ? AND source_id = ?').bind(userId, source, ref).first(),
-      db.prepare('SELECT COUNT(*) AS n FROM xp_events WHERE user_id = ? AND source = ? AND created_at >= ?').bind(userId, source, dayStart).first<{ n: number }>(),
+    const [claim] = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) SELECT ?1, NULL, ?2, ?3, ?4, ?5
+           WHERE NOT EXISTS (SELECT 1 FROM xp_events WHERE user_id = ?1 AND source = ?2 AND source_id = ?3)
+             AND (SELECT COUNT(*) FROM xp_events WHERE user_id = ?1 AND source = ?2 AND created_at >= ?6) < ?7`,
+        )
+        .bind(userId, source, ref, r.xp, now, dayStart, r.perDay),
+      db.prepare('UPDATE users SET xp = xp + ?1 WHERE id = ?2 AND changes() = 1').bind(r.xp, userId),
     ]);
-    if (paid || (today?.n ?? 0) >= r.perDay) return none;
-    await db.batch([
-      db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(r.xp, userId),
-      db.prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) VALUES (?, NULL, ?, ?, ?, ?)').bind(userId, source, ref, r.xp, now),
-    ]);
-    return { xp: r.xp, points: 0 };
+    return claim?.meta.changes ? { xp: r.xp, points: 0 } : none;
   }
-  const [paid, today] = await Promise.all([
-    db.prepare('SELECT 1 FROM points_ledger WHERE user_id = ? AND reason = ? AND ref = ?').bind(userId, source, ref).first(),
-    db.prepare('SELECT COUNT(*) AS n FROM points_ledger WHERE user_id = ? AND reason = ? AND created_at >= ?').bind(userId, source, dayStart).first<{ n: number }>(),
+  const [claim] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE NOT EXISTS (SELECT 1 FROM points_ledger WHERE user_id = ?1 AND reason = ?3 AND ref = ?4)
+           AND (SELECT COUNT(*) FROM points_ledger WHERE user_id = ?1 AND reason = ?3 AND created_at >= ?6) < ?7`,
+      )
+      .bind(userId, r.points, source, ref, now, dayStart, r.perDay),
+    db.prepare('UPDATE users SET points = points + ?1 WHERE id = ?2 AND changes() = 1').bind(r.points, userId),
   ]);
-  if (paid || (today?.n ?? 0) >= r.perDay) return none;
-  await db.batch([
-    db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(r.points, userId),
-    db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(userId, r.points, source, ref, now),
-  ]);
-  return { xp: 0, points: r.points };
+  return claim?.meta.changes ? { xp: 0, points: r.points } : none;
 }
 
 interface TrustRow { id: string; xp: number; best_streak: number; created_at: string; points_earned: number; sold: number; rating: number | null; honors: number }

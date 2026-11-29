@@ -1,4 +1,4 @@
-import { EVENT_TYPE_META, EVENT_TYPES, type DiscountCheck, type EventRegistration, type EventType, type PartyEvent } from '@kreators/shared';
+import { EVENT_TYPE_META, EVENT_TYPES, formatCount, type DiscountCheck, type EventRegistration, type EventType, type PartyEvent, type TagTone } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -6,28 +6,48 @@ import { MediaSection, useMediaMenuItem } from '../components/MediaSection';
 import { MoreMenu } from '../components/MoreMenu';
 import { EventPanel } from '../components/EventPanel';
 import { Button } from '../components/Button';
+import { SkeletonList } from '../components/Skeleton';
 import { DiscountField } from '../components/DiscountField';
+import { ConfirmSpend } from '../components/ConfirmSpend';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
+import { RouteFallback } from '../components/RouteFallback';
 import { Sheet } from '../components/Sheet';
 import { Fold } from '../components/Fold';
 import { api } from '../lib/api';
+import { sayStatus } from '../lib/sayStatus';
+import { focusHeadingAfter } from '../lib/focusHeading';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { DOOR_SIZES, Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { attendeeBody, AttendeeFields, attendeeProblem, ClaimCard, HostCodeCard } from '../components/AttendeeCode';
 import { AppIcon } from '../components/AppIcon';
 import { FIELD, FIELD_CARD, RED_YES } from '../lib/ui';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { eventTime, localDateTimeValue, clockTime, displayZone, zoneName } from '../lib/date';
 import { FactTag, IconTag } from '../components/FactTag';
 import { StatusTag } from '../components/StatusTag';
 import { RowCard } from '../components/RowCard';
 import { CardHead } from '../components/CardHead';
 import { Reveal } from '../components/fx/Reveal';
+import { ConfirmDelete } from '../components/ConfirmDelete';
+import { useCopy } from '../lib/clipboard';
 
 const when = eventTime;
 /** A link drawn as the small outline button (Button's own outline look at its small size). */
 const LINK_OUTLINE = 'toy toy-ink btn-outline inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center justify-center gap-xs rounded-pill border border-ink/30 bg-card-strong px-sm text-subhead font-semibold leading-none text-ink select-none';
+/**
+ * An event's state as its host reads it: its tag's tone and its word. A draft is an event not on the site, one the team took off (Admin's
+ * Hide of an event with no guests) or one an admin made and never published, so it reads Not live until it is published again, never Done.
+ * The host's All tables list says the same words (PARTY_EVENT_STATE_OPTIONS in shared dataTables.ts).
+ */
+const EVENT_STATE = {
+  published: ['good', 'Live'],
+  draft: ['neutral', 'Not live'],
+  cancelled: ['bad', 'Cancelled'],
+  done: ['neutral', 'Done'],
+} as const satisfies Record<string, readonly [TagTone, string]>;
+const eventState = (status: string) => EVENT_STATE[status as keyof typeof EVENT_STATE] ?? EVENT_STATE.done;
 
 
 
@@ -64,6 +84,10 @@ function seats(e: PartyEvent): string {
   return e.waitlisted > 0 ? `Full, ${e.waitlisted} waiting` : 'Full, waitlist open';
 }
 
+/** Whether an event is held online. The room's link reaches only its host, events staff and seated guests (everyone else gets null),
+ * so the server's `online` flag says it for the rest; an older answer without the flag still reads it from the link. */
+const isOnline = (e: { online?: boolean; onlineUrl: string | null }) => e.online ?? Boolean(e.onlineUrl);
+
 function MineBadge({ mine }: { mine: EventRegistration | null }) {
   if (!mine || mine.status === 'cancelled') return null;
   const label = mine.status === 'waitlisted' ? 'Waitlisted' : mine.status === 'attended' ? 'Attended' : "You're in";
@@ -88,11 +112,11 @@ function EventCard({ e, index = 0 }: { e: PartyEvent; index?: number }) {
         }
         title={e.title}
         sub={meta.name}
-        corner={e.pricePoints > 0 ? <FactTag kind="price">{`${e.pricePoints} pts`}</FactTag> : <FactTag kind="free">Free</FactTag>}
+        corner={e.pricePoints > 0 ? <FactTag kind="price">{`${formatCount(e.pricePoints)} pts`}</FactTag> : <FactTag kind="free">Free</FactTag>}
         facts={[
           <MineBadge key="mine" mine={e.mine} />,
           <FactTag key="when" kind="when">{when(e.startsAt)}</FactTag>,
-          e.onlineUrl ? <FactTag key="where" kind="online">Online</FactTag> : <FactTag key="where" kind="place">{e.venue || 'Venue to be announced'}</FactTag>,
+          isOnline(e) ? <FactTag key="where" kind="online">Online</FactTag> : <FactTag key="where" kind="place" fit>{e.venue || 'Venue to be announced'}</FactTag>,
           <FactTag key="seats" kind="availability">{seats(e)}</FactTag>,
           e.attendeeXp ? <IconTag key="xp" tone="calm" icon="Zap">{`+${e.attendeeXp} xp`}</IconTag> : null,
         ]}
@@ -106,7 +130,8 @@ export function Party() {
   // What you host is its own list, a page at a time (prefix `h`, ten by default).
   const hp = usePage('h', TEN_A_PAGE);
   const pq = `${pg.query}&${hp.query}`;
-  const q = useAuthed(['party', pq], () => api.party(pq));
+  // Turning a pager keeps the last answer until the next lands (ux-flows-8), so the page and the pager stay put.
+  const q = useAuthed(['party', pq], () => api.party(pq), true, true);
   const [hosting, setHosting] = useState(false);
   const d = q.data;
   return (
@@ -121,9 +146,7 @@ export function Party() {
       </AppCover>
 
       {q.isPending && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Finding what is on
-        </p>
+        <SkeletonList className="mt-md" count={3} lines={2} label="Finding what is on" />
       )}
       {q.isError && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft flex flex-wrap-reverse items-center justify-between gap-sm" role="alert">
@@ -160,7 +183,7 @@ export function Party() {
                     <RowCard
                       to={`/party/${e.id}`}
                       title={e.title}
-                      corner={<StatusTag tone={e.status === 'published' ? 'good' : e.status === 'cancelled' ? 'bad' : 'neutral'}>{e.status === 'published' ? 'Live' : e.status === 'cancelled' ? 'Cancelled' : 'Done'}</StatusTag>}
+                      corner={<StatusTag tone={eventState(e.status)[0]}>{eventState(e.status)[1]}</StatusTag>}
                       facts={[
                         <FactTag key="when" kind="when">{when(e.startsAt)}</FactTag>,
                         <FactTag key="reg" kind="availability">{`${e.registered} registered`}</FactTag>,
@@ -266,7 +289,7 @@ function HostSheet({ open, onClose, canHostAll }: { open: boolean; onClose: () =
           <div>
             <label className="block">
               <span className="block text-subhead font-semibold">Minutes</span>
-              <input type="number" min={15} max={10080} value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-describedby={`${hid}-minutes`} className={FIELD} />
+              <input type="number" inputMode="numeric" min={15} max={10080} value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-describedby={`${hid}-minutes`} className={FIELD} />
             </label>
             <p id={`${hid}-minutes`} className="mt-xs m-0 text-caption text-ink-soft">How long it runs.</p>
           </div>
@@ -289,14 +312,14 @@ function HostSheet({ open, onClose, canHostAll }: { open: boolean; onClose: () =
           <div>
             <label className="block">
               <span className="block text-subhead font-semibold">Seats</span>
-              <input type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="No limit" aria-describedby={`${hid}-seats`} className={FIELD} />
+              <input type="number" inputMode="numeric" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} placeholder="No limit" aria-describedby={`${hid}-seats`} className={FIELD} />
             </label>
             <p id={`${hid}-seats`} className="mt-xs m-0 text-caption text-ink-soft">Once full, people wait in line.</p>
           </div>
           <div>
             <label className="block">
               <span className="block text-subhead font-semibold">Price in points</span>
-              <input type="number" min={0} value={pricePoints} onChange={(e) => setPricePoints(e.target.value)} aria-describedby={`${hid}-price`} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={pricePoints} onChange={(e) => setPricePoints(e.target.value)} aria-describedby={`${hid}-price`} className={FIELD} />
             </label>
             <p id={`${hid}-price`} className="mt-xs m-0 text-caption text-ink-soft">0 makes it free.</p>
           </div>
@@ -320,7 +343,7 @@ function HostSheet({ open, onClose, canHostAll }: { open: boolean; onClose: () =
             ))}
           </div>
           </div>
-          <p className="mt-xs m-0 text-caption text-ink-soft">Everyone: listed for all. Club members: only the club sees it. People with the link: kept off the list.</p>
+          <p className="mt-xs m-0 text-caption text-ink-soft">Everyone: listed for all. Club members: only the club sees it. People with the link: kept off the list, opened only by its invite link.</p>
         </fieldset>
         <AttendeeFields xp={attendeeXp} onXp={setAttendeeXp} code={attendeeCode} onCode={setAttendeeCode} />
         <ErrorLine e={create.isError ? create.error : null} />
@@ -337,8 +360,11 @@ export function EventPage() {
   // The host's guest list is a page at a time (prefix `g`). With no size in the address the server sends 100 a page, so the whole room shows at the door.
   const gp = usePage('g', DOOR_SIZES);
   const [params] = useSearchParams();
-  const gq = `gpage=${gp.page}${params.get('gsize') ? `&gsize=${gp.size}` : ''}`;
-  const q = useAuthed(['event', id, gq], () => api.event(id, gq));
+  // A private event opens from its invite link (/party/<id>?invite=<key>, 2026-11-29): the key goes with the read and the RSVP.
+  const invite = params.get('invite') ?? '';
+  const gq = `gpage=${gp.page}${params.get('gsize') ? `&gsize=${gp.size}` : ''}${invite ? `&invite=${encodeURIComponent(invite)}` : ''}`;
+  // Turning the guest list's pager keeps this event on screen until the next page lands (the same event only, never another's).
+  const q = useAuthed(['event', id, gq], () => api.event(id, gq), true, (last) => last[1] === id);
   const refresh = useRefreshAll();
   const navState = useLocation().state as { codeError?: string; joined?: EventRegistration['status'] } | null;
   const codeError = navState?.codeError ?? null;
@@ -356,8 +382,10 @@ export function EventPage() {
   const [thanks, setThanks] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // A ticket that costs points asks once more before they leave (ConfirmSpend); a free RSVP and the waitlist stay one tap.
+  const [paying, setPaying] = useState(false);
   const rsvp = useMutation({
-    mutationFn: () => api.rsvp(id, networking, discount && discount.offPoints > 0 ? discount.code : undefined),
+    mutationFn: () => api.rsvp(id, networking, discount && discount.offPoints > 0 ? discount.code : undefined, invite || undefined),
     onSuccess: (r) => {
       setRsvpResult(r.status === 'registered' ? 'You are in. See you there.' : 'The room is full, so you are on the waitlist. We will tell you if a seat opens.');
       refresh();
@@ -376,6 +404,9 @@ export function EventPage() {
     mutationFn: () => api.eventFeedback(id, { rating, comment, networking }),
     onSuccess: () => {
       setThanks(true);
+      // The form leaves with its button: the thanks is said once and the keyboard's place moves to the section's heading.
+      sayStatus('Thanks. The host will see this.');
+      focusHeadingAfter('fb-heading');
       q.refetch();
     },
   });
@@ -388,20 +419,29 @@ export function EventPage() {
     },
   });
 
-  if (q.isError) {
+  // Only when there is nothing to show or the server said so: a failed poll or refocus keeps the last good screen (React Query keeps its data).
+  if (queryGone(q)) {
     return (
       <Screen>
-        <AppCover back={{ to: '/party', label: 'Party' }} title="Not for you, or gone" lede={q.error instanceof Error ? q.error.message : 'This event is private, Club-only, or no longer exists.'} />
+        <AppCover
+          back={{ to: '/party', label: 'Party' }}
+          title={refusedRead(q.error) ? 'Not for you, or gone' : 'Could not load this'}
+          lede={refusedRead(q.error) ? 'A private event opens from the invite link its host sent. It may also be Club-only, or no longer exist.' : errorText(q.error)}
+        />
       </Screen>
     );
   }
   const d = q.data;
-  if (!d) return null;
+  // The route's own loading frame until the first read lands, never a blank page between it and the event (ux-flows-9).
+  if (!d) return <RouteFallback />;
   const e = d.event;
   const meta = EVENT_TYPE_META[e.eventType];
   const over = new Date(e.endsAt).getTime() < Date.now();
   const mine = e.mine && e.mine.status !== 'cancelled' ? e.mine : null;
   const canFeedback = over && mine && (mine.status === 'registered' || mine.status === 'attended');
+  const full = e.capacity !== null && e.registered >= e.capacity;
+  // What this ticket takes now: the price, or what a team code leaves of it.
+  const ticket = discount && discount.offPoints > 0 ? discount.payPoints : e.pricePoints;
 
   return (
     <Screen>
@@ -412,7 +452,7 @@ export function EventPage() {
             <AppIcon name={meta.icon} size={16} />
             <span>
               {meta.name}, hosted by {e.hostName}
-              {e.status !== 'published' ? `, ${e.status}` : ''}
+              {e.status !== 'published' ? `, ${eventState(e.status)[1].toLowerCase()}` : ''}
             </span>
           </span>
         }
@@ -432,7 +472,7 @@ export function EventPage() {
 
       {/* The day at the top left with the price in the corner, where, the seats as tags under it, then the words. */}
       <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-label="Details">
-        <CardHead tag={e.pricePoints > 0 ? <FactTag kind="price">{`${e.pricePoints} points a ticket`}</FactTag> : <FactTag kind="free">Free</FactTag>}>
+        <CardHead tag={e.pricePoints > 0 ? <FactTag kind="price">{`${formatCount(e.pricePoints)} points a ticket`}</FactTag> : <FactTag kind="free">Free</FactTag>}>
           <p className="m-0 text-card-title">{when(e.startsAt)}</p>
           <p className="m-0 text-card-note text-ink-soft">
             Until {when(e.endsAt)} ({zoneName(displayZone())})
@@ -440,7 +480,7 @@ export function EventPage() {
         </CardHead>
         <div className="mt-sm flex">
           <span className="fill-row-all flex min-w-0 flex-wrap gap-xs">
-            {e.onlineUrl ? <FactTag kind="online">Online</FactTag> : <FactTag kind="place">{e.venue || 'Venue to be announced'}</FactTag>}
+            {isOnline(e) ? <FactTag kind="online">Online</FactTag> : <FactTag kind="place" className="max-w-full [overflow-wrap:anywhere]">{e.venue || 'Venue to be announced'}</FactTag>}
             <FactTag kind="availability">{seats(e)}</FactTag>
           </span>
         </div>
@@ -489,8 +529,8 @@ export function EventPage() {
               </label>
               {e.pricePoints > 0 && <DiscountField area="event" itemId={id} value={discount?.code ?? ''} check={discount} onChange={(_c, check) => setDiscount(check)} />}
               <ErrorLine e={rsvp.isError ? rsvp.error : null} />
-              <Button size="lg" full onClick={() => rsvp.mutate()} disabled={rsvp.isPending}>
-                {e.capacity !== null && e.registered >= e.capacity ? 'Join the waitlist' : e.pricePoints > 0 ? `RSVP for ${discount && discount.offPoints > 0 ? discount.payPoints : e.pricePoints} points` : 'RSVP'}
+              <Button size="lg" full onClick={() => (!full && ticket > 0 ? setPaying(true) : rsvp.mutate())} disabled={rsvp.isPending}>
+                {full ? 'Join the waitlist' : e.pricePoints > 0 ? `RSVP for ${formatCount(ticket)} points` : 'RSVP'}
               </Button>
             </div>
           ) : (
@@ -573,11 +613,7 @@ export function EventPage() {
           </p>
           {e.status !== 'cancelled' && (
             <div className="mt-sm">
-              {codeError && !d.hostCode && (
-                <p role="alert" className="m-0 mb-sm rounded-tile bg-r1/15 p-sm text-subhead">
-                  The event is up, but its xp was not set: {codeError} Set it here.
-                </p>
-              )}
+              {codeError && !d.hostCode && <ErrorLine e={`The event is up, but its xp was not set: ${codeError} Set it here.`} className="mb-sm" />}
               <HostCodeCard
                 value={d.hostCode}
                 startsAt={e.startsAt}
@@ -588,6 +624,7 @@ export function EventPage() {
               />
             </div>
           )}
+          {e.visibility === 'private' && d.inviteKey && e.status !== 'cancelled' && <InviteLink id={e.id} inviteKey={d.inviteKey} onNew={() => void q.refetch()} />}
           <DuplicateEvent id={e.id} startsAt={e.startsAt} />
           {e.status === 'published' && (
             <div className="mt-sm flex flex-wrap gap-xs">
@@ -617,7 +654,7 @@ export function EventPage() {
                   </span>
                 </span>
                 {r.status === 'registered' && (
-                  <Button variant="outline" className="shrink-0" onClick={() => checkin.mutate(r.userId)} disabled={checkin.isPending}>
+                  <Button variant="outline" className="shrink-0" aria-label={`Check in ${r.name}`} onClick={() => checkin.mutate(r.userId)} disabled={checkin.isPending}>
                     Check in
                   </Button>
                 )}
@@ -633,6 +670,15 @@ export function EventPage() {
         ask={leaving ? { title: 'Cancel your RSVP?', body: mine?.status === 'waitlisted' ? 'You leave the waitlist. You can join again while the event has room for it.' : 'Your seat goes to the next person. Any points you paid come back.', action: 'Yes, cancel it', run: () => cancel.mutate() } : null}
         onClose={() => setLeaving(false)}
       />
+      <ConfirmSpend
+        open={paying}
+        onClose={() => setPaying(false)}
+        title={`RSVP for ${e.title}?`}
+        body={`It costs ${formatCount(ticket)} points. Cancel your RSVP before the event ends and they come back.`}
+        action={`Yes, spend ${formatCount(ticket)} points`}
+        busy={rsvp.isPending}
+        onConfirm={() => rsvp.mutate()}
+      />
       <AskSheet ask={cancelling ? { title: 'Cancel this event?', body: 'Everyone registered is told it is off. This cannot be undone.', action: 'Yes, cancel it', run: () => setStatus.mutate('cancelled') } : null} onClose={() => setCancelling(false)} />
     </Screen>
   );
@@ -640,6 +686,51 @@ export function EventPage() {
 
 /** The datetime-local value for an instant, in the device's own time. */
 const localInput = (iso: string) => localDateTimeValue(new Date(iso));
+
+/**
+ * A private event's invite link, for its host (2026-11-29, the founder: "link is invite and uniquely generated"): Copy invite link, and Make a
+ * new link, asked first since the old one stops at once. Guests already on the event keep their seats either way.
+ */
+function InviteLink({ id, inviteKey, onNew }: { id: string; inviteKey: string; onNew: () => void }) {
+  const { copy, said } = useCopy();
+  const [asking, setAsking] = useState(false);
+  const fresh = useMutation({
+    mutationFn: () => api.newEventInviteLink(id),
+    onSuccess: () => {
+      setAsking(false);
+      sayStatus('A new invite link is ready. The old one no longer opens the event.');
+      onNew();
+    },
+  });
+  const link = `${window.location.origin}/party/${id}?invite=${inviteKey}`;
+  return (
+    <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
+      <p className="m-0 text-card-title">Invite link</p>
+      <p className="mt-xs m-0 text-card-note text-ink-soft">This event is not listed. Anyone with this link can open it and take a seat, so share it only with your guests.</p>
+      <div className="mt-sm flex flex-wrap gap-xs">
+        <Button variant="outline" size="sm" onClick={() => void copy(link)}>
+          <span aria-live="off">{said === 'Copied' ? 'Copied' : 'Copy invite link'}</span>
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setAsking(true)} disabled={fresh.isPending}>
+          Make a new link
+        </Button>
+      </div>
+      {said && said !== 'Copied' && <ErrorLine e={said} className="mt-xs" />}
+      <ConfirmDelete
+        open={asking}
+        title="Make a new invite link?"
+        body="The old link stops at once, so anyone who only has it can no longer open the event. Guests already on it keep their seats."
+        yes="Yes, make a new link"
+        keep="Keep this link"
+        pending={fresh.isPending}
+        failed={fresh.isError}
+        error={fresh.isError ? errorText(fresh.error) : undefined}
+        onYes={() => fresh.mutate()}
+        onClose={() => setAsking(false)}
+      />
+    </div>
+  );
+}
 
 /** Make the same event again on a new date: a week later to start with. Guests do not carry over; the xp does, with a new code. */
 function DuplicateEvent({ id, startsAt }: { id: string; startsAt: string }) {

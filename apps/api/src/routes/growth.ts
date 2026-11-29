@@ -1,10 +1,10 @@
 import { openTurn, type Turn } from '../cronTick';
 import { Hono } from 'hono';
-import { CONTENT_KINDS, LINK_SOURCES, detectPlatform, type ContentItem, type Customer, type DmAutomation, type DmRequest, type DmSend, type Funnel, type FunnelStep, type Page, type PayoutSummary, type Sequence, type TrackedLink } from '@kreators/shared';
+import { AFFILIATE_SHARE, CONTENT_KINDS, LINK_SOURCES, detectPlatform, formatCount, type ContentItem, type Customer, type DmAutomation, type DmRequest, type DmSend, type Funnel, type FunnelStep, type Page, type PayoutSummary, type Sequence, type TrackedLink } from '@kreators/shared';
 import type { AppEnv, Env } from '../env';
-import { GONE_NOW, inBatches, nameOf, newId, noteStmt, notify, nowIso, num, objectBody, oneOf, parseList, randomCode, str, pageOf, paged, TEN_A_PAGE } from '../db';
+import { csvCell, GONE_NOW, inBatches, nameOf, newId, noteStmt, notify, nowIso, num, objectBody, oneOf, parseList, randomCode, str, pageOf, paged, TEN_A_PAGE } from '../db';
 import { fetchMetrics } from '../social';
-import { fetchT, isTimeout, TIMEOUT } from '../http';
+import { fetchT, isTimeout, SaidError, TIMEOUT } from '../http';
 import { providerFor } from '../payments';
 import { logEvent, sendEmail, track } from '../ops';
 import { ORDER_SELECT, toOrder, type OrderRow } from './studio';
@@ -465,11 +465,13 @@ export async function runSequences(db: D1Database, turn: Turn = openTurn(db)): P
 }
 
 // ---- customers, refunds, payouts, priority DMs
-const CUSTOMER_SELECT = `SELECT u.id, u.display_name, u.handle, u.email, COUNT(o.id) AS orders, COALESCE(SUM(o.points),0) AS points, COALESCE(SUM(o.cents),0) AS cents, MIN(o.created_at) AS first_at, MAX(o.created_at) AS last_at,
+// A buyer is shown to the creator by name and @username only, never their account email (2026-11-29, the founder: "apply best practice"; data
+// minimisation). A deleted member reads as the app names one, with no handle. A lead keeps the email it gave the creator on purpose.
+const CUSTOMER_SELECT = `SELECT u.id, u.display_name, u.handle, COUNT(o.id) AS orders, COALESCE(SUM(o.points),0) AS points, COALESCE(SUM(o.cents),0) AS cents, MIN(o.created_at) AS first_at, MAX(o.created_at) AS last_at,
          (SELECT COALESCE(l.label, l.code) FROM orders o2 LEFT JOIN tracked_links l ON l.id = o2.source_link_id WHERE o2.buyer_id = u.id AND o2.owner_id = ?1 ORDER BY o2.created_at LIMIT 1) AS source
        FROM orders o JOIN users u ON u.id = o.buyer_id WHERE o.owner_id = ?1 AND o.status IN ('paid','test') GROUP BY u.id ORDER BY last_at DESC`;
-interface CustomerRow { id: string; display_name: string; handle: string | null; email: string | null; orders: number; points: number; cents: number; first_at: string; last_at: string; source: string | null }
-const toCustomer = (r: CustomerRow): Customer => ({ userId: r.id, name: nameOf(r), handle: r.handle, email: r.email, orders: r.orders, points: r.points, cents: r.cents, firstAt: r.first_at, lastAt: r.last_at, source: r.source ?? 'profile direct' });
+interface CustomerRow { id: string; display_name: string; handle: string | null; orders: number; points: number; cents: number; first_at: string; last_at: string; source: string | null }
+const toCustomer = (r: CustomerRow): Customer => ({ userId: r.id, name: nameOf(r), handle: r.handle, orders: r.orders, points: r.points, cents: r.cents, firstAt: r.first_at, lastAt: r.last_at, source: r.source ?? 'profile direct' });
 
 growth.get('/customers', async (c) => {
   const db = c.env.DB;
@@ -478,8 +480,9 @@ growth.get('/customers', async (c) => {
     // The download takes the whole run (up to five hundred rows); the screen takes a page.
     const rows = await db.prepare(`${CUSTOMER_SELECT} LIMIT 500`).bind(user.id).all<CustomerRow>();
     const customers = rows.results.map(toCustomer);
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = ['name,handle,email,orders,points,cents,first_purchase,last_purchase,source', ...customers.map((x) => [x.name, x.handle, x.email, x.orders, x.points, x.cents, x.firstAt, x.lastAt, x.source].map(esc).join(','))].join('\n');
+    // A word cell that starts like a formula gets a leading quote (csvCell in db.ts, the rule All tables' download keeps), so a spreadsheet
+    // never runs what a buyer typed as their name; number columns stay as they are.
+    const csv = ['name,handle,orders,points,cents,first_purchase,last_purchase,source', ...customers.map((x) => [x.name, x.handle, x.orders, x.points, x.cents, x.firstAt, x.lastAt, x.source].map(csvCell).join(','))].join('\n');
     return c.body(csv, 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="customers.csv"' });
   }
   const ask = pageOf(c);
@@ -488,47 +491,104 @@ growth.get('/customers', async (c) => {
   return c.json({ page: pg.page, customers: pg.items.map(toCustomer) });
 });
 
-/** Full refund. Points go back to the buyer and come out of the seller and any affiliate; money goes back through the provider. */
-export async function refundOrder(db: D1Database, env: Env, o: OrderRow & { platform_fee_points: number; provider_payment_id?: string | null }, actorId: string, reason: string): Promise<string | null> {
+/** How the seller's own refund starts its answer when they no longer hold what the sale paid them; the route answers it with 409. */
+const SHORT_OF_POINTS = 'You need ';
+
+/** Full refund. Points go back to the buyer and come out of the seller and any affiliate; money goes back through the provider.
+ *
+ * `sellerMustCover` is the seller's own refund (2026-11-29): the points this sale paid them must still be there, taken first with a guarded
+ * update, so a seller who spent them cannot refund for free and mint the buyer's points back out of nothing. The affiliate's share is taken
+ * the same way; when the affiliate no longer holds it, the seller covers it too. A refund from the team (Admin, Orders) keeps the older rule,
+ * where a balance stops at zero. */
+export async function refundOrder(db: D1Database, env: Env, o: OrderRow & { platform_fee_points: number; provider_payment_id?: string | null }, actorId: string, reason: string, opts: { sellerMustCover?: boolean } = {}): Promise<string | null> {
   if (o.status === 'refunded') return 'already refunded';
   if (o.status === 'pending' || o.status === 'failed' || o.status === 'expired') return 'nothing was paid on this order';
   const now = nowIso();
+  // The buyer gets back what they paid. The seller was credited on the list price (a discount code is paid by the platform), so that is what comes back from them.
+  const settled = (o.list_points ?? 0) > 0 ? (o.list_points ?? 0) : o.points;
+  // Checkout keeps an affiliate code only when it paid a share, so the share is counted from the code alone: an affiliate who has left since
+  // still had it, and the seller never did, so it never comes back from the seller.
+  const share = o.affiliate_code && settled > 0 ? Math.round(settled * AFFILIATE_SHARE) : 0;
+  const sellerGot = settled - share - (o.platform_fee_points ?? 0);
+  const affiliate = share > 0 && o.affiliate_code ? await db.prepare('SELECT id FROM users WHERE referral_code = ?').bind(o.affiliate_code).first<{ id: string }>() : null;
+  // On the seller's own refund the points are taken before anything else moves, and given back if the refund stops later.
+  let fromSeller = 0;
+  let fromAffiliate = 0;
+  const giveBack = async () => {
+    if (fromSeller > 0) await db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(fromSeller, o.owner_id).run();
+    if (fromAffiliate > 0 && affiliate) await db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(fromAffiliate, affiliate.id).run();
+  };
+  if (opts.sellerMustCover && settled > 0) {
+    if (affiliate && share > 0) {
+      const took = await db.prepare('UPDATE users SET points = points - ? WHERE id = ? AND points >= ?').bind(share, affiliate.id, share).run();
+      if (took.meta.changes === 1) fromAffiliate = share;
+    }
+    // What the seller must hold: their part, and the affiliate's share when the affiliate's account is there but no longer holds it.
+    const need = Math.max(0, sellerGot) + (affiliate && share > 0 && fromAffiliate === 0 ? share : 0);
+    if (need > 0) {
+      const took = await db.prepare('UPDATE users SET points = points - ? WHERE id = ? AND points >= ?').bind(need, o.owner_id, need).run();
+      if (took.meta.changes !== 1) {
+        await giveBack();
+        const have = await db.prepare('SELECT points FROM users WHERE id = ?').bind(o.owner_id).first<{ points: number }>();
+        const short = Math.max(1, need - (have?.points ?? 0));
+        return `${SHORT_OF_POINTS}${formatCount(short)} more points to refund this order. Ask the team to help.`;
+      }
+      fromSeller = need;
+    }
+  }
   if (o.provider === 'razorpay' && o.cents > 0) {
-    if (!o.provider_payment_id) return 'no payment id on this order yet';
+    // Without the provider's keys the test provider would answer as if the money went back, so the order would read refunded with none sent.
+    if (providerFor(env).name !== 'razorpay') {
+      await giveBack();
+      return 'payments are not set up on this deployment, so the money cannot be sent back from here';
+    }
+    if (!o.provider_payment_id) {
+      await giveBack();
+      return 'no payment id on this order yet';
+    }
     try {
       await providerFor(env).refund(o.provider_payment_id, o.cents);
     } catch (e) {
-      return e instanceof Error ? e.message : 'the provider refused the refund';
+      await giveBack();
+      // Only the lines payments.ts wrote for the person are shown; anything else (a network failure, a body that is not JSON) is the fixed line.
+      if (!(e instanceof SaidError)) console.error('refund failed', o.id, e instanceof Error ? e.name : '');
+      return e instanceof SaidError ? e.message : 'the provider refused the refund';
     }
   }
   // The order moves to refunded first, so two refunds at once credit the buyer once.
   const flipped = await db.prepare("UPDATE orders SET status = 'refunded', refunded_at = ?, refund_reason = ? WHERE id = ? AND status != 'refunded'").bind(now, reason, o.id).run();
-  if (flipped.meta.changes !== 1) return 'already refunded';
+  if (flipped.meta.changes !== 1) {
+    await giveBack();
+    return 'already refunded';
+  }
   const stmts: D1PreparedStatement[] = [];
-  // The buyer gets back what they paid. The seller was credited on the list price (a discount code is paid by the platform), so that is what comes back from them.
-  const settled = (o.list_points ?? 0) > 0 ? (o.list_points ?? 0) : o.points;
   if (o.points > 0 || settled > 0) {
-    const affiliate = o.affiliate_code ? await db.prepare('SELECT id FROM users WHERE referral_code = ?').bind(o.affiliate_code).first<{ id: string }>() : null;
-    const share = affiliate ? Math.round(settled * 0.2) : 0;
-    const sellerGot = settled - share - (o.platform_fee_points ?? 0);
     if (o.points > 0) {
       stmts.push(
         db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(o.points, o.buyer_id),
         db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.buyer_id, o.points, 'refund', o.id, now),
       );
     }
-    stmts.push(
-      db.prepare('UPDATE users SET points = MAX(0, points - ?) WHERE id = ?').bind(sellerGot, o.owner_id),
-      db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.owner_id, -sellerGot, 'refund_out', o.id, now),
-    );
-    if (affiliate && share > 0) {
+    if (opts.sellerMustCover) {
+      // The balances already moved above; only the ledger lines are written here.
+      stmts.push(db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.owner_id, fromSeller > 0 ? -fromSeller : 0, 'refund_out', o.id, now));
+      if (affiliate && fromAffiliate > 0) stmts.push(db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(affiliate.id, -fromAffiliate, 'refund_out', o.id, now));
+    } else {
       stmts.push(
-        db.prepare('UPDATE users SET points = MAX(0, points - ?) WHERE id = ?').bind(share, affiliate.id),
-        db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(affiliate.id, -share, 'refund_out', o.id, now),
+        db.prepare('UPDATE users SET points = MAX(0, points - ?) WHERE id = ?').bind(sellerGot, o.owner_id),
+        db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(o.owner_id, -sellerGot, 'refund_out', o.id, now),
       );
+      if (affiliate && share > 0) {
+        stmts.push(
+          db.prepare('UPDATE users SET points = MAX(0, points - ?) WHERE id = ?').bind(share, affiliate.id),
+          db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(affiliate.id, -share, 'refund_out', o.id, now),
+        );
+      }
     }
   }
-  stmts.push(db.prepare("UPDATE bookings SET status = 'cancelled' WHERE order_id = ? OR (product_id = ? AND buyer_id = ? AND status IN ('requested','confirmed'))").bind(o.id, o.product_id, o.buyer_id));
+  // Only open bookings are cancelled: the one that used this order, and (for a booking made before a booking named its order) the buyer's
+  // open ones of this product. A finished session stays done, and an open booking that used another purchase of it stays open.
+  stmts.push(db.prepare("UPDATE bookings SET status = 'cancelled' WHERE status IN ('requested','confirmed') AND (order_id = ? OR (order_id IS NULL AND product_id = ? AND buyer_id = ?))").bind(o.id, o.product_id, o.buyer_id));
   stmts.push(db.prepare("UPDATE dm_requests SET status = 'refunded' WHERE order_id = ?").bind(o.id));
   await db.batch(stmts);
   await logEvent(db, 'order', o.id, 'order.refunded', { by: actorId, reason });
@@ -545,8 +605,9 @@ growth.post('/orders/:id/refund', async (c) => {
   const o = await db.prepare(`${ORDER_SELECT} WHERE o.id = ? AND o.owner_id = ?`).bind(c.req.param('id'), user.id).first<OrderRow & { platform_fee_points: number; provider_payment_id: string | null; owner_id: string }>();
   if (!o) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<{ reason?: string }>().catch(() => ({}) as { reason?: string });
-  const problem = await refundOrder(db, c.env, o, user.id, str(body.reason, 300));
-  if (problem) return c.json({ error: problem }, 400);
+  const problem = await refundOrder(db, c.env, o, user.id, str(body.reason, 300), { sellerMustCover: true });
+  // A seller who no longer holds what the sale paid them is told so (409); the team can still refund it from Admin.
+  if (problem) return c.json({ error: problem }, problem.startsWith(SHORT_OF_POINTS) ? 409 : 400);
   const fresh = await db.prepare(`${ORDER_SELECT} WHERE o.id = ?`).bind(o.id).first<OrderRow>();
   return c.json({ order: fresh ? toOrder(fresh) : null });
 });
@@ -555,16 +616,19 @@ growth.get('/payouts', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   // The rows page with prefix po; the totals are added up in SQL over every order, so they never depend on the page.
-  // An affiliate's share is a fifth of the points, rounded per order like the row shows it (a fifth of a whole number never ends in .5).
+  // Every sum is of what the seller was settled on: the list price when a team code was used (the platform paid what it took off, and the
+  // fee was charged on the list price), else the points paid, the rule refundOrder reads too.
+  // An affiliate's share is a fifth of that, rounded per order like the row shows it (a fifth of a whole number never ends in .5).
   const poAsk = pageOf(c, 'po');
-  const share = "CASE WHEN o.affiliate_code IS NOT NULL AND o.affiliate_code != '' THEN CAST(ROUND(o.points * 0.2) AS INTEGER) ELSE 0 END";
+  const settledSql = 'CASE WHEN o.list_points > 0 THEN o.list_points ELSE o.points END';
+  const share = `CASE WHEN o.affiliate_code IS NOT NULL AND o.affiliate_code != '' THEN CAST(ROUND(${settledSql} * ${AFFILIATE_SHARE}) AS INTEGER) ELSE 0 END`;
   const [rows, sums] = await Promise.all([
     db.prepare(`${ORDER_SELECT} WHERE o.owner_id = ? ORDER BY o.created_at DESC, o.id LIMIT ? OFFSET ?`).bind(user.id, poAsk.limit, poAsk.offset).all<OrderRow & { platform_fee_points: number }>(),
     db
       .prepare(
         `SELECT
-          COALESCE(SUM(CASE WHEN o.status = 'refunded' THEN o.points ELSE 0 END), 0) AS refunded,
-          COALESCE(SUM(CASE WHEN o.status != 'refunded' THEN o.points ELSE 0 END), 0) AS gross,
+          COALESCE(SUM(CASE WHEN o.status = 'refunded' THEN ${settledSql} ELSE 0 END), 0) AS refunded,
+          COALESCE(SUM(CASE WHEN o.status != 'refunded' THEN ${settledSql} ELSE 0 END), 0) AS gross,
           COALESCE(SUM(CASE WHEN o.status != 'refunded' THEN COALESCE(o.platform_fee_points, 0) ELSE 0 END), 0) AS fee,
           COALESCE(SUM(CASE WHEN o.status != 'refunded' THEN ${share} ELSE 0 END), 0) AS affiliate,
           COALESCE(SUM(CASE WHEN o.status != 'refunded' THEN o.cents ELSE 0 END), 0) AS cents
@@ -579,9 +643,10 @@ growth.get('/payouts', async (c) => {
   const affiliate = sums?.affiliate ?? 0;
   const summary: PayoutSummary & { page: Page } = { feeBps: user.fee_bps ?? 500, grossPoints: gross, feePoints: fee, affiliatePoints: affiliate, netPoints: gross - affiliate - fee, refundedPoints: sums?.refunded ?? 0, testCents: sums?.cents ?? 0, rows: [], page: pg.page };
   for (const r of pg.items) {
-    const aff = r.affiliate_code ? Math.round(r.points * 0.2) : 0;
+    const settled = (r.list_points ?? 0) > 0 ? (r.list_points ?? 0) : r.points;
+    const aff = r.affiliate_code ? Math.round(settled * AFFILIATE_SHARE) : 0;
     const f = r.platform_fee_points ?? 0;
-    summary.rows.push({ orderId: r.id, productTitle: r.product_title, buyerName: nameOf({ display_name: r.buyer_name }), points: r.points, fee: f, affiliate: aff, net: r.points - aff - f, status: r.status, createdAt: r.created_at });
+    summary.rows.push({ orderId: r.id, productTitle: r.product_title, buyerName: nameOf({ display_name: r.buyer_name }), points: settled, fee: f, affiliate: aff, net: settled - aff - f, status: r.status, createdAt: r.created_at });
   }
   return c.json(summary);
 });

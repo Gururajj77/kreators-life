@@ -73,7 +73,7 @@ Once an app is showing, it appears in a few places at once.
 
 Inside a group, every app keeps its place, so you find it where you last saw it. If you arranged the group, your own order comes first. The rest keep the app's own order, with the ones that are showing on top.
 
-Every app's main screen ends with a **How it works** card. Tap it to read the steps and the words the app uses. **Help** has every word in one place, under **Words we use**.
+Every app's main screen ends with a **How it works** card. Tap it to read the steps and the words the app uses. **Help** has every word in one place, under **Words we use**. Help is open on the public site too, with no account needed, so a friend can read its answers before they join.
 
 ## Run the setup chat again
 

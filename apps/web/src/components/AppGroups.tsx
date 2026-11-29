@@ -420,6 +420,8 @@ function Group({
                 onChange: () => pick.toggle(m.key),
                 deep: `var(--deep-${rel.key})`,
                 text: rel.text,
+                // The empty box's edge holds 3:1 on the page (pillarTick's rule): the group's orange and yellow fills do not.
+                edge: `var(--tick-edge-${rel.key})`,
               }
             : undefined
         }
@@ -521,6 +523,7 @@ function Row({
     onChange: () => void;
     deep: string;
     text: string;
+    edge: string;
   };
 }) {
   // The eye plays its turn first, then the row moves; a failed change (the row stays) brings the eye back.
@@ -594,6 +597,7 @@ function Row({
             color={color}
             deep={pick.deep}
             text={pick.text}
+            edge={pick.edge}
           />
         </span>
       </label>

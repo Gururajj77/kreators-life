@@ -42,6 +42,14 @@ export const PAGE_HEADERS: Record<string, string> = {
 };
 
 /**
+ * Pages whose address is their key (a client's link /a/, invoice /i/, agreement /k/, document /d/, team link /t/, an unsubscribe, an invite
+ * code, a coach's invite link): they answer `X-Robots-Tag: noindex`, so a link posted somewhere public is never listed by its address. The
+ * same paths carry the line in apps/web/public/_headers; this one is for an answer the Worker hands on (_headers never applies to those).
+ */
+// A Party event's page too (2026-11-29): a private one's invite link is /party/<id>?invite=<key>, and every /party page is the signed-in app.
+export const TOKEN_PAGE = /^\/(?:[aikdt]|unsubscribe|join|coach\/join|party)\//;
+
+/**
  * Paths that hold nothing and must answer 404, never the app shell: hidden files, repository and editor folders, backups and
  * dumps, config and project files. Never `/.well-known/`, and never the files the site ships (/assets, /fonts, /resources, sw.js,
  * manifest, icons, og.png, licences.json), which none of these patterns can match.

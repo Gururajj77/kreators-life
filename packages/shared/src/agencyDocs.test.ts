@@ -3,6 +3,7 @@ import {
   AGENCY_DOC_KINDS,
   agencyDocStarter,
   amountInWords,
+  CONTRACT_TEMPLATE_BY_KEY,
   CONTRACT_TEMPLATES,
   contractAsText,
   contractGapNote,
@@ -11,6 +12,8 @@ import {
   contractVarsFor,
   contractVarsUsed,
   fillContractText,
+  fillProposalFee,
+  fillRetainerFee,
   emptyProfile,
   contractParties,
   defaultDocStyle,
@@ -26,6 +29,7 @@ import {
   emptyParty,
   houseDoc,
   houseInvoiceDoc,
+  houseItems,
   invoiceAsText,
   invoiceForClient,
   invoiceTotals,
@@ -38,6 +42,7 @@ import {
   parseRetainerInput,
   retainerProposalDoc,
   stripNumber,
+  withProfilePackages,
   type ContractDoc,
   type Invoice,
 } from './index';
@@ -295,6 +300,12 @@ describe('a document filled from the client and the profile', () => {
     expect(fillContractText('**Service provider:** {{provider}}, {{providerTitle}}, {{providerBusiness}}', { provider: 'Asha', providerBusiness: 'Studio' }, 'client')).toBe('**Service provider:** Asha, Studio');
     expect(fillContractText('Point of contact: {{clientContact}} (authorised to speak for the client)\nNext', {}, 'client')).toBe('Next');
   });
+  it('a blank named after an object method finds nothing and never breaks the paper', () => {
+    expect(fillContractText('Signed by {{constructor}}.', {})).toBe('Signed by __________.');
+    expect(() => fillContractText('{{toString|x}} {{__proto__}} {{hasOwnProperty?a $ b|c}} {{valueOf}}', {}, 'client')).not.toThrow();
+    expect(fillContractText('{{toString|x}}', {}, 'client')).toBe('x');
+    expect(fillContractText('By {{provider}}.', { provider: ' Me ' })).toBe('By Me.');
+  });
   it('a part nobody has written is left out of the client copy', () => {
     const doc = { ...agencyDocStarter('brief'), vars: { ...contractVarsFor(profile, client), sessionDate: '3 Nov 2026' } };
     expect(contractAsText(doc, { audience: 'client' })).not.toContain('WHAT WE AGREED');
@@ -350,6 +361,58 @@ describe('house templates', () => {
     expect(houseDoc(k, false).vars).toEqual({});
     expect(houseDoc(k, false).style?.logo).toBe('');
     expect(houseDoc(k, true).style?.logo).toBe('a1b2c3d4e5');
+  });
+  it('leave out the prices of the admin, unless the business is included', () => {
+    const k: ContractDoc = {
+      ...CONTRACT_TEMPLATES[0]!.doc,
+      sections: [
+        { id: 'packages', heading: '6. PACKAGES AND PRICING', kind: 'packages', body: 'Priced as follows.', unitName: 'videos', packages: [{ name: 'Starter', units: 5, feeCents: 5_000_000 }], extra: { units: 5, feeCents: 4_500_000 } },
+        { id: 'purpose', heading: '2. PURPOSE', kind: 'text', body: 'Words.' },
+      ],
+    };
+    const plain = houseDoc(k, false).sections;
+    expect(plain[0]!.packages).toEqual([]);
+    expect(plain[0]!.extra).toBeUndefined();
+    expect(plain[0]!.body).toBe('Priced as follows.');
+    expect(plain[1]).toEqual(k.sections[1]);
+    expect(houseDoc(k, true).sections[0]!.packages).toEqual([{ name: 'Starter', units: 5, feeCents: 5_000_000 }]);
+    expect(houseDoc(k, true).sections[0]!.extra).toEqual({ units: 5, feeCents: 4_500_000 });
+    const items = [{ description: 'Sample video', quantity: 5, unitCents: 1_000_000 }];
+    expect(houseItems(items, false)).toEqual([{ description: 'Sample video', quantity: 5, unitCents: 0 }]);
+    expect(houseItems(items, true)).toEqual(items);
+  });
+  it('keep the fee row of a retainer or a project, without its price, so the client fee fills it and never the video packages', () => {
+    const videos = { packages: { unit: 'Videos', rows: [{ name: '05 Sample Videos Package', units: 5, feeCents: 2_500_000 }], block: { units: 0, feeCents: 0 } } };
+    const retainer = CONTRACT_TEMPLATE_BY_KEY.retainer!.doc;
+    const admins: ContractDoc = { ...retainer, sections: retainer.sections.map((s) => (s.id === 'fees' ? { ...s, packages: [{ name: 'Monthly retainer', units: 8, feeCents: 4_500_000 }], extra: { units: 1, feeCents: 600_000 } } : s)) };
+    const house = houseDoc(admins, false);
+    const fees = house.sections.find((s) => s.id === 'fees')!;
+    expect(fees.packages).toEqual([{ name: 'Monthly retainer', units: 8, feeCents: 0 }]);
+    expect(fees.extra).toEqual({ units: 1, feeCents: 0 });
+    const made = withProfilePackages(fillRetainerFee(structuredClone(house.sections), { pieces_per_month: 12, retainer_cents: 6_000_000 }), videos);
+    expect(made.find((s) => s.id === 'fees')!.packages).toEqual([{ name: 'Monthly retainer', units: 12, feeCents: 6_000_000 }]);
+    expect(made.find((s) => s.id === 'fees')!.unitName).toBe('pieces');
+    // A client with no retainer on record keeps the row at 0 for the owner to fill, still never the video packages.
+    expect(withProfilePackages(fillRetainerFee(structuredClone(house.sections), null), videos).find((s) => s.id === 'fees')!.packages).toEqual([{ name: 'Monthly retainer', units: 8, feeCents: 0 }]);
+    const project = CONTRACT_TEMPLATE_BY_KEY.project!.doc;
+    const priced: ContractDoc = { ...project, sections: project.sections.map((s) => (s.id === 'fees' ? { ...s, packages: [{ name: 'Project fee', units: 1, feeCents: 9_000_000 }] } : s)) };
+    expect(withProfilePackages(houseDoc(priced, false).sections, videos).find((s) => s.id === 'fees')!.packages).toEqual([{ name: 'Project fee', units: 1, feeCents: 0 }]);
+    // The Trial's table is still emptied, so the user's own packages fill it.
+    const trial = CONTRACT_TEMPLATE_BY_KEY.trial!.doc;
+    const trialAdmin: ContractDoc = { ...trial, sections: trial.sections.map((s) => (s.id === 'packages' ? { ...s, packages: [{ name: 'Admin package', units: 4, feeCents: 1_800_000 }] } : s)) };
+    expect(withProfilePackages(houseDoc(trialAdmin, false).sections, videos).find((s) => s.id === 'packages')!.packages).toEqual(videos.packages.rows);
+  });
+  it('keep a proposal\'s months, without the fees, and price them from the client\'s monthly fee', () => {
+    const house = houseDoc(retainerProposalDoc({ monthlyFeeCents: 4_500_000, months: [1, 3, 6] }), false);
+    const options = house.sections.find((s) => s.id === 'options')!;
+    expect(options.packages?.map((p) => [p.name, p.units, p.feeCents])).toEqual([['1 month', 1, 0], ['3 months', 3, 0], ['6 months', 6, 0]]);
+    const priced = fillProposalFee(house.sections, { retainer_cents: 6_000_000 }).find((s) => s.id === 'options')!;
+    expect(priced.packages?.map((p) => p.feeCents)).toEqual([6_000_000, 18_000_000, 36_000_000]);
+    // No fee on record leaves the months at 0; a proposal that already has its fees keeps them.
+    expect(fillProposalFee(house.sections, { retainer_cents: 0 })).toEqual(house.sections);
+    expect(fillProposalFee(house.sections, null)).toEqual(house.sections);
+    const own = retainerProposalDoc({ monthlyFeeCents: 4_500_000, months: [1, 3] }).sections;
+    expect(fillProposalFee(own, { retainer_cents: 6_000_000 })).toEqual(own);
   });
 });
 
@@ -562,5 +625,17 @@ describe('the Trial agreement, to the letter', async () => {
     expect(blocks[2]!.segments[0]).toEqual({ var: 'brandName', when: '$ owns', fallback: 'We own' });
     // A new block (no separator) joins after a bullet with one line break, else with a blank line.
     expect(joinBodyBlocks([...blocks.slice(0, 2), { kind: 'li', segments: ['two'], sep: '' }])).toBe('**Step 1: Trial review.** The trial.\n\n- one\n- two');
+  });
+
+  it('a block split in the middle (Enter on the paper) keeps every word once and in order', () => {
+    for (const body of ['Hello world this is one paragraph.', '- first bullet here']) {
+      const blocks = parseBodyBlocks(body);
+      const b = blocks[0]!;
+      const text = b.segments.join('');
+      const at = text.indexOf(' ', 6);
+      const next = [{ ...b, segments: [text.slice(0, at)] }, { kind: b.kind === 'li' ? ('li' as const) : ('p' as const), segments: [text.slice(at)], sep: '' }];
+      const words = parseBodyBlocks(joinBodyBlocks(next)).flatMap((x) => x.segments.join('').trim().split(/\s+/));
+      expect(words).toEqual(text.trim().split(/\s+/));
+    }
   });
 });

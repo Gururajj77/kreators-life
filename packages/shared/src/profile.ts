@@ -102,7 +102,7 @@ export function parseLinkBlocks(raw: unknown): LinkBlock[] {
   for (const b of raw.slice(0, MAX_LINK_BLOCKS)) {
     if (!b || typeof b !== 'object') continue;
     const r = b as Record<string, unknown>;
-    if (!(LINK_BLOCK_TYPES as readonly string[]).includes(String(r.type))) continue;
+    if (typeof r.type !== 'string' || !(LINK_BLOCK_TYPES as readonly string[]).includes(r.type)) continue;
     const type = r.type as LinkBlockType;
     const items: LinkBlockItem[] = Array.isArray(r.items)
       ? r.items

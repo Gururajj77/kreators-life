@@ -92,7 +92,7 @@ The rules:
 
 ## What the admin checks
 
-1. **Reservations:** **Admin**, **Redemptions** lists what people reserved. Points are held until you tick rows and pick **Mark fulfilled**, or **Cancel and refund**, which asks first.
+1. **Reservations:** **Admin**, **Redemptions** lists what people reserved. Points are held until you tick rows and pick **Mark fulfilled** or **Cancel and refund**. Both ask first.
 2. **Give by hand:** in **People**, tap a row. Under **Points**, **XP** and **Badges given by hand**, type an amount or pick a badge, then **Add** or **Give**. A minus in XP takes some away, down to zero. Under **Honors**, pick one and **Grant**. Each keeps a note in the audit log.
 3. **Taking back:** a badge you gave can be removed, which asks first. One the person earned is never taken away.
 4. **Super admins:** an admin is never locked out of a game, product, item or tool.

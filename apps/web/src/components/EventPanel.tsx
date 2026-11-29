@@ -39,19 +39,29 @@ export function EventPanel({ app, id, talk = true }: { app: EventApp; id: string
   const lineAsk = useTapTwice<string>();
   const [dropFolder, setDropFolder] = useState(false);
   const end = useRef<HTMLLIElement | null>(null);
+  // Reply puts the cursor in the message box, right under "Replying to", instead of leaving it on the line's Reply.
+  const msgBox = useRef<HTMLInputElement>(null);
   const d = q.data;
   const count = d?.messages.length ?? 0;
   useEffect(() => {
-    if (count > 0) end.current?.scrollIntoView({ block: 'nearest' });
+    // Scroll the list's own box to its newest line, never the page (scrollIntoView moves every scrolling ancestor, the window too).
+    const box = end.current?.parentElement;
+    if (count > 0 && box) box.scrollTop = box.scrollHeight;
   }, [count]);
 
-  const say = useMutation({ mutationFn: () => api.eventSay(app, id, text, { anonymous, parentId: to?.id ?? null }), onSuccess: () => { setText(''); setTo(null); refresh(); } });
+  // The words go as the mutation's own, so the box is free for the next line at once; a failure puts them back if the box is still empty.
+  const say = useMutation({
+    mutationFn: (sent: string) => api.eventSay(app, id, sent, { anonymous, parentId: to?.id ?? null }),
+    onMutate: () => setText(''),
+    onSuccess: () => { setTo(null); refresh(); },
+    onError: (_e, sent) => setText((cur) => cur || sent),
+  });
   const unsay = useMutation({ mutationFn: (mid: string) => api.eventUnsay(app, id, mid), onSuccess: () => { setDropLine(null); refresh(); } });
   const share = useMutation({ mutationFn: () => api.eventPhotos(app, id, url, note), onSuccess: () => { setUrl(''); setNote(''); refresh(); } });
   const unshare = useMutation({ mutationFn: () => api.eventPhotosOff(app, id), onSuccess: () => { setDropFolder(false); refresh(); } });
   const listed = useMutation({ mutationFn: (on: boolean) => api.eventListed(app, id, on), onSuccess: refresh });
   const connect = useMutation({ mutationFn: (userId: string) => api.eventConnect(app, id, userId), onSuccess: refresh });
-  const err = (m: { isError: boolean; error: unknown }) => (m.isError ? <p role="alert" className="mt-xs m-0 text-subhead">{msg(m.error)}</p> : null);
+  const err = (m: { isError: boolean; error: unknown }) => (m.isError ? <ErrorLine e={msg(m.error)} className="mt-xs" /> : null);
 
   if (!d) return null;
   const host = d.role === 'host';
@@ -108,7 +118,7 @@ export function EventPanel({ app, id, talk = true }: { app: EventApp; id: string
                   {p.handle && <span className="block text-card-note text-ink-soft">@{p.handle}</span>}
                 </span>
                 {p.friend === 'none' || p.friend === 'pending' ? (
-                  <Button variant="outline" size="sm" onClick={() => connect.mutate(p.userId)} disabled={connect.isPending}>
+                  <Button variant="outline" size="sm" aria-label={`${p.friend === 'pending' ? 'Say yes to' : 'Connect with'} ${p.name}`} onClick={() => connect.mutate(p.userId)} disabled={connect.isPending}>
                     {p.friend === 'pending' ? 'Say yes' : 'Connect'}
                   </Button>
                 ) : (
@@ -140,7 +150,7 @@ export function EventPanel({ app, id, talk = true }: { app: EventApp; id: string
                   <span className={`text-caption ${m.mine ? 'text-on-ink/70' : 'text-ink-soft'}`}>{when(m.createdAt)}</span>
                 </span>
                 <span className="block whitespace-pre-wrap"><Inert text={m.body} /></span>
-                <button type="button" onClick={() => setTo(m)} className={`mt-xs mr-sm inline-flex min-h-[44px] items-center text-caption underline underline-offset-4 ${m.mine ? 'text-on-ink/80' : 'text-ink-soft'}`}>
+                <button type="button" onClick={() => { setTo(m); msgBox.current?.focus(); }} className={`mt-xs mr-sm inline-flex min-h-[44px] items-center text-caption underline underline-offset-4 ${m.mine ? 'text-on-ink/80' : 'text-ink-soft'}`}>
                   Reply
                 </button>
                 {/* Your own message: a second tap takes it down (the founder, 2026-11-13). The host taking a guest's down still asks in a sheet. */}
@@ -174,10 +184,10 @@ export function EventPanel({ app, id, talk = true }: { app: EventApp; id: string
               <Button variant="ghost" size="sm" onClick={() => setTo(null)}>Cancel</Button>
             </p>
           )}
-          <form className="mt-sm flex gap-xs" onSubmit={(e) => { e.preventDefault(); if (text.trim()) say.mutate(); }}>
+          <form className="mt-sm flex gap-xs" onSubmit={(e) => { e.preventDefault(); const sent = text.trim(); if (sent) say.mutate(sent); }}>
             <label className="min-w-0 flex-1">
               <span className="sr-only">Your message</span>
-              <input value={text} maxLength={MAX_EVENT_MESSAGE} onChange={(e) => setText(e.target.value)} placeholder="Write to the guests" className={FIELD + ' !mt-0'} />
+              <input ref={msgBox} value={text} maxLength={MAX_EVENT_MESSAGE} onChange={(e) => setText(e.target.value)} placeholder="Write to the guests" enterKeyHint="send" className={FIELD + ' !mt-0'} />
             </label>
             <Button type="submit" variant="outline" disabled={say.isPending || !text.trim()}>Send</Button>
           </form>

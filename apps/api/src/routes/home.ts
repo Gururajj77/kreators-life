@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { latestExtras, latestProfile, settingsOf } from './discover';
-import { briefFor, briefPath, DEFAULT_ZONE, formatCount, LOCALE, gettingStarted, isAutoHandle, levelProgress, nudgeFor, parseCoachShare, periodFor, RELATIONSHIPS, zonedToUtc, type BriefLine, type DailyBrief, type HomeFloor, type HomeResponse, type HomeUpNext, type RelationshipKey } from '@kreators/shared';
+import { briefFor, briefPath, DEFAULT_ZONE, formatCount, LOCALE, gettingStarted, isAutoHandle, levelProgress, monthShift, nudgeFor, parseCoachShare, periodFor, RELATIONSHIPS, zonedToUtc, type BriefLine, type DailyBrief, type HomeFloor, type HomeResponse, type HomeUpNext, type RelationshipKey } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { can, dayInZone, hiddenByBlock, liveUser, nameOf, nowIso, parseList, personDay, shiftDate, streakNow } from '../db';
+import { can, currencyOf, DATE_RE, dayInZone, hiddenByBlock, liveUser, nameOf, nowIso, parseList, personDay, shiftDate, streakNow, objectBody } from '../db';
 import { resolveAccess } from '../access';
 import { isCoach, LINK, type LinkRow } from '../coaching';
 import { lifeSummary } from './life';
@@ -14,14 +14,27 @@ import { summaryFor } from './wellbeing';
  */
 export const home = new Hono<AppEnv>();
 
-/** A plain day for a note, not a raw ISO string ("chat opens 2026-11-04"). */
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+/** A plain day for a note, not a raw ISO string ("chat opens 2026-11-04"), on the person's own calendar (the Worker's zone is UTC). */
+const dayOf = (iso: string, zone: string) => {
+  try {
+    return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: zone });
+  } catch {
+    // A zone the runtime does not know reads as the default, as dayInZone does.
+    return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', timeZone: DEFAULT_ZONE });
+  }
+};
+
+/** The team's lines on the brief: one kept answer for every staff member (board_cache, migration 0118), five minutes old at most. */
+const TEAM_BRIEF_KEY = 'team-brief';
+const TEAM_BRIEF_KEEP_MS = 5 * 60_000;
 
 home.get('/', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   // The person's own today when the device sends none (never the server's UTC day: the hidden tasks' "until tomorrow" reads it).
-  const date = c.req.query('date') && /^\d{4}-\d{2}-\d{2}$/.test(c.req.query('date') ?? '') ? (c.req.query('date') as string) : dayInZone(user.timezone);
+  // A sent day is checked as a real calendar day (DATE_RE): 2026-13-45 once threw in shiftDate and answered 500.
+  const asked = c.req.query('date') ?? '';
+  const date = DATE_RE.test(asked) ? asked : dayInZone(user.timezone);
   const hourRaw = Number(c.req.query('hour'));
   const hour = Number.isFinite(hourRaw) && hourRaw >= 0 && hourRaw <= 23 ? Math.floor(hourRaw) : new Date().getUTCHours();
   const month = date.slice(0, 7);
@@ -29,7 +42,6 @@ home.get('/', async (c) => {
   const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const days: string[] = [];
   for (let i = 13; i >= 0; i -= 1) days.push(new Date(new Date(`${date}T00:00:00Z`).getTime() - i * 86_400_000).toISOString().slice(0, 10));
-  const since = `${days[0]}T00:00:00`;
   // The xp and ticks of each day are counted on the person's own day (2026-11-13: with the UTC day, xp earned after midnight in India
   // read as yesterday's until 05:30, and Home's "today" said 0), from their midnight fourteen days back.
   const zone = user.timezone || DEFAULT_ZONE;
@@ -54,10 +66,13 @@ home.get('/', async (c) => {
       .first<{ n: number; open: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ?").bind(user.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').bind(user.id).first<{ n: number }>(),
-    db.prepare('SELECT kind, currency, SUM(amount_cents) AS cents, COUNT(*) AS n FROM finance_transactions WHERE user_id = ? AND date LIKE ? GROUP BY kind, currency').bind(user.id, `${month}%`).all<{ kind: 'income' | 'expense'; currency: string; cents: number; n: number }>(),
+    // The month as a range ('2026-11' to '2026-12', exactly the rows LIKE '2026-11%' finds), so idx_fin_tx_user_date reads only that month.
+    db.prepare('SELECT kind, currency, SUM(amount_cents) AS cents, COUNT(*) AS n FROM finance_transactions WHERE user_id = ? AND date >= ? AND date < ? GROUP BY kind, currency').bind(user.id, month, monthShift(month, 1)).all<{ kind: 'income' | 'expense'; currency: string; cents: number; n: number }>(),
     db.prepare("SELECT direction, SUM(amount_cents) AS cents FROM finance_dues WHERE user_id = ? AND status = 'open' GROUP BY direction").bind(user.id).all<{ direction: 'owe' | 'owed'; cents: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE user_id = ? AND status = 'sent' AND due_date IS NOT NULL AND due_date < ?").bind(user.id, date).first<{ n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM finance_dues WHERE user_id = ? AND status = 'open' AND direction = 'owe' AND due_date IS NOT NULL AND due_date <= ?").bind(user.id, soon).first<{ n: number }>(),
+    // The views and followers are counted only for someone with a product, the one case the Shop card shows them (a busy page with no
+    // product paid a growing count on every Home open). A CASE reads its THEN only when its WHEN holds.
     db
       .prepare(
         `SELECT
@@ -66,12 +81,13 @@ home.get('/', async (c) => {
           (SELECT COALESCE(SUM(points),0) FROM orders WHERE owner_id = ?1 AND status IN ('paid','test') AND created_at >= ?2) AS points,
           (SELECT COALESCE(SUM(cents),0) FROM orders WHERE owner_id = ?1 AND status IN ('paid','test') AND created_at >= ?2) AS cents,
           (SELECT currency FROM orders WHERE owner_id = ?1 AND cents > 0 ORDER BY created_at DESC LIMIT 1) AS currency,
-          (SELECT COUNT(*) FROM page_events WHERE owner_id = ?1 AND kind = 'view') AS views,
-          (SELECT COUNT(*) FROM follows WHERE owner_id = ?1) AS followers`,
+          (SELECT CASE WHEN EXISTS (SELECT 1 FROM products WHERE owner_id = ?1 AND status != 'archived') THEN (SELECT COUNT(*) FROM page_events WHERE owner_id = ?1 AND kind = 'view') ELSE 0 END) AS views,
+          (SELECT CASE WHEN EXISTS (SELECT 1 FROM products WHERE owner_id = ?1 AND status != 'archived') THEN (SELECT COUNT(*) FROM follows WHERE owner_id = ?1) ELSE 0 END) AS followers`,
       )
       .bind(user.id, `${month}-01T00:00:00`)
       .first<{ products: number; orders: number; points: number; cents: number; currency: string | null; views: number; followers: number }>(),
-    db.prepare("SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n FROM orders WHERE owner_id = ? AND status IN ('paid','test') AND created_at >= ? GROUP BY d").bind(user.id, since).all<{ d: string; n: number }>(),
+    // Orders by the person's own day, the xp read's day index (the UTC date put a sale after midnight in India on the day before).
+    db.prepare(`SELECT ${dayIndexSql('created_at')} AS i, COUNT(*) AS n FROM orders WHERE owner_id = ?1 AND status IN ('paid','test') AND created_at >= ?2 GROUP BY i`).bind(user.id, sinceLocal, ...bounds).all<{ i: number; n: number }>(),
     db
       .prepare("SELECT e.id, e.title, e.starts_at FROM event_registrations r JOIN events e ON e.id = r.event_id WHERE r.user_id = ? AND r.status = 'registered' AND e.starts_at >= ? AND e.status = 'published' ORDER BY e.starts_at ASC LIMIT 3")
       .bind(user.id, nowIso)
@@ -84,13 +100,16 @@ home.get('/', async (c) => {
       .prepare('SELECT g.id, g.name, g.chat_opens_at, e.title, e.starts_at FROM circle_members m JOIN circle_groups g ON g.id = m.group_id JOIN circle_events e ON e.id = g.event_id WHERE m.user_id = ? AND e.starts_at >= ? ORDER BY e.starts_at ASC LIMIT 2')
       .bind(user.id, nowIso)
       .all<{ id: string; name: string; chat_opens_at: string; title: string; starts_at: string }>(),
-    lifeSummary(db, user.id, personDay(c.req.query('date'), user.timezone)),
+    lifeSummary(db, user.id, personDay(c.req.query('date'), user.timezone), currencyOf(user)),
     summaryFor(db, user.id, date, streakNow(user.streak, user.last_checkin, date)),
-    db.prepare('SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n FROM journal_entries WHERE user_id = ? AND created_at >= ? GROUP BY d').bind(user.id, `${new Date(new Date(`${date}T00:00:00Z`).getTime() - 60 * 86_400_000).toISOString().slice(0, 10)}T00:00:00`).all<{ d: string; n: number }>(),
+    // Journal entries of the last sixty days, folded below onto the person's own day (Journal files an entry on their day in their zone).
+    db.prepare('SELECT created_at FROM journal_entries WHERE user_id = ? AND created_at >= ?').bind(user.id, zonedToUtc(shiftDate(date, -60), 0, zone).toISOString()).all<{ created_at: string }>(),
     db.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE user_id = ? AND role = 'user'").bind(user.id).first<{ n: number }>(),
     db.prepare('SELECT source, SUM(amount) AS xp FROM xp_events WHERE user_id = ? AND created_at >= ? GROUP BY source').bind(user.id, sinceLocal).all<{ source: string; xp: number }>(),
     db.prepare('SELECT id, title, kind, tags FROM resources WHERE published = 1 ORDER BY created_at DESC LIMIT 2').all<{ id: string; title: string; kind: string; tags: string }>(),
-    db.prepare("SELECT r.id, r.title, r.starts_at, r.club_id FROM runs r JOIN run_members m ON m.club_id = r.club_id AND m.user_id = ? AND m.status = 'member' WHERE r.status = 'published' AND r.starts_at >= ? ORDER BY r.starts_at ASC LIMIT 3").bind(user.id, new Date().toISOString()).all<{ id: string; title: string; starts_at: string; club_id: string }>(),
+    // From the person's clubs to each club's runs (CROSS JOIN and INDEXED BY keep that order): starting from every run still to come
+    // on the platform read them all for someone in no club.
+    db.prepare("SELECT r.id, r.title, r.starts_at, r.club_id FROM run_members m CROSS JOIN runs r INDEXED BY idx_runs_club ON r.club_id = m.club_id WHERE m.user_id = ? AND m.status = 'member' AND r.status = 'published' AND r.starts_at >= ? ORDER BY r.starts_at ASC LIMIT 3").bind(user.id, new Date().toISOString()).all<{ id: string; title: string; starts_at: string; club_id: string }>(),
   ]);
 
   const xpByDay = new Map(xpRows.results.map((r) => [days[Number(r.i)] as string, r.xp]));
@@ -132,7 +151,7 @@ home.get('/', async (c) => {
     ? { currency: fin.results[0]?.currency ?? 'INR', incomeCents: income, expenseCents: expense, owedToMeCents: owedToMe, iOweCents: iOwe, overdueInvoices: overdue?.n ?? 0, dueSoon: dueSoon?.n ?? 0 }
     : null;
 
-  const ordersByDay = new Map(orderDays.results.map((r) => [r.d, r.n]));
+  const ordersByDay = new Map(orderDays.results.map((r) => [days[Number(r.i)] as string, r.n]));
   const shop: HomeResponse['shop'] =
     shopCounts && shopCounts.products > 0
       ? {
@@ -156,15 +175,19 @@ home.get('/', async (c) => {
       title: `${g.title}, ${g.name}`,
       at: g.starts_at,
       path: `/circles/${g.id}`,
-      note: new Date(g.chat_opens_at).getTime() <= Date.now() ? 'chat is open' : `chat opens ${dayOf(g.chat_opens_at)}`,
+      note: new Date(g.chat_opens_at).getTime() <= Date.now() ? 'chat is open' : `chat opens ${dayOf(g.chat_opens_at, zone)}`,
     })),
   ]
     .sort((a, b) => a.at.localeCompare(b.at))
     .slice(0, 4);
 
   // Journal: entries this month, the run of days with an entry ending today or yesterday, and the last seven days as dots.
-  const journalByDay = new Map(journalDays.results.map((r) => [r.d, r.n]));
-  const entriesMonth = journalDays.results.filter((r) => r.d.startsWith(month)).reduce((s, r) => s + r.n, 0);
+  const journalByDay = new Map<string, number>();
+  for (const r of journalDays.results) {
+    const d = dayInZone(zone, new Date(r.created_at));
+    journalByDay.set(d, (journalByDay.get(d) ?? 0) + 1);
+  }
+  const entriesMonth = [...journalByDay].filter(([d]) => d.startsWith(month)).reduce((s, [, n]) => s + n, 0);
   let streakDays = 0;
   for (let i = journalByDay.has(date) ? 0 : 1; ; i += 1) {
     const d = new Date(new Date(`${date}T00:00:00Z`).getTime() - i * 86_400_000).toISOString().slice(0, 10);
@@ -221,7 +244,8 @@ const avgOf = (rows: { kind: string; date: string; value: number }[], kind: stri
 home.get('/brief', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query('date') ?? '') ? (c.req.query('date') as string) : dayInZone(user.timezone);
+  const asked = c.req.query('date') ?? '';
+  const date = DATE_RE.test(asked) ? asked : dayInZone(user.timezone);
   const hourRaw = Number(c.req.query('hour'));
   const hour = Number.isFinite(hourRaw) && hourRaw >= 0 && hourRaw <= 23 ? Math.floor(hourRaw) : new Date().getUTCHours();
   const week = shiftDate(date, -6);
@@ -234,7 +258,7 @@ home.get('/brief', async (c) => {
     db
       .prepare(
         `SELECT
-          (SELECT COUNT(*) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) = ?2 AND (hidden_until IS NULL OR hidden_until < ?2)) AS due,
+          (SELECT COUNT(*) FROM nodes INDEXED BY idx_nodes_user_open_day WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) = ?2 AND (hidden_until IS NULL OR hidden_until < ?2)) AS due,
           (SELECT COUNT(*) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND (COALESCE(do_date, due_date) < ?2 OR due_date < ?2) AND (hidden_until IS NULL OR hidden_until < ?2)) AS overdue,
           (SELECT COUNT(*) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' AND completed_at >= ?3) AS done_week,
           (SELECT COUNT(*) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' AND completed_at >= ?4 AND completed_at < ?3) AS done_before,
@@ -345,6 +369,8 @@ home.get('/brief', async (c) => {
   const lp = levelProgress(user.xp);
   const when = next ? new Date(next.starts_at) : null;
   const hoursAway = when ? Math.round((when.getTime() - Date.now()) / 3600_000) : 0;
+  // The event's own day in the person's zone: 24 to 48 hours away is often the day after tomorrow, never "tomorrow" by hours alone.
+  const eventDay = when ? dayInZone(user.timezone, when) : '';
   // What Discover taught the app: only the person's own latest result, and only while their next-steps switch is on.
   const base = briefFor({
     discover: { taken: Boolean(dProfile), profile: dSet.steps ? dProfile : null, extras: dSet.steps ? await latestExtras(db, user.id, dSet.mind) : null },
@@ -370,7 +396,7 @@ home.get('/brief', async (c) => {
     moodAvg: avgOf(wb.results, 'mood', week, date),
     moodAvgBefore: avgOf(wb.results, 'mood', weekBefore, shiftDate(week, -1)),
     stressAvg: avgOf(wb.results, 'stress', week, date),
-    nextEvent: next ? { title: next.title, when: hoursAway <= 1 ? 'within the hour' : hoursAway < 24 ? `in ${hoursAway} hours` : 'tomorrow', to: next.link } : null,
+    nextEvent: next ? { title: next.title, when: hoursAway <= 1 ? 'within the hour' : hoursAway < 24 ? `in ${hoursAway} hours` : eventDay <= shiftDate(date, 1) ? 'tomorrow' : 'the day after tomorrow', to: next.link } : null,
     coachNotes: counts?.notes ?? 0,
     coachAsks: counts?.asks ?? 0,
     reviewDue: (counts?.reviewed ?? 0) === 0,
@@ -413,16 +439,37 @@ home.get('/brief', async (c) => {
   let team: BriefLine[] | null = null;
   if (user.role !== 'user') {
     team = [];
-    const t = await db
-      .prepare(
-        `SELECT
-          (SELECT COUNT(*) FROM coach_profiles p JOIN users u ON u.id = p.user_id WHERE p.asked_at IS NOT NULL AND u.permissions NOT LIKE '%"coach"%') AS coach_asks,
-          (SELECT COUNT(*) FROM community_posts WHERE held_at IS NOT NULL AND hidden_at IS NULL) AS held,
-          (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS tickets,
-          (SELECT COUNT(*) FROM users u WHERE u.created_at >= ? AND ${liveUser()}) AS joined`,
-      )
-      .bind(`${week}T00:00:00`)
-      .first<{ coach_asks: number; held: number; tickets: number; joined: number }>();
+    // The four counts read whole tables (no index serves them) and are the same for all the team, so they are kept for five minutes in
+    // board_cache, one row all staff share (the leaderboard's way; any account delete empties it). Kept with the week they count from.
+    type TeamCounts = { coach_asks: number; held: number; tickets: number; joined: number };
+    const keptTeam = await db.prepare('SELECT json, at FROM board_cache WHERE key = ?').bind(TEAM_BRIEF_KEY).first<{ json: string; at: string }>();
+    let t: TeamCounts | null = null;
+    if (keptTeam && Date.now() - Date.parse(keptTeam.at) < TEAM_BRIEF_KEEP_MS) {
+      try {
+        const v = JSON.parse(keptTeam.json) as { week?: string; counts?: TeamCounts };
+        if (v.week === week && v.counts) t = v.counts;
+      } catch {
+        // read them again
+      }
+    }
+    if (!t) {
+      t = await db
+        .prepare(
+          `SELECT
+            (SELECT COUNT(*) FROM coach_profiles p JOIN users u ON u.id = p.user_id WHERE p.asked_at IS NOT NULL AND u.permissions NOT LIKE '%"coach"%') AS coach_asks,
+            (SELECT COUNT(*) FROM community_posts WHERE held_at IS NOT NULL AND hidden_at IS NULL) AS held,
+            (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS tickets,
+            (SELECT COUNT(*) FROM users u WHERE u.created_at >= ? AND ${liveUser()}) AS joined`,
+        )
+        .bind(`${week}T00:00:00`)
+        .first<TeamCounts>();
+      if (t) {
+        await db
+          .prepare('INSERT INTO board_cache (key, json, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json, at = excluded.at')
+          .bind(TEAM_BRIEF_KEY, JSON.stringify({ week, counts: t }), new Date().toISOString())
+          .run();
+      }
+    }
     if (user.role === 'admin' && t?.coach_asks) team.push({ key: 'coach-asks', tone: 'neutral', text: `${formatCount(t.coach_asks)} ${t.coach_asks === 1 ? 'person asks' : 'people ask'} to be a life coach.`, to: '/admin?tab=coaches' });
     if (t?.held) team.push({ key: 'held', tone: 'watch', text: `${formatCount(t.held)} first ${t.held === 1 ? 'post waits' : 'posts wait'} for a guide’s okay.`, to: '/community' });
     if (can(user, 'support') && t?.tickets) team.push({ key: 'tickets', tone: 'watch', text: `${formatCount(t.tickets)} help ${t.tickets === 1 ? 'request is' : 'requests are'} open.`, to: '/help' });
@@ -452,7 +499,7 @@ home.get('/brief', async (c) => {
 
 // Fold the first-week checklist into its small toggle, or open it again.
 home.put('/getting-started', async (c) => {
-  const body = await c.req.json<{ folded?: boolean }>().catch(() => ({}) as { folded?: boolean });
+  const body = await objectBody<{ folded?: boolean }>(c);
   await c.env.DB.prepare('UPDATE users SET getting_started_hidden_at = ? WHERE id = ?').bind(body.folded === false ? null : nowIso(), c.get('user').id).run();
   return c.json({ ok: true });
 });

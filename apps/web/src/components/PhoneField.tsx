@@ -39,6 +39,7 @@ export function PhoneField({
   surface = 'paper',
   required,
   label = 'Phone',
+  bad,
 }: {
   value: string;
   onChange: (phone: string) => void;
@@ -46,6 +47,8 @@ export function PhoneField({
   surface?: 'paper' | 'card';
   required?: boolean;
   label?: string;
+  /** The number as typed does not pass yet: the field is marked invalid, and the hint says why. */
+  bad?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -110,6 +113,7 @@ export function PhoneField({
           maxLength={24}
           placeholder={iso === 'IN' ? '98765 43210' : undefined}
           aria-describedby={hint ? hintId : undefined}
+          aria-invalid={bad || undefined}
           className={`min-w-0 flex-1 rounded-tile border-2 border-line ${bg} px-sm py-sm text-body`}
         />
       </div>

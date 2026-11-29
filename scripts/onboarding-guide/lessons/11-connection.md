@@ -13,13 +13,15 @@ In this lesson you'll learn:
 
 **Community**, **Bond**, **Party**, **Kreators Run**, **Circles**, **Club** and **Games** start hidden on a new account, unless the setup chat showed them for you. Open **Apps**, open the **Connection** group, open **Hidden apps** at its end and tap the eye beside each one you want.
 
+Anything other people see here needs an email on your account: a post, a like, a chat, a friend ask or an RSVP. If your account lives only on this device, the app says so and shows **Add an email**. It opens the account card, then offers to take you back to where you were.
+
 ## Community: posts and replies
 
 1. Open **Community** and tap **Write a post**.
 2. Under **Pick a category**, pick the one that fits, like Creative or Support.
 3. Write your post and tap **Create post**.
 
-Under any post you can react with Like, Celebrate, Support, Love, Insightful or Funny. Tap the same one again to take it back. Tap the reply count to answer. Type @ and a username to tell someone. **Show**, **Sort** and **Topic** above the feed help you find things.
+Under any post you can react with Like, Celebrate, Support, Love, Insightful or Funny. Tap the same one again to take it back. Tap the reply count to answer. Type @ and a username to tell someone. **Show**, **Sort** and **Topic** above the feed help you find things. Sort by **Popular** or **Most replies** and a **From** list picks how far back to look, from the past week to all time. It starts on the past month.
 
 Small acts here pay small amounts:
 
@@ -49,17 +51,19 @@ Meeting in person? Open **My QR code** on your Profile, in Bond or on an event's
 
 Now and then the team thinks two people would get on. The suggestion shows on your Profile tab under **Suggested by the team**, with **Yes** and **No, thanks**. You become friends only if you both say yes, and nobody is told who said no. A yes from both pays you each 10 xp.
 
-Chats in Bond always run under two made-up names, even between friends. Bond's own **Channels** are different: small private rooms where names show, and only friends you ask can join.
+Chats in Bond always run under two made-up names, even between friends. A chat you start at a circle table is a thread of its own, with new names, apart from one you start in Bond. Inside a chat, **More** has **Report this chat** and **Block**. Tap the bin by a line of your own twice to delete it, and it leaves the chat for you both. For safety, its words stay hidden for thirty days in case the chat is reported, then they go.
+
+Bond's own **Channels** are different: small private rooms where names show, and only friends you ask can join.
 
 Under **Introductions**, turn on **Open to introductions** to meet people from events you went to. Your details move only after the other person says yes.
 
 ## Blocking
 
-You can block anyone, any time, from a post's **More** menu or under a line in a channel. A block works both ways. Neither of you sees the other's posts, replies or lines, and neither can send the other a request. The other person is not told. Lift it under **People you blocked** with **Unblock**. A block you made from a made-up name is listed under that name, so it never tells you who wrote it.
+You can block anyone, any time, from a post's **More** menu or under a line in a channel. A block works both ways. Neither of you sees the other's posts, replies or lines, and neither can send the other a request. The other person is not told. Lift it under **People you blocked** with **Unblock**. A block you made from a made-up name is listed under that name, so it never tells you who wrote it. A block from inside a Bond chat closes that one chat, both ways, and changes nothing else.
 
 ## Events, runs and circles
 
-- **Party:** meetups, workshops and bigger days. Tap **RSVP**, or **Join the waitlist** when it is full. Anyone can **Host a meetup**. Each public event also has its own page on the site, under **Events**. A friend who is new can join there and make an account in one go. They land on the event, with its chat, Community and Bond one tap away, and a bar invites them to **Finish setting up** when they like.
+- **Party:** meetups, workshops and bigger days. Tap **RSVP**, or **Join the waitlist** when it is full. Anyone can **Host a meetup**. Pick **People with the link** and the link is the invite: nobody else finds the event. **Copy invite link** shares it, and **Make a new link** stops the old one, while guests keep their seats. Each public event also has its own page on the site, under **Events**. A friend who is new can join there and make an account in one go. They land on the event, with its chat, Community and Bond one tap away, and a bar invites them to **Finish setting up** when they like.
 - **Kreators Run:** run clubs near you. Join one, or **Start a club** of your own. At the start line, tap **Enter the start code** to log your run. **Discussions** has one thread per run, for its people, open until thirty days after it. On your own, **Log a run or walk** under **My runs** needs no club and no code. It counts as movement and pays nothing.
 - **Circles:** small groups that meet each week, matched by interests. Everyone at the table has a made-up name.
 - **Club:** a membership you apply to. People get in on the quality of their work and how they show up, never on follower counts.

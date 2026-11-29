@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import { contractTemplateDoc, houseDoc, houseInvoiceDoc, parseContractDoc, parseInvoiceDoc, DOC_TEMPLATE_KINDS, TEMPLATE_NAME_MAX, templateSummary, type ContractDoc, type DocTemplateKind, type HouseTemplate, type InvoiceDoc, type InvoiceItem } from '@kreators/shared';
+import { contractTemplateDoc, houseDoc, houseInvoiceDoc, houseItems, parseContractDoc, parseInvoiceDoc, DOC_TEMPLATE_KINDS, TEMPLATE_NAME_MAX, templateSummary, type ContractDoc, type DocTemplateKind, type HouseTemplate, type InvoiceDoc, type InvoiceItem } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { audit, newId, nowIso, oneOf, pageOf, paged, str } from '../db';
+import { audit, newId, nowIso, objectBody, oneOf, pageOf, paged, str } from '../db';
 import { rateLimit } from '../ops';
 import { docOf, itemsIn, jsonOr, snapshotOf, templateDoc, type HouseRow } from './agencyDocs';
 
@@ -26,11 +26,11 @@ function toHouse(r: HouseRow): HouseTemplate {
   return { id: r.id, kind: r.kind, name: r.name, summary: doc ? templateSummary(r.kind, doc, t.items) : '', includeBusiness: r.include_business === 1, status: r.status, createdAt: r.created_at, updatedAt: r.updated_at };
 }
 
-/** The house version of one of the admin's own documents: no names filled in, and no business details unless asked. */
+/** The house version of one of the admin's own documents: no names filled in, and no business details (an invoice's line prices among them) unless asked. */
 async function houseSnapshot(db: D1Database, userId: string, kind: DocTemplateKind, fromId: string, includeBusiness: boolean): Promise<{ doc: InvoiceDoc | ContractDoc; items: InvoiceItem[] } | null> {
   const snap = await snapshotOf(db, userId, kind, fromId);
   if (!snap) return null;
-  if (kind === 'invoice') return { doc: houseInvoiceDoc(parseInvoiceDoc(snap.doc), includeBusiness), items: snap.items };
+  if (kind === 'invoice') return { doc: houseInvoiceDoc(parseInvoiceDoc(snap.doc), includeBusiness), items: houseItems(snap.items, includeBusiness) };
   const doc = parseContractDoc(snap.doc) ?? docOf('{}');
   return { doc: houseDoc(contractTemplateDoc(doc), includeBusiness), items: [] };
 }
@@ -55,7 +55,7 @@ adminAgency.post('/templates', rateLimit('create'), async (c) => {
   const db = c.env.DB;
   const user = superAdmin(c);
   if (!user) return c.json({ error: 'only a super admin makes a house template; sign in as the admin' }, 403);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const kind = oneOf(body.kind, DOC_TEMPLATE_KINDS, 'invoice');
   const name = str(body.name, TEMPLATE_NAME_MAX);
   if (!name) return c.json({ error: 'give it a name' }, 400);
@@ -75,7 +75,7 @@ adminAgency.patch('/templates/:id', rateLimit('prefs'), async (c) => {
   if (!user) return c.json({ error: 'only a super admin changes a house template; sign in as the admin' }, 403);
   const row = await db.prepare('SELECT * FROM agency_house_templates WHERE id = ?').bind(c.req.param('id')).first<HouseRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const name = 'name' in body ? str(body.name, TEMPLATE_NAME_MAX) : row.name;
   if (!name) return c.json({ error: 'give it a name' }, 400);
   const status = 'status' in body ? oneOf(body.status, ['active', 'retired'] as const, row.status) : row.status;
@@ -94,10 +94,14 @@ adminAgency.patch('/templates/:id', rateLimit('prefs'), async (c) => {
     items = JSON.stringify(snap.items);
   } else if ('body' in body || 'includeBusiness' in body) {
     // The paper edited in place: parsed by the one reader for its kind, and still never carrying names, nor business details unless included.
+    // An invoice's line prices are taken out when the switch goes from on to off, as when the template is made; a line price the admin
+    // types by hand on the paper afterwards stays. An agreement's tables lose their prices on every save while the switch is off (houseDoc).
     if (row.kind === 'invoice') {
+      const switchedOff = row.include_business === 1 && include === 0;
       const inv = parseInvoiceDoc('body' in body ? body.body : jsonOr<unknown>(row.doc_json, {}));
       doc = JSON.stringify(houseInvoiceDoc(inv, include === 1));
-      if ('items' in body) items = JSON.stringify(itemsIn(body.items));
+      const lines = 'items' in body ? itemsIn(body.items) : switchedOff ? itemsIn(jsonOr<unknown>(row.items_json, [])) : null;
+      if (lines) items = JSON.stringify(switchedOff ? houseItems(lines, false) : lines);
     } else {
       const k = parseContractDoc('body' in body ? body.body : jsonOr<unknown>(row.doc_json, null));
       if (!k) return c.json({ error: 'that template could not be read' }, 400);

@@ -6,6 +6,7 @@ import { fillVar, ON_FILL } from '../lib/relFill';
 import { Button } from './Button';
 import { Fold } from './Fold';
 import { FilterSelect } from './FilterSelect';
+import { useMe } from '../lib/queries';
 
 /** Every category first, then each category, in one dropdown. */
 const CATEGORY_ITEMS: { key: 'all' | JournalPromptCategoryKey; label: string }[] = [{ key: 'all', label: 'Every category' }, ...JOURNAL_PROMPT_CATEGORIES.map((c) => ({ key: c.key, label: c.name }))];
@@ -13,9 +14,11 @@ const CATEGORY_ITEMS: { key: 'all' | JournalPromptCategoryKey; label: string }[]
 /**
  * Prompt me: a question to write about, drawn from the journaling ideas in `packages/shared/src/journalPrompts.ts`.
  * Private on purpose. Which prompts were shown, the category chosen and the prompt on screen stay in this browser (localStorage) and never go to the
- * server, to analytics or to the assistant. Plain text only, no links.
+ * server, to analytics or to the assistant. Plain text only, no links. They are kept per person (`kreators.journalPrompts:<user>`), so the next
+ * person who signs in on this browser never sees the last one's prompt or category.
  */
-const KEY = 'kreators.journalPrompts';
+const OLD_KEY = 'kreators.journalPrompts';
+const keyFor = (userId: string) => `${OLD_KEY}:${userId}`;
 const MAX_HISTORY = 3000;
 
 interface Kept {
@@ -28,23 +31,38 @@ interface Kept {
   current: string | null;
 }
 
-function load(): Kept {
+/** Reads a kept copy kindly: anything unknown or malformed falls back to the fresh value. */
+function parse(text: string | null, fresh: Kept): Kept {
+  const raw = JSON.parse(text ?? 'null') as Partial<Kept> | null;
+  if (!raw || typeof raw !== 'object') return fresh;
+  const history = Array.isArray(raw.history) ? raw.history.filter((id): id is string => typeof id === 'string' && promptById(id) !== undefined).slice(-MAX_HISTORY) : [];
+  const category = raw.category === 'all' || (typeof raw.category === 'string' && promptCategory(raw.category)) ? raw.category : 'all';
+  const seed = typeof raw.seed === 'number' && Number.isInteger(raw.seed) ? raw.seed : fresh.seed;
+  const current = typeof raw.current === 'string' && promptById(raw.current) ? raw.current : null;
+  return { history, category: category as Kept['category'], seed, current };
+}
+
+function load(userId: string): Kept {
   const fresh: Kept = { history: [], category: 'all', seed: Math.floor(Math.random() * 2_147_483_647), current: null };
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Kept> | null;
-    if (!raw || typeof raw !== 'object') return fresh;
-    const history = Array.isArray(raw.history) ? raw.history.filter((id): id is string => typeof id === 'string' && promptById(id) !== undefined).slice(-MAX_HISTORY) : [];
-    const category = raw.category === 'all' || (typeof raw.category === 'string' && promptCategory(raw.category)) ? raw.category : 'all';
-    const seed = typeof raw.seed === 'number' && Number.isInteger(raw.seed) ? raw.seed : fresh.seed;
-    const current = typeof raw.current === 'string' && promptById(raw.current) ? raw.current : null;
-    return { history, category: category as Kept['category'], seed, current };
+    const own = localStorage.getItem(keyFor(userId));
+    if (own !== null) return parse(own, fresh);
+    // Once, after the prompts were keyed by person: the old copy for the whole browser hands over only which prompts were seen and the
+    // order, so nothing repeats, never the prompt on screen or its category, and then it goes.
+    const old = localStorage.getItem(OLD_KEY);
+    if (old === null) return fresh;
+    localStorage.removeItem(OLD_KEY);
+    const was = parse(old, fresh);
+    const k: Kept = { ...fresh, history: was.history, seed: was.seed };
+    save(userId, k);
+    return k;
   } catch {
     return fresh;
   }
 }
-function save(k: Kept) {
+function save(userId: string, k: Kept) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(k));
+    localStorage.setItem(keyFor(userId), JSON.stringify(k));
   } catch {
     // A private window or blocked storage: the prompts still work, they are just not remembered.
   }
@@ -56,8 +74,16 @@ function accentOf(key: string): string {
   return r ? fillVar(r) : 'var(--color-r5)';
 }
 
+/** Waits for the signed-in person, so nothing kept is read before it is known whose it is; a new person starts their own copy. */
 export function JournalPrompt({ onWrite }: { onWrite: (start: { title: string; body: string }) => void }) {
-  const [kept, setKept] = useState<Kept>(load);
+  const me = useMe();
+  const userId = me.data?.user.id;
+  if (!userId) return null;
+  return <PromptCard key={userId} userId={userId} onWrite={onWrite} />;
+}
+
+function PromptCard({ userId, onWrite }: { userId: string; onWrite: (start: { title: string; body: string }) => void }) {
+  const [kept, setKept] = useState<Kept>(() => load(userId));
   const cardRef = useRef<HTMLDivElement>(null);
   const shineRef = useRef<HTMLSpanElement>(null);
   const first = useRef(true);
@@ -71,7 +97,7 @@ export function JournalPrompt({ onWrite }: { onWrite: (start: { title: string; b
     const next = nextPrompt(kept.history, category, kept.seed);
     const k: Kept = { ...kept, category, history: [...kept.history, next.id].slice(-MAX_HISTORY), current: next.id };
     setKept(k);
-    save(k);
+    save(userId, k);
     const shine = shineRef.current;
     if (shine && !reduce()) {
       gsap.fromTo(shine, { xPercent: -150, opacity: 1 }, { xPercent: 450, duration: 0.7, ease: 'power2.inOut', onComplete: () => void gsap.set(shine, { opacity: 0 }) });
@@ -96,7 +122,7 @@ export function JournalPrompt({ onWrite }: { onWrite: (start: { title: string; b
     if (prompt && (c === 'all' || prompt.category === c)) {
       const k = { ...kept, category: c };
       setKept(k);
-      save(k);
+      save(userId, k);
       return;
     }
     draw(c);

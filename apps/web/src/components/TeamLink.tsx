@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/api';
 import { copyPlain } from '../lib/clipboard';
+import { sayStatus } from '../lib/sayStatus';
 import { Button } from './Button';
 import { CardHead } from './CardHead';
 import { ClientPassword, PasswordField } from './ClientPassword';
@@ -15,6 +16,7 @@ import { StatusTag } from './StatusTag';
 import { Toggle } from './Toggle';
 import { ToggleChevron } from './ToggleMark';
 import { RED_YES } from '../lib/ui';
+import { ErrorLine } from './ErrorLine';
 
 const COPY = {
   lede: 'A second link for their own team. It shows the work, never the paperwork or money.',
@@ -89,6 +91,8 @@ export function TeamLink({ client }: { client: AgencyClient }) {
   const copy = async () => {
     if (await copyPlain(url)) {
       setCopied(true);
+      // The button's word changes, which most screen readers do not say, so the news goes through the one live region too.
+      sayStatus('Copied.');
       timers.current.push(window.setTimeout(() => setCopied(false), 2500));
     } else {
       setManual(true);
@@ -182,9 +186,7 @@ export function TeamLink({ client }: { client: AgencyClient }) {
           </div>
         )}
         {send.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {COPY.failed}
-          </p>
+          <ErrorLine e={COPY.failed} className="mt-sm" />
         )}
       </section>
 
@@ -220,9 +222,7 @@ export function TeamLink({ client }: { client: AgencyClient }) {
               </ul>
             </Fold>
             {send.isError && (
-              <p role="alert" className="mt-sm m-0 text-subhead">
-                {COPY.failed}
-              </p>
+              <ErrorLine e={COPY.failed} className="mt-sm" />
             )}
             <div className="mt-md pb-xl">
               <Button variant="outline" full onClick={() => setSheet(null)}>

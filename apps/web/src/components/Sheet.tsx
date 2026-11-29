@@ -2,6 +2,7 @@ import { AnimatePresence, m as motion, useDragControls, useReducedMotion } from 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { tick } from './fx/haptics';
+import { holdBodyScroll } from '../lib/scrollLock';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import { useWide } from '../lib/useWide';
 import { X } from 'lucide-react';
@@ -28,14 +29,10 @@ export function Sheet({ open, onClose, title, children, rail }: Props) {
   // The dialog node appears with `open`, so the hook runs after it is in the page.
   useDialogFocus(dialog, open, { onEscape: onClose });
 
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+  // One counted lock for every open sheet (and Mindfulness's full-screen cover, lib/scrollLock.ts): a sheet inside another can close in
+  // either order (a delete that closes both at once, a sign-out that unmounts the apps menu), and only the last hold let go gives the
+  // page its scroll back.
+  useEffect(() => (open ? holdBodyScroll() : undefined), [open]);
 
   // Drawn at the top of the page, never inside whatever opened it: a glass panel's blur or a transform (the sidebar, a card, another
   // sheet) would otherwise become the sheet's frame and squeeze it into that box.
@@ -60,7 +57,7 @@ export function Sheet({ open, onClose, title, children, rail }: Props) {
             role="dialog"
             aria-modal="true"
             aria-labelledby={id}
-            className="sheet-frame dialog-frame fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-[480px] text-ink md:bottom-auto md:top-1/2 md:max-w-[600px] md:-translate-y-1/2"
+            className="sheet-frame dialog-frame fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-[30rem] text-ink md:bottom-auto md:top-1/2 md:max-w-[600px] md:-translate-y-1/2"
             initial={still ? false : wide ? { opacity: 0, scale: 0.96, y: 12 } : { y: '100%' }}
             animate={wide ? { opacity: 1, scale: 1, y: 0 } : { y: 0 }}
             exit={still ? undefined : wide ? { opacity: 0, scale: 0.97, y: 8 } : { y: '100%' }}

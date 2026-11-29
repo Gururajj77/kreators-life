@@ -2,8 +2,9 @@
 // Home's first download stays inside its budget; the card mounts them hidden, so what is typed in either is kept as before.
 import { MAX_CUSTOM_REMINDERS, REMINDER_TIME, REMINDER_TITLE_MAX, WEEKDAY_NAMES, weekdaysLabel, type CustomReminder } from '@kreators/shared';
 import { afterRemove } from '../lib/focusHeading';
+import { sayStatus } from '../lib/sayStatus';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { useTapTwice } from '../lib/useTapTwice';
 import { Icon } from './Icon';
@@ -31,10 +32,11 @@ export function WaterSettings() {
   );
 }
 
-/** A tick box drawn by the app over the real checkbox, which stays for screen readers and the keyboard. */
+/** A tick box drawn by the app over the real checkbox, which stays for screen readers and the keyboard. Its empty edge holds 3:1 on the
+ *  water card's slate (`--tick-empty`, 2026-11-29). */
 function TickBox() {
   return (
-    <span aria-hidden="true" className="flex size-[24px] shrink-0 items-center justify-center rounded-[8px] border-2 border-line text-on-ink peer-checked:border-ink peer-checked:bg-ink peer-checked:[&_svg]:opacity-100 peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[color:var(--deep-self)]">
+    <span aria-hidden="true" className="flex size-[24px] shrink-0 items-center justify-center rounded-[8px] border-2 border-[color:var(--tick-empty)] text-on-ink peer-checked:border-ink peer-checked:bg-ink peer-checked:[&_svg]:opacity-100 peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[color:var(--deep-self)]">
       <Icon icon={Check} size={16} strokeWidth={3} className="opacity-0" />
     </span>
   );
@@ -94,16 +96,25 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
   const [pickId, setPickId] = useState('');
   const [pickDay, setPickDay] = useState(day);
   const [pickTime, setPickTime] = useState('09:00');
+  // Which opener takes the keyboard back when its form closes (Cancel or a save): the form replaced the button, so the focused control
+  // went with it. A ref, not an id, since the water card can be on a page twice.
+  const back = useRef<'add' | 'pick' | null>(null);
+  const takeBack = (which: 'add' | 'pick') => (el: HTMLButtonElement | null) => {
+    if (el && back.current === which) {
+      back.current = null;
+      el.focus({ preventScroll: true });
+    }
+  };
   const open = useQuery({ queryKey: ['reminders', 'pick'], queryFn: () => api.focusTasks(), enabled: picking });
   const pickable = (open.data?.tasks ?? []).filter((t) => !(t.remind && t.dueDate));
   const chosen = pickable.find((t) => t.id === pickId);
   // A task with a day keeps it; one with none gets the day picked here, since the inbox note goes out on a day.
   const remember = useMutation({
     mutationFn: () => api.updateNode(pickId, { remind: true, dueTime: pickTime, ...(chosen?.dueDate ? {} : { doDate: pickDay }) }),
-    onSuccess: () => { setPicking(false); setPickId(''); touchDaily(); },
+    onSuccess: () => { back.current = 'pick'; setPicking(false); setPickId(''); sayStatus('Reminder set.'); touchDaily(); },
   });
   const forget = useMutation({ mutationFn: (id: string) => api.updateNode(id, { remind: false }), onSuccess: touchDaily });
-  const add = useMutation({ mutationFn: () => api.addReminder({ title, time, days }), onSuccess: () => { setTitle(''); setAdding(false); refresh(); } });
+  const add = useMutation({ mutationFn: () => api.addReminder({ title, time, days }), onSuccess: () => { setTitle(''); back.current = 'add'; setAdding(false); sayStatus('Reminder saved.'); refresh(); } });
   const change = useMutation({ mutationFn: (v: { id: string; r: Partial<CustomReminder> }) => api.changeReminder(v.id, v.r), onSuccess: refresh });
   // Your own reminder is a small personal remove: a second tap (the founder, 2026-11-13), never a popup. Unticking it pauses it instead.
   const ask = useTapTwice<string>();
@@ -152,7 +163,7 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
         >
           <label className="block">
             <span className="block text-caption">Remind me to</span>
-            <input value={title} maxLength={REMINDER_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="Stretch for five minutes" className={FIELD} />
+            <input autoFocus value={title} maxLength={REMINDER_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="Stretch for five minutes" className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-caption">At</span>
@@ -163,7 +174,7 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
               const d = i + 1;
               const on = days.includes(d);
               return (
-                <button key={n} type="button" aria-pressed={on} onClick={() => setDays((x) => (on ? x.filter((y) => y !== d) : [...x, d].sort()))} className="mf-mini toy min-w-0 px-0 text-caption">
+                <button key={n} type="button" aria-pressed={on} aria-label={n} onClick={() => setDays((x) => (on ? x.filter((y) => y !== d) : [...x, d].sort()))} className="mf-mini toy min-w-0 px-0 text-caption">
                   {/* Two letters in a narrow card (a phone, the laptop's bubble), three where the card has room: by the card's width, not the screen's. */}
                   <span className="water-wd-short">{n.slice(0, 2)}</span>
                   <span className="water-wd-long">{n}</span>
@@ -176,14 +187,14 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
             <button type="submit" className="mf-mini toy flex-1" disabled={add.isPending || !title.trim() || days.length === 0}>
               Save reminder
             </button>
-            <button type="button" className="mf-mini toy" onClick={() => setAdding(false)}>
+            <button type="button" className="mf-mini toy" onClick={() => { back.current = 'add'; setAdding(false); }}>
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <div className="mf-actions">
-          <button type="button" className="mf-mini toy flex-1" onClick={() => setAdding(true)} disabled={custom.length >= MAX_CUSTOM_REMINDERS}>
+          <button ref={takeBack('add')} type="button" className="mf-mini toy flex-1" onClick={() => setAdding(true)} disabled={custom.length >= MAX_CUSTOM_REMINDERS}>
             + Add a reminder
           </button>
         </div>
@@ -235,7 +246,7 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
         >
           <label className="block">
             <span className="block text-caption">Task</span>
-            <select value={pickId} onChange={(e) => setPickId(e.target.value)} className={FIELD}>
+            <select autoFocus value={pickId} onChange={(e) => setPickId(e.target.value)} className={FIELD}>
               <option value="">{open.isLoading ? 'Loading' : pickable.length === 0 ? 'No open tasks' : 'Pick a task'}</option>
               {pickable.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -261,14 +272,14 @@ export function YourReminders({ tasks = true, onLeave }: { tasks?: boolean; /** 
             <button type="submit" className="mf-mini toy flex-1" disabled={remember.isPending || !chosen || !REMINDER_TIME.test(pickTime) || (!chosen.dueDate && pickDay < day)}>
               Remind me
             </button>
-            <button type="button" className="mf-mini toy" onClick={() => setPicking(false)}>
+            <button type="button" className="mf-mini toy" onClick={() => { back.current = 'pick'; setPicking(false); }}>
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <div className="mf-actions">
-          <button type="button" className="mf-mini toy flex-1" onClick={() => { setPickDay(day); setPicking(true); }}>
+          <button ref={takeBack('pick')} type="button" className="mf-mini toy flex-1" onClick={() => { setPickDay(day); setPicking(true); }}>
             + Remind me about a task
           </button>
         </div>

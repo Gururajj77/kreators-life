@@ -3,9 +3,9 @@ import type { Context, Next } from 'hono';
 import { DOC_LOGO_RE, makePortalPassword, parseProfile, portalPasswordProblem, invoiceFromProfile } from '@kreators/shared';
 import type { AppEnv } from './env';
 import { LIMITS } from './limits';
-import { limited, limitKey, sha } from './ops';
+import { limited, limitKey, sha, tooMany } from './ops';
 import { hashPassword, randomHex, safeEqual } from './routes/auth';
-import { nameOf, nowIso } from './db';
+import { nameOf, nowIso, objectBody } from './db';
 
 /**
  * The password on a client's link. The owner sets it per client; a client who opens the link without it sees a lock screen, and unlocking it
@@ -104,9 +104,10 @@ export async function retirePortalLink(db: D1Database, clientId: string, userId:
 /**
  * The answer for a client link that finds no client: 410 `{ error: 'closed', agencyName, agencyEmail }` when it is a link the owner renewed
  * or closed, else null (the caller answers its plain 404). Only the business's name and email from the profile, never the client.
+ * The paper links a deleted client's papers had are kept the same way (an invoice's link is 12 characters, the rest 16).
  */
 export async function closedLinkAnswer(c: Context<AppEnv>, token: string): Promise<Response | null> {
-  if (!/^[A-Z0-9]{16}$/.test(token)) return null;
+  if (!/^[A-Z0-9]{12,16}$/.test(token)) return null;
   const row = await c.env.DB.prepare('SELECT user_id FROM retired_portal_links WHERE token_hash = ?').bind(await sha(token)).first<{ user_id: string }>();
   if (!row) return null;
   const face = await agencyFace(c.env.DB, row.user_id);
@@ -155,11 +156,11 @@ export async function passwordMatches(row: Pick<LockRow, 'portal_pass_hash' | 'p
  */
 export async function unlockPortal(c: Context<AppEnv>, client: LockRow | null, linkKey: string): Promise<Response> {
   const db = c.env.DB;
-  const body = await c.req.json<{ password?: unknown }>().catch(() => ({}) as { password?: unknown });
+  const body = await objectBody<{ password?: unknown }>(c);
   const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
   if (await limited(db, `portal-link:${await limitKey(c.env, linkKey)}`, LIMITS.portalLoginLink.max, LIMITS.portalLoginLink.windowSec)) {
     c.set('logNote', 'portal unlock: too many tries on one link');
-    return c.json({ error: 'too many tries, wait a minute' }, 429);
+    return tooMany(c, LIMITS.portalLoginLink.windowSec);
   }
   // A link with no password has nothing to unlock: it is open.
   if (client && !client.portal_pass_hash) return c.json({ open: true, session: null, expiresAt: null });

@@ -6,7 +6,8 @@ import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { AppIcon } from '../components/AppIcon';
-import { AreaLine, CalendarGrid, Donut, Gauge, Legend, PillBars } from '../components/Charts';
+import { AreaLine, Donut, Gauge, Legend, PillBars } from '../components/Charts';
+import { CalendarGrid } from '../components/ChartsMore';
 import { TapTwiceIcon } from '../components/TapTwiceIcon';
 import { ErrorLine } from '../components/ErrorLine';
 import { useTapTwice } from '../lib/useTapTwice';
@@ -22,13 +23,14 @@ import { Screen } from '../components/Screen';
 import { Section } from '../components/Section';
 import { Segmented } from '../components/fx/Segmented';
 import { Sheet } from '../components/Sheet';
-import { SkeletonList } from '../components/Skeleton';
+import { Busy, Skeleton, SkeletonList } from '../components/Skeleton';
 import { StatusTag } from '../components/StatusTag';
 import { StickyClose, useTallOpen } from '../components/StickyClose';
 import { SupplementsSection } from '../components/Supplements';
 import { api } from '../lib/api';
 import { dayLabel, lastDays, shortDay, todayLocal, weekday } from '../lib/date';
 import { focusHeadingAfter } from '../lib/focusHeading';
+import { barWords, lineWords } from '../lib/chartWords';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 
 /** Each kind's colour on the donut and the rows, from the pillar tokens. */
@@ -101,6 +103,11 @@ export function Fitness() {
   const lastScoop = d?.eats.find((e) => e.protein?.scoopG)?.protein?.scoopG ?? null;
   const protein7 = days7.map((x) => proteinOn.get(x) ?? null);
   const anyProtein = protein7.some((v) => v !== null);
+  // The charts' numbers in words for their labels, since each is one picture to a screen reader.
+  const labels7 = days7.map((x) => weekday(x).slice(0, 2));
+  const minutes7 = days7.map((x) => minutesOn.get(x) ?? (anyMove ? 0 : null));
+  const moveWords = lineWords(days30.map((x) => minutesOn.get(x) ?? null));
+  const eatWords = lineWords(days30.map((x) => eatOnDay.get(x) ?? null));
   const byKind = MOVE_KINDS.map((k) => ({ kind: k, minutes: (d?.moves ?? []).filter((m) => m.kind === k && m.date >= since30).reduce((a, m) => a + m.minutes, 0) })).filter((x) => x.minutes > 0);
   const w = water.data?.water;
 
@@ -123,7 +130,14 @@ export function Fitness() {
           </div>
         </Hero>
       )}
-      {q.isPending && <SkeletonList className="mt-md" count={1} lines={3} label="Loading your week" />}
+      {/* While the week loads a block of the hero's own height holds its place (273px stacked on a phone, 168px side by side from sm), so
+          the log cards under it never jump when it lands. */}
+      {q.isPending && (
+        <Busy label="Loading your week" className="mt-md">
+          <Skeleton className="h-[273px] w-full rounded-card sm:h-[168px]" />
+        </Busy>
+      )}
+      {q.isError && <ErrorLine e="Could not load Fitness. Try again in a moment." className="mt-md" />}
 
       <section data-pillar="self" className="mt-md rounded-card p-md" style={{ background: 'var(--tint-sky)' }} aria-labelledby="move-heading">
         <h2 id="move-heading" className="text-title2">
@@ -139,9 +153,9 @@ export function Fitness() {
           How you ate
         </h2>
         <Segmented className="mt-md" label="Which day" value={eatDay} onChange={setEatDay} options={[{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }]} />
-        <div className="mt-md">{d ? <EatForm day={eatOn} existing={eatNow} previous={eatBefore} proteinGoal={proteinGoal} lastScoop={lastScoop} onSaved={() => void refresh()} /> : <SkeletonList count={1} lines={3} label="Loading" />}</div>
+        <div className="mt-md">{d ? <EatForm day={eatOn} existing={eatNow} previous={eatBefore} proteinGoal={proteinGoal} lastScoop={lastScoop} onSaved={() => void refresh()} /> : q.isError ? <ErrorLine e="Could not load your check-ins. Try again in a moment." /> : <SkeletonList count={1} lines={3} label="Loading" />}</div>
         <p className="mt-md m-0 flex flex-wrap items-center justify-between gap-xs text-subhead">
-          <span className="min-w-0">{w ? `Water today: ${litres(w.ml)} of ${litres(w.goalMl)}.` : 'Water today: loading.'}</span>
+          <span className="min-w-0">{w ? `Water today: ${litres(w.ml)} of ${litres(w.goalMl)}.` : water.isError ? 'Water today: could not load.' : 'Water today: loading.'}</span>
           <Link to="/home#reminders" className="inline-flex min-h-[44px] items-center gap-xs font-semibold underline-offset-4 hover:underline">
             Water on Home
             <Icon icon={ArrowUpRight} size={16} className="read-arrow" />
@@ -153,7 +167,7 @@ export function Fitness() {
 
       <Section id="week-heading" title="Last 7 days" lede="Active minutes each day, ending today.">
         <div className="rounded-card bg-card p-md shadow-toy-soft">
-          <PillBars allLabels values={days7.map((x) => minutesOn.get(x) ?? (anyMove ? 0 : null))} max={Math.max(60, ...days7.map((x) => minutesOn.get(x) ?? 0))} color="var(--color-r5)" labels={days7.map((x) => weekday(x).slice(0, 2))} label="Active minutes by day, last 7 days" />
+          <PillBars allLabels values={minutes7} max={Math.max(60, ...days7.map((x) => minutesOn.get(x) ?? 0))} color="var(--color-r5)" labels={labels7} label={`Active minutes by day, last 7 days: ${barWords(labels7, minutes7)}`} />
         </div>
       </Section>
 
@@ -170,13 +184,13 @@ export function Fitness() {
           <div className="rounded-card bg-card p-md shadow-toy-soft">
             <h3 className="m-0 text-headline">Active minutes</h3>
             <div className="mt-sm">
-              <AreaLine values={days30.map((x) => (anyMove ? (minutesOn.get(x) ?? 0) : null))} max={Math.max(60, ...days30.map((x) => minutesOn.get(x) ?? 0))} color="var(--color-r5)" labels={days30.map(shortDay)} height={140} label="Active minutes a day over the last thirty days" empty="No movement logged yet" />
+              <AreaLine values={days30.map((x) => (anyMove ? (minutesOn.get(x) ?? 0) : null))} max={Math.max(60, ...days30.map((x) => minutesOn.get(x) ?? 0))} color="var(--color-r5)" labels={days30.map(shortDay)} height={140} label={`Active minutes a day over the last thirty days${moveWords ? `, ${moveWords}` : ''}`} empty="No movement logged yet" />
             </div>
           </div>
           <div className="rounded-card bg-card p-md shadow-toy-soft">
             <h3 className="m-0 text-headline">Eating score</h3>
             <div className="mt-sm">
-              <AreaLine values={days30.map((x) => eatOnDay.get(x) ?? null)} max={100} color="var(--color-r4)" labels={days30.map(shortDay)} height={140} label="Eating score, from 0 to 100, over the last thirty days" empty="No eating check-ins yet" />
+              <AreaLine values={days30.map((x) => eatOnDay.get(x) ?? null)} max={100} color="var(--color-r4)" labels={days30.map(shortDay)} height={140} label={`Eating score, from 0 to 100, over the last thirty days${eatWords ? `, ${eatWords}` : ''}`} empty="No eating check-ins yet" />
             </div>
             <p className="mt-xs m-0 text-caption text-ink-soft">From fruit and veg, packaged food and meals without a screen. It needs your fruit and veg, even 0. Protein stays out.<span className="hidden sm:inline"> What you leave out does not count. Tasty never lowers it, and a fasting day is left out.</span></p>
           </div>
@@ -209,13 +223,15 @@ export function Fitness() {
             selected={openDay}
             onMonth={setMonth}
             onPick={setOpenDay}
-            marks={Object.fromEntries([...(mq.data?.eats ?? []).map((e) => [e.date, { color: 'var(--color-r4)' }] as const), ...(mq.data?.moves ?? []).map((m) => [m.date, { color: 'var(--color-r5)' }] as const)])}
-            label="Fitness calendar. Blue days have movement, green days only an eating check-in. Tap a day to open it."
+            // Movement is a round day and an eating check-in alone a square one, so the two differ by shape as well as colour (WCAG 1.4.1,
+            // 2026-11-29); the legend under the month draws the same two shapes.
+            marks={Object.fromEntries([...(mq.data?.eats ?? []).map((e) => [e.date, { color: 'var(--color-r4)', label: 'an eating check-in', shape: 'square' }] as const), ...(mq.data?.moves ?? []).map((m) => [m.date, { color: 'var(--color-r5)', label: 'movement' }] as const)])}
+            label="Fitness calendar. Round blue days have movement, square green days only an eating check-in. Tap a day to open it."
           />
           <p className="mt-sm m-0 text-caption text-ink-soft">
-            <span className="mr-xs inline-block size-[10px] rounded-pill bg-r5" aria-hidden="true" />
+            <span className="mr-xs inline-block size-[12px] rounded-pill bg-r5 align-[-1px]" aria-hidden="true" />
             Movement
-            <span className="ml-sm mr-xs inline-block size-[10px] rounded-pill bg-r4" aria-hidden="true" />
+            <span className="ml-sm mr-xs inline-block size-[12px] rounded-[3px] bg-r4 align-[-1px]" aria-hidden="true" />
             Eating only
           </p>
         </div>
@@ -355,7 +371,7 @@ function MoveRow({ m, near, editing, onToggle, onFold, armed, busy, onRemove, on
           <span className="block text-card-note text-ink-soft">{[m.effort ? EFFORT_LEVELS[m.effort - 1] : '', m.source === 'club' ? 'Club run' : '', m.note].filter(Boolean).join(' · ') || 'Logged by you'}</span>
         </span>
         {near && m.source === 'self' && (
-          <button type="button" id={changeId} aria-expanded={editing} onClick={onToggle} className="toy toy-flat inline-flex min-h-[44px] items-center rounded-pill px-sm text-subhead font-semibold">
+          <button type="button" id={changeId} aria-expanded={editing} aria-label={`${editing ? 'Close' : 'Change'}: ${moveLine(m)}`} onClick={onToggle} className="toy toy-flat inline-flex min-h-[44px] items-center rounded-pill px-sm text-subhead font-semibold">
             {editing ? 'Close' : 'Change'}
           </button>
         )}
@@ -393,7 +409,7 @@ function EatCard({ eat, date, near, open, onToggle, onFold, armed, busy, onRemov
           </span>
         </span>
         {near && (
-          <button type="button" id="eat-change" aria-expanded={open} onClick={onToggle} className="toy toy-flat inline-flex min-h-[44px] items-center rounded-pill px-sm text-subhead font-semibold">
+          <button type="button" id="eat-change" aria-expanded={open} aria-label={open ? 'Close the eating check-in' : 'Change the eating check-in'} onClick={onToggle} className="toy toy-flat inline-flex min-h-[44px] items-center rounded-pill px-sm text-subhead font-semibold">
             {open ? 'Close' : 'Change'}
           </button>
         )}

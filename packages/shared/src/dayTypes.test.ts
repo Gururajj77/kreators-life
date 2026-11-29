@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_TYPE_KEYS, DAY_TYPES, dayTypeOf, isDayTypeKey, isTaskSort, RELATIONSHIPS, sortTasks, TASK_SORTS, TERMS, type Priority, type RelationshipKey } from './index';
+import { DAY_TYPE_KEYS, DAY_TYPES, dayTypeOf, isDayTypeKey, isTaskSort, RELATIONSHIPS, sortTasks, TASK_SORTS, type Priority, type RelationshipKey } from './index';
+import { TERMS } from './terms.ts';
 
 type T = { id: string; relationship: RelationshipKey; priority: Priority | null; doDate: string | null; dueDate: string | null; dueTime: string | null };
 const t = (id: string, relationship: RelationshipKey, priority: Priority | null, doDate = '2026-11-04', dueTime: string | null = null): T => ({ id, relationship, priority, doDate, dueDate: null, dueTime });

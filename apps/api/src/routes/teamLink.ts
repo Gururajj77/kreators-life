@@ -13,7 +13,7 @@ import {
   type TeamLinkView,
 } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { nameOf, newId, notify, nowIso, oneOf, randomCode, str, utcToday } from '../db';
+import { nameOf, newId, notify, nowIso, objectBody, oneOf, randomCode, str, utcToday } from '../db';
 import { clientRow } from './agency';
 import { closePasswordRequest, logStmt } from '../lifecycle';
 import { agencyFace, closedLinkAnswer, newPortalPassword, passwordColumns, retirePortalLink } from '../portalAccess';
@@ -33,7 +33,8 @@ import { clearTeamLinkSessions, requireTeamLinkAccess, teamLockRowForToken, unlo
 export const teamLinkOwner = new Hono<AppEnv>();
 export const teamLinkPublic = new Hono<AppEnv>();
 
-const bodyOf = (c: { req: { json: <T>() => Promise<T> } }) => c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+// A body that is not a JSON object (bad JSON, null, an array) reads as {}, so each route answers from its own 400 checks, never a 500.
+const bodyOf = objectBody;
 
 /** The saved switches, read by the one reader in shared; anything unreadable is the defaults. */
 export function teamShowOf(raw: string | null | undefined): TeamLinkShow {

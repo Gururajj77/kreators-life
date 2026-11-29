@@ -160,7 +160,7 @@ function CardShell({ children, onSubmit, send, disabled }: { children: ReactNode
         if (!disabled) onSubmit();
       }}
     >
-      <div className="flex flex-col gap-sm">{children}</div>
+      <div className="@container flex flex-col gap-sm">{children}</div>
       <ChatActions next={send} ready={!disabled} submit />
     </form>
   );
@@ -190,7 +190,7 @@ function TaskForm({ projects, today, onSend }: { projects: Node[]; today: string
         <span className="block text-subhead font-semibold">The task</span>
         <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140} placeholder={KIND_META.task.prompt} className={FIELD} />
       </label>
-      <div className="grid grid-cols-1 gap-sm sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-sm @xl:grid-cols-3">
         <label className="block">
           <span className="block text-subhead font-semibold">Due</span>
           <input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className={FIELD} />
@@ -201,7 +201,7 @@ function TaskForm({ projects, today, onSend }: { projects: Node[]; today: string
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Minutes, if any</span>
-          <input type="number" min={5} max={600} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="20" className={FIELD} />
+          <input type="number" inputMode="numeric" min={5} max={600} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="20" className={FIELD} />
         </label>
       </div>
     </CardShell>
@@ -330,6 +330,7 @@ function JournalForm({ onSend }: { onSend: (v: { title: string; body: string; em
         <textarea
           value={body}
           rows={4}
+          maxLength={5000}
           onChange={(e) => {
             setBody(e.target.value);
             grow(e.currentTarget);
@@ -509,7 +510,7 @@ function GoalForm({ today, onSend }: { today: string; onSend: (v: { title: strin
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-sm sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-sm @xl:grid-cols-3">
         <label className="block">
           <span className="block text-subhead font-semibold">What for</span>
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="A new camera" className={FIELD} />
@@ -668,6 +669,26 @@ function Receipts({ scope, ids }: { scope: string; ids: string[] }) {
 // The panel.
 // ---------------------------------------------------------------------------
 
+/**
+ * One counted hold on the root's overflow for the panel and its keyboard: the first hold saves what was there and sets `hidden`, and only the
+ * last release puts it back, so the order the two let go in never leaves the page unable to scroll (a Close tapped while the keyboard is up
+ * unmounts both at once).
+ */
+let pageHolds = 0;
+let pageWas = '';
+function holdPage(): () => void {
+  const root = document.documentElement;
+  if (pageHolds++ === 0) {
+    pageWas = root.style.overflow;
+    root.style.overflow = 'hidden';
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--pageHolds === 0) root.style.overflow = pageWas;
+  };
+}
 
 /**
  * The visible area while a phone's keyboard is up, or null. A phone's keyboard shrinks only the visual viewport: iOS Safari keeps a
@@ -681,8 +702,10 @@ function useKeyboardArea(): { top: number; height: number } | null {
     const vv = window.visualViewport;
     if (!vv) return;
     const read = () => {
-      // The layout viewport's height does not change with the keyboard; a visual viewport well short of it means the keyboard is up.
-      const up = !isWide() && vv.height < document.documentElement.clientHeight - 120;
+      // The layout viewport's height does not change with the keyboard; a visual viewport well short of it means the keyboard is up. A pinch
+      // zoom shrinks the visual viewport too (the panel lets two fingers zoom, 2026-11-29), so a zoomed page is never read as a keyboard:
+      // the panel keeps covering the window and the zoomed view moves over it.
+      const up = !isWide() && vv.scale < 1.05 && vv.height < document.documentElement.clientHeight - 120;
       setArea((was) => {
         if (!up) return null;
         const next = { top: Math.round(vv.offsetTop), height: Math.round(vv.height) };
@@ -700,12 +723,7 @@ function useKeyboardArea(): { top: number; height: number } | null {
   // The page under the panel stays where it was while the keyboard is up.
   useEffect(() => {
     if (!area) return;
-    const root = document.documentElement;
-    const was = root.style.overflow;
-    root.style.overflow = 'hidden';
-    return () => {
-      root.style.overflow = was;
-    };
+    return holdPage();
   }, [Boolean(area)]);
   return area;
 }
@@ -734,12 +752,11 @@ function useCloseOnTab(onClose: () => void) {
 function useHoldPageOnPhone() {
   useEffect(() => {
     if (isWide()) return;
+    const release = holdPage();
     const root = document.documentElement;
-    const was = root.style.overflow;
-    root.style.overflow = 'hidden';
     root.setAttribute('data-assistant-open', '');
     return () => {
-      root.style.overflow = was;
+      release();
       root.removeAttribute('data-assistant-open');
     };
   }, []);
@@ -1628,9 +1645,12 @@ export function AssistantPanel({ onClose, focusIn }: { onClose: () => void; focu
       ref={panel}
       aria-label={`Bumling AI assistant, with ${who(host)}`}
       data-assistant-panel=""
+      // Escape folds the panel only while focus is inside it (useDialogFocus, 2026-11-29), so a click on its words or on a button that a
+      // browser does not focus (Safari) leaves focus on the panel itself, never on the page. Never a Tab stop of its own.
+      tabIndex={-1}
       // On a phone the panel fills the window, its Close in its header; on a laptop it is the 400px card in the corner, its Close in the
       // rail on its left. This frame is where it sits and what moves.
-      className="assistant-frame dialog-frame fixed z-40 h-auto md:inset-x-auto md:top-auto md:right-md md:bottom-md md:h-[min(640px,calc(100dvh-32px))] md:w-[400px]"
+      className="assistant-frame dialog-frame fixed z-40 h-auto focus-visible:outline-none md:inset-x-auto md:top-auto md:right-md md:bottom-md md:h-[min(640px,calc(100dvh-32px))] md:w-[400px]"
     >
       <div className="dialog-rail">
         <CloseButton onClose={onClose} />

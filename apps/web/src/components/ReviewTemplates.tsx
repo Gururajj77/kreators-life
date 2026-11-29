@@ -52,9 +52,7 @@ export function ReviewTemplates({ kind }: { kind: PeriodKind }) {
             Loading the templates
           </p>
         ) : q.isError ? (
-          <p role="alert" className="m-0 text-subhead">
-            The templates did not load. Try again in a moment.
-          </p>
+          <ErrorLine e="The templates did not load. Try again in a moment." />
         ) : (
           <div className="flex flex-col gap-md">
             <div>
@@ -74,7 +72,7 @@ export function ReviewTemplates({ kind }: { kind: PeriodKind }) {
                       </ol>
                       <div className="mt-sm flex flex-wrap-reverse items-center justify-between gap-sm">
                         <span className="min-w-0 flex-1 basis-[60%] text-caption text-ink-soft">{full ? `${MAX_REVIEW_TEMPLATES} templates is plenty. Remove one to copy another.` : `A copy comes back every ${PERIOD_META[t.kind].short.toLowerCase()}, and you can change its words.`}</span>
-                        <Button variant="outline" size="sm" className="ml-auto" disabled={full || copy.isPending} onClick={() => copy.mutate(t)}>
+                        <Button variant="outline" size="sm" className="ml-auto" disabled={full || copy.isPending} onClick={() => copy.mutate(t)} aria-label={`Make my own copy of ${t.name}`}>
                           Make my own copy
                         </Button>
                       </div>
@@ -102,7 +100,7 @@ export function ReviewTemplates({ kind }: { kind: PeriodKind }) {
                         </span>
                         <span className="block text-card-note text-ink-soft">{`${PERIOD_META[t.kind].name}, ${plural(t.prompts.length)}`}</span>
                       </span>
-                      <Button variant="outline" size="sm" onClick={() => setEditing(t)}>
+                      <Button variant="outline" size="sm" onClick={() => setEditing(t)} aria-label={`Edit ${t.name}`}>
                         Edit
                       </Button>
                     </li>
@@ -113,11 +111,10 @@ export function ReviewTemplates({ kind }: { kind: PeriodKind }) {
           </div>
         )}
       </Fold>
-      {said && (
-        <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
-          {said}
-        </p>
-      )}
+      {/* Kept mounted, hidden only from sight while empty, so the words are read out when they arrive. */}
+      <p role="status" className={said ? 'mt-xs m-0 text-subhead text-ink-soft' : 'sr-only'}>
+        {said}
+      </p>
       <TemplateEditor editing={editing} kind={kind} onClose={() => setEditing(null)} onSaved={refresh} />
     </section>
   );
@@ -189,11 +186,7 @@ export function TemplateEditor({ editing, kind, onClose, onSaved }: { editing: R
           Questions, one per line
         </label>
         <textarea id="tpl-prompts" value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder={'What did you earn?\nWhat did you waste?'} className={FIELD} />
-        {(save.isError || remove.isError) && (
-          <p role="alert" className="m-0 text-subhead">
-            That did not save. Try again.
-          </p>
-        )}
+        {(save.isError || remove.isError) && <ErrorLine e="That did not save. Try again." />}
         <div className="mt-md flex gap-xs">
           <Button type="submit" disabled={!name.trim() || prompts.length === 0 || save.isPending} className="min-w-0 flex-1">
             {existing ? 'Save changes' : 'Add template'}

@@ -9,13 +9,15 @@ import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { ConfirmSpend } from '../components/ConfirmSpend';
-import { api } from '../lib/api';
+import { api, errorText } from '../lib/api';
 import { useAuthed, useRefreshAll } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { Icon } from '../components/Icon';
 import { Medal } from 'lucide-react';
 import { FIELD } from '../lib/ui';
 import { ErrorLine } from '../components/ErrorLine';
+import { RouteFallback } from '../components/RouteFallback';
 import { StatusTag } from '../components/StatusTag';
 import type { TagTone } from '@kreators/shared';
 import { shortDate, localDateTimeValue, dateTime } from '../lib/date';
@@ -121,12 +123,13 @@ function ReviewBox({ s, rule, reviewer, finance, onDone }: { s: BountySubmission
           <div className="grid grid-cols-2 gap-xs">
             <label className="block">
               <span className="block text-caption">Confirmed views</span>
-              <input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} />
             </label>
             <label className="block">
               <span className="block text-caption">Payout in points</span>
               <input
                 type="number"
+                inputMode="numeric"
                 min={0}
                 value={live}
                 onChange={(e) => {
@@ -157,6 +160,7 @@ function ReviewBox({ s, rule, reviewer, finance, onDone }: { s: BountySubmission
             <span className="block text-caption">Pay out</span>
             <input
               type="number"
+              inputMode="numeric"
               min={1}
               value={live}
               onChange={(e) => {
@@ -378,19 +382,19 @@ function LaunchSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Pool in points</span>
-            <input type="number" min={0} value={budgetPoints} onChange={(e) => setBudgetPoints(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={budgetPoints} onChange={(e) => setBudgetPoints(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Points per 1k views</span>
-            <input type="number" min={0} value={ratePerThousand} onChange={(e) => setRate(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={ratePerThousand} onChange={(e) => setRate(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Cap per creator</span>
-            <input type="number" min={0} value={maxPayoutPoints} onChange={(e) => setMax(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={maxPayoutPoints} onChange={(e) => setMax(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Views before paying</span>
-            <input type="number" min={0} value={minViews} onChange={(e) => setMinViews(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={minViews} onChange={(e) => setMinViews(e.target.value)} className={FIELD} />
           </label>
         </div>
         <label className="block">
@@ -492,19 +496,19 @@ function EditSheet({ b, open, onClose, onSaved }: { b: Bounty; open: boolean; on
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Pool in points</span>
-            <input type="number" min={0} value={budgetPoints} onChange={(e) => setBudgetPoints(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={budgetPoints} onChange={(e) => setBudgetPoints(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Points per 1k views</span>
-            <input type="number" min={0} value={ratePerThousand} onChange={(e) => setRate(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={ratePerThousand} onChange={(e) => setRate(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Cap per creator</span>
-            <input type="number" min={0} value={maxPayoutPoints} onChange={(e) => setMax(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={maxPayoutPoints} onChange={(e) => setMax(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Views before paying</span>
-            <input type="number" min={0} value={minViews} onChange={(e) => setMinViews(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={minViews} onChange={(e) => setMinViews(e.target.value)} className={FIELD} />
           </label>
         </div>
         <label className="block">
@@ -524,7 +528,7 @@ function EditSheet({ b, open, onClose, onSaved }: { b: Bounty; open: boolean; on
           {/* Two equal choices across the full width in equal parts (as PeriodFilter). */}
           <div className="mt-xs grid grid-cols-2 gap-xs">
             {(['open', 'closed'] as const).map((v) => (
-              <button key={v} type="button" aria-pressed={status === v} onClick={() => setStatus(v)} className={`min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${status === v ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={v} type="button" aria-pressed={status === v} onClick={() => setStatus(v)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${status === v ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {v}
               </button>
             ))}
@@ -629,19 +633,19 @@ function MySubmission({ s, onDone }: { s: BountySubmission; onDone: () => void }
                 <div className="grid grid-cols-2 gap-xs">
                   <label className="block">
                     <span className="block text-caption">Views</span>
-                    <input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} required className={FIELD} />
+                    <input type="number" inputMode="numeric" min={0} value={views} onChange={(e) => setViews(e.target.value)} required className={FIELD} />
                   </label>
                   <label className="block">
                     <span className="block text-caption">Likes</span>
-                    <input type="number" min={0} value={likes} onChange={(e) => setLikes(e.target.value)} className={FIELD} />
+                    <input type="number" inputMode="numeric" min={0} value={likes} onChange={(e) => setLikes(e.target.value)} className={FIELD} />
                   </label>
                   <label className="block">
                     <span className="block text-caption">Comments</span>
-                    <input type="number" min={0} value={comments} onChange={(e) => setComments(e.target.value)} className={FIELD} />
+                    <input type="number" inputMode="numeric" min={0} value={comments} onChange={(e) => setComments(e.target.value)} className={FIELD} />
                   </label>
                   <label className="block">
                     <span className="block text-caption">Shares</span>
-                    <input type="number" min={0} value={shares} onChange={(e) => setShares(e.target.value)} className={FIELD} />
+                    <input type="number" inputMode="numeric" min={0} value={shares} onChange={(e) => setShares(e.target.value)} className={FIELD} />
                   </label>
                 </div>
                 <label className="block">
@@ -716,7 +720,7 @@ function EarnCalc({ b }: { b: Rule }) {
 export function Reward() {
   const { id = '' } = useParams();
   const pg = usePage();
-  const q = useAuthed(['bounty', id, pg.query], () => api.bounty(id, pg.query));
+  const q = useAuthed(['bounty', id, pg.query], () => api.bounty(id, pg.query), true, (last) => last[1] === id);
   const win = useAuthed(['win'], api.win);
   const refreshAll = useRefreshAll();
   const [url, setUrl] = useState('');
@@ -737,15 +741,15 @@ export function Reward() {
     win.refetch();
   };
 
-  if (q.isError) {
+  if (queryGone(q)) {
     return (
       <Screen>
-        <AppCover back={{ to: '/win', label: 'Win' }} title="That reward is gone" lede={q.error instanceof Error ? q.error.message : 'It may have closed.'} />
+        <AppCover back={{ to: '/win', label: 'Win' }} title={refusedRead(q.error) ? 'That reward is gone' : 'Could not load this'} lede={errorText(q.error, 'It may have closed.')} />
       </Screen>
     );
   }
   const d = q.data;
-  if (!d) return null;
+  if (!d) return <RouteFallback />;
   const b = d.bounty;
   const open = b.status === 'open' && new Date(b.endsAt).getTime() > Date.now();
   const platform = url ? detectPlatform(url) : null;

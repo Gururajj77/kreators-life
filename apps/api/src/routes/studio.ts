@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
-import { AFFILIATE_SHARE, INVITE_NOT_FOUND, PRODUCT_KINDS, statusesFor, type Availability, type AvailabilityOverride, type Booking, type Coupon, type Lead, type Lesson, type Order, type Product, type ProductInvite, type ProductKind, type ProductStatus, type QuizQuestion, type StudioAnalytics, type Testimonial, parseFaq } from '@kreators/shared';
+import { AFFILIATE_SHARE, INVITE_NOT_FOUND, PRODUCT_KINDS, statusesFor, type Availability, type AvailabilityOverride, type Booking, type Coupon, type Lead, type Lesson, type Order, type Product, type ProductInvite, type ProductKind, type ProductStatus, type StudioAnalytics, type Testimonial, parseFaq } from '@kreators/shared';
 import { formatCount, isUnlockBadgeKey, money, PRODUCT_MONEY_MAX } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { audit, badLink, blockedByName, DELETED_NAME, GONE_NOW, LINK_PROBLEM, nameOf, newId, noteStmt, notify, nowIso, objectBody, parseList, pageOf, paged, TEN_A_PAGE, personBy, httpUrl, str } from '../db';
+import { audit, badLink, blockedByName, csvCell, DELETED_NAME, GONE_NOW, LINK_PROBLEM, nameOf, newId, noteStmt, notify, nowIso, objectBody, parseList, pageOf, paged, TEN_A_PAGE, personBy, httpUrl, str } from '../db';
 import { logEvent, sendEmail, track } from '../ops';
 import { parseQuiz } from './buyer';
+import { cleanQuiz } from '../quiz';
 
 export const studio = new Hono<AppEnv>();
 
@@ -54,7 +55,8 @@ export const PRODUCT_SELECT = `SELECT p.*, u.display_name AS owner_name, u.handl
   (SELECT AVG(rating) FROM testimonials t WHERE t.product_id = p.id AND t.approved = 1) AS rating
   FROM products p JOIN users u ON u.id = p.owner_id`;
 
-/** The locked body and replay link only leave the server for people entitled to them. */
+/** The locked body, the replay link, the download link and the joining link only leave the server for people entitled to them (a buyer,
+ * the owner). A `link` product's address is its public button, so it is always sent. */
 export const toProduct = (r: ProductRow, reveal = false): Product => ({
   pwyw: r.pwyw === 1,
   intake: parseList(r.intake_json),
@@ -83,11 +85,11 @@ export const toProduct = (r: ProductRow, reveal = false): Product => ({
   pricePoints: r.price_points,
   priceCents: r.price_cents,
   currency: r.currency,
-  url: r.url,
+  url: reveal || r.kind === 'link' ? r.url : null,
   startsAt: r.starts_at,
   durationMin: r.duration_min,
   capacity: r.capacity,
-  meetingUrl: r.meeting_url,
+  meetingUrl: reveal ? r.meeting_url : null,
   status: r.status,
   cover: r.cover,
   sortOrder: r.sort_order,
@@ -196,21 +198,6 @@ const TOO_DEAR = `That price is too high. The most is ${formatCount(PRODUCT_MONE
 
 const list = (v: unknown, max: number, len: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, len)).filter(Boolean).slice(0, max) : []);
 
-/** Up to twenty multiple-choice questions, each with two to six options and one right answer. */
-function cleanQuiz(v: unknown): QuizQuestion[] {
-  if (!Array.isArray(v)) return [];
-  const out: QuizQuestion[] = [];
-  for (const q of v.slice(0, 20)) {
-    if (!q || typeof q !== 'object') continue;
-    const o = q as Record<string, unknown>;
-    const options = list(o.options, 6, 200);
-    const answer = Number(o.answer);
-    const text = str(o.q, 300);
-    if (text && options.length >= 2 && Number.isInteger(answer) && answer >= 0 && answer < options.length) out.push({ q: text, options, answer });
-  }
-  return out;
-}
-
 /** Only your own products can go in a bundle, and never a private course: a bundle is sold to anyone, and a private course is invite only. */
 async function ownedIds(db: D1Database, ownerId: string, v: unknown): Promise<string[]> {
   const ids = list(v, 12, 64);
@@ -315,10 +302,13 @@ studio.post('/products', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-  const kind = (PRODUCT_KINDS as readonly string[]).includes(String(body.kind)) ? (body.kind as ProductKind) : 'digital';
+  const kind = typeof body.kind === 'string' && (PRODUCT_KINDS as readonly string[]).includes(body.kind) ? (body.kind as ProductKind) : 'digital';
   const title = str(body.title, 120);
   if (!title) return c.json({ error: 'title required' }, 400);
   if (badLink(body.url)) return c.json({ error: LINK_PROBLEM }, 400);
+  // The joining and recording links are refused out loud like the download link, never quietly saved as nothing.
+  if (badLink(body.meetingUrl)) return c.json({ error: `the joining link must be ${LINK_PROBLEM}` }, 400);
+  if (badLink(body.replayUrl)) return c.json({ error: `the recording link must be ${LINK_PROBLEM}` }, 400);
   if (tooDear(body.priceCents)) return c.json({ error: TOO_DEAR }, 400);
   const id = newId();
   const now = nowIso();
@@ -340,7 +330,8 @@ studio.post('/products', async (c) => {
   if (parseFaq(body.faq).length > 0) await db.prepare('UPDATE products SET faq_json = ? WHERE id = ?').bind(JSON.stringify(parseFaq(body.faq)), id).run();
   await track(db, user.id, 'product_created', { kind, pricePoints: int(body.pricePoints, 0) ?? 0 });
   const row = await ownProduct(db, user.id, id);
-  return c.json({ product: row ? toProduct(row) : null }, 201);
+  // The owner's own answer, so it carries every link they just saved.
+  return c.json({ product: row ? toProduct(row, true) : null }, 201);
 });
 
 studio.get('/products/:id', async (c) => {
@@ -368,6 +359,9 @@ studio.patch('/products/:id', async (c) => {
   if (!prev) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   if (badLink(body.url)) return c.json({ error: LINK_PROBLEM }, 400);
+  // The joining and recording links are refused out loud like the download link, never quietly saved as nothing.
+  if (badLink(body.meetingUrl)) return c.json({ error: `the joining link must be ${LINK_PROBLEM}` }, 400);
+  if (badLink(body.replayUrl)) return c.json({ error: `the recording link must be ${LINK_PROBLEM}` }, 400);
   if (tooDear(body.priceCents)) return c.json({ error: TOO_DEAR }, 400);
   // Private is for courses only; every other kind is Draft, Live or Archived.
   if ('status' in body && body.status !== prev.status && !(statusesFor(prev.kind) as readonly unknown[]).includes(body.status)) {
@@ -498,6 +492,7 @@ studio.post('/products/:id/lessons', async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const title = str(body.title, 140);
   if (!title) return c.json({ error: 'title required' }, 400);
+  if (badLink(body.videoUrl)) return c.json({ error: `the video link must be ${LINK_PROBLEM}` }, 400);
   const next = await db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lessons WHERE product_id = ?').bind(product.id).first<{ n: number }>();
   const id = newId();
   await db.prepare('INSERT INTO lessons (id, product_id, title, body, video_url, sort_order, drip_days, created_at, quiz_json, pass_score) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -513,6 +508,7 @@ studio.patch('/lessons/:id', async (c) => {
   const prev = await db.prepare('SELECT l.* FROM lessons l JOIN products p ON p.id = l.product_id WHERE l.id = ? AND p.owner_id = ?').bind(c.req.param('id'), user.id).first<LessonRow>();
   if (!prev) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  if (badLink(body.videoUrl)) return c.json({ error: `the video link must be ${LINK_PROBLEM}` }, 400);
   await db.prepare('UPDATE lessons SET title = ?, body = ?, video_url = ?, sort_order = ?, drip_days = ?, quiz_json = ?, pass_score = ? WHERE id = ?')
     .bind(str(body.title, 140, prev.title) || prev.title, str(body.body, 20000, prev.body), 'videoUrl' in body ? httpUrl(body.videoUrl, 500) || null : prev.video_url, int(body.sortOrder, prev.sort_order) ?? prev.sort_order, int(body.dripDays, prev.drip_days, 0, 365) ?? prev.drip_days, 'quiz' in body ? JSON.stringify(cleanQuiz(body.quiz)) : prev.quiz_json, int(body.passScore, prev.pass_score, 0, 100) ?? prev.pass_score, prev.id)
     .run();
@@ -672,8 +668,9 @@ studio.get('/orders', async (c) => {
   const pg = paged(rows.results, ask);
   const orders = (csv ? rows.results : pg.items).map(toOrder);
   if (c.req.query('format') === 'csv') {
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = ['order_id,date,product,kind,buyer,status,points,cents,currency,provider,coupon,affiliate,source,fee_points', ...orders.map((o) => [o.id, o.createdAt, o.productTitle, o.productKind, o.buyerName, o.status, o.points, o.cents, o.currency, o.provider, o.couponCode, o.affiliateCode, o.sourceLabel, o.platformFeePoints].map(esc).join(','))].join('\n');
+    // A word cell that starts like a formula gets a leading quote (csvCell in db.ts, the rule All tables' download keeps), so a spreadsheet
+    // never runs what a buyer typed as their name; number columns stay as they are.
+    const csv = ['order_id,date,product,kind,buyer,status,points,cents,currency,provider,coupon,affiliate,source,fee_points', ...orders.map((o) => [o.id, o.createdAt, o.productTitle, o.productKind, o.buyerName, o.status, o.points, o.cents, o.currency, o.provider, o.couponCode, o.affiliateCode, o.sourceLabel, o.platformFeePoints].map(csvCell).join(','))].join('\n');
     return c.body(csv, 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="sales.csv"' });
   }
   // The page goes with the list (2026-11-07: it was left out, so the sales Pager never showed past the first 25).
@@ -726,6 +723,7 @@ studio.post('/bookings/:id', async (c) => {
   if (!prev) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<{ status?: string; meetingUrl?: string }>().catch(() => ({}) as { status?: string; meetingUrl?: string });
   const status = body.status === 'confirmed' || body.status === 'cancelled' || body.status === 'done' ? body.status : prev.status;
+  if (badLink(body.meetingUrl)) return c.json({ error: `the meeting link must be ${LINK_PROBLEM}` }, 400);
   const meetingUrl = typeof body.meetingUrl === 'string' ? httpUrl(body.meetingUrl, 500) || null : prev.meeting_url;
   // One way only (2026-11-14, All tables): a cancelled or finished session stays as it is, and a session is confirmed before it is done, as
   // Shop offers it. The write is guarded on the state it read, so two taps or two tabs tell the buyer once.
@@ -789,9 +787,10 @@ studio.post('/broadcasts', async (c) => {
   const text = str(body.body, 2000);
   if (!title || !text) return c.json({ error: 'title and message required' }, 400);
   const audience = body.audience === 'buyers' ? 'buyers' : 'followers';
+  // A block by name either way keeps the note from that person: a block cannot undo an order and does not remove a follow, so it is read here.
   const people = audience === 'buyers'
-    ? await db.prepare("SELECT DISTINCT buyer_id AS id FROM orders WHERE owner_id = ? AND status IN ('paid','test')").bind(user.id).all<{ id: string }>()
-    : await db.prepare('SELECT follower_id AS id FROM follows WHERE owner_id = ?').bind(user.id).all<{ id: string }>();
+    ? await db.prepare(`SELECT DISTINCT o.buyer_id AS id FROM orders o WHERE o.owner_id = ?1 AND o.status IN ('paid','test') AND NOT ${blockedByName('?1', 'o.buyer_id')}`).bind(user.id).all<{ id: string }>()
+    : await db.prepare(`SELECT f.follower_id AS id FROM follows f WHERE f.owner_id = ?1 AND NOT ${blockedByName('?1', 'f.follower_id')}`).bind(user.id).all<{ id: string }>();
   const id = newId();
   const now = nowIso();
   const link = user.handle ? `/u/${user.handle}` : null;

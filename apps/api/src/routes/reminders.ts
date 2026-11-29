@@ -76,8 +76,10 @@ reminders.post('/water', async (c) => {
   if (!Number.isFinite(ml) || ml < WATER_GLASS_MIN || ml > WATER_GLASS_MAX) return c.json({ error: `Between ${WATER_GLASS_MIN} and ${WATER_GLASS_MAX} ml at a time.` }, 400);
   const so = await db.prepare('SELECT COALESCE(SUM(ml), 0) AS ml FROM water_logs WHERE user_id = ? AND day = ?').bind(user.id, day).first<{ ml: number }>();
   if ((so?.ml ?? 0) + ml > WATER_DAY_MAX) return c.json({ error: 'That is more water than a day can hold. Undo the last one if it was a slip.' }, 400);
-  await db.prepare('INSERT INTO water_logs (id, user_id, day, ml, created_at) VALUES (?, ?, ?, ?, ?)').bind(newId(), user.id, day, ml, nowIso()).run();
-  return c.json({ water: await waterFor(db, user.id, day) }, 201);
+  // The answer says the new amount's id, so the assistant's Undo takes back this one (DELETE /reminders/water/:id), never a glass tapped since.
+  const id = newId();
+  await db.prepare('INSERT INTO water_logs (id, user_id, day, ml, created_at) VALUES (?, ?, ?, ?, ?)').bind(id, user.id, day, ml, nowIso()).run();
+  return c.json({ water: await waterFor(db, user.id, day), id }, 201);
 });
 
 // Take the last one back, for a tap that slipped.

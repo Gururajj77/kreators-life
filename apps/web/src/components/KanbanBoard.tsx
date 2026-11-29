@@ -4,6 +4,8 @@ import { ArrowLeftRight } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Button } from './Button';
+import { sayStatus } from '../lib/sayStatus';
+import { dialogOpen } from '../lib/useDialogFocus';
 import { prefersReducedMotion } from './fx/env';
 import { tick } from './fx/haptics';
 import { Icon } from './Icon';
@@ -81,6 +83,11 @@ export function KanbanBoard<T extends { id: string }>({ columns, card, itemLabel
   const scroller = useRef<HTMLDivElement>(null);
   const clone = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  /**
+   * A move picked in the Move sheet: said once the card has left its column, and the keyboard's place put back on its Move button while
+   * `land` holds (a later press anywhere turns it off).
+   */
+  const sheetMove = useRef<{ id: string; from: string; label: string; to: string; said: boolean; land: boolean; until: number } | null>(null);
 
   /** The live drag, read by the window listeners (state alone would be stale inside them). */
   const live = useRef<Drag<T> | null>(null);
@@ -144,6 +151,40 @@ export function KanbanBoard<T extends { id: string }>({ columns, card, itemLabel
     const t = window.setTimeout(() => setLanding(null), 4000);
     return () => window.clearTimeout(t);
   }, [columns, landing]);
+
+  // After a move from the Move sheet the card is drawn again in its new column (or back in its old one, if the move was refused), so the
+  // button the sheet handed focus back to is gone. Once the card has left its column the move is said, and once no popup holds focus a
+  // keyboard that fell to the page lands on the card's Move button wherever it is drawn now. A card the column has not loaded is not found.
+  useEffect(() => {
+    const s = sheetMove.current;
+    if (!s) return;
+    if (performance.now() > s.until) {
+      sheetMove.current = null;
+      return;
+    }
+    if (!s.said && !columns.find((c) => c.stage === s.from)?.items.some((i) => i.id === s.id)) {
+      s.said = true;
+      sayStatus(`Moved ${s.label} to ${s.to}.`);
+    }
+    if (!s.land) {
+      // Pressed somewhere since: nothing is landed any more, and once the move was said nothing is left to do.
+      if (s.said) sheetMove.current = null;
+      return;
+    }
+    const stop = performance.now() + 1500;
+    let raf = 0;
+    const land = () => {
+      if (!s.land) return;
+      if (dialogOpen() && performance.now() < stop) {
+        raf = requestAnimationFrame(land);
+        return;
+      }
+      const a = document.activeElement;
+      if (!a || a === document.body) scroller.current?.querySelector<HTMLElement>(`[data-kcard="${CSS.escape(s.id)}"] [data-kmove]`)?.focus();
+    };
+    raf = requestAnimationFrame(land);
+    return () => cancelAnimationFrame(raf);
+  }, [columns]);
 
   // Take everything off if the board goes while a card is held.
   useEffect(
@@ -515,7 +556,21 @@ export function KanbanBoard<T extends { id: string }>({ columns, card, itemLabel
                     onClick={() => {
                       const m = moving;
                       setMoving(null);
-                      if (m) onMove(m.item, m.from, c.stage);
+                      if (!m) return;
+                      const s = { id: m.item.id, from: m.from, label: itemLabel(m.item), to: c.name, said: false, land: true, until: performance.now() + 4000 };
+                      sheetMove.current = s;
+                      // A press anywhere after this one (a drag, a tap on the page) ends the landing, so a later change of the columns
+                      // never pulls the keyboard and the board back to this card; the move is still said once the card leaves its column.
+                      // The press that chose the row is over by now, and a keyboard sends none, so the keyboard still lands on the card's
+                      // new Move button.
+                      window.addEventListener(
+                        'pointerdown',
+                        () => {
+                          s.land = false;
+                        },
+                        { capture: true, once: true },
+                      );
+                      onMove(m.item, m.from, c.stage);
                     }}
                   >
                     <span className="min-w-0 flex-1">{c.name}</span>

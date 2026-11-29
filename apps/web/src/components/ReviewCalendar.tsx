@@ -9,8 +9,9 @@ import { focusHeadingAfter } from '../lib/focusHeading';
 import { useAuthed } from '../lib/queries';
 import { tie } from '../lib/text';
 import { Button } from './Button';
-import { CalendarGrid } from './Charts';
+import { CalendarGrid } from './ChartsMore';
 import { CloseButton } from './CloseButton';
+import { ErrorLine } from './ErrorLine';
 import { Fold } from './Fold';
 import { Inert } from './Inert';
 import { periodCell, periodGrid } from './PeriodFilter';
@@ -56,11 +57,11 @@ export function ReviewCalendar({ today, onOpenPeriod }: { today: string; onOpenP
 
   // Daily reviews would mark every day, so they never take a day's mark (2026-11-07): one written is a small dot under the day, and a
   // daily reminder rings no bell (it is listed under Coming up). The tick and the bell stay for the longer reviews.
-  const marks: Record<string, { color: string; icon?: LucideIcon }> = {};
+  const marks: Record<string, { color: string; icon?: LucideIcon; label?: string }> = {};
   const dots: Record<string, boolean> = {};
   for (const [day, v] of Object.entries(d?.days ?? {})) {
-    if (v.written.some((w) => w.kind !== 'day')) marks[day] = { color: 'var(--color-r4)', icon: Check };
-    else if (v.scheduled.some((x) => x.kind !== 'day')) marks[day] = { color: 'var(--color-r5)', icon: Bell };
+    if (v.written.some((w) => w.kind !== 'day')) marks[day] = { color: 'var(--color-r4)', icon: Check, label: 'a review written' };
+    else if (v.scheduled.some((x) => x.kind !== 'day')) marks[day] = { color: 'var(--color-r5)', icon: Bell, label: 'a review reminder' };
     if (v.written.some((w) => w.kind === 'day')) dots[day] = true;
   }
   const schedules = d?.schedules ?? [];
@@ -77,12 +78,22 @@ export function ReviewCalendar({ today, onOpenPeriod }: { today: string; onOpenP
           </p>
           <p className="m-0 text-card-note text-ink-soft">{tie(`${s.nextOn ? prettyDate(s.nextOn) : 'No day left'} at ${timeText(s.time)}, ${s.label.toLowerCase()}`)}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setForm({ existing: s, day: s.anchor })}>
+        <Button variant="outline" size="sm" onClick={() => setForm({ existing: s, day: s.anchor })} aria-label={`Edit ${nameOf(s)}`}>
           Edit
         </Button>
       </div>
       <div className="mt-xs">
-        <Toggle compact on={s.enabled} onChange={(enabled) => toggle.mutate({ id: s.id, enabled })} label="Remind me" />
+        <Toggle
+          compact
+          on={s.enabled}
+          onChange={(enabled) => toggle.mutate({ id: s.id, enabled })}
+          label={
+            <>
+              Remind me<span className="sr-only">: {nameOf(s)}</span>
+            </>
+          }
+        />
+        {toggle.isError && toggle.variables?.id === s.id && <ErrorLine e={toggle.error} className="mt-xs" />}
       </div>
     </li>
   );
@@ -116,11 +127,7 @@ export function ReviewCalendar({ today, onOpenPeriod }: { today: string; onOpenP
         }}
         onChanged={refresh}
       />
-      {q.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          The calendar did not load. Try again in a moment.
-        </p>
-      )}
+      {q.isError && <ErrorLine e="The calendar did not load. Try again in a moment." className="mt-sm" />}
 
       {/* "Coming up" and its line at the left, Schedule a review at the right, level with the words' last line (the founder, 2026-11-06);
           on a phone the button takes the full width under the words (the founder, 2026-11-08). The button keeps its look. */}
@@ -152,7 +159,7 @@ export function ReviewCalendar({ today, onOpenPeriod }: { today: string; onOpenP
  * is a small remove): it holds no words of the person's, reviews they wrote stay and it can be set again. The first tap turns the label to
  * "Tap again to …" on solid red and says the reviews stay; it lapses after four seconds. The button's look at rest does not change.
  */
-function RemoveTwice({ series, pending, size, onArm, onRemove }: { series: boolean; pending: boolean; size?: 'sm'; onArm: () => void; onRemove: () => void }) {
+function RemoveTwice({ series, pending, size, name, onArm, onRemove }: { series: boolean; pending: boolean; size?: 'sm'; /** The reminder's name, so a row of them is told apart by ear ("Remove: Weekly review"). */ name?: string; onArm: () => void; onRemove: () => void }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -167,6 +174,7 @@ function RemoveTwice({ series, pending, size, onArm, onRemove }: { series: boole
         size={size}
         disabled={pending}
         className={armed ? 'red-armed' : ''}
+        aria-label={name ? (armed ? `Tap again to ${rest.toLowerCase()}: ${name}` : `${rest}: ${name}`) : undefined}
         onClick={() => {
           if (armed) {
             setArmed(false);
@@ -288,9 +296,9 @@ function DayPanel({ day, calendar, data, loading, schedules, onClose, onAdd, onE
                 </p>
                 <p className="m-0 text-card-note text-ink-soft">{`Reminder at ${timeText(s.time)}${full ? `, ${full.label.toLowerCase()}` : ''}`}</p>
                 <div className="mt-xs flex flex-wrap items-center gap-xs">
-                  <RemoveTwice series={series} size="sm" pending={remove.isPending} onArm={() => remove.reset()} onRemove={() => remove.mutate(s.id)} />
+                  <RemoveTwice series={series} size="sm" name={nameOf(s)} pending={remove.isPending} onArm={() => remove.reset()} onRemove={() => remove.mutate(s.id)} />
                   {full && (
-                    <Button variant="outline" size="sm" className="ml-auto" onClick={() => onEdit(full)}>
+                    <Button variant="outline" size="sm" className="ml-auto" onClick={() => onEdit(full)} aria-label={`Edit ${nameOf(s)}`}>
                       Edit
                     </Button>
                   )}
@@ -304,16 +312,12 @@ function DayPanel({ day, calendar, data, loading, schedules, onClose, onAdd, onE
                 <StatusTag tone="good">Written</StatusTag>
                 <p className="mt-xs m-0 text-subhead text-ink-soft">{tie(`${w.name ?? PERIOD_META[w.kind].name} for ${w.start === w.end ? prettyDate(w.start) : `${prettyDate(w.start)} to ${prettyDate(w.end)}`}`)}</p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => onOpen({ kind: w.kind, start: w.start, end: w.end })}>
+              <Button variant="outline" size="sm" onClick={() => onOpen({ kind: w.kind, start: w.start, end: w.end })} aria-label={`Open it: ${w.name ?? PERIOD_META[w.kind].name}, ${prettyDate(w.start)}`}>
                 Open it
               </Button>
             </div>
           ))}
-          {remove.isError && (
-            <p role="alert" className="m-0 text-subhead text-r1">
-              {(remove.error as Error | null)?.message || 'That did not work. Try again.'}
-            </p>
-          )}
+          {remove.isError && <ErrorLine e={(remove.error as Error | null)?.message || 'That did not work. Try again.'} />}
           <Button variant="outline" full onClick={() => onAdd(day)}>
             Add a review reminder on this day
           </Button>
@@ -406,20 +410,10 @@ function ScheduleForm({ state, today, onClose, onSaved }: { state: FormState | n
         </label>
         <p className="m-0 text-caption text-ink-soft">{COPY.note}</p>
         {problem && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {problem}
-          </p>
+          <ErrorLine e={problem} />
         )}
-        {save.isError && (
-          <p role="alert" className="m-0 text-subhead">
-            {(save.error as Error | null)?.message || 'That did not save. Try again.'}
-          </p>
-        )}
-        {remove.isError && (
-          <p role="alert" className="m-0 text-subhead text-r1">
-            {(remove.error as Error | null)?.message || 'That did not work. Try again.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={(save.error as Error | null)?.message || 'That did not save. Try again.'} />}
+        {remove.isError && <ErrorLine e={(remove.error as Error | null)?.message || 'That did not work. Try again.'} />}
         <div className="flex flex-wrap gap-xs">
           <Button type="submit" disabled={Boolean(problem) || save.isPending || !day}>
             {save.isPending ? 'Saving' : existing ? 'Save changes' : 'Schedule it'}

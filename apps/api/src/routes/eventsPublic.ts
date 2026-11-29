@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import type { PublicEvent } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { nameOf, nowIso, pageOf, paged } from '../db';
+import { hostOpenSql, nameOf, nowIso, pageOf, paged } from '../db';
+import { cache } from '../cachecontrol';
 import { mediaForListings } from './media';
 import { seatsTaken } from './party';
 
@@ -56,15 +57,20 @@ export const toPublicEvent = (r: PublicEventRow): PublicEvent => ({
   featured: r.featured === 1,
 });
 
-/** A public, published event that has not ended yet; binds one value, the instant now. */
-export const UPCOMING_PUBLIC_WHERE = "e.visibility = 'public' AND e.status = 'published' AND e.ends_at >= ?";
+/**
+ * A public, published event that has not ended yet; binds one value, the instant now. Never one whose host's account is not open to others
+ * (closed after a year unused, or a device one with no email: `hostOpenSql`), as the host's own page reads not open (2026-11-29); it comes
+ * back as it was when the account opens again. A subquery on the host, so it works with or without a join on users.
+ */
+export const UPCOMING_PUBLIC_WHERE = `e.visibility = 'public' AND e.status = 'published' AND e.ends_at >= ? AND ${hostOpenSql('e')}`;
 /** The list's own order: featured first, then the soonest. */
 export const UPCOMING_PUBLIC_ORDER = 'e.featured DESC, e.starts_at, e.id';
-/** One event a visitor may open: any public one, a cancelled or finished one too, so an old link says what happened. Binds the id. */
-export const PUBLIC_EVENT_BY_ID = "e.id = ? AND e.visibility = 'public'";
+/** One event a visitor may open: any public one, a cancelled or finished one too, so an old link says what happened, while its host's account is open to others. Binds the id. */
+export const PUBLIC_EVENT_BY_ID = `e.id = ? AND e.visibility = 'public' AND ${hostOpenSql('e')}`;
 
-// Every public event still to come, featured first, then the soonest. One read and the covers, a page at a time.
-eventsPublic.get('/', async (c) => {
+// Every public event still to come, featured first, then the soonest. One read and the covers, a page at a time. The same for every visitor,
+// so it is kept a minute, as the /events page head already is (routes/go.ts); seats left may be that old, and joining still checks them.
+eventsPublic.get('/', cache('public', { edgeSeconds: 60 }), async (c) => {
   const db = c.env.DB;
   const ask = pageOf(c);
   const rows = await db

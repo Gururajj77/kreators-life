@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { IDENTITIES, identityLine, matchSetup, parseSetup, readAbout, SETUP_APP_LINES, SETUP_BLOCKERS, SETUP_COMBOS, SETUP_GOAL_GROUPS, SETUP_GOALS, SETUP_MOVE_GROUP, SETUP_ROLE_GROUPS, TERMS } from './index';
+import { IDENTITIES, identityLine, matchSetup, parseSetup, readAbout, SETUP_APP_LINES, SETUP_BLOCKERS, SETUP_COMBOS, SETUP_GOAL_GROUPS, SETUP_GOALS, SETUP_MOVE_GROUP, SETUP_ROLE_GROUPS } from './index';
+import { TERMS } from './terms.ts';
 
 const apps = (identities: string[], goals: string[], blockers: string[] = []) => matchSetup({ identities, goals, blockers }).apps.map((a) => a.key);
 const why = (identities: string[], goals: string[], blockers: string[], app: string) => {

@@ -47,7 +47,7 @@ export function RowCard({
   const body = (
     <>
       <CardHead lead={lead} tag={corner}>
-        <span className={`block text-balance ${titleClass}`}>{typeof title === 'string' ? tie(title) : title}</span>
+        <span className={`block text-balance [overflow-wrap:anywhere] ${titleClass}`}>{typeof title === 'string' ? tie(title) : title}</span>
         {sub && <span className="block text-card-note text-ink-soft">{sub}</span>}
       </CardHead>
       {children}

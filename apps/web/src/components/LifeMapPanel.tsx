@@ -1,10 +1,11 @@
-import { BREATHING, mantraLine, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, SCORE_LABEL, SCORECARD, weightWord, type RelationshipKey } from '@kreators/shared';
+import { addDays, BREATHING, mantraLine, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, routineStreakLine, routineTimes, routineWeekWords, SCORE_LABEL, SCORECARD, TARGET_SLEEP, TARGET_WAKE, weightWord, type RelationshipKey } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { todayLocal, longDate, shortDate, clockOf } from '../lib/date';
 import { useAuthed, useMe } from '../lib/queries';
 import { Avatar } from './Avatar';
+import { ErrorLine } from './ErrorLine';
 import { LiveCallLine } from './LiveCall';
 import { MapLadder, PlacementChart, ScoreRow } from './LifeMap';
 import { Ring } from './Ring';
@@ -109,11 +110,7 @@ export function LifeMapPanel() {
             </li>
           ))}
         </ul>
-        {setAway.isError && (
-          <p role="alert" className="mt-xs m-0 text-subhead">
-            {setAway.error instanceof Error ? setAway.error.message : 'That did not save. Try again.'}
-          </p>
-        )}
+        <ErrorLine e={setAway.isError ? (setAway.error instanceof Error ? setAway.error.message : 'That did not save. Try again.') : null} className="mt-xs" />
         <Fold title="What setting aside does" className="mt-sm">
           <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-subhead text-ink-soft">
             <li>Love, teachers and faith can be set aside.</li>
@@ -174,8 +171,9 @@ export function LifeMapPanel() {
       {d.routine && (
         <Section id="routine-heading" title="Your routine" lede="Built from your day. You can change any of it.">
           <ul className="mb-sm m-0 flex list-none flex-wrap gap-x-md gap-y-xs p-0 text-subhead">
-            <li>Up at {clockOf(a.realDay.wake)}</li>
-            <li>Lights out {clockOf(a.realDay.sleep)}</li>
+            {/* This week's times, as the weekly check moved them (2026-11-29); before any week moved them, the day you described. */}
+            <li>Up at {clockOf(routineTimes(d.routine.general)?.wake ?? a.realDay.wake)}</li>
+            <li>Lights out {clockOf(routineTimes(d.routine.general)?.sleep ?? a.realDay.sleep)}</li>
             <li>
               Work {clockOf(a.realDay.workStart)} to {clockOf(a.realDay.workEnd)}
             </li>
@@ -188,7 +186,7 @@ export function LifeMapPanel() {
             {d.routine.practices.reading && <li>One page a morning from {d.routine.practices.reading}.</li>}
           </ul>
           <p className="mt-sm m-0 text-caption text-ink-soft">
-            Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too. Wake-up moves thirty minutes earlier for every week you keep the deal.
+            Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too. For every week you keep the deal, wake-up and lights-out move thirty minutes earlier, until {clockOf(TARGET_WAKE)} and {clockOf(TARGET_SLEEP)}.
           </p>
         </Section>
       )}
@@ -199,7 +197,9 @@ export function LifeMapPanel() {
             <li>At least {d.contract.minDays} days a week. This week: {d.week.done} of 7 done.</li>
             <li>Check-in at {clockOf(d.contract.checkinTime)}; a reminder lands in your inbox on any day you have not.</li>
             <li>A short week: {PENALTIES.find((p) => p.key === d.contract?.penalty)?.name.toLowerCase() ?? 'the streak breaks'}.</li>
-            <li>Weekly review on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.</li>
+            <li>{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</li>
+            {d.contract.lastWeek && d.contract.lastWeek.end < date && d.contract.lastWeek.end >= addDays(date, -7) && <li>{routineWeekWords(d.contract.lastWeek, clockOf).line}</li>}
+            <li>Next weekly check on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.</li>
           </ul>
           <LiveCallLine />
         </Section>

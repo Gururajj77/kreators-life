@@ -7,7 +7,7 @@ In this lesson you'll learn:
 - How to open Admin and find a person.
 - What roles and permissions are, and how to give them.
 - How to give xp, points, honors and badges.
-- How to set what a person sees, start a plan and delete an account.
+- How to set what a person sees, start a plan and delete an account, and what happens to one nobody uses.
 - How to connect two people, and how invites and the waitlist work.
 
 ## Open Admin
@@ -28,7 +28,7 @@ Who is an admin? The founders' email addresses are set on the server. Signing up
 2. Tap **Search**.
 3. The table lists who matched. Sort by any column, filter, or page through.
 
-You can change **Role** and **Plan** right in the row. Tap the row itself to open her panel.
+You can change **Role** and **Plan** right in the row. Picking Admin in the row asks first, since an admin can change roles, delete accounts and switch apps for everyone. Tap the row itself to open her panel.
 
 ## Roles and permissions
 
@@ -87,7 +87,7 @@ This only decides what she may use. She still hides and unhides her own apps.
 
 ## Change many people at once
 
-Tick several rows. The buttons that appear are **Make creator, Make staff, Make admin, Make life coach, Start Pro and End plan**. The ones that take power away ask first.
+Tick several rows. The buttons that appear are **Make creator, Make staff, Make admin, Make life coach, Start Pro and End plan**. The ones that take power away ask first, and so does Make admin.
 
 ## Connect two people
 
@@ -130,6 +130,14 @@ Say Riya made a second account to test her page, and asks you to remove it.
 3. A sheet asks "Delete" and the name. Tap **Yes, delete it**, or **Keep this account**.
 
 What is private goes. Their events, runs and sessions still to come are cancelled, and whoever was coming is told. Money records and what others rely on stay under "Deleted member", without their name. A buyer with a session or a paid question still open is told to write to the team under Help, and nothing refunds by itself, so you refund it from **Orders**. It cannot be undone. If a delete stops partway, ask again: nothing happens twice. An admin account, and your own, can never be deleted here.
+
+Riya's own **Delete my account**, **Erase everything** and **Export my data** on her Profile tab ask for her password first. Your delete from People does not, since its sheet asks you instead.
+
+### An account nobody uses
+
+An account nobody opens for a year closes by itself. After eleven months, the person gets a note, and an email if they have one, saying it closes in a month. An account with an email closes only once that email has really gone out. So while mail is not set up, only accounts kept on a device close this way.
+
+At a year it closes. Its page is not open to others, and it leaves the boards. For thirty days, signing in opens it again with nothing lost. One kept on a device opens again from that device, with **Open my account again**. After that it is deleted the same way as here, with a line in the data requests that names nobody. Staff, admins and anyone on a paid plan still running are never closed.
 
 ## What an admin checks
 

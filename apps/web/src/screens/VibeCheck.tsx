@@ -28,6 +28,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { House, Landmark, LayoutGrid, Sun, X } from 'lucide-react';
 import { CheckRow } from '../components/CheckRow';
+import { ErrorLine } from '../components/ErrorLine';
 import { OnboardingTroupe } from '../components/OnboardingTroupe';
 import { Pyramid } from '../components/Pyramid';
 import { Screen } from '../components/Screen';
@@ -175,7 +176,7 @@ export function VibeCheck() {
                   type="button"
                   aria-pressed={focus === t}
                   onClick={() => setFocus(t)}
-                  className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${focus === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
+                  className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${focus === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
                 >
                   {t}
                 </button>
@@ -281,6 +282,21 @@ function PickFloors({ chosen, onChange, onBack, onNext }: { chosen: Relationship
   );
 }
 
+/** The question's heading. Its mount is a new question's arrival: every question after the first a page opens on takes focus, so the keyboard and a screen reader land on it. */
+function Prompt({ text, land, by }: { text: string; land: boolean; by: string }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (land) ref.current?.focus({ preventScroll: true });
+    // Only on mount: a new question is a new Prompt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <h1 ref={ref} tabIndex={-1} aria-describedby={by} className="mt-xs text-title2">
+      {text}
+    </h1>
+  );
+}
+
 function QuestionStage({
   q,
   floors,
@@ -299,6 +315,11 @@ function QuestionStage({
   onBack: () => void;
 }) {
   const reduce = useReducedMotion();
+  // The first question the page opens on keeps focus where it was; every later one is focused as it arrives.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+  }, []);
   const rel = RELATIONSHIP_BY_KEY[q.relationship];
   const step = STEP_OF_ROLE[q.role];
   const at = floors.indexOf(q.relationship);
@@ -341,10 +362,10 @@ function QuestionStage({
             <div className="mt-lg flex items-end gap-sm">
               <Avatar relationship={q.relationship} size={84} mood={value === undefined ? 'neutral' : 'excited'} decorative />
               <div className="flex-1 rounded-card rounded-bl-[8px] bg-card p-md shadow-toy-soft">
-                <p className="m-0 text-subhead font-semibold" style={{ color: `var(--deep-${rel.key})` }}>
+                <p id="vibe-asks" className="m-0 text-subhead font-semibold" style={{ color: `var(--deep-${rel.key})` }}>
                   {asks}
                 </p>
-                <h1 className="mt-xs text-title2">{q.prompt}</h1>
+                <Prompt text={q.prompt} land={shown.current} by="vibe-asks" />
               </div>
             </div>
 
@@ -562,11 +583,7 @@ function Ladders({ result, floors: asked, onDone }: { result: OnboardingResponse
           );
         })}
       </ol>
-      {error && (
-        <p role="alert" className="mt-md rounded-tile bg-r1/15 p-sm text-subhead">
-          {error}
-        </p>
-      )}
+      {error && <ErrorLine e={error} className="mt-md" />}
       <Button size="lg" full className="mt-lg" onClick={() => build.mutate()} disabled={build.isPending || chosen.length === 0}>
         {build.isPending ? 'Setting up' : `Set up ${chosen.length} ${chosen.length === 1 ? 'pillar' : 'pillars'}`}
       </Button>
@@ -593,6 +610,8 @@ function AboutYou({ onNext }: { onNext: () => void }) {
   });
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
+  // Set when the browser has no location, the person said no, or it timed out, so the button never goes quiet on a failure.
+  const [locateFailed, setLocateFailed] = useState(false);
   const save = useMutation({
     mutationFn: () => api.updateMe({ interests, city, area, lat: coords?.lat ?? null, lng: coords?.lng ?? null }),
     onSuccess: async () => {
@@ -601,14 +620,21 @@ function AboutYou({ onNext }: { onNext: () => void }) {
     },
   });
   const locate = () => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      setLocateFailed(true);
+      return;
+    }
+    setLocateFailed(false);
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setCoords({ lat: Math.round(pos.coords.latitude * 1000) / 1000, lng: Math.round(pos.coords.longitude * 1000) / 1000 });
         setLocating(false);
       },
-      () => setLocating(false),
+      () => {
+        setLocating(false);
+        setLocateFailed(true);
+      },
       { timeout: 8000 },
     );
   };
@@ -641,12 +667,10 @@ function AboutYou({ onNext }: { onNext: () => void }) {
         <button type="button" onClick={locate} disabled={locating || coords !== null} className="toy toy-soft inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center justify-center rounded-pill bg-card px-md text-subhead font-medium disabled:opacity-60">
           {coords ? 'Position saved for nearby matching' : locating ? 'Finding you' : 'Use my position for nearby matching (optional)'}
         </button>
+        {/* The form's own gap sets it under the button. */}
+        {locateFailed && <ErrorLine e="Could not get your position. Type your city instead." warning />}
         <p className="m-0 text-caption text-ink-mute">Your position stays on the server and is only used to keep tables within twenty kilometres. Nobody sees it.</p>
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead font-semibold">
-            Could not save. Try again.
-          </p>
-        )}
+        {save.isError && <ErrorLine e="Could not save. Try again." className="font-semibold" />}
         <Button type="submit" size="lg" full disabled={save.isPending}>
           {interests.length >= 2 && city.trim() ? 'Save and set up my pillars' : 'Skip for now'}
         </Button>

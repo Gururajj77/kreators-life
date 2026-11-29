@@ -1,6 +1,7 @@
 import { Component, useEffect, type ReactNode } from 'react';
 import { useRouteError } from 'react-router';
 import { BTN_MD } from '../lib/ui';
+import { freshReload } from '../lib/lazy';
 
 const sent = new Set<string>();
 
@@ -84,7 +85,7 @@ function CrashScreen({ error }: { error: Error }) {
         {error.name}: {error.message}
       </p>
       <div className="flex flex-wrap gap-xs">
-        <button type="button" onClick={() => window.location.reload()} className={`toy btn-primary inline-flex items-center justify-center rounded-pill bg-ink px-md text-headline text-on-ink ${BTN_MD}`}>
+        <button type="button" onClick={() => freshReload()} className={`toy btn-primary inline-flex items-center justify-center rounded-pill bg-ink px-md text-headline text-on-ink ${BTN_MD}`}>
           Reload
         </button>
         <a href="/home" className={`toy toy-ink btn-outline inline-flex items-center justify-center rounded-pill border border-ink/30 bg-card-strong px-md text-headline text-ink ${BTN_MD}`}>

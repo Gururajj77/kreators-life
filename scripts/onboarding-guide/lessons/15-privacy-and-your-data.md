@@ -37,9 +37,11 @@ Under **What is public** there are ten switches. **My page is public** comes fir
 
 Tap **Save profile** when you are done.
 
+Others can open your page only while your account has an email. An account kept only on this device has a page nobody else sees, whatever the switches say. The same goes for anything others would see: a post, a chat, an event or a listing asks for an email first.
+
 ### The leaderboard
 
-You are not on it until you tick **Show me on the leaderboard** on the Profile tab. Your journal and wellbeing never count there.
+You are not on it until you tick **Show me on the leaderboard** on the Profile tab, and it needs an email too. Your journal and wellbeing never count there.
 
 ### A life coach
 
@@ -61,6 +63,8 @@ A whole table from **All tables** reaches the assistant and the Companion only i
 
 - **Post anonymously:** in Community you can post or reply under a made-up name. Others never see who you are.
 - **Block:** in Bond, block anyone. Neither of you sees the other's posts or friend asks. **People you blocked** lets you lift it later.
+- **Inside a Bond chat:** **Block** closes that one chat, both ways. **Report this chat** sends its recent lines to the team, even a line deleted in the last thirty days. Nobody else ever reads a deleted line.
+- **Your email stays yours:** a creator you buy from sees your name and @username, never your email, unless you tick **Share my email** on a free download.
 - **No live links:** a web address in a post or a chat shows as plain text.
 
 ## Your privacy choices
@@ -75,13 +79,15 @@ The first time you visit, a small card called **Your privacy** asks about three 
 
 ## Your devices and your password
 
-- **Three devices at once:** your account can be open on three phones or laptops. Sign in on a fourth and the oldest one is signed out. That device then says why.
+- **Four devices at once:** your account can be open on four phones or laptops. Sign in on a fifth and the oldest one is signed out. That device then says why.
 - **Change password:** on the Profile tab, under Account. Every other device is then signed out.
+- **Sign out everywhere:** beside **Change password**. It signs out every other device at once, and this one too if you switch on **Sign out this device too**.
+- **Ninety days away:** with an email on your account, a device you have not opened for 90 days is signed out, and it says why. An account kept only on its device is never signed out this way.
 - **Forgot it:** the sign-in screen has **Forgot your password?** It mails you a link that works for thirty minutes.
 - **Your clock:** on the Profile tab, **Dates and times** sets your time zone and how dates and clocks read. Every screen and every reminder follows it, and printed paper keeps its own. If your device is on another clock, **Use this zone** moves you to it.
 - **Your calendar:** under **Calendar**, **Show my tasks in my calendar** starts off. It shows task titles, pillars, priorities and times, never your notes or journal. **Make a fresh link** stops the old one.
 
-> **Pro tip:** if you lose a phone, change your password from any other device. That one step signs the lost phone out.
+> **Pro tip:** if you lose a phone, tap **Sign out everywhere** from any other device. If someone may know your password, change it too.
 
 ## Take it with you, or wipe it
 
@@ -97,11 +103,15 @@ You can change your own rows there too, and only you can.
 
 Every change goes through the app's own screen, so its rules and waits still apply. A coach, AI chat and a super admin can only read the tables the rules above let them see, and never change a row.
 
-On the Profile tab, the **Your data** card has three buttons.
+On the Profile tab, the **Your data** card has three buttons. If your account has a password, each one asks for it first, so nobody else holding your phone can do these.
 
 1. **Export my data:** everything we hold about you, as one file you can keep.
 2. **Erase everything:** your pillars, xp, streak and badges go, and you start over. A sheet asks first, with a red **Yes, erase everything** and **Keep my progress**. After it, the setup chat opens again. Your journal, gratitude, trackers and Fitness logs stay.
-3. **Delete my account:** a sheet lists what happens. You type DELETE, then tap **Delete my account**. Your name, page, pillars, logs, journal and messages are gone. Your events, runs and sessions still to come are cancelled, and whoever was coming is told. What you never sold goes, and what you sold is archived for the people who bought it. Money records and what others rely on stay, without your name. A note already in someone else's inbox keeps the words it was written with.
+3. **Delete my account:** a sheet lists what happens. You type DELETE, and your password if you have one, then tap **Delete my account**. Your name, page, pillars, logs, journal and messages are gone. Your events, runs and sessions still to come are cancelled, and whoever was coming is told. What you never sold goes, and what you sold is archived for the people who bought it. Money records and what others rely on stay, without your name. A note already in someone else's inbox keeps the words it was written with.
+
+### If you stay away for a year
+
+An account nobody opens for a year is closed, so it is not kept for ever. A month before, a note in the app, and an email if you have one, says so. That gives you time to come back, or to download your data first. While it is closed, nobody sees your page and you leave the boards. For thirty days, signing in opens it again with nothing lost. An account kept only on its device opens again from that device. After the thirty days, it is deleted the same way as **Delete my account**. A paid plan that is still running keeps an account open.
 
 > **Result:** you know what is yours alone, which switch shares each part, how to change your own rows, and how to leave with your data.
 

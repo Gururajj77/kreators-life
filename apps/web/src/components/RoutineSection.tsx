@@ -1,4 +1,4 @@
-import { minutesLabel, stepsMinutes, type BlockKey, type DayType, type SessionResponse } from '@kreators/shared';
+import { addDays, minutesLabel, routineStreakLine, routineTimes, routineWeekWords, stepsMinutes, type BlockKey, type DayType, type RoutineBlock, type SessionResponse } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { useAuthed } from '../lib/queries';
 import { chip } from './Chat';
 import { CheckRow } from './CheckRow';
+import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { Skeleton } from './Skeleton';
 import { StatusTag } from './StatusTag';
@@ -43,6 +44,28 @@ function useMinuteOfDay(): number {
 const SUN = { background: 'var(--soft-parent_child)', color: 'var(--deep-parent_child)' };
 const OUTLINE_LINK = 'toy toy-ink btn-outline inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center justify-center gap-xs rounded-pill border border-ink/30 bg-card-strong px-md text-headline text-ink';
 
+
+/**
+ * This week's wake-up and lights-out, what the weekly check found for last week, and the routine streak (2026-11-29, the founder: "build
+ * them"; routineWeeks.ts in the API). Last week shows only while it is the week just gone, so an old one never reads as last week.
+ */
+function WeekTimes({ d, blocks, date }: { d: SessionResponse; blocks: RoutineBlock[]; date: string }) {
+  const times = routineTimes(blocks);
+  const last = d.contract?.lastWeek;
+  const fresh = last && last.end < date && last.end >= addDays(date, -7) ? last : null;
+  if (!times && !d.contract) return null;
+  return (
+    <div className="rounded-tile bg-paper p-sm *:first:mt-0">
+      {times && (
+        <p className="m-0 text-subhead font-semibold">
+          This week: up at <span className="whitespace-nowrap">{clockOf(times.wake)},</span> lights out <span className="whitespace-nowrap">{clockOf(times.sleep)}.</span>
+        </p>
+      )}
+      {fresh && <p className="mt-xs m-0 text-caption text-ink-soft">{routineWeekWords(fresh, clockOf).line}</p>}
+      {d.contract && <p className="mt-xs m-0 text-caption text-ink-soft">{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</p>}
+    </div>
+  );
+}
 
 /**
  * The routine from the strategy session, on Daily: the morning steps as tick rows (the day is done only when every one
@@ -242,6 +265,7 @@ export function RoutineSection({ date }: { date: string }) {
         {open && (
         <div id={panelId} className="mt-xs">
         <div className="pt-sm">
+          <WeekTimes d={d} blocks={blocks} date={date} />
           {d.routine.practices.affirmation && <p className="mt-sm m-0 rounded-tile bg-paper p-sm text-subhead font-semibold">“{d.routine.practices.affirmation}”</p>}
           <div className="mt-sm flex gap-xs">
             {(['general', 'exceptional'] as const).map((t) => (
@@ -262,6 +286,8 @@ export function RoutineSection({ date }: { date: string }) {
               ))}
             </div>
           )}
+          {/* A tick that did not save is rolled back (onError); this says why, under the steps. */}
+          <ErrorLine e={mark.error} className="mt-xs" />
           <p id="routine-rest" className="mt-sm m-0 text-subhead font-semibold">
             The rest of your day
           </p>

@@ -4,7 +4,8 @@
  *   - 20 or more failed sign-ins,
  *   - 100 or more answers of 429 (a limit was hit),
  *   - 20 or more server errors (5xx),
- *   - a role or a permission changed.
+ *   - a role or a permission changed,
+ *   - on the live site, CLICK_SALT is not set (once a day; see `saltMissing`).
  * Each alert is sent at most once an hour per admin: the inbox row's id carries the kind and the hour, and INSERT OR IGNORE does the rest.
  * A note that is new also goes out as one private email to that admin, so the mail follows the same once an hour (2026-11-07).
  * The text holds counts only, never a person's name, address, a request or a secret.
@@ -45,6 +46,25 @@ export interface AlertFacts {
   tooMany: number;
   serverErrors: number;
   roleChanges: number;
+  /** The live site runs without CLICK_SALT (`saltMissing`). Never the value, only that it is empty. */
+  saltMissing?: boolean;
+}
+
+/**
+ * True when this Worker serves the live site (PUBLIC_URL is an https address with a real host) and CLICK_SALT is empty (2026-11-29). Without it,
+ * anonymous names and unsubscribe links fall back to a salt that is written in the public code. Local development and the smoke server never
+ * count: they have no such PUBLIC_URL, or a salt of their own. Nothing is ever refused for it; the admins are only told.
+ */
+export function saltMissing(env: { CLICK_SALT?: string; PUBLIC_URL?: string }): boolean {
+  if ((env.CLICK_SALT ?? '').trim()) return false;
+  let url: URL;
+  try {
+    url = new URL((env.PUBLIC_URL ?? '').trim());
+  } catch {
+    return false;
+  }
+  const host = url.hostname;
+  return url.protocol === 'https:' && host.includes('.') && host !== '127.0.0.1' && !host.endsWith('.local') && !host.endsWith('.localhost') && !/^\d+(\.\d+){3}$/.test(host);
 }
 
 export async function alertFacts(db: D1Database, now = new Date()): Promise<AlertFacts> {
@@ -75,23 +95,29 @@ export function alertsFor(f: AlertFacts): { kind: string; title: string; body: s
   if (f.tooMany >= ALERT_LEVELS.tooMany) out.push({ kind: 'limits', title: 'Many requests were slowed down', body: `${f.tooMany} requests were told to wait in the last ${mins} minutes (${f.refusals} refused in all). Something may be hammering the app.` });
   if (f.serverErrors >= ALERT_LEVELS.serverErrors) out.push({ kind: 'errors', title: 'Many server errors', body: `${f.serverErrors} server errors in the last ${mins} minutes. Open the log, filter by errors, and look for one repeated line.` });
   if (f.roleChanges > 0) out.push({ kind: 'roles', title: 'A role or a permission changed', body: `${f.roleChanges} role or permission change${f.roleChanges === 1 ? '' : 's'} in the last ${mins} minutes. If you did not make ${f.roleChanges === 1 ? 'it' : 'them'}, open the log and the audit trail now.` });
+  if (f.saltMissing) out.push({ kind: 'salt', title: 'A server setting is missing', body: 'CLICK_SALT is not set on the live site. Until it is, anonymous names and unsubscribe links use a salt anyone can read in the code. Set it on the Worker, as docs/security says. Setting it changes every anonymous name once.' });
   return out;
 }
 
-/** Look, and tell every admin once an hour per kind, in the inbox and by email. Returns how many inbox rows were written. */
-export async function securityAlerts(db: D1Database, mailer: AlertMailer, now = new Date(), turn?: Turn): Promise<number> {
-  const found = alertsFor(await alertFacts(db, now));
+/**
+ * Look, and tell every admin once an hour per kind, in the inbox and by email. Returns how many inbox rows were written. `config.saltMissing`
+ * (from `saltMissing(env)`, handed over by cron.ts) is looked at on the first tick of an hour only and told once a day, so a quiet tick pays nothing for it.
+ */
+export async function securityAlerts(db: D1Database, mailer: AlertMailer, now = new Date(), turn?: Turn, config: { saltMissing?: boolean } = {}): Promise<number> {
+  const found = alertsFor({ ...(await alertFacts(db, now)), saltMissing: config.saltMissing === true && now.getUTCMinutes() < ALERT_WINDOW_MIN });
   if (found.length === 0) return 0;
   // In a cron tick the alerts go first in line. One mail is a call out and a line in the outbox; at the very most a tick mails a few, and every note is in by then.
   const share = turn ? await turn(ALERT_TRIPS) : null;
   const admins = await db.prepare("SELECT id, email FROM users WHERE role = 'admin'").all<{ id: string; email: string | null }>();
   const hour = now.toISOString().slice(0, 13);
+  // The missing salt is a setting, not a burst: once a day is enough.
+  const when = (kind: string) => (kind === 'salt' ? now.toISOString().slice(0, 10) : hour);
   const body = (a: { body: string }) => (mailer.ready ? a.body : `${a.body} ${ALERT_NO_MAIL}`);
   const rows = found.flatMap((alert) =>
     admins.results.map((admin) => ({
       alert,
       admin,
-      note: noteStmt(db, { id: `alert-${alert.kind}-${hour}-${admin.id}`, userId: admin.id, kind: 'team', title: alert.title, body: body(alert), link: '/internal/logs', at: now.toISOString() }, 'once'),
+      note: noteStmt(db, { id: `alert-${alert.kind}-${when(alert.kind)}-${admin.id}`, userId: admin.id, kind: 'team', title: alert.title, body: body(alert), link: '/internal/logs', at: now.toISOString() }, 'once'),
     })),
   );
   // One round trip a fifty notes, not one each; the id makes each one once an hour. No import of db.ts here: the smoke test loads this file in Node.

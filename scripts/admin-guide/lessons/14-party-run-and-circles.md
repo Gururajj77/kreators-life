@@ -21,7 +21,7 @@ All three start hidden on a new account, unless the setup chat showed them for h
 4. She types a **Venue**. Left empty, it is an online event with an **Online link**.
 5. She sets **Seats** to 12. Blank means no limit.
 6. She leaves **Price in points** at 0.
-7. Under **Who can see it** she picks **Everyone**. The other choices are **Club members** and **People with the link**.
+7. Under **Who can see it** she picks **Everyone**. The other choices are **Club members** and **People with the link**. For that last one, the link is the invite: no list shows the event, and its page has **Copy invite link**. **Make a new link** asks first, then the old link stops and guests keep their seats.
 8. Under **Xp for each guest, optional**, she types 20 in **Xp** and leaves **Your own code** empty for a random one.
 9. She taps **Publish event**.
 
@@ -89,6 +89,7 @@ Staff with the Events permission see **Circles you run**. They tap **Open a circ
 1. **Event hosts:** give **Events** in **Admin**, **People**, under **Permissions**. Events needs the Staff role.
 2. **Codes:** **Admin**, **Attendee codes** lists every Party, Run and Circles event with guests, from a week ago on. You can set any xp or code by the same rules. The host is told, and it is audited.
 3. **Switches:** in **Flags**, each app's row sets **On**, **Minimum role**, **Rollout %** and **Overrides**.
+4. **An event with guests:** under **Listings**, **Hide** is refused, since people hold seats. A super admin taps **Cancel event** in its row instead. It asks first, gives back every ticket paid in points, and tells each guest and the host.
 
 If a code fails, check the time window and the guest list.
 

@@ -1,6 +1,6 @@
 import type { InboxShow, InboxTab, TaskTab, TodayResponse } from '@kreators/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { FeedFilter, FeedSort, LeaderboardScope, LeaderboardSort, LogKind, RelationshipKey } from '@kreators/shared';
+import type { FeedFilter, FeedSort, FeedWindow, LeaderboardScope, LeaderboardSort, LogKind, RelationshipKey } from '@kreators/shared';
 import { api } from './api';
 import { useSession } from './store';
 import { todayLocal } from './date';
@@ -16,10 +16,13 @@ export const keys = {
   discoverMore: ['discover', 'more'] as const,
 };
 
-/** A query that only runs once there is a session. */
-export function useAuthed<T>(key: readonly unknown[], fn: () => Promise<T>, enabled = true) {
+/**
+ * A query that only runs once there is a session. `keep` keeps the last answer on screen while a new page or filter loads (true), or only
+ * while the key before passes the test (a detail page's own id), so turning a page never empties the list and drops its pager.
+ */
+export function useAuthed<T>(key: readonly unknown[], fn: () => Promise<T>, enabled = true, keep: boolean | ((last: readonly unknown[]) => boolean) = false) {
   const token = useSession((s) => s.token);
-  return useQuery({ queryKey: key, queryFn: fn, enabled: Boolean(token) && enabled });
+  return useQuery({ queryKey: key, queryFn: fn, enabled: Boolean(token) && enabled, placeholderData: keep ? (prev, last) => (last && (keep === true || keep(last.queryKey)) ? prev : undefined) : undefined });
 }
 
 export function useMe() {
@@ -62,18 +65,19 @@ export const useCardGames = () => useAuthed(keys.cards, api.cardGames);
 export const useCardGame = (key: string) => useAuthed([...keys.cards, key] as const, () => api.cardGame(key), Boolean(key));
 
 export function useRewards(pq = '') {
-  return useAuthed([...keys.rewards, pq], () => api.rewards(pq));
+  return useAuthed([...keys.rewards, pq], () => api.rewards(pq), true, true);
 }
 
 export const useWellbeing = () => useAuthed(['wellbeing'], api.wellbeing);
 export const useLogs = (kind: LogKind, days = 30) => useAuthed(['logs', kind, days], () => api.logs(kind, days));
-export const useJournal = (pq = '') => useAuthed(['journal', pq], () => api.journal(pq));
+export const useJournal = (pq = '') => useAuthed(['journal', pq], () => api.journal(pq), true, true);
 export const useCompanion = () => useAuthed(['companion'], api.companion);
-export const useInbox = (pq = '', tab: InboxTab = 'all', show: InboxShow = 'inbox') => useAuthed(['inbox', pq, tab, show], () => api.inbox(pq, tab, show));
-export const useResources = (tag?: string, pq = '') => useAuthed(['resources', tag ?? '', pq], () => api.resources(tag, pq));
-export const useCommunity = (category?: string, product?: string, all = false, sort: FeedSort = 'recent', filter: FeedFilter = 'all', pq = '') => useAuthed(['community', category ?? '', product ?? '', all, sort, filter, pq], () => api.community(category, product, all, sort, filter, pq));
+// A page turn keeps the last page on screen; a new tab or view never does, so its actions (Mark all read) always act on what is shown.
+export const useInbox = (pq = '', tab: InboxTab = 'all', show: InboxShow = 'inbox') => useAuthed(['inbox', pq, tab, show], () => api.inbox(pq, tab, show), true, (last) => last[2] === tab && last[3] === show);
+export const useResources = (tag?: string, pq = '') => useAuthed(['resources', tag ?? '', pq], () => api.resources(tag, pq), true, true);
+export const useCommunity = (category?: string, product?: string, all = false, sort: FeedSort = 'recent', filter: FeedFilter = 'all', pq = '', within?: FeedWindow) => useAuthed(['community', category ?? '', product ?? '', all, sort, filter, pq, within ?? ''], () => api.community(category, product, all, sort, filter, pq, within));
 export const useStudio = () => useAuthed(['studio'], api.studio);
-export const useLibrary = (pq = '') => useAuthed(['library', pq], () => api.library(pq));
+export const useLibrary = (pq = '') => useAuthed(['library', pq], () => api.library(pq), true, true);
 
 /**
  * After anything that changes XP, refresh every screen's data. Emerging is the exception (2026-11-05): it rebuilds weeks of rows, so a

@@ -211,16 +211,17 @@ export function SupplementsSection() {
       }
     >
       {q.isPending && <SkeletonList count={1} lines={2} label="Loading your supplements" />}
+      {q.isError && <ErrorLine e="Could not load your supplements. Try again in a moment." />}
       {d && (
         // The tinted panel holds the list; while tracking is off it would hold only the switch's own card, a box in a box, so the switch
         // then stands alone (the spacing pass, 2026-11-07).
         <div data-pillar="self" className={on ? 'grid gap-md rounded-card p-md' : 'grid gap-md'} style={on ? { background: 'var(--tint-sky)' } : undefined}>
           <Toggle on={on} label="Track supplements" hint={SUPPLEMENT_PRIVATE_LINE} disabled={settings.isPending} onChange={(v) => settings.mutate({ on: v })} />
-          {said && (
-            <p role="status" className="m-0 text-caption text-ink-soft">
-              {said}
-            </p>
-          )}
+          {/* Kept mounted, hidden only from sight while empty, so the words are read out when they arrive. "Copied" stays on screen but
+              is hidden from screen readers here, since useCopy says it already. */}
+          <p role="status" className={said ? 'm-0 text-caption text-ink-soft' : 'sr-only'}>
+            <span aria-hidden={said === 'Copied' || undefined}>{said}</span>
+          </p>
           <ErrorLine e={settings.error ?? tick.error ?? group.error ?? edit.error ?? move.error} />
           {on && (
             <>
@@ -244,7 +245,9 @@ export function SupplementsSection() {
                     </div>
                     <ul className="mt-xs flex list-none flex-col gap-xs p-0 m-0">
                       {rows.map((s) => {
-                        const i = items.indexOf(s);
+                        // Move up and down work inside the row's own part of the day, the list it is drawn in, so the first row of a
+                        // group is never offered Move up nor the last Move down (the server swaps with the next row of the same part).
+                        const i = rows.indexOf(s);
                         // Beside a tick row the menu is a full-height side tile, the look of the edit tile on Daily's task rows.
                         const menu = (
                           <MoreMenu
@@ -262,7 +265,7 @@ export function SupplementsSection() {
                               { key: 'edit', label: 'Change', icon: Pencil, onSelect: () => setEditing(s.id) },
                               { key: 'pause', label: s.paused ? 'Resume' : 'Pause', icon: s.paused ? Play : Pause, hint: s.paused ? undefined : 'Leaves Daily and the reminders. Keeps its history.', onSelect: () => edit.mutate({ id: s.id, paused: !s.paused }) },
                               ...(i > 0 ? [{ key: 'up', label: 'Move up', icon: ArrowUp, onSelect: () => move.mutate({ id: s.id, dir: 'up' as const }) }] : []),
-                              ...(i < items.length - 1 ? [{ key: 'down', label: 'Move down', icon: ArrowDown, onSelect: () => move.mutate({ id: s.id, dir: 'down' as const }) }] : []),
+                              ...(i < rows.length - 1 ? [{ key: 'down', label: 'Move down', icon: ArrowDown, onSelect: () => move.mutate({ id: s.id, dir: 'down' as const }) }] : []),
                               { key: 'remove', label: 'Remove', icon: Trash2, destructive: true, hint: s.paused ? undefined : 'Pause keeps it instead', confirm: 'Tap again to remove it and its ticks', onSelect: () => (remove.reset(), remove.mutate(s.id)) },
                             ]}
                           />

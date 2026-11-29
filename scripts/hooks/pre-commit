@@ -8,8 +8,9 @@ set -u
 bad_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^|/)(\.env(\..*)?|\.dev\.vars(\..*)?|id_rsa|id_ed25519)$|\.(pem|key|p12|pfx)$' | grep -vE '\.(example|sample)$' || true)
 
 # Added lines only, with their values never printed.
-patterns='sk_live_[A-Za-z0-9]{8,}|sk_test_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}|sk-ant-[A-Za-z0-9_-]{10,}|sk-or-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bapr]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{30,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|rzp_live_[A-Za-z0-9]{8,}|service_role|(RAZORPAY_KEY_SECRET|RAZORPAY_WEBHOOK_SECRET|ADMIN_KEY|RESEND_API_KEY|ANTHROPIC_API_KEY|ASSISTANT_API_KEY|REACH_KEY|META_APP_SECRET|META_ACCESS_TOKEN)=[A-Za-z0-9_./+-]{12,}'
-hits=$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -E "$patterns" | grep -vE 'smoke-admin-key|dev-admin-key' | sed -E 's/^\+//' | cut -c1-60 || true)
+patterns='sk_live_[A-Za-z0-9]{8,}|sk_test_[A-Za-z0-9]{8,}|rk_live_[A-Za-z0-9]{8,}|sk-ant-[A-Za-z0-9_-]{10,}|sk-or-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[bapr]-[0-9A-Za-z-]{10,}|AIza[0-9A-Za-z_-]{30,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|rzp_live_[A-Za-z0-9]{8,}|service_role|(RAZORPAY_KEY_SECRET|RAZORPAY_WEBHOOK_SECRET|ADMIN_KEY|RESEND_API_KEY|ANTHROPIC_API_KEY|ASSISTANT_API_KEY|REACH_KEY|META_APP_SECRET|META_ACCESS_TOKEN|META_VERIFY_TOKEN|CLICK_SALT|YOUTUBE_API_KEY)=[A-Za-z0-9_./+-]{12,}'
+# This file is left out: its own pattern list above would match itself whenever it changes.
+hits=$(git diff --cached -U0 --no-color -- . ':(exclude)scripts/hooks/pre-commit' | grep -E '^\+[^+]' | grep -E "$patterns" | grep -vE 'smoke-admin-key|dev-admin-key' | sed -E 's/^\+//' | cut -c1-60 || true)
 
 status=0
 if [ -n "$bad_files" ]; then
@@ -20,7 +21,7 @@ fi
 if [ -n "$hits" ]; then
   count=$(echo "$hits" | wc -l | tr -d ' ')
   echo "pre-commit: $count staged line(s) look like a secret (values not shown). Find them with:"
-  echo "  git diff --cached -U0 | grep -nE '^\\+' | grep -E 'sk_live_|sk-ant-|sk-or-|AKIA|ghp_|PRIVATE KEY|_API_KEY=|_SECRET=|ADMIN_KEY='"
+  echo "  git diff --cached -U0 | grep -nE '^\\+' | grep -E 'sk_live_|sk-ant-|sk-or-|AKIA|ghp_|PRIVATE KEY|_API_KEY=|_SECRET=|_TOKEN=|CLICK_SALT=|ADMIN_KEY='"
   status=1
 fi
 [ "$status" -ne 0 ] && echo "Nothing was committed. Move the value to a Cloudflare secret (pnpm cf:secret NAME), then commit again."

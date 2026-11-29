@@ -1,4 +1,5 @@
 import { REPEAT_KINDS, MAX_REPEAT_EVERY, repeatLabel, type Repeat, type RepeatKind } from '@kreators/shared';
+import { useState } from 'react';
 import { FIELD } from '../lib/ui';
 import { inZone } from '../lib/date';
 
@@ -22,6 +23,31 @@ export function anchorOnDay(anchor: string, day: number): string {
     }
   }
   return anchor;
+}
+
+/**
+ * The "Every N" number. What is typed is kept as typed while the field has focus, so it can be emptied and a new number typed (clearing the
+ * 1 and typing 2 gives 2, never 12); only a whole number from 1 to the most is passed on, and leaving the field shows the last good one.
+ */
+function EveryInput({ every, onEvery }: { every: number; onEvery: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={MAX_REPEAT_EVERY}
+      value={draft ?? every}
+      onChange={(e) => {
+        const t = e.target.value;
+        setDraft(t);
+        const n = Number(t);
+        if (/^\d+$/.test(t) && n >= 1 && n <= MAX_REPEAT_EVERY) onEvery(n);
+      }}
+      onBlur={() => setDraft(null)}
+      className="w-[72px] rounded-tile border-2 border-line bg-paper px-sm py-xs text-body"
+    />
+  );
 }
 
 /**
@@ -55,7 +81,7 @@ export function RepeatPicker({ value, anchor, onChange, onAnchor, note = '' }: {
           {rule.kind !== 'weekdays' && (
             <label className="flex items-center gap-xs text-subhead font-semibold">
               Every
-              <input type="number" min={1} max={MAX_REPEAT_EVERY} value={rule.every} onChange={(e) => setRule({ every: Math.min(MAX_REPEAT_EVERY, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} className="w-[72px] rounded-tile border-2 border-line bg-paper px-sm py-xs text-body" />
+              <EveryInput every={rule.every} onEvery={(n) => setRule({ every: n })} />
               {REPEAT_KINDS.find((k) => k.key === rule.kind)?.unit}
               {rule.every === 1 ? '' : 's'}
             </label>

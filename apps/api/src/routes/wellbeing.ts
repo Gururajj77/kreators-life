@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { FOCUS_MAX_MINUTES, LOCALE, FOCUS_VIEWS, isFocusMode, isFocusView, type FocusRoundRow, weekStart, wellbeingLabel, type FocusBucket, type FocusResponse, type FocusTask, type FocusView, type LogKind, type RelationshipKey, type WellbeingLog, type WellbeingSummary, parseFocusSettings } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { DATE_RE, dateNearOwnDay, dateNearToday, GONE_NOW, likeFit, newId, nowIso, pageOf, paged, shiftDate, streakNow, TEN_A_PAGE } from '../db';
+import { DATE_RE, dateNearOwnDay, dayInZone, GONE_NOW, likeFit, newId, nowIso, pageOf, paged, shiftDate, streakNow, TEN_A_PAGE } from '../db';
 import { parseMove } from '@kreators/shared/fitness';
 import { moveExtra } from '../fitness';
 
@@ -159,8 +159,9 @@ wellbeing.post('/focus', async (c) => {
   const body = await c.req.json<{ minutes?: number; nodeId?: string; date?: string; clientRef?: unknown; mode?: unknown; mindful?: unknown }>().catch(() => ({}) as { minutes?: number; nodeId?: string; date?: string; clientRef?: unknown; mode?: unknown; mindful?: unknown });
   const minutes = Math.round(Number(body.minutes));
   if (!Number.isFinite(minutes) || minutes < 1 || minutes > FOCUS_MAX_MINUTES) return c.json({ error: `a round is 1 to ${FOCUS_MAX_MINUTES} minutes` }, 400);
-  const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : new Date().toISOString().slice(0, 10);
-  if (!dateNearToday(date)) return c.json({ error: 'a round counts for today or yesterday' }, 400);
+  // The person's own day, never the server's UTC date: a session forgotten yesterday evening in the Americas is still theirs to add.
+  const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : dayInZone(user.timezone);
+  if (!dateNearOwnDay(date, user.timezone)) return c.json({ error: 'a round counts for today or yesterday' }, 400);
   if (body.clientRef !== undefined && (typeof body.clientRef !== 'string' || !REF_RE.test(body.clientRef))) return c.json({ error: 'clientRef is up to 64 letters, digits, colons or dashes' }, 400);
   const ref = typeof body.clientRef === 'string' ? body.clientRef : null;
   const task = await ownTask(db, user.id, body.nodeId || undefined);
@@ -293,7 +294,7 @@ wellbeing.get('/focus', async (c) => {
   const viewRaw = c.req.query('view');
   const view: FocusView = isFocusView(viewRaw) ? viewRaw : 'day';
   const dateQ = c.req.query('date');
-  const today = typeof dateQ === 'string' && DATE_RE.test(dateQ) ? dateQ : new Date().toISOString().slice(0, 10);
+  const today = typeof dateQ === 'string' && DATE_RE.test(dateQ) ? dateQ : dayInZone(user.timezone);
   const spec = FOCUS_VIEWS.find((v) => v.key === view)!;
   // Each bucket starts on a day: the day itself, the Monday, or the first of the month. Newest last.
   const startOf = (d: string): string => (view === 'day' ? d : view === 'week' ? weekStart(d) : `${d.slice(0, 7)}-01`);
@@ -311,7 +312,8 @@ wellbeing.get('/focus', async (c) => {
   const [rounds, done] = await Promise.all([
     // Each task's own time estimate rides along (the person's own tasks only), so the bars can say "45 of 60 min planned".
     db.prepare('SELECT f.node_id, f.title, f.minutes, f.day, f.quality, n.estimate_min AS planned FROM focus_rounds f LEFT JOIN nodes n ON n.id = f.node_id AND n.user_id = f.user_id WHERE f.user_id = ? AND f.day >= ? AND f.day <= ?').bind(user.id, from, today).all<{ node_id: string | null; title: string; minutes: number; day: string; quality: number | null; planned: number | null }>(),
-    db.prepare("SELECT substr(completed_at, 1, 10) AS day FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ?").bind(user.id, from).all<{ day: string }>(),
+    // Ticks are counted on the person's own day (below), so the read starts a day early: a tick just after their midnight can be the UTC day before.
+    db.prepare("SELECT completed_at FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ?").bind(user.id, shiftDate(from, -1)).all<{ completed_at: string }>(),
   ]);
   const label = (key: string) =>
     view === 'day'
@@ -328,7 +330,7 @@ wellbeing.get('/focus', async (c) => {
     }
   }
   for (const r of done.results) {
-    const b = into.get(startOf(r.day));
+    const b = into.get(startOf(dayInZone(user.timezone, new Date(r.completed_at))));
     if (b) b.tasksDone += 1;
   }
   const buckets = nowKeys.map((k) => into.get(k)!);
@@ -373,7 +375,7 @@ wellbeing.get('/focus', async (c) => {
 
 wellbeing.get('/summary', async (c) => {
   const user = c.get('user');
-  const today = c.req.query('date') && DATE_RE.test(c.req.query('date')!) ? c.req.query('date')! : new Date().toISOString().slice(0, 10);
+  const today = c.req.query('date') && DATE_RE.test(c.req.query('date')!) ? c.req.query('date')! : dayInZone(user.timezone);
   return c.json(await summaryFor(c.env.DB, user.id, today, streakNow(user.streak, user.last_checkin, today)));
 });
 
@@ -402,7 +404,7 @@ wellbeing.post('/:kind', async (c) => {
   const kind = c.req.param('kind');
   if (!isKind(kind)) return c.json({ error: 'unknown log' }, 404);
   const body = await c.req.json<{ date?: string; value?: number; extra?: Record<string, unknown>; note?: string }>().catch(() => ({}) as Record<string, never>);
-  const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : new Date().toISOString().slice(0, 10);
+  const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : dayInZone(user.timezone);
   if (date > shiftDate(new Date().toISOString().slice(0, 10), 1)) return c.json({ error: 'pick a day that is not in the future' }, 400);
   const raw = Number(body.value);
   if (!Number.isFinite(raw)) return c.json({ error: 'value required' }, 400);
@@ -419,6 +421,9 @@ wellbeing.post('/:kind', async (c) => {
   }
   const now = nowIso();
   const id = newId();
+  // Whether the day's earlier mood, sleep or stress log was replaced, read from the batch's own result (no extra round trip): the assistant
+  // says so and keeps no Undo, since deleting the new log would leave the day empty.
+  let replaced = false;
   if (kind === 'mindful' || kind === 'move') {
     await db
       .prepare('INSERT INTO wellbeing_logs (id, user_id, kind, date, value, extra, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -426,15 +431,16 @@ wellbeing.post('/:kind', async (c) => {
       .run();
   } else {
     // One entry per day for mood, sleep and stress: logging again replaces it.
-    await db.batch([
+    const [gone] = await db.batch([
       db.prepare('DELETE FROM wellbeing_logs WHERE user_id = ? AND kind = ? AND date = ?').bind(user.id, kind, date),
       db
         .prepare('INSERT INTO wellbeing_logs (id, user_id, kind, date, value, extra, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, user.id, kind, date, value, JSON.stringify(extra), note, now),
     ]);
+    replaced = (gone?.meta.changes ?? 0) > 0;
   }
   const row = await db.prepare('SELECT * FROM wellbeing_logs WHERE id = ?').bind(id).first<Row>();
-  return c.json({ log: row ? toLog(row) : null, summary: await summaryFor(db, user.id, date, streakNow(user.streak, user.last_checkin, date)) }, 201);
+  return c.json({ log: row ? toLog(row) : null, summary: await summaryFor(db, user.id, date, streakNow(user.streak, user.last_checkin, date)), replaced }, 201);
 });
 
 // The kind in the path is part of the address: a sleep id under /mood/ deletes nothing and says so. Mindful minutes a focus round wrote go

@@ -5,7 +5,7 @@ In this lesson you'll learn:
 
 - How Riya makes a product and a course in the Shop.
 - How a course moves through Draft, Private, Public and Archived, with invites.
-- How coupons and bookings work.
+- How coupons, customers and bookings work.
 - How the Store, Tools and Content apps help her.
 - What an admin can see and change.
 
@@ -44,9 +44,10 @@ Riya wants three students to test her course first.
 
 When she makes a new version, she taps **Archived** on the old one. **Delete for good** appears in the **More** menu only once it is archived, and asks first. A product someone has bought is never deleted; it stays archived so their order and access stay.
 
-## Coupons and bookings
+## Coupons, customers and bookings
 
 - **Coupons:** on the product page, type a **Code** like LAUNCH20 and a **% off**, then **Add**. **Remove** asks first. A buyer can also type a team discount code; Riya is still paid the full price.
+- **Customers:** each buyer shows by name and @username, never their email. A free download with **Capture the buyer as a lead** makes a lead only when the buyer ticks **Share my email** on its page. Without the tick they still get the download.
 - **Sessions:** a Session product sets its length, buffer, notice and how far ahead people can book. Under **Bookings**, **Availability** holds her weekly windows: a day, **From** and **To**, then **Add**. She can block a date or give it its own hours. A request shows with **Confirm**, which takes an optional meeting link, and **Decline**, which asks first.
 
 ## The Store

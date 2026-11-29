@@ -59,7 +59,8 @@ export function Licences() {
               >
                 <div className="rounded-tile bg-card p-sm">
                   {p.repository && <p className="m-0 break-all text-caption text-ink-mute">{p.repository}</p>}
-                  {p.text ? <pre className="mt-xs m-0 max-h-[320px] overflow-auto whitespace-pre-wrap break-words font-mono text-caption leading-relaxed text-ink-soft">{p.text}</pre> : <p className="mt-xs m-0 text-subhead text-ink-soft">This package does not ship a licence file. Its licence is named above.</p>}
+                  {/* The box scrolls on its own, so it takes a tab stop of its own: Safari never focuses a scroller, and a keyboard could not read past its first screen. */}
+                  {p.text ? <pre tabIndex={0} role="region" aria-label={`Licence text for ${p.name}`} className="mt-xs m-0 max-h-[320px] overflow-auto whitespace-pre-wrap break-words font-mono text-caption leading-relaxed text-ink-soft">{p.text}</pre> : <p className="mt-xs m-0 text-subhead text-ink-soft">This package does not ship a licence file. Its licence is named above.</p>}
                 </div>
               </Fold>
             ))}

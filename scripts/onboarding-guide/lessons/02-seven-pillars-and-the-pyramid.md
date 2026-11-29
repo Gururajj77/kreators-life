@@ -39,6 +39,8 @@ Every pillar is a pyramid that stands on its point. The wide layer at the top is
 
 Read it from the top down and it tells you why. Read it from the bottom up and it tells you how.
 
+Seven pillars, each a pyramid: together they have a short name, **7RP**, the 7 Relationships Pyramid. You will see it on the site, on the 7RP page, and in the 7RP Challenge card game.
+
 > **Pro tip:** keep each task small enough to finish in one go. "Call Mum for ten minutes" works better than "Fix things with family".
 
 ## Setting up a pillar

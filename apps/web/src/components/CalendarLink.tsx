@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useSession } from '../lib/store';
 import { Button } from './Button';
 import { ConfirmDelete } from './ConfirmDelete';
+import { ErrorLine } from './ErrorLine';
 import { Fold } from './Fold';
 import { Toggle } from './Toggle';
 import { copyPlain } from '../lib/clipboard';
@@ -12,7 +13,7 @@ import { copyPlain } from '../lib/clipboard';
 const COPY = {
   lede: 'See your tasks in Google, Apple or Outlook Calendar. One private link does it.',
   switch: 'Show my tasks in my calendar',
-  switchHint: 'Off until you switch it on.',
+  switchHint: 'Off until you switch it on. Off and on again makes a new link.',
   inside: 'Each open task that has a day shows up. You see its title, its pillar and its priority, and the time when it has one.',
   never: 'Your notes, your journal, your mood and anything from a tracker are never in it.',
   oneWay: 'It shows your tasks in your calendar. It does not change your tasks from your calendar.',
@@ -61,11 +62,7 @@ export function CalendarLink() {
       <p className="mt-xs m-0 text-balance text-subhead text-ink-soft">{COPY.lede}</p>
       <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
         <Toggle on={on} onChange={(v) => save.mutate({ on: v })} label={COPY.switch} hint={COPY.switchHint} disabled={q.isPending || save.isPending} />
-        {(save.isError || q.isError) && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {COPY.failed}
-          </p>
-        )}
+        {(save.isError || q.isError) && <ErrorLine e={COPY.failed} className="mt-sm" />}
         {on && url && (
           <div className="mt-sm">
             <label className="block text-subhead font-semibold" htmlFor="calendar-url">

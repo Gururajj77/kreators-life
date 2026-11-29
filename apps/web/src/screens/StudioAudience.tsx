@@ -10,6 +10,9 @@ import { useAuthed, useMe } from '../lib/queries';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { FIELD } from '../lib/ui';
 import { useCopy } from '../lib/clipboard';
+import { sayStatus } from '../lib/sayStatus';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 
 export function StudioAudience() {
   const copier = useCopy();
@@ -19,16 +22,18 @@ export function StudioAudience() {
   // What you sent is a page at a time too (prefix `bc`, ten by default).
   const bp = usePage('bc', TEN_A_PAGE);
   const aq = `${fp.query}&${bp.query}`;
-  const q = useAuthed(['audience', aq], () => api.audience(aq));
-  const leads = useAuthed(['leads', lp.query], () => api.leads(lp.query));
+  // A page turn keeps the last page and its pager on screen until the next one lands.
+  const q = useAuthed(['audience', aq], () => api.audience(aq), true, true);
+  const leads = useAuthed(['leads', lp.query], () => api.leads(lp.query), true, true);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<'followers' | 'buyers'>('followers');
   const send = useMutation({
     mutationFn: () => api.broadcast({ title, body, audience }),
-    onSuccess: () => {
+    onSuccess: (r) => {
       setTitle('');
       setBody('');
+      sayStatus(`Sent to ${r.sent} people.`);
       q.refetch();
     },
   });
@@ -51,6 +56,8 @@ export function StudioAudience() {
           </>
         }
       />
+      {/* The audience read feeds the broadcast, the affiliate code and the followers, so its failure is said once, up here; the leads say theirs in their own section. */}
+      <ErrorLine e={q.error} className="mt-md" />
 
       <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-labelledby="bc-heading">
         <h2 id="bc-heading" className="text-title2">
@@ -66,7 +73,7 @@ export function StudioAudience() {
         >
           <div className="grid grid-cols-2 gap-xs" role="group" aria-label="Audience">
             {(['followers', 'buyers'] as const).map((a) => (
-              <button key={a} type="button" aria-pressed={audience === a} onClick={() => setAudience(a)} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 text-subhead font-medium ${audience === a ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={a} type="button" aria-pressed={audience === a} onClick={() => setAudience(a)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 text-subhead font-medium ${audience === a ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {a === 'followers' ? `Followers (${d?.followers.length ?? 0})` : 'Buyers'}
               </button>
             ))}
@@ -80,6 +87,7 @@ export function StudioAudience() {
             <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} rows={4} className={FIELD} />
           </label>
           {send.isSuccess && <p className="m-0 text-subhead font-semibold">Sent to {send.data.sent} people.</p>}
+          <ErrorLine e={send.error} />
           <Button type="submit" full disabled={send.isPending || !title.trim() || !body.trim()}>
             Send broadcast
           </Button>
@@ -96,7 +104,7 @@ export function StudioAudience() {
         {link ? (
           <div className="mt-sm flex flex-wrap-reverse items-center justify-between gap-sm">
             <p className="m-0 min-w-0 flex-1 basis-[60%] break-all rounded-tile bg-card p-sm text-subhead">{link}</p>
-            <Button variant="outline" onClick={() => void copier.copy(link)}>
+            <Button variant="outline" onClick={() => void copier.copy(link).then((ok) => sayStatus(ok ? 'Copied.' : 'Could not copy. Select the text and copy it yourself.'))}>
               {copier.said === 'Copied' ? 'Copied' : 'Copy my link'}
             </Button>
           </div>
@@ -116,6 +124,7 @@ export function StudioAudience() {
           Leads
         </h2>
         {leads.data && leads.data.leads.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">The form on your page sends names and emails here.</p>}
+        <ErrorLine e={leads.isError ? leads.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {leads.data?.leads.map((l) => (
             <li key={l.id} className="rounded-tile bg-card p-sm shadow-toy-soft">
@@ -134,6 +143,7 @@ export function StudioAudience() {
         <h2 id="fol-heading" className="text-title2">
           Followers
         </h2>
+        {q.isPending && <SkeletonList className="mt-sm" count={2} lines={1} label="Loading followers" />}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {d?.followers.map((f, i) => (
             <li key={i} className="rounded-tile bg-card p-sm text-headline shadow-toy-soft">

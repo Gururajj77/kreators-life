@@ -317,7 +317,8 @@ describe('the week plan with time blocks', () => {
 
 describe('time blocks in help', () => {
   it('has a How it works entry and every word it leans on', async () => {
-    const { TERMS, TASK_SORTS } = await import('./index');
+    const { TASK_SORTS } = await import('./index');
+    const { TERMS } = await import('./terms.ts');
     const { HOW_TO } = await import('./help');
     const how = HOW_TO.timeBlocks!;
     expect(how.steps.length).toBeGreaterThanOrEqual(3);

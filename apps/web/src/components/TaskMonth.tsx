@@ -10,6 +10,7 @@ import { dueLabel, prettyDate, weekday, clockOf } from '../lib/date';
 import { printAs } from '../lib/printDoc';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { useActionQueue } from '../lib/useActionQueue';
+import { sayStatus } from '../lib/sayStatus';
 import { tbClass, tbStyle } from '../lib/blockColor';
 import { FIELD, FIELD_LINE } from '../lib/ui';
 import { ErrorLine } from './ErrorLine';
@@ -109,6 +110,7 @@ export function TaskMonth({ today }: { today: string }) {
                   key={day}
                   type="button"
                   onClick={() => setPicked(day)}
+                  aria-current={day === today ? 'date' : undefined}
                   aria-label={`${prettyDate(day)}${kind ? `, ${kind.name}` : ''}, ${list.length === 0 ? 'no tasks' : `${list.length} ${list.length === 1 ? 'task' : 'tasks'}${done > 0 ? `, ${done} done` : ''}`}`}
                   style={ring(day)}
                   className={`toy toy-flat relative before:absolute before:-inset-x-[4px] before:inset-y-0 before:content-[''] flex min-w-0 flex-col items-stretch gap-xs rounded-tile bg-paper p-xs text-left ${cellHeight}`}
@@ -196,7 +198,8 @@ function DayTask({ t, today, queue }: { t: MonthTask; today: string; queue: Retu
         badge={
           <span className="flex flex-wrap justify-end gap-xs">
             <PriorityChip priority={t.priority} />
-            {t.repeat && (
+            {/* The Habit tag follows the person's own pick (taskIsHabit, sent as `habit`), as on Daily; an older answer without it keeps the old rule. */}
+            {t.repeat && (t as MonthTask & { habit?: boolean }).habit !== false && (
               <StatusTag tone="good" mark={<Icon icon={RepeatIcon} size={12} />} title={t.repeat}>
                 Habit
               </StatusTag>
@@ -298,15 +301,15 @@ function DayKind({ day, kinds }: { day: string; kinds: NonNullable<TodayMonthRes
  * "Add a task" under Daily's list: the same form the month's day sheet uses, with the do date set to the person's today. The projects
  * come from this month's answer (the same read as the calendar), fetched when the fold first opens.
  */
-export function AddTaskForm({ today, onAdded, autoFocus = false, projects, note }: { /** A pillar's page sends its own projects, so nothing is read and the task stays on that pillar. */ projects?: MonthProject[]; /** One quiet line above the button. */ note?: string;  today: string; /** Told the title and do date once a task is saved (Daily closes its fold and says so). */ onAdded?: (title: string, doDate: string | null) => void; autoFocus?: boolean }) {
+export function AddTaskForm({ today, onAdded, autoFocus = false, projects, note }: { /** A pillar's page sends its own projects, so nothing is read and the task stays on that pillar. */ projects?: MonthProject[]; /** One quiet line above the button. */ note?: string;  today: string; /** Told the title and the day it opens once a task is saved: the do date, else the due date, else null (Daily closes its fold and says so). */ onAdded?: (title: string, opens: string | null) => void; autoFocus?: boolean }) {
   const month = today.slice(0, 7);
   const q = useAuthed(['today', 'month', month, today], () => api.todayMonth(month, today), projects === undefined);
   const list = projects ?? q.data?.projects;
-  return list ? <AddOnDay day={today} today={today} projects={list} onAdded={onAdded} autoFocus={autoFocus} note={note} /> : <Skeleton className="h-[240px]" />;
+  return list ? <AddOnDay day={today} today={today} projects={list} onAdded={onAdded} autoFocus={autoFocus} note={note} /> : q.isError ? <ErrorLine e="Could not load your projects. Try again in a moment." /> : <Skeleton className="h-[240px]" />;
 }
 
 /** The add form: a title, the project it holds up, and the ordinary task plan with the do date set to the day. It goes through the same route the pillar page uses. */
-function AddOnDay({ day, today, projects, onAdded, autoFocus = false, note }: { day: string; today: string; projects: MonthProject[]; onAdded?: (title: string, doDate: string | null) => void; autoFocus?: boolean; note?: string }) {
+function AddOnDay({ day, today, projects, onAdded, autoFocus = false, note }: { day: string; today: string; projects: MonthProject[]; onAdded?: (title: string, opens: string | null) => void; autoFocus?: boolean; note?: string }) {
   // A new task (perhaps repeating) changes what an Emerging card offers, so it is read again at once.
   const refresh = useRefreshAll({ insights: true });
   const [title, setTitle] = useState('');
@@ -320,7 +323,9 @@ function AddOnDay({ day, today, projects, onAdded, autoFocus = false, note }: { 
     },
     onSuccess: () => {
       refresh();
-      onAdded?.(title.trim(), plan.doDate || null);
+      // Daily and a pillar page say where it went in their own line; the month's day sheet has none, so it is said here.
+      if (!onAdded) sayStatus('Task added.');
+      onAdded?.(title.trim(), plan.doDate || plan.dueDate || null);
       setTitle('');
       setPlan(planOf(null, day));
     },
@@ -372,11 +377,7 @@ function AddOnDay({ day, today, projects, onAdded, autoFocus = false, note }: { 
       />
       {day < today && <p className="m-0 text-balance text-caption text-ink-soft">{COPY.past}</p>}
       {note && <p className="m-0 text-balance text-caption text-ink-soft">{note}</p>}
-      {create.isError && (
-        <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {create.error instanceof Error ? create.error.message : 'Could not add it. Try again.'}
-        </p>
-      )}
+      {create.isError && <ErrorLine e={create.error instanceof Error ? create.error.message : 'Could not add it. Try again.'} />}
       <StickyAction>
         <Button type="submit" size="lg" full disabled={create.isPending || !title.trim() || planProblem(plan) !== null}>
           {create.isSuccess && !create.isPending ? 'Added. Add another' : 'Add task'}

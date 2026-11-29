@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { INBOX_TAB_META, INBOX_TABS, inboxTabOf, isInboxKind, isInboxTab, roleRank, type InboxShow, type InboxTab, type Notification } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { nowIso, pageOf, paged } from '../db';
+import { nowIso, pageOf, paged, objectBody } from '../db';
 import { resolveAccess } from '../access';
 
 export const inbox = new Hono<AppEnv>();
@@ -72,7 +72,7 @@ inbox.get('/', async (c) => {
 });
 
 inbox.post('/read-all', async (c) => {
-  const body = await c.req.json<{ tab?: unknown }>().catch(() => ({}) as { tab?: unknown });
+  const body = await objectBody<{ tab?: unknown }>(c);
   const t = tabWhere(tabOf(body.tab, await offeredTabs(c)));
   await c.env.DB.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL${t.sql}`).bind(nowIso(), c.get('user').id, ...t.binds).run();
   return c.json({ ok: true });
@@ -80,7 +80,7 @@ inbox.post('/read-all', async (c) => {
 
 inbox.post('/:id/read', async (c) => {
   // `{ read: false }` marks it unread again (All tables' Read switch, 2026-11-14, the owner's own). No body marks it read, as Inbox sends.
-  const body = await c.req.json<{ read?: unknown }>().catch(() => ({}) as { read?: unknown });
+  const body = await objectBody<{ read?: unknown }>(c);
   if (body.read === false) {
     await c.env.DB.prepare('UPDATE notifications SET read_at = NULL WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id).run();
     return c.json({ ok: true, read: false });
@@ -91,7 +91,7 @@ inbox.post('/:id/read', async (c) => {
 
 // Put a note away, or bring it back. Putting it away also marks it read.
 inbox.post('/:id/archive', async (c) => {
-  const body = await c.req.json<{ archived?: unknown; unread?: unknown }>().catch(() => ({}) as { archived?: unknown; unread?: unknown });
+  const body = await objectBody<{ archived?: unknown; unread?: unknown }>(c);
   const now = nowIso();
   const away = body.archived !== false;
   // Undo right after archiving an unread note brings it back unread too (`unread: true`, only when bringing it back).
@@ -105,7 +105,7 @@ inbox.post('/:id/archive', async (c) => {
 
 // Put every read note in a tab away at once.
 inbox.post('/archive-read', async (c) => {
-  const body = await c.req.json<{ tab?: unknown }>().catch(() => ({}) as { tab?: unknown });
+  const body = await objectBody<{ tab?: unknown }>(c);
   const t = tabWhere(tabOf(body.tab, await offeredTabs(c)));
   const done = await c.env.DB.prepare(`UPDATE notifications SET archived_at = ? WHERE user_id = ? AND read_at IS NOT NULL AND archived_at IS NULL${t.sql}`).bind(nowIso(), c.get('user').id, ...t.binds).run();
   return c.json({ ok: true, archived: done.meta.changes ?? 0 });

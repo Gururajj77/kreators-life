@@ -8,11 +8,11 @@ import { cache } from '../cachecontrol';
  * Where each of the founder's books can be had: the Shop product made under a team account (a draft says only "coming soon",
  * a live one gives its id and price) and the School program built from it (only once published, with its first open cohort).
  * Public and read-only, so the Book page in the app and the public site read the same answer; it names nobody and changes nothing,
- * so it needs no limit. It looks for each title through every product, so a shared copy keeps a burst of readers (or one script) from spending the free plan's rows a day.
+ * so it needs no limit. It looks for each title through every product, so one shared copy a data centre, keyed on the path alone and kept whoever asks, keeps a burst of readers (or one script adding words to the address or a cookie) from spending the free plan's rows a day.
  * Core: no line in MODULE_FOR_PREFIX, since the screens decide what to show by the person's own switches.
  */
 export const booksPublic = new Hono<AppEnv>();
-booksPublic.use('*', cache('public', { edgeSeconds: 60 }));
+booksPublic.use('*', cache('public', { edgeSeconds: 60, keys: [], sameForEveryone: true }));
 
 interface ProductHit {
   id: string;

@@ -32,7 +32,7 @@ import {
 } from '@kreators/shared';
 import { fillEmail, emptyEmailVars } from '@kreators/shared/agencyEmail';
 import type { AppEnv } from '../env';
-import { dayFromDevice, nameOf, newId, noteStmt, notify, nowIso, num, randomCode, shiftDate, str } from '../db';
+import { dayFromDevice, nameOf, newId, noteStmt, notify, nowIso, num, objectBody, randomCode, shiftDate, str } from '../db';
 import { sendEmail } from '../ops';
 import { ownLogo, publicUrl } from '../agencyPaper';
 import { dateOrNull, moneyIn } from '../agencyUtil';
@@ -53,7 +53,8 @@ import { agencyFace, clearPortalSessions, clientOfDocument, closedLinkAnswer, lo
 export const agencyLife = new Hono<AppEnv>();
 export const agencyLifePublic = new Hono<AppEnv>();
 
-const bodyOf = (c: { req: { json: <T>() => Promise<T> } }) => c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+// A body that is not a JSON object (bad JSON, null, an array) reads as {}, so each route answers from its own 400 checks, never a 500.
+const bodyOf = objectBody;
 
 /** Whether an offer is open or a retainer runs, for the stage move rules. */
 async function stageFacts(db: D1Database, userId: string, clientId: string): Promise<{ offerOpen: boolean; retainerActive: boolean }> {
@@ -264,15 +265,26 @@ agencyLife.post('/retainers/:id/confirm', async (c) => {
   const other = await db.prepare("SELECT 1 AS x FROM agency_retainers WHERE client_id = ? AND user_id = ? AND status = 'active' AND id != ?").bind(r.client_id, user.id, r.id).first();
   if (other) return c.json({ error: 'A retainer is already running for this client.' }, 400);
   const body = await bodyOf(c);
+  // The length the owner's page showed. The client may pick again until it is confirmed, so a length that changed since is never
+  // started unseen (409, and the page reads it again). A body without it (a tab of the older page) keeps the old rule.
+  const seen = typeof body.months === 'number' && Number.isFinite(body.months) ? Math.round(body.months) : null;
+  const changedChoice = { error: 'They changed their choice. Look again, then confirm.' };
+  if (seen !== null && seen !== r.months) return c.json(changedChoice, 409);
   const today = dayFromDevice(c.req.query('day'));
   const startDay = dateOrNull(body.startDay) ?? today;
   if (startDay < shiftDate(today, -31) || startDay > shiftDate(today, 366)) return c.json({ error: 'Pick a start day within a year.' }, 400);
   const now = nowIso();
   const res = await db
-    .prepare("UPDATE agency_retainers SET status = 'active', start_day = ?, auto_send = ?, confirmed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'chosen'")
-    .bind(startDay, body.autoSend === false ? 0 : r.auto_send, now, now, r.id, user.id)
+    .prepare(`UPDATE agency_retainers SET status = 'active', start_day = ?, auto_send = ?, confirmed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'chosen'${seen !== null ? ' AND months = ?' : ''}`)
+    .bind(startDay, body.autoSend === false ? 0 : r.auto_send, now, now, r.id, user.id, ...(seen !== null ? [seen] : []))
     .run();
-  if (!res.meta.changes) return c.json({ error: 'Someone already confirmed it.' }, 409);
+  if (!res.meta.changes) {
+    if (seen !== null) {
+      const after = await db.prepare('SELECT status, months FROM agency_retainers WHERE id = ? AND user_id = ?').bind(r.id, user.id).first<{ status: string; months: number | null }>();
+      if (after?.status === 'chosen' && after.months !== seen) return c.json(changedChoice, 409);
+    }
+    return c.json({ error: 'Someone already confirmed it.' }, 409);
+  }
   await logStmt(db, user.id, r.client_id, actorOf(c), 'retainer', `The retainer started on ${startDay} for ${r.months} months.`).run();
   await applyStageEvent(db, user.id, r.client_id, 'retainer_active', 'The retainer started.');
   // The first month now, if its day has come in the owner's zone; the cron makes the rest.
@@ -399,6 +411,9 @@ async function onboardingDoor(c: Context<AppEnv>): Promise<{ client: OnboardingC
   const client = await db.prepare(ONBOARDING_SELECT).bind(lock.id).first<OnboardingClient>();
   if (!client) return { res: c.json({ error: 'no page at this link' }, 404) };
   c.header('Cache-Control', 'no-store');
+  // Only a client the owner added since the form came (onboarding_needed) is asked for it; a client made before stays as it was, so its
+  // link can neither read the owner's record through the form nor write over it.
+  if (client.onboarding_needed !== 1) return { res: c.json({ error: 'This form is not open.' }, 409) };
   return { client };
 }
 
@@ -429,12 +444,14 @@ agencyLifePublic.get('/:token/onboarding', async (c) => {
   const { client } = door;
   const questions = briefOf(await trialTemplate(c.env.DB, client.user_id));
   // What the owner already keeps on the client (billing, contact) fills the empty fields, so the client is never asked for it again.
-  const draft = onboardingFromRecord(parseOnboarding(savedDraft(client.onboarding_json), questions), { name: client.name, contactName: client.contact_name, contactEmail: client.contact_email, billing: billingOf(client) });
+  // Only while the form is open: once it is sent the link no longer reads the record back through it.
+  const open = !client.onboarded_at;
+  const draft = open ? onboardingFromRecord(parseOnboarding(savedDraft(client.onboarding_json), questions), { name: client.name, contactName: client.contact_name, contactEmail: client.contact_email, billing: billingOf(client) }) : parseOnboarding({}, questions);
   return c.json({
     draft,
     questions,
-    prefill: { brand: client.name, email: client.contact_email },
-    done: Boolean(client.onboarded_at),
+    prefill: { brand: client.name, email: open ? client.contact_email : '' },
+    done: !open,
   });
 });
 
@@ -447,7 +464,7 @@ agencyLifePublic.put('/:token/onboarding', async (c) => {
   const body = await bodyOf(c);
   const questions = briefOf(await trialTemplate(c.env.DB, client.user_id));
   const draft = parseOnboarding(body.draft, questions);
-  await c.env.DB.prepare('UPDATE agency_clients SET onboarding_json = ?, updated_at = ? WHERE id = ? AND onboarded_at IS NULL').bind(JSON.stringify(draft), nowIso(), client.id).run();
+  await c.env.DB.prepare('UPDATE agency_clients SET onboarding_json = ?, updated_at = ? WHERE id = ? AND onboarded_at IS NULL AND onboarding_needed = 1').bind(JSON.stringify(draft), nowIso(), client.id).run();
   return c.json({ ok: true });
 });
 
@@ -467,17 +484,14 @@ agencyLifePublic.post('/:token/onboarding/submit', async (c) => {
   if (problem) return c.json({ error: problem.message, step: problem.step, field: problem.field }, 400);
   const now = nowIso();
   const billing = onboardingToBilling(o, client.name);
-  const claimed = await db
-    .prepare('UPDATE agency_clients SET billing_json = ?, contact_name = ?, contact_email = ?, onboarding_json = ?, onboarded_at = ?, updated_at = ? WHERE id = ? AND onboarded_at IS NULL')
-    .bind(JSON.stringify(billing), o.pocName.slice(0, 80), o.email.slice(0, 120), JSON.stringify(o), now, now, client.id)
-    .run();
-  if (!claimed.meta.changes) return c.json({ error: 'This form was already sent.' }, 409);
 
-  // The agreement, once: filled from the business profile and what the client just said, the brief answered from the form.
+  // The agreement, once: filled from the business profile and what the client just said, the brief answered from the form. It is built
+  // before the claim and written in the same batch as it, so the form is never marked sent without its agreement.
   const settings = await settingsFor(db, client.user_id);
   const have = await db.prepare("SELECT id, status, token FROM agency_contracts WHERE client_id = ? AND user_id = ? AND (template_key = 'trial' OR doc_json LIKE '%\"templateKey\":\"trial\"%') AND status != 'void' LIMIT 1").bind(client.id, client.user_id).first<{ id: string; status: string; token: string | null }>();
   let contractToken: string | null = have?.status === 'sent' || have?.status === 'signed' ? have.token : null;
   let made: 'sent' | 'draft' | null = null;
+  let agreement: D1PreparedStatement | null = null;
   if (!have) {
     const facts = { name: o.legalName || client.name, brands: o.brands || client.name, address: billing.address, contactName: o.pocName, piecesPerMonth: client.pieces_per_month, hoursPerMonth: client.hours_per_month, revisionsPerPiece: client.revisions_per_piece, retainerCents: client.retainer_cents, currency: settings.currency };
     const vars = { ...contractVarsFor(settings.profile, facts), client: o.legalName || client.name, brands: o.brands || client.name, clientContact: o.pocName, clientTitle: o.designation, pocName: o.pocName };
@@ -489,16 +503,22 @@ agencyLifePublic.post('/:token/onboarding/submit', async (c) => {
     // Sent at once when the business side is complete (its details and a priced package table); otherwise a draft for the owner to finish.
     const pkg = doc.sections.find((x) => x.kind === 'packages');
     const ready = contractGaps(doc).every((g) => g.from !== 'profile') && (!pkg || (pkg.packages ?? []).some((p) => p.feeCents > 0));
-    const id = newId();
     const token = ready ? randomCode(16) : null;
-    await db
-      .prepare('INSERT INTO agency_contracts (id, user_id, client_id, title, template_key, status, doc_json, answers_json, token, sent_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, client.user_id, client.id, doc.title, 'trial', ready ? 'sent' : 'draft', JSON.stringify(doc), JSON.stringify(answersFrom(o, questions)), token, ready ? now : null, now, now)
-      .run();
+    // Only when the claim right before it moved the row, so two sends at once still make one agreement.
+    agreement = db
+      .prepare('INSERT INTO agency_contracts (id, user_id, client_id, title, template_key, status, doc_json, answers_json, token, sent_at, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() > 0')
+      .bind(newId(), client.user_id, client.id, doc.title, 'trial', ready ? 'sent' : 'draft', JSON.stringify(doc), JSON.stringify(answersFrom(o, questions)), token, ready ? now : null, now, now);
     made = ready ? 'sent' : 'draft';
     contractToken = token;
-    if (ready) await syncStageFromAgreements(db, { userId: client.user_id, clientId: client.id });
   }
+  const [claimed] = await db.batch([
+    db
+      .prepare('UPDATE agency_clients SET billing_json = ?, contact_name = ?, contact_email = ?, onboarding_json = ?, onboarded_at = ?, updated_at = ? WHERE id = ? AND onboarded_at IS NULL AND onboarding_needed = 1')
+      .bind(JSON.stringify(billing), o.pocName.slice(0, 80), o.email.slice(0, 120), JSON.stringify(o), now, now, client.id),
+    ...(agreement ? [agreement] : []),
+  ]);
+  if (!claimed?.meta.changes) return c.json({ error: 'This form was already sent.' }, 409);
+  if (made === 'sent') await syncStageFromAgreements(db, { userId: client.user_id, clientId: client.id });
   await logStmt(db, client.user_id, client.id, 'client', 'onboarding', 'Onboarding finished.').run();
   const what = made === 'sent' ? 'Their agreement is filled in and sent to them to accept.' : made === 'draft' ? 'Their agreement is ready as a draft. Add your business details, then send it.' : 'Their details are on their page.';
   await notify(db, client.user_id, 'agency', `${client.name} finished onboarding`, what, `/agency/${client.id}`);

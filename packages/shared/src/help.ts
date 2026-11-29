@@ -9,7 +9,7 @@ import { money, PRODUCT_MONEY_MAX } from './money.ts';
 // A subpath export (`@kreators/shared/help`), not in the barrel: only the How it works panel (a lazy chunk) and the
 // tests read it, so its text loads when that panel first shows, never with the first download (2026-11-07). It imports
 // the rest of shared and nothing in the barrel may import it, or the two chunks cycle (see vite.config.ts). The words it
-// names live in TERMS (terms.ts, in the barrel).
+// names live in TERMS (terms.ts, the subpath `@kreators/shared/terms`).
 
 export interface HowTo {
   /** Three to five concrete steps, each a sentence or two: what happens, what it pays, where it goes. */
@@ -22,7 +22,7 @@ export const HOW_TO: Record<string, HowTo> = {
     steps: [
       'Tap the round button at the bottom right of any screen. The assistant opens over the page, so you can watch each change land.',
       'Tap a flow to log something by answering a question or two: a check-in, a task, your sleep, money in or out. The flows are free for everyone.',
-      'With a plan you can also type what you did, like “I edited the vlog and slept six hours”. It does it in the app as you, then lists each change with an Undo. It can also log movement, your eating check-in and the day’s gratitude. Removing things and settling money wait for your Confirm.',
+      'With a plan you can also type what you did, like “I edited the vlog and slept six hours”. It does it in the app as you, then lists each change with an Undo. It can also log movement, your eating check-in and the day’s gratitude. Removing things, settling money, an RSVP and joining a School cohort wait for your Confirm.',
       'Typing spends credits, and a typical message is about 12. Pro gives 10,000 credits a month, Pro Max 100,000 and Ultra 400,000. Each plan also caps what one message and one day can spend.',
       'It earns the same xp and points as a tap, waits the same waits, and never sees anything you cannot see yourself. It reads a whole table from All tables only when you switch on Show to AI chat for it. Your journal and gratitude too: it reads them only when you ask, and only while their tables are on. The journal, body and mind and tables with other people’s details need a model that keeps nothing.',
     ],
@@ -30,7 +30,7 @@ export const HOW_TO: Record<string, HowTo> = {
   },
   home: {
     steps: [
-      'Home opens after sign-in and answers “how am I doing” before “what do I do”. Under Water and reminders sits a line of the day, from a philosopher or from us, a new one every day. Your daily brief comes first: three things that changed and three next steps, from your own numbers. In your first two weeks a Getting started list sits under it and ticks itself as you go.',
+      'Home opens after sign-in and answers “how am I doing” before “what do I do”. At the very top sits a line of the day, from a philosopher or from us, a new one every day. Then your daily brief: three things that changed and three next steps, from your own numbers. In your first two weeks a Getting started list sits under it and ticks itself as you go.',
       'Under them sits what moves those numbers: the three boxes on Daily, your trackers, your money and your shop. Anything that belongs to an app shows only while that app is not hidden.',
       'Up next lists the events, runs, sessions and circles you are booked into, soonest first.',
       'Pick a period at the bottom to see the same numbers by day, week, month, quarter or half year, next to the period before.',
@@ -113,8 +113,8 @@ export const HOW_TO: Record<string, HowTo> = {
       'School is programs with lessons, assignments and a mentor who reads your work. Start with Onboarding into kreators.app, free and always open. More programs sit under it, the founder’s three books among them.',
       'Pick a program and a cohort date. Open cohorts run at your own pace.',
       'Do the lessons in order, send each assignment, and join the live sessions. A lesson can end in up to six resources: files, videos, links or books. Each cohort has its own Discussion. Stay private, or show your @username.',
-      'A mentor leaves feedback and approves or returns an assignment. Completion is their decision against the criteria, never a timer running out.',
-      'A finished program gives a certificate under My purchases.',
+      'A mentor leaves feedback and approves or returns each assignment. Once every one is approved, the cohort’s manager marks you finished, never a timer running out.',
+      'A finished program shows as completed, and your inbox points you to Work.',
     ],
     terms: ['cohort'],
   },
@@ -132,25 +132,25 @@ export const HOW_TO: Record<string, HowTo> = {
       'Army is brand campaigns run properly. A brand writes a brief and a budget; the team scopes it and shortlists creators who fit.',
       'If you are shortlisted, the brand approves, then you produce. Versions, feedback and approvals live in one thread on the campaign.',
       'Usage rights and exclusivity are written down before anyone shoots.',
-      'Points for verified views arrive after a reviewer confirms the numbers and finance pays. Nothing pays on a claim.',
+      'Each version is approved or sent back in the campaign thread. Paid per-view rewards run in Win.',
     ],
-    terms: ['campaign', 'points'],
+    terms: ['campaign'],
   },
   win: {
     steps: [
-      'Win is content rewards: a brand funds a pool and sets a rate per thousand verified views, with a cap per creator and a minimum view count.',
+      'Win is content rewards: a brand funds a pool and sets a rate per thousand verified views, with a minimum view count and, if the brand sets one, a cap per creator.',
       'Read the brief, post your video on the platform it asks for, then submit the public link.',
       'YouTube views are read by the app. Other platforms are typed in and confirmed with a screenshot, one report every six hours.',
       'A reviewer verifies the views and finance pays points from the pool. A pool that runs dry pays nobody more.',
       'If a reward changes after launch, its version goes up and everyone who entered gets a note saying what changed.',
     ],
-    terms: ['bounty'],
+    terms: ['content reward'],
   },
   agency: {
     steps: [
       'For a content agency or a freelance creator. Add each client with what they pay a month, how many deliverables you owe them and which channels you make for.',
       'Every deliverable is one piece of content and has a stage: idea, script, making, review, approved, published. Move it along as you work; it has a due date and a day to go live.',
-      'Switch on a client link and the client can open one page, read what is waiting for them and approve it or send it back with a note. They never see your fees, hours or notes.',
+      'Switch on a client link and the client can open one page, read what is waiting for them and approve it or send it back with a note. They never see your fee for each piece, your time line by line or your private notes.',
       'Log the time you spend. The page shows hours this month against what the client pays for. Under Team, ask editors, videographers, creators or a client to join, and pick what each one can open.',
       'Paperwork holds your invoices, agreements and other documents. Make an invoice from a client page for the retainer and the pieces you finished. Email a copy writes the note from your records, with a link to each paper. Your business details and templates sit under the gear, Agency settings. A client’s brief answers save as they type. Print this section, in a section’s menu, works on a signed agreement too. Reviews can show these numbers as business metrics if you switch that on.',
     ],
@@ -162,14 +162,14 @@ export const HOW_TO: Record<string, HowTo> = {
       'RSVP to take a seat. A full room puts you on the waitlist, first in line: if a seat opens, the first person waiting gets it and a note in their inbox.',
       'Some events cost points for a ticket. Cancelling a seat refunds them.',
       `A host can set xp for the guests, up to ${ATTENDEE_XP_MAX}, and shows an attendee code at the event. It works from thirty minutes before the start to three hours after the end, once each, for up to ${ATTENDEE_CLAIMS_PER_DAY} events in 24 hours. Then the xp is fixed. Afterwards, rate it and say if you are happy to be introduced.`,
-      'Public events are listed on the site under Events, each with its own page to share. Someone new joins and makes an account there, lands on the event, and finishes setting up later. Club members see Club-only events. Private events only show to people with the link.',
+      'Public events are listed on the site under Events, each with its own page to share. Someone new joins and makes an account there, lands on the event, and finishes setting up later. Club members see Club-only events. A private event opens only from its invite link, which its host copies from the event page and can make new.',
     ],
     terms: ['attendee code', 'xp'],
   },
   run: {
     steps: [
       'Join a run club near you, or start one: a name, a city, a pace and where it usually meets. The host is its first member.',
-      `The host adds runs and sets each one's xp until its code opens (${ATTENDEE_XP_DEFAULT} unless they say, up to ${ATTENDEE_XP_MAX}). Each run gets a start code only the host sees: six letters, or a word the host picks, to show at the start line.`,
+      `The host adds runs and sets each one's xp until its code opens (${ATTENDEE_XP_DEFAULT} unless they say, up to ${ATTENDEE_XP_MAX}). Each run gets a start code only the host and the team see: six letters and digits, or a word the host picks, to show at the start line.`,
       'Enter the code during the run to log it: from thirty minutes before the start to three hours after the end, once per run. A logged run pays its xp and 10 points, up to two paid runs a day, and its minutes count as movement in Life. The host does not log their own run.',
       'My runs tracks your kilometres over thirty days, your weekly streak, and three badges: First run, Ten runs and Hundred k. A run or walk you log there on your own counts as movement and pays nothing.',
       'Brand collabs have their own tab: what a brand gives, what it asks, and the giveaway. A host applies with the club; an accepted collab shows its giveaway on the club and on the runs tied to it. Discussions has one thread per run, for its people, open until thirty days after it.',
@@ -179,7 +179,7 @@ export const HOW_TO: Record<string, HowTo> = {
   community: {
     steps: [
       `Community is posts and replies by category, kept kind by guides. Guides pin up to ${MAX_PINNED} posts at the top of a category, and can ask that a new member's first post waits for their okay.`,
-      'Sort the feed by recent, popular or most replies. Filter it to everyone, people you follow, or your own posts.',
+      'Sort the feed by recent, popular or most replies. Popular and most replies look back over the past month unless you pick another time under From, up to all time. Filter it to everyone, people you follow, or your own posts.',
       `React to a post or a reply in six ways, from Like to Funny. Follow a person, or follow a post to hear about new replies. Type @ and a page name to tell someone, up to ${MAX_MENTIONS} people at a time.`,
       'A post pays 5 xp (up to three a day), a reply 2 xp (up to five), a reaction you give 1 xp (up to ten). A reaction on your post pays you a point and a new follower two, up to twenty a day. Each pays once, so changing a reaction pays nothing more.',
       `Channels are chat rooms beside the feed, one for each topic. Guides open them; join one and talk, under your name or a made-up one. New lines show up every few seconds, and a dot shows what you have not read. Members-only spaces come with memberships you buy from a creator’s shop.`,
@@ -191,7 +191,7 @@ export const HOW_TO: Record<string, HowTo> = {
       'Club is a curated membership. Apply once with a note about your work.',
       'A reviewer on the team reads it and decides. The answer lands in your inbox.',
       'Members get club-only events, the first look at club-only openings in Work, a named manager, and the Club honor on their page.',
-      'Membership runs for a year, then you renew.',
+      'Membership runs for a year, unless the reviewer sets another length when they say yes.',
     ],
     terms: ['Club', 'honor'],
   },
@@ -199,8 +199,8 @@ export const HOW_TO: Record<string, HowTo> = {
     steps: [
       'Bond is introductions with consent. Switch introductions on, and the app suggests people you crossed paths with at events.',
       'Ask to meet someone. Nothing moves until they say yes; then you are both introduced.',
-      'Add friends from their page, by their friend code, or by scanning their QR code (My QR code, on Profile, in Bond and at an event). They still say yes. Chats run under aliases, and nobody is ever revealed.',
-      'Block anyone, any time. A blocked person cannot ask again. A block by name leaves anonymous posts alone, or it would say who wrote them, so block those from the post itself.',
+      'Add friends from their page, by their friend code, or by scanning their QR code (My QR code, on Profile, in Bond and at an event). They still say yes. Chats run under aliases, and nobody is ever revealed. A chat with a friend and one from a circle table are never the same chat. Delete a line of yours and it goes for both of you; for thirty days the team can still read it if the chat is reported.',
+      'Block anyone, any time. A blocked person cannot ask again. A block by name leaves anonymous posts alone, or it would say who wrote them, so block those from the post itself, and a chat from its own More menu.',
       `Make a channel for friends: a private room for up to ${MAX_CHANNEL_MEMBERS} people. Invite friends, they say yes, and you talk in it under your own names. You can remove people, and anyone can leave.`,
     ],
     terms: ['alias', 'chat channel'],
@@ -245,7 +245,7 @@ export const HOW_TO: Record<string, HowTo> = {
   sleep: {
     steps: [
       'Log last night in a few seconds: hours on the slider, quality in a tap.',
-      'Seven to eight hours scores full marks; the donut shows how close you got.',
+      'Seven to eight hours is the aim; the donut shows how close you got to eight.',
       'Watch the thirty-day line and the week of bars.',
       'Sleep feeds your wellbeing score and the physical part of Life.',
     ],
@@ -390,7 +390,6 @@ export const HOW_TO: Record<string, HowTo> = {
       'Guides and articles from the team, on the seven relationships and on making things, always with their sources.',
       'Browse by tag or search by title.',
       'Read for ten minutes, then try the exercise.',
-      'Lessons in School link back here.',
     ],
     terms: [],
   },

@@ -188,7 +188,7 @@ function Tiles({ group, identities, atMax, onToggle }: { group: TagGroup; identi
                 <span className="flex w-full items-start justify-between gap-xs">
                   <AppIcon name={o.icon} size={22} className={on ? 'text-ink' : 'text-ink-soft'} />
                   {/* The tick says it is picked, so the colour is never the only sign. */}
-                  <span aria-hidden className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 ${on ? 'border-r5 bg-r5 text-on-fill' : 'border-line'}`}>
+                  <span aria-hidden className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 ${on ? 'border-r5 bg-r5 text-on-fill' : 'border-[color:var(--tick-empty)]'}`}>
                     {on && <Icon icon={Check} size={14} strokeWidth={3} />}
                   </span>
                 </span>
@@ -214,10 +214,14 @@ function OwnTag({ tag, onRemove }: { tag: string; onRemove: () => void }) {
   }, [armed]);
   return (
     <span className="inline-flex items-center gap-xs">
-      <span aria-live="polite">
+      <span>
         <IconTag tone={armed ? 'bad' : 'neutral'} icon={OWN_TAG_ICON}>
           {armed ? `Tap ✕ again to remove “${tag}”` : tag}
         </IconTag>
+      </span>
+      {/* One live span that holds the ask only while it asks, so the lapse back to the tag is never read out (TapTwice's pattern). */}
+      <span className="sr-only" aria-live="polite">
+        {armed ? `Tap again to remove ${tag}` : ''}
       </span>
       <button
         type="button"

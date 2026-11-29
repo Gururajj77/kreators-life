@@ -15,6 +15,8 @@ export const DEFAULT_MODEL = ASSISTANT_MODELS[0]!.id;
 export const MAX_OUT = 1024;
 /** For a model whose reasoning cannot be switched off: its thinking and the answer share this. Only free models are like this today. */
 export const MAX_OUT_THINKING = 8192;
+/** Put after a reply that ran out of room partway (`cut`), so the person can tell it is not the whole answer and how to get the rest. */
+export const CUT_NOTE = 'That answer ran out of room. Say “go on” for the rest.';
 
 export interface ModelConfig {
   baseUrl: string;
@@ -91,7 +93,7 @@ const textOf = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (p && typeof p === 'object' && typeof (p as { text?: unknown }).text === 'string' ? (p as { text: string }).text : '')).join('') : '';
 
 /** One model call. The tokens come from the provider; when it does not say, they are estimated, never zero. */
-export async function chat(cfg: ModelConfig, messages: Message[], tools: ToolSpec[]): Promise<{ content: string; toolCalls: ToolCall[]; usage: { input: number; output: number } }> {
+export async function chat(cfg: ModelConfig, messages: Message[], tools: ToolSpec[]): Promise<{ content: string; toolCalls: ToolCall[]; usage: { input: number; output: number }; cut: boolean }> {
   const body = {
     model: cfg.model,
     messages,
@@ -140,6 +142,8 @@ export async function chat(cfg: ModelConfig, messages: Message[], tools: ToolSpe
   return {
     content,
     toolCalls,
+    // It said something and then ran out of room: the words stand, and the caller says they stop short (CUT_NOTE).
+    cut: choice?.finish_reason === 'length',
     usage: {
       input: json?.usage?.prompt_tokens || tokensOfMessages(messages) + tokensOf(JSON.stringify(tools)),
       output: json?.usage?.completion_tokens || tokensOf(content) + tokensOf(JSON.stringify(toolCalls)),

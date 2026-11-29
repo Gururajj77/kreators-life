@@ -418,7 +418,8 @@ journal.get('/', async (c) => {
         SUM(CASE WHEN emotion <= 2 THEN 1 ELSE 0 END) AS negative
        FROM journal_entries WHERE user_id = ?`,
     )
-    .bind(new Date().toISOString().slice(0, 7) + '-01', user.id)
+    // This month starts at the first of the person's own month, at their midnight, never the UTC month.
+    .bind(dayBounds(`${dayInZone(user.timezone).slice(0, 7)}-01`, user.timezone)[0], user.id)
     .first<{ total: number; this_month: number; positive: number; negative: number }>();
   // Each entry says the day it is filed on (the person's own, in their zone), so nothing reading this has to work it out from the UTC date.
   return c.json({ page: pg.page, entries: pg.items.map((r) => ({ ...toEntry(r), day: dayInZone(user.timezone, new Date(r.created_at)) })), stats: { total: stats?.total ?? 0, thisMonth: stats?.this_month ?? 0, positive: stats?.positive ?? 0, negative: stats?.negative ?? 0 } });

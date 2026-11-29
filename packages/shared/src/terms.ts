@@ -1,11 +1,14 @@
 // ---------------------------------------------------------------------------
-// The words we made up, in plain ones (the glossary), and the username rule
+// The words we made up, in plain ones (the glossary)
 // ---------------------------------------------------------------------------
-// A leaf in the barrel: it imports nothing. How each app works (HOW_TO) is in help.ts, a subpath export
+// A leaf: it imports nothing, so it can be its own chunk (the subpath `@kreators/shared/terms`, read only by lazy screens; the username rule
+// `isAutoHandle` moved to account.ts on 2026-11-29). How each app works (HOW_TO) is in help.ts, a subpath export
 // (`@kreators/shared/help`, its own chunk), so its long text never sits in the shared chunk or the first download.
 
 /** Every term the app coined, with its meaning. Shown under "Words we use" and in each app's how-to. */
 export const TERMS: Record<string, string> = {
+  // The founder's name for the whole idea (2026-11-29: "7 rp is 7 relationships pyramid"). In capitals, but lib/explain.ts answers it however it is typed ("7rp", "7 rp", "7 relationships pyramid"), through its EXTRA list.
+  '7RP': 'Short for the 7 Relationships Pyramid: the seven relationships of a life, each a pillar built as a pyramid from a foundation down to today’s task. The 7RP page shows the apps that serve each one.',
   pillar: 'One of the seven relationships in your life, as a place in the app. Each pillar is a pyramid.',
   pyramid: 'How a pillar is built: a foundation at the top, then a guiding principle, a value goal, a goal outcome, a project, and tasks at the point at the bottom.',
   foundation: 'The first layer of a pillar, at the top: one thing you will not let break, ever.',
@@ -108,14 +111,14 @@ export const TERMS: Record<string, string> = {
   Pro: 'A paid plan that gives credits for typing to the assistant, and the Pro mark.',
   Club: 'A curated membership the team reviews you into.',
   cohort: 'A group that goes through a program together, with dates and its own discussion.',
-  campaign: 'A brand brief that pays points per verified view.',
-  bounty: 'A smaller brief with a fixed prize for the best entries.',
+  campaign: 'A brand’s brief run in Army, from shortlist to approved work.',
+  'content reward': 'A brief a brand funds with a pool of points. It pays a set rate per thousand verified views, and the brand can cap what one creator earns.',
   'public page': 'Your page at kreators.app/u/you: links, products, posts and badges you choose to show.',
   circle: 'A small anonymous table near you, matched by interests, that meets once.',
   alias: 'The made-up name you carry in circles and Bond chats. Nobody sees the real one.',
   guide: 'Someone the team trusts to keep the community kind.',
   'run club': 'A group that runs together. Anyone can start one; members log runs with the start code.',
-  'start code': 'The code the host shows at the start line: six letters, or a word the host picks. Enter it during the run and your entry is logged, once. That is how a run pays without anyone cheating.',
+  'start code': 'The code the host shows at the start line: six letters and digits, or a word the host picks. Enter it during the run and your entry is logged, once. That is how a run pays without anyone cheating.',
   'attendee code': 'The code a host shows at their event. The guests on its list type it in to get the xp the host set, once each. The xp is fixed when the code opens, thirty minutes before the start. Hosts give it; they never claim it.',
   collab: 'A brand offer to run clubs: what the brand gives, what it asks, and a giveaway for the runners. A host applies with the club.',
   giveaway: 'What a brand gives runners at a collab run: shoes, a kit, a voucher. Listed on the collab before anyone applies.',
@@ -134,8 +137,8 @@ export const TERMS: Record<string, string> = {
   'top-up': 'Extra credits on top of your plan. They stay until you use them, after the plan\'s own credits are gone.',
   core: 'Where you usually live on the map, in one relationship.',
   floor: 'Where you drop to under stress, in one relationship. A floor under Courage marks that pillar as a good place to start.',
-  routine: 'Six blocks a day, built from your real day so each fits between waking up and lights out, and moved thirty minutes a week. You tick each block on Daily as you do it; the morning has its own steps, and a day counts once all of them are ticked.',
-  contract: 'Your signed deal: days a week, a check-in time, and what a short week costs.',
+  routine: 'Six blocks a day, built from your real day so each fits between waking up and lights out. You tick each block on Daily as you do it; the morning has its own steps, and a day counts once all of them are ticked. Each week you keep your deal, wake-up and lights-out move thirty minutes earlier.',
+  contract: 'Your signed deal: days a week, a check-in time, and what a short week costs. The app checks each week once your Sunday is over.',
   'life coach': 'Someone the team made a life coach. Once you both say yes, they see only the parts and tables you switch on, leave you notes and add tasks. Their badge says Life coach.',
   student: 'Someone a life coach works with, once both said yes. In the setup chat, Student means someone at school or college.',
   'invite link': 'A life coach’s own link. Open it, pick what they see and say yes. Nothing is shared before that.',
@@ -152,16 +155,13 @@ export const TERMS: Record<string, string> = {
   table: 'One kind of your own data, like your tasks or your moods, in rows you can sort, filter, copy, download, change and remove. All tables lists them.',
 };
 
-/** True for the username an account is given at sign-up, before the person picks their own. */
-export const isAutoHandle = (handle: string | null | undefined): boolean => !handle || /^user_[a-z0-9]{6,8}$/.test(handle);
-
 /** The glossary's categories, in the order they are shown. Every word in TERMS is in exactly one; the words inside each are sorted A to Z by `termGroups`. */
 export const TERM_GROUPS: { name: string; terms: string[] }[] = [
-  { name: 'Pillars and pyramids', terms: ['pillar', 'pyramid', 'foundation', 'guiding principle', 'value goal', 'goal outcome', 'project', 'task', 'ripple', 'map', 'life map', 'strategy session', 'live call', 'routine', 'contract', 'core', 'floor'] },
+  { name: 'Pillars and pyramids', terms: ['7RP', 'pillar', 'pyramid','foundation', 'guiding principle', 'value goal', 'goal outcome', 'project', 'task', 'ripple', 'map', 'life map', 'strategy session', 'live call', 'routine', 'contract', 'core', 'floor'] },
   { name: 'Daily and progress', terms: ['small act', 'check-in', 'daily three', 'do date', 'due date', 'priority', 'day type', 'time block', 'day template', 'weekly pattern', 'by time block', 'by area', 'habit', 'good habit', 'bad habit', 'emerging', 'subtask', 'remember', 'past due', 'not scheduled', 'hidden task', 'place my day', 'content day', 'bottlenecks', 'unfinished', 'unresolved', 'undecided', 'three endings', 'daily brief', 'not-to-do', 'kept day', 'streak', 'xp', 'points', 'level', 'who you are becoming', 'life score', 'five areas of life', 'period', 'review', 'season', 'active minutes', 'eating check-in', 'eating moment', 'serving', 'protein goal', 'supplement', 'nootropic', 'CBT', 'ACT', 'trauma-informed care', 'family systems', 'improv', 'positive psychology', 'self-compassion', 'karma yoga', 'the Stoics'] },
   { name: 'You and your page', terms: ['table', 'strength', 'personality type', 'love language', 'signs', 'human design', 'gate', 'channel', 'sidereal', 'numerology', 'master number', 'username', 'identity tag', 'setup chat', 'public page', 'badge', 'honor', 'trust', 'unlock'] },
   { name: 'Friends and community', terms: ['friend code', 'chat channel', 'alias', 'circle', 'reaction', 'mention', 'guide', 'life coach', 'student', 'invite link', 'invite code', 'waitlist', 'patterns', 'change log', 'run club', 'start code', 'attendee code', 'deck', 'focus mode', 'focus session'] },
-  { name: 'Learn and earn', terms: ['cohort', 'campaign', 'bounty', 'Club', 'collab', 'giveaway', 'retainer', 'deliverable', 'client link', 'utilisation', 'paperwork', 'team member', 'first pass', 'plan strength', 'pace'] },
+  { name: 'Learn and earn', terms: ['cohort', 'campaign', 'content reward', 'Club', 'collab', 'giveaway', 'retainer', 'deliverable', 'client link', 'utilisation', 'paperwork', 'team member', 'first pass', 'plan strength', 'pace'] },
   { name: 'Shop and store', terms: ['featured', 'partner link', 'pre-owned', 'kit', 'offer', 'discount code'] },
   { name: 'Content', terms: ['brand folder', 'outlier', 'hook', 'piece'] },
   { name: 'Assistant and plans', terms: ['bumling', 'assistant', 'Pro', 'credits', 'top-up'] },

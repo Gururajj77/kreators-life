@@ -22,6 +22,7 @@ import { GameTile, GAME_COLS } from './Cards';
 import { evenGrid, evenTile } from '../lib/bento';
 import { Pager, usePage } from '../components/Pager';
 import { fillVar } from '../lib/relFill';
+import { ErrorLine } from '../components/ErrorLine';
 
 export function Rewards() {
   // Reservations come a page at a time (prefix `r`), like every other list.
@@ -93,9 +94,7 @@ export function Rewards() {
             Gear is a reservation until the first drop ships, and cancelling gives the points back. A card game opens at once, for good.
           </p>
           {error && (
-            <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {error}
-            </p>
+            <ErrorLine e={error} className="mt-md" />
           )}
 
           {/* What this person already reserved or unlocked comes before the catalogue, so it is not thousands of pixels down on a phone. */}
@@ -186,7 +185,7 @@ export function Rewards() {
                               variant="outline"
                               className={tile ? 'w-full shrink-0' : 'w-full shrink-0 sm:w-auto'}
                               disabled={!can || redeem.isPending}
-                              aria-label={r.game ? `Unlock ${r.name} for ${formatCount(r.cost)} points` : `Reserve ${r.name} for ${formatCount(r.cost)} points`}
+                              aria-label={`${r.game ? 'Unlock' : 'Reserve'} ${formatCount(r.cost)} pts: ${r.name}`}
                               onClick={() => setAsking({ key: r.key, name: r.name, cost: r.cost, game: Boolean(r.game) })}
                             >
                               {r.game ? `Unlock ${formatCount(r.cost)} pts` : `Reserve ${formatCount(r.cost)} pts`}

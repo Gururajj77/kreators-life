@@ -278,7 +278,8 @@ function Loaded({
     const ids = ordered.map((b) => b.id);
     const [moved] = ids.splice(from, 1);
     if (moved) ids.splice(to, 0, moved);
-    order.mutate(ids);
+    // Said once the order is saved, so Move up and Move down (and a drag) tell where the block now sits.
+    order.mutate(ids, { onSuccess: () => setNote(`${ordered[from]?.name ?? 'Block'} is now ${to + 1} of ${ids.length}.`) });
   };
 
   return (

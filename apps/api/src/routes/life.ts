@@ -17,14 +17,15 @@ const mean = (parts: LifePart[]) => {
 interface Log { kind: string; date: string; value: number; extra: string }
 
 // The person's own today: the device's `?day=`, else today in their zone, never the server's UTC date.
-life.get('/', async (c) => c.json(await lifeSummary(c.env.DB, c.get('user').id, personDay(c.req.query('day'), c.get('user').timezone))));
+life.get('/', async (c) => c.json(await lifeSummary(c.env.DB, c.get('user').id, personDay(c.req.query('day'), c.get('user').timezone), currencyOf(c.get('user')))));
 
 /**
  * The five-area picture for one person. Home shows the scores; Life shows the parts. `day` is the person's own today from their device
  * (the routes pass `personDay`; UTC only when a caller sends none): "this week" is that day and the six before it, the same seven days as Fitness's hero and the brief, and the
- * week before is the seven days ahead of those.
+ * week before is the seven days ahead of those. `currency` is the person's own (`currencyOf` of their row, which `{ id }` does not carry): the
+ * money line adds up only that currency, as Finance does.
  */
-export async function lifeSummary(db: D1Database, userId: string, day?: string): Promise<LifeSummary> {
+export async function lifeSummary(db: D1Database, userId: string, day?: string, currency = 'INR'): Promise<LifeSummary> {
   const user = { id: userId };
   const today = day ?? new Date().toISOString().slice(0, 10);
   const daysAgo = (n: number) => shiftDate(today, -(n - 1));
@@ -39,10 +40,10 @@ export async function lifeSummary(db: D1Database, userId: string, day?: string):
     db.prepare('SELECT relationship, xp FROM relationship_scores WHERE user_id = ?').bind(user.id).all<{ relationship: RelationshipKey; xp: number }>(),
     db.prepare("SELECT substr(completed_at, 1, 10) AS d, COUNT(*) AS n FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ? GROUP BY d").bind(user.id, `${since14}T00:00:00`).all<{ d: string; n: number }>(),
     db.prepare('SELECT date FROM spark_completions WHERE user_id = ? AND date >= ?').bind(user.id, since14).all<{ date: string }>(),
-    db.prepare("SELECT kind, SUM(amount_cents) AS cents, MAX(currency) AS currency FROM finance_transactions WHERE user_id = ? AND date >= ? AND date <= ? AND currency = ? GROUP BY kind").bind(user.id, `${month}-01`, `${month}-31`, currencyOf(user)).all<{ kind: 'income' | 'expense'; cents: number; currency: string | null }>(),
-    db.prepare("SELECT b.category, b.monthly_cents, (SELECT COALESCE(SUM(amount_cents), 0) FROM finance_transactions t WHERE t.user_id = b.user_id AND t.kind = 'expense' AND t.category = b.category AND t.date >= ? AND t.date <= ? AND t.currency = ?) AS spent FROM finance_budgets b WHERE b.user_id = ?").bind(`${month}-01`, `${month}-31`, currencyOf(user), user.id).all<{ category: string; monthly_cents: number; spent: number }>(),
+    db.prepare("SELECT kind, SUM(amount_cents) AS cents, MAX(currency) AS currency FROM finance_transactions WHERE user_id = ? AND date >= ? AND date <= ? AND currency = ? GROUP BY kind").bind(user.id, `${month}-01`, `${month}-31`, currency).all<{ kind: 'income' | 'expense'; cents: number; currency: string | null }>(),
+    db.prepare("SELECT b.category, b.monthly_cents, (SELECT COALESCE(SUM(amount_cents), 0) FROM finance_transactions t WHERE t.user_id = b.user_id AND t.kind = 'expense' AND t.category = b.category AND t.date >= ? AND t.date <= ? AND t.currency = ?) AS spent FROM finance_budgets b WHERE b.user_id = ?").bind(`${month}-01`, `${month}-31`, currency, user.id).all<{ category: string; monthly_cents: number; spent: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM invoices WHERE user_id = ? AND status = 'sent' AND due_date IS NOT NULL AND due_date < ?").bind(user.id, today).first<{ n: number }>(),
-    db.prepare("SELECT g.kind, g.target_cents, g.saved_cents, (SELECT COALESCE(SUM(amount_cents), 0) FROM finance_transactions t WHERE t.user_id = g.user_id AND t.kind = 'income' AND t.currency = ? AND t.date >= g.start_date) AS earned FROM finance_goals g WHERE g.user_id = ?").bind(currencyOf(user), user.id).all<{ kind: string; target_cents: number; saved_cents: number; earned: number }>(),
+    db.prepare("SELECT g.kind, g.target_cents, g.saved_cents, (SELECT COALESCE(SUM(amount_cents), 0) FROM finance_transactions t WHERE t.user_id = g.user_id AND t.kind = 'income' AND t.currency = ? AND t.date >= g.start_date) AS earned FROM finance_goals g WHERE g.user_id = ?").bind(currency, user.id).all<{ kind: string; target_cents: number; saved_cents: number; earned: number }>(),
     db
       .prepare(
         `SELECT e.status, (SELECT COUNT(*) FROM course_assignments a JOIN cohorts k ON k.program_id = a.program_id WHERE k.id = e.cohort_id) AS total,
@@ -137,7 +138,7 @@ export async function lifeSummary(db: D1Database, userId: string, day?: string):
   const learning = cohorts.results.map((k) => (k.status === 'completed' ? 100 : k.total ? (k.approved / k.total) * 100 : 20));
 
   const physical: LifePart[] = [
-    { label: 'Sleep', value: sleepAvg === null ? 'not logged' : `${sleepAvg.toFixed(1)} h a night`, score: scoreSleep(sleepNow), path: '/sleep', hint: 'Seven to eight hours scores full marks.' },
+    { label: 'Sleep', value: sleepAvg === null ? 'not logged' : `${sleepAvg.toFixed(1)} h a night`, score: scoreSleep(sleepNow), path: '/sleep', hint: 'Close to seven and a half hours scores full marks.' },
     { label: 'Movement', value: moveNow.length ? `${moveTotal} min this week` : 'not logged', score: scoreMinutes(moveNow, MOVE_WEEK_TARGET), path: '/life#move', hint: 'A hundred and fifty minutes a week is the target.' },
     { label: 'Breath', value: mindfulNow.length ? `${mindfulTotal} mindful min` : 'not logged', score: scoreMinutes(mindfulNow, 60), path: '/mindful', hint: 'Sixty mindful minutes a week scores full marks.' },
     ...(eats ? [{ label: 'Eating', value: eatAvg === null ? 'no score yet' : `${eatAvg.toFixed(1)} of 5`, score: scoreEat(eatNow), path: '/fitness', hint: 'From your eating check-in in Fitness: fruit and vegetables, packaged food and meals without a screen.' }] : []),
@@ -152,7 +153,7 @@ export async function lifeSummary(db: D1Database, userId: string, day?: string):
   ]);
 
   const financial: LifePart[] = [
-    { label: 'This month', value: hasFinance ? `${income >= expense ? 'kept' : 'short'} ${money(Math.abs(income - expense), currencyOf(user))}` : 'nothing logged', score: hasFinance ? clamp(income === 0 ? (expense > 0 ? 20 : 50) : 50 + ((income - expense) / income) * 50) : null, path: '/finance', hint: 'Keeping more than you spend scores above fifty.' },
+    { label: 'This month', value: hasFinance ? `${income >= expense ? 'kept' : 'short'} ${money(Math.abs(income - expense), currency)}` : 'nothing logged', score: hasFinance ? clamp(income === 0 ? (expense > 0 ? 20 : 50) : 50 + ((income - expense) / income) * 50) : null, path: '/finance', hint: 'Keeping more than you spend scores above fifty.' },
     { label: 'Budgets', value: budgets.results.length ? (over ? `${over} over` : 'all within') : 'none set', score: budgets.results.length ? clamp(100 - over * 25) : null, path: '/finance', hint: 'Every category over budget costs twenty-five points.' },
     { label: 'Invoices', value: (invoices?.n ?? 0) > 0 ? `${invoices?.n} overdue` : 'none overdue', score: hasFinance ? clamp(100 - (invoices?.n ?? 0) * 30) : null, path: '/finance', hint: 'Chase what is overdue.' },
     { label: 'Goals', value: goals.results.length ? `${Math.round(avg(goalPct) ?? 0)}% there` : 'none yet', score: goals.results.length ? clamp(avg(goalPct) ?? 0) : null, path: '/finance', hint: 'Average progress across your money goals.' },

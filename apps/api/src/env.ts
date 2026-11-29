@@ -128,6 +128,13 @@ export interface UserRow {
   onboarded_at: string | null;
   /** The Party event joined from its public page before setup was done (migration 0121). */
   attendee_event?: string | null;
+  /** The UTC day of the account's last use, when it was told it closes in a month, and when and why it was closed (migration 0182, inactivity.ts). */
+  last_active_on?: string | null;
+  inactive_warned_at?: string | null;
+  /** When that warning's email really went out (migration 0183): an account with an email is closed only a month after it. */
+  inactive_mailed_at?: string | null;
+  closed_at?: string | null;
+  closed_why?: 'inactive' | 'deleting' | null;
   created_at: string;
 }
 
@@ -147,5 +154,6 @@ export type AppEnv = {
   /** `adminKeyOk` is set only by the admin key's door (`adminKeyDoor` in ops.ts), the one place that key is compared. */
   /** `gateAccess` is the signed-in person's own app access as the module gate read it (index.ts), set before `team` can swap `user`; read by
    * All tables (routes/tables.ts) so a page's `needs` costs no second read. Absent on a path the gate does not check. */
-  Variables: { user: UserRow; team?: TeamActor; logNote?: string; requestId?: string; adminKeyOk?: boolean; gateAccess?: Record<string, import('@kreators/shared').ModuleAccess> };
+  /** `logSkip` is set by a limit (`rateLimit` in ops.ts) on a refusal more than LOG_OVER past it, so the logger writes no line for it. */
+  Variables: { user: UserRow; team?: TeamActor; logNote?: string; requestId?: string; adminKeyOk?: boolean; logSkip?: boolean; gateAccess?: Record<string, import('@kreators/shared').ModuleAccess>; orgIds?: string[] };
 };

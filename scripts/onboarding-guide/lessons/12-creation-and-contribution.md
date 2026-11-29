@@ -12,6 +12,8 @@ In this lesson you'll learn:
 
 A new account starts with **School**, **Work**, **Army** and the **Shop** on. The rest start hidden on a new account, unless the setup chat showed them for you. Open **Apps**, open the **Contribution** or **Creation** group, open **Hidden apps** at its end and tap the eye beside each app you want.
 
+Anything you put in front of other people, like an application, a listing or a product anyone can buy, needs an email on your account first.
+
 ## Contribution: learn and earn
 
 These apps are about giving your skill to others and getting better at it.
@@ -26,7 +28,7 @@ These apps are about giving your skill to others and getting better at it.
 
 These apps are about making things and running your own small business.
 
-- **Shop:** sell downloads, courses, memberships, sessions, events and more. Points work today. Paying with money is in test mode until a payment provider is connected.
+- **Shop:** sell downloads, courses, memberships, sessions, events and more. Points work today. Paying with money is in test mode until a payment provider is connected. You see your buyers by name and @username, never their email. A free download passes on the buyer's email only if they tick **Share my email**, and the same holds when you are the one taking it.
 - **Store:** gear new from partners, or pre-owned from other creators. Tap **Sell something** to list your old camera. Buyers make offers, and you settle the money and the handover between you. A week at the top costs 200 points.
 - **Tools:** a directory of creator tools, checked by the team. **Get it** goes through a partner link, and the card says so. Know a good one? Tap **Suggest a tool**.
 - **Content:** a strategist for every brand you work on. Feed a folder links, let it research, and get plans, calendars, hooks and scripts back.

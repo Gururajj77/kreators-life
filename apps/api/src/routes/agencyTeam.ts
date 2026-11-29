@@ -15,8 +15,9 @@ import {
   type TeamStatus,
 } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { blockedEither, DELETED_NAME, liveUser, nameOf, noteStmt, notify, nowIso, newId, pageOf, paged, personBy, publicOf, str } from '../db';
+import { blockedEither, DELETED_NAME, liveUser, nameOf, noteStmt, notify, nowIso, newId, objectBody, pageOf, paged, personBy, publicOf, str } from '../db';
 import { agencyFace } from '../portalAccess';
+import { maskEmail } from '../agencyPaper';
 import { requestFriend } from './bond';
 import { portalClientById, portalViewFor, type PortalPending } from './agency';
 import { connectionsCameTrue } from '../invites';
@@ -31,7 +32,8 @@ export const agencyTeam = new Hono<AppEnv>();
 export const myTeams = new Hono<AppEnv>();
 
 const NOT_FOUND_PERSON = 'We could not find that person.';
-const bodyOf = (c: { req: { json: <T>() => Promise<T> } }) => c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+// A body that is not a JSON object (bad JSON, null, an array) reads as {}, so each route answers from its own 400 checks, never a 500.
+const bodyOf = objectBody;
 
 interface TeamRow {
   id: string;
@@ -46,7 +48,12 @@ interface TeamRow {
   joined_at: string | null;
   removed_at: string | null;
   updated_at: string;
+  /** An invite typed as an email: that address, masked, shown in place of the person until they say yes (migration 0175). */
+  asked_email: string | null;
 }
+
+/** The owner sees the masked address they typed, never whose account it is, until the person says yes (joined_at set). */
+const maskedAsk = (r: Pick<TeamRow, 'asked_email' | 'joined_at'>): string | null => (r.asked_email && !r.joined_at ? r.asked_email : null);
 
 const accessOf = (r: Pick<TeamRow, 'access_json' | 'role'>) => {
   try {
@@ -85,17 +92,21 @@ agencyTeam.get('/', async (c) => {
     .bind(user.id, ask.limit, ask.offset)
     .all<TeamRow & { display_name: string; handle: string | null; avatar_url: string; client_name: string | null; friends: number }>();
   const pg = paged(rows.results, ask);
-  const members: TeamMember[] = pg.items.map((r) => ({
-    id: r.id,
-    role: r.role,
-    status: r.status,
-    access: accessOf(r),
-    client: r.client_id ? { id: r.client_id, name: r.client_name ?? '' } : null,
-    person: { name: nameOf(r), handle: r.handle ?? '', avatarUrl: r.avatar_url ?? '' },
-    invitedAt: r.invited_at,
-    joinedAt: r.joined_at,
-    friends: r.friends === 1,
-  }));
+  const members: TeamMember[] = pg.items.map((r) => {
+    // Asked by email and no yes yet: the address as typed, masked, and nothing that says whose account it is (not even a friendship).
+    const masked = maskedAsk(r);
+    return {
+      id: r.id,
+      role: r.role,
+      status: r.status,
+      access: accessOf(r),
+      client: r.client_id ? { id: r.client_id, name: r.client_name ?? '' } : null,
+      person: masked ? { name: masked, handle: '', avatarUrl: '' } : { name: nameOf(r), handle: r.handle ?? '', avatarUrl: r.avatar_url ?? '' },
+      invitedAt: r.invited_at,
+      joinedAt: r.joined_at,
+      friends: !masked && r.friends === 1,
+    };
+  });
   return c.json({ page: pg.page, members, max: MAX_TEAM, maxInvites: MAX_TEAM_INVITES });
 });
 
@@ -112,7 +123,10 @@ agencyTeam.post('/', async (c) => {
   if (target && target.id === user.id) return c.json({ error: 'That is you. Ask someone else.' }, 400);
   const blocked = target ? await blockedEither(db, user.id, target.id) : false;
   if (!target || target.display_name === DELETED_NAME || blocked) return c.json({ error: NOT_FOUND_PERSON }, 404);
-  const r = await inviteToTeam(db, user, target, { role, access: body.access, clientId: body.clientId }, { friendRequest: true });
+  // Typed as an email (as personBy reads it): the Team tab shows that address masked until they say yes, never whose account it is.
+  const typed = who.toLowerCase();
+  const askedEmail = typed.includes('@') && !typed.startsWith('@') ? maskEmail(typed) : null;
+  const r = await inviteToTeam(db, user, target, { role, access: body.access, clientId: body.clientId }, { friendRequest: true, askedEmail });
   return c.json(r.body, r.code);
 });
 
@@ -126,7 +140,7 @@ export async function inviteToTeam(
   owner: UserRow,
   target: UserRow,
   input: { role: TeamRole; access?: unknown; clientId?: unknown },
-  opts: { friendRequest: boolean; byTeam?: boolean },
+  opts: { friendRequest: boolean; byTeam?: boolean; askedEmail?: string | null },
 ): Promise<{ code: 201 | 400 | 409; body: { id?: string; friendRequest?: 'sent' | 'friends' | 'skipped'; error?: string } }> {
   const role = input.role;
   let clientId: string | null = null;
@@ -149,8 +163,8 @@ export async function inviteToTeam(
   const now = nowIso();
   try {
     await db
-      .prepare("INSERT INTO agency_team (id, owner_id, member_id, role, status, access_json, client_id, invited_at, updated_at) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?)")
-      .bind(id, owner.id, target.id, role, JSON.stringify(access), clientId, now, now)
+      .prepare("INSERT INTO agency_team (id, owner_id, member_id, role, status, access_json, client_id, invited_at, updated_at, asked_email) VALUES (?, ?, ?, ?, 'invited', ?, ?, ?, ?, ?)")
+      .bind(id, owner.id, target.id, role, JSON.stringify(access), clientId, now, now, opts.askedEmail ?? null)
       .run();
   } catch {
     // Two taps at once: the unique open row lets one in.
@@ -167,6 +181,9 @@ export async function inviteToTeam(
     `/agency?team=${id}`,
   );
   if (!opts.friendRequest) return { code: 201, body: { id, friendRequest: 'skipped' } };
+  // Asked by email: a friend request now would name them in Bond (and "already friends" would say whose address it is), so it waits for
+  // their yes (the answer below sends it then), and nothing here says whether they are friends.
+  if (opts.askedEmail) return { code: 201, body: { id, friendRequest: 'skipped' } };
   // A friend request too, when they are not friends yet and the person takes requests. requestFriend refuses across a block and turns an
   // ask they made first into a yes. When they do not take requests, the invite still goes and nothing is said to them about it.
   const friends = await db.prepare("SELECT 1 AS x FROM friendships WHERE status = 'accepted' AND ((requester_id = ?1 AND recipient_id = ?2) OR (requester_id = ?2 AND recipient_id = ?1))").bind(owner.id, target.id).first();
@@ -292,7 +309,15 @@ myTeams.post('/:id/answer', async (c) => {
   // An invite the team made (Admin, Connect people) came true with this yes.
   if (body.yes) await connectionsCameTrue(db, 'agency', { refId: row.id });
   await db.prepare('UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?').bind(now, `team-${row.id}`, user.id).run();
-  await notify(db, row.owner_id, 'agency', body.yes ? `${nameOf(user)} joined your team` : `${nameOf(user)} said no to joining your team`, body.yes ? `As ${article(roleWord(row.role))} ${roleWord(row.role).toLowerCase()}.` : '', '/agency?tab=team');
+  // Asked by email: a no names only the masked address the owner typed, since they never said yes.
+  const asked = maskedAsk(row);
+  await notify(db, row.owner_id, 'agency', body.yes ? `${nameOf(user)} joined your team` : `${asked ?? nameOf(user)} said no to joining your team`, body.yes ? `As ${article(roleWord(row.role))} ${roleWord(row.role).toLowerCase()}.` : '', '/agency?tab=team');
+  // The friend request an invite by email held back goes now, with their yes, when they take requests. requestFriend refuses across a
+  // block, does nothing more for friends or an ask already open, and turns an ask they made first into a yes.
+  if (body.yes && asked && publicOf(user).allowFriendRequests) {
+    const owner = await db.prepare(`SELECT * FROM users u WHERE u.id = ? AND ${liveUser('u')}`).bind(row.owner_id).first<UserRow>();
+    if (owner) await requestFriend(db, owner, user.id, `${await agencyNameOf(db, row.owner_id)} on Agency`);
+  }
   return c.json({ ok: true, status: body.yes ? 'active' : 'removed' });
 });
 

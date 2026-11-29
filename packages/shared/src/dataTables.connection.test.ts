@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   audienceOf,
   blockHides,
+  bondLineShown,
   CHANNEL_NAME_LEAST,
   CHANNEL_NAME_MOST,
   CHANNEL_SEAT_OPTIONS,
@@ -145,9 +146,15 @@ describe('All tables: School and Connection (2026-11-14)', () => {
       // Another person's name is read only in a table with other people's details.
       if (audienceOf(dataTableByKey[k]!) === 'own') expect(text, k).not.toMatch(/\b(u|ib|a|b)\.(display_name|handle)\b|JOIN users /);
     }
-    // An anonymous chat's two sides are only ever compared with the person, never read: aliases only, as Bond shows a chat.
+    // An anonymous chat's two sides are only ever compared with the person, never read: aliases only, as Bond shows a chat. The one other use
+    // of a writer's id is Bond's own rule for a line the other side wrote after closing the chat on the person (`bondLineShown`, which only
+    // compares it inside EXISTS), and both tables hold to it as Bond's routes do.
+    const bondText = read('../../../apps/api/src/routes/bond.ts');
+    expect(bondText).toContain("bondLineShown(reader, 'm', 'c')");
     for (const k of ['bondChats', 'bondChatLines']) {
-      const text = textOf(k);
+      const raw = textOf(k);
+      expect(raw, k).toContain(k === 'bondChats' ? bondLineShown('?1', 'm', 't') : bondLineShown('?1', 't', 'ch'));
+      const text = raw.replaceAll(bondLineShown('?1', 'm', 't'), '').replaceAll(bondLineShown('?1', 't', 'ch'), '');
       for (const m of text.matchAll(/\b(a_user_id|b_user_id|user_id)\b(.{0,6})/g)) expect(m[2], `${k} ${m[1]}`).toMatch(/^ = \?1/);
       expect(text, k).not.toMatch(/JOIN users/);
     }
@@ -245,7 +252,7 @@ describe('All tables: School and Connection (2026-11-14)', () => {
     const db = new DatabaseSync(':memory:');
     db.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT NOT NULL, handle TEXT);
       CREATE TABLE products (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL);
-      CREATE TABLE orders (id TEXT PRIMARY KEY, buyer_id TEXT, product_id TEXT, status TEXT NOT NULL);
+      CREATE TABLE orders (id TEXT PRIMARY KEY, buyer_id TEXT, product_id TEXT, status TEXT NOT NULL, expires_at TEXT);
       CREATE TABLE programs (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price_points INTEGER NOT NULL DEFAULT 0, price_cents INTEGER NOT NULL DEFAULT 0,
         currency TEXT NOT NULL DEFAULT 'INR', delivery_mode TEXT NOT NULL DEFAULT 'online', published INTEGER NOT NULL DEFAULT 0, outcomes TEXT NOT NULL DEFAULT '',
         prerequisites TEXT NOT NULL DEFAULT '', created_by TEXT, created_at TEXT NOT NULL, featured INTEGER NOT NULL DEFAULT 0, visibility TEXT NOT NULL DEFAULT 'draft', sort_position INTEGER);
@@ -279,14 +286,14 @@ describe('All tables: School and Connection (2026-11-14)', () => {
       CREATE TABLE community_mutes (user_id TEXT PRIMARY KEY, muted_by TEXT NOT NULL, muter_rank TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
       CREATE TABLE blocks (blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, by_name INTEGER NOT NULL DEFAULT 1,
         PRIMARY KEY (blocker_id, blocked_id));
-      CREATE TABLE block_aliases (id TEXT PRIMARY KEY, blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, alias TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (blocker_id, blocked_id, alias));
+      CREATE TABLE block_aliases (id TEXT PRIMARY KEY, blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, alias TEXT NOT NULL, created_at TEXT NOT NULL, chat_id TEXT, UNIQUE (blocker_id, blocked_id, alias));
       CREATE TABLE introductions (id TEXT PRIMARY KEY, requester_user_id TEXT NOT NULL, recipient_user_id TEXT NOT NULL, context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'proposed',
         consent_at TEXT, created_at TEXT NOT NULL);
       CREATE TABLE bond_chats (id TEXT PRIMARY KEY, a_user_id TEXT NOT NULL, b_user_id TEXT NOT NULL, a_alias TEXT NOT NULL, b_alias TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'bond',
-        created_at TEXT NOT NULL, last_message_at TEXT, UNIQUE (a_user_id, b_user_id));
+        context TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_message_at TEXT, UNIQUE (a_user_id, b_user_id, context));
       CREATE INDEX idx_bond_chats_a ON bond_chats(a_user_id, last_message_at);
       CREATE INDEX idx_bond_chats_b ON bond_chats(b_user_id, last_message_at);
-      CREATE TABLE bond_messages (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE bond_messages (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
       CREATE INDEX idx_bond_messages_chat ON bond_messages(chat_id, created_at);
       ${migration}`);
     const named = (sql: string, binds: readonly unknown[]) => ({ sql: sql.replace(/\?(\d+)/g, '@p$1'), args: Object.fromEntries(binds.map((v, i) => [`p${i + 1}`, v as string | number])) });
@@ -330,6 +337,8 @@ describe('All tables: School and Connection (2026-11-14)', () => {
         ('u5', 'Named block', 'named'), ('u6', 'Masked block', 'masked'), ('u7', 'Deleted member', NULL);
       INSERT INTO blocks (blocker_id, blocked_id, created_at, by_name) VALUES ('u4', 'u1', '2026-11-01T00:00:00Z', 1), ('u1', 'u5', '2026-11-02T00:00:00Z', 1), ('u1', 'u6', '2026-11-03T00:00:00Z', 0);
       INSERT INTO block_aliases (id, blocker_id, blocked_id, alias, created_at) VALUES ('ba1', 'u1', 'u6', 'Calm Otter 12', '2026-11-03T00:00:00Z');
+      -- A block the person made inside a Bond chat with u3 (migration 0188): it closes that chat only, so u3's anonymous post still shows.
+      INSERT INTO block_aliases (id, blocker_id, blocked_id, alias, created_at, chat_id) VALUES ('ba2', 'u1', 'u3', 'Bold Ember', '2026-11-03T00:00:00Z', 'ch0');
       INSERT INTO community_posts (id, user_id, category, body, created_at, anonymous, hidden_at) VALUES
         ('p1', 'u2', 'Stories', 'Named post', '2026-11-04T00:00:00Z', 0, NULL), ('p2', 'u3', 'Stories', 'Quiet post', '2026-11-04T01:00:00Z', 1, NULL),
         ('p3', 'u4', 'Stories', 'Post of one who blocked me', '2026-11-04T02:00:00Z', 0, NULL), ('p4', 'u2', 'Stories', 'Hidden post', '2026-11-04T03:00:00Z', 0, '2026-11-05T00:00:00Z'),
@@ -387,6 +396,26 @@ describe('All tables: School and Connection (2026-11-14)', () => {
       ['Bold Ember', 'You', 'Later reply'],
       ['Bold Ember', 'Bold Ember', 'Earlier hello'],
     ]);
+    // A line its writer deleted is gone for both sides, neither listed nor counted, though its words wait hidden thirty days for a report (0185).
+    db.exec(`INSERT INTO bond_messages (id, chat_id, user_id, body, created_at, deleted_at) VALUES ('m5', 'ch1', 'u2', 'Deleted words', '2026-11-07T00:04:00Z', '2026-11-07T00:05:00Z');`);
+    expect(JSON.stringify(rows('bondChatLines'))).not.toContain('Deleted words');
+    expect(rows('bondChats').find((r) => r.them === 'Calm Pip')?.lastLine).toBe('Hi back');
+    expect(rows('bondChats').find((r) => r.them === 'Calm Pip')?.lines).toBe(2);
+    db.exec(`DELETE FROM bond_messages WHERE id = 'm5';`);
+    // The other side's block by name closes the chat on the person (2026-11-29): what they write from then on never reaches them, neither as
+    // a line, the count, the last line nor its time; what came before stays as the chat's history.
+    db.exec(`INSERT INTO blocks (blocker_id, blocked_id, created_at, by_name) VALUES ('u2', 'u1', '2026-11-07T00:03:00Z', 1);
+      INSERT INTO bond_messages (id, chat_id, user_id, body, created_at) VALUES ('m6', 'ch1', 'u2', 'Written after the block', '2026-11-07T00:06:00Z');`);
+    expect(JSON.stringify(rows('bondChatLines'))).not.toContain('Written after the block');
+    const closed = rows('bondChats').find((r) => r.them === 'Calm Pip');
+    expect([closed?.lastLine, closed?.lines, closed?.lastAt]).toEqual(['Hi back', 2, '2026-11-07T00:02:00Z']);
+    // The same for a block made inside this chat, and never for one made in another chat of the two (migration 0188).
+    db.exec(`DELETE FROM blocks WHERE blocker_id = 'u2' AND blocked_id = 'u1';
+      INSERT INTO block_aliases (id, blocker_id, blocked_id, alias, created_at, chat_id) VALUES ('ba3', 'u2', 'u1', 'Brave Dew', '2026-11-07T00:03:00Z', 'ch9');`);
+    expect(JSON.stringify(rows('bondChatLines'))).toContain('Written after the block');
+    db.exec(`UPDATE block_aliases SET chat_id = 'ch1' WHERE id = 'ba3';`);
+    expect(JSON.stringify(rows('bondChatLines'))).not.toContain('Written after the block');
+    db.exec(`DELETE FROM block_aliases WHERE id = 'ba3'; DELETE FROM bond_messages WHERE id = 'm6';`);
     db.exec(`DELETE FROM bond_messages WHERE chat_id = 'ch0'; DELETE FROM bond_chats WHERE id = 'ch0';`);
     // A program's invites by name, never a closed account; a program invited to, only one the person can still see, with who invited them.
     expect(rows('programInvitesSent').map((r) => [r.program, r.person])).toEqual([['My program', 'Other']]);

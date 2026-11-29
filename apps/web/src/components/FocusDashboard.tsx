@@ -8,6 +8,7 @@ import { useFocusPrefs } from '../lib/focusPrefs';
 import { useParamState } from '../lib/useParamState';
 import { HBars, PillBars, StatTile } from './Charts';
 import { Section } from './Section';
+import { ErrorLine } from './ErrorLine';
 
 type Unit = 'min' | 'hours';
 
@@ -64,9 +65,7 @@ export function FocusDashboard() {
         </p>
       )}
       {q.isError && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          Could not load this. Try again in a moment.
-        </p>
+        <ErrorLine e="Could not load this. Try again in a moment." className="mt-sm" />
       )}
 
       {d && (
@@ -111,7 +110,7 @@ export function FocusDashboard() {
               <div className="mt-xs">
                 <HBars
                   rows={d.tasks.map((t, i) => ({ key: t.nodeId ?? `none-${i}`, label: t.title, value: d.totals.minutes ? t.minutes / d.totals.minutes : 0, text: t.planned ? `${unit === 'hours' ? show(t.minutes, unit) : t.minutes} of ${show(t.planned, unit)} planned` : `${show(t.minutes, unit)}, ${t.rounds} ${t.rounds === 1 ? 'session' : 'sessions'}`, color: t.nodeId ? RELATIONSHIP_BY_KEY.servant_leader.color : RELATIONSHIP_BY_KEY.self.color }))}
-                  label="Focus time by task"
+                  label={`Focus time by task: ${d.tasks.map((t) => `${t.title} ${show(t.minutes, unit)}`).join(', ')}`}
                 />
               </div>
             </div>

@@ -21,13 +21,19 @@ export function Toggle({ on, onChange, label, hint, disabled = false, color = 'v
         <span className={`block ${compact ? 'text-subhead text-ink-soft' : 'text-body'}`} id={`${id}-l`}>
           {label}
         </span>
-        {hint && <span className="block text-subhead text-ink-soft">{hint}</span>}
+        {hint && (
+          <span className="block text-subhead text-ink-soft" id={`${id}-h`}>
+            {hint}
+          </span>
+        )}
       </span>
       <button
         type="button"
         role="switch"
         aria-checked={on}
         aria-labelledby={`${id}-l`}
+        // The hint says what the yes means (what is shared, what it costs), so it is read with the switch, not only seen.
+        aria-describedby={hint ? `${id}-h` : undefined}
         disabled={disabled}
         onClick={() => {
           tick();

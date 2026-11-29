@@ -20,10 +20,14 @@ export function StartOver({ onConfirm, className = '' }: { onConfirm: () => void
         setAsking(false);
         onConfirm();
       }}
-      aria-live="polite"
       className={`toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad shrink-0 items-center rounded-pill px-sm text-subhead font-medium ${asking ? 'red-armed' : 'bg-card'} ${className}`}
     >
-      {asking ? 'Tap again to start over' : 'Start over'}
+      {/* The words shown, and apart from them a live line that holds the ask only while it asks, so the lapse back to rest is never read out
+          (the TapTwice pattern, review 2026-11-13). */}
+      <span aria-hidden={asking || undefined}>{asking ? 'Tap again to start over' : 'Start over'}</span>
+      <span className="sr-only" aria-live="polite">
+        {asking ? 'Tap again to start over' : ''}
+      </span>
     </button>
   );
 }

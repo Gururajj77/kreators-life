@@ -13,6 +13,7 @@ import {
   AGENCY_TITLE_MAX,
   AGENCY_MAX_ITEMS,
   DELIVERABLE_KINDS,
+  parseInvoiceDoc,
   parseParty,
   parsePortalShow,
   parseOnboarding,
@@ -50,7 +51,7 @@ import {
   stageIndex,
 } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { dayFromDevice, liveUser, newId, nameOf, notify, nowIso, num, oneOf, pageOf, paged, randomCode, shiftDate, str, utcToday } from '../db';
+import { dayFromDevice, inBatches, liveUser, newId, nameOf, notify, nowIso, num, objectBody, oneOf, pageOf, paged, randomCode, shiftDate, str, utcToday } from '../db';
 import { dateOrNull, moneyIn } from '../agencyUtil';
 import { resolveAccess } from '../access';
 import { uploadVersion } from './army';
@@ -365,7 +366,7 @@ agency.get('/', async (c) => {
 agency.put('/settings', async (c) => {
   const user = c.get('user');
   const prev = await settingsFor(c.env.DB, user.id);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const currency = 'currency' in body ? oneOf(String(body.currency ?? '').toUpperCase(), AGENCY_CURRENCIES, 'INR') : prev.currency;
   const weeklyHours = 'weeklyHours' in body ? (num(body.weeklyHours, AGENCY_DEFAULT_WEEKLY_HOURS, 1, 100) ?? AGENCY_DEFAULT_WEEKLY_HOURS) : prev.weeklyHours;
   const profile = 'profile' in body ? parseProfile(body.profile) : prev.profile;
@@ -398,7 +399,7 @@ function clientFields(body: Record<string, unknown>, prev?: ClientRow) {
 agency.post('/clients', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const f = clientFields(body);
   if (!f.name) return c.json({ error: 'who is the client?' }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.contactEmail)) return c.json({ error: "type the client's email" }, 400);
@@ -429,7 +430,7 @@ agency.patch('/clients/:id', async (c) => {
   const user = c.get('user');
   const prev = await clientRow(db, user.id, c.req.param('id'));
   if (!prev) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   // A team member never changes the owner's private notes or the Army link, and the money only with paperwork to edit (they were shown blanks).
   if (c.get('team')) {
     delete body.notes;
@@ -460,15 +461,36 @@ agency.patch('/clients/:id', async (c) => {
 });
 
 agency.delete('/clients/:id', async (c) => {
-  const res = await c.env.DB.prepare('DELETE FROM agency_clients WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id).run();
-  if (!res.meta.changes) return c.json({ error: 'not found' }, 404);
-  await c.env.DB.batch([
+  const db = c.env.DB;
+  const userId = c.get('user').id;
+  const clientId = c.req.param('id');
+  // The client's paper stays (a record stays a record), but its links close with the client: once it is gone, its password no longer
+  // locks them (the gate finds the client by a join). Paper still waiting on them goes back to a draft with no link; a signed
+  // agreement, an approved document and a sent, paid or void invoice keep the record and lose the link. Each old link is kept only
+  // as a hash, so it answers "this link was closed" (410) instead of opening.
+  const [client, contracts, docs, invoices] = await Promise.all([
+    db.prepare('SELECT id FROM agency_clients WHERE id = ? AND user_id = ?').bind(clientId, userId).first<{ id: string }>(),
+    db.prepare('SELECT token, voided_token FROM agency_contracts WHERE client_id = ? AND user_id = ? AND (token IS NOT NULL OR voided_token IS NOT NULL)').bind(clientId, userId).all<{ token: string | null; voided_token: string | null }>(),
+    db.prepare('SELECT token FROM agency_docs WHERE client_id = ? AND user_id = ? AND token IS NOT NULL').bind(clientId, userId).all<{ token: string }>(),
+    db.prepare("SELECT id, token FROM invoices WHERE agency_client_id = ? AND user_id = ? AND status != 'draft'").bind(clientId, userId).all<{ id: string; token: string }>(),
+  ]);
+  if (!client) return c.json({ error: 'not found' }, 404);
+  const now = nowIso();
+  const oldLinks = [...contracts.results.flatMap((k) => [k.token, k.voided_token]), ...docs.results.map((d) => d.token), ...invoices.results.map((i) => i.token)].filter((t): t is string => Boolean(t));
+  // Every statement is safe to send twice, and the client row goes last, so a delete that stopped halfway can be asked for again.
+  await inBatches(db, [
+    db.prepare('DELETE FROM retired_portal_links WHERE client_id = ? AND user_id = ?').bind(clientId, userId),
+    ...(await Promise.all(oldLinks.map((t) => retirePortalLink(db, clientId, userId, t)))),
+    // An invoice's link column cannot be empty, so it gets a new one that was never shared.
+    ...invoices.results.map((i) => db.prepare('UPDATE invoices SET token = ? WHERE id = ? AND user_id = ? AND token = ?').bind(randomCode(12), i.id, userId, i.token)),
+    db.prepare("UPDATE agency_contracts SET status = CASE WHEN status = 'sent' THEN 'draft' ELSE status END, token = NULL, voided_token = NULL, updated_at = ? WHERE client_id = ? AND user_id = ? AND (token IS NOT NULL OR voided_token IS NOT NULL)").bind(now, clientId, userId),
+    db.prepare("UPDATE agency_docs SET status = CASE WHEN status IN ('sent', 'revised') THEN 'draft' ELSE status END, revised_at = CASE WHEN status IN ('sent', 'revised') THEN NULL ELSE revised_at END, token = NULL, updated_at = ? WHERE client_id = ? AND user_id = ? AND token IS NOT NULL").bind(now, clientId, userId),
     // A client team member tied to this client goes with it (the foreign key says so too; this does not lean on the pragma).
-    c.env.DB.prepare('DELETE FROM agency_team WHERE client_id = ? AND owner_id = ?').bind(c.req.param('id'), c.get('user').id),
-    c.env.DB.prepare('DELETE FROM retired_portal_links WHERE client_id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id),
-    c.env.DB.prepare('DELETE FROM agency_password_requests WHERE client_id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id),
-    c.env.DB.prepare('DELETE FROM portal_sessions WHERE client_id = ?').bind(c.req.param('id')),
-    c.env.DB.prepare('DELETE FROM team_link_sessions WHERE client_id = ?').bind(c.req.param('id')),
+    db.prepare('DELETE FROM agency_team WHERE client_id = ? AND owner_id = ?').bind(clientId, userId),
+    db.prepare('DELETE FROM agency_password_requests WHERE client_id = ? AND user_id = ?').bind(clientId, userId),
+    db.prepare('DELETE FROM portal_sessions WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM team_link_sessions WHERE client_id = ?').bind(clientId),
+    db.prepare('DELETE FROM agency_clients WHERE id = ? AND user_id = ?').bind(clientId, userId),
   ]);
   return c.json({ ok: true });
 });
@@ -527,7 +549,7 @@ agency.post('/clients/:id/portal', async (c) => {
   const user = c.get('user');
   const row = await clientRow(db, user.id, c.req.param('id'));
   if (!row) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ on?: boolean; fresh?: boolean; show?: unknown }>().catch(() => ({}) as { on?: boolean; fresh?: boolean; show?: unknown });
+  const body = await objectBody<{ on?: boolean; fresh?: boolean; show?: unknown }>(c);
   const token = body.on === false ? null : body.fresh || !row.portal_token ? randomCode(16) : row.portal_token;
   // The switches the person sent replace the saved ones part by part; any they left out stay as they were.
   const show = body.show && typeof body.show === 'object' ? parsePortalShow({ ...portalOf(row.portal_json), ...(body.show as Record<string, unknown>) }) : portalOf(row.portal_json);
@@ -678,7 +700,7 @@ agency.post('/items', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   const today = dayFromDevice(c.req.query('day'));
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const client = typeof body.clientId === 'string' ? await clientRow(db, user.id, body.clientId) : null;
   if (!client) return c.json({ error: 'pick a client' }, 400);
   // A piece's fee is set by a team member only with paperwork to edit; its private notes are the owner's alone.
@@ -704,7 +726,7 @@ agency.patch('/items/:id', async (c) => {
   const today = dayFromDevice(c.req.query('day'));
   const prev = await db.prepare(`${ITEM_SELECT} WHERE i.id = ? AND i.user_id = ?`).bind(c.req.param('id'), user.id).first<ItemRow>();
   if (!prev) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   if (!teamMay(c, 'paperwork', 'edit')) delete body.feeCents;
   // A member never sees the owner's private notes on a piece (the gate blanks them), so whatever they send keeps the stored words.
   if (c.get('team')) delete body.notes;
@@ -770,7 +792,7 @@ agency.post('/items/:id/notes', async (c) => {
   const user = c.get('user');
   const item = await db.prepare('SELECT id FROM agency_items WHERE id = ? AND user_id = ?').bind(c.req.param('id'), user.id).first();
   if (!item) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const text = str(body.body, AGENCY_NOTE_MAX);
   if (!text) return c.json({ error: 'write something' }, 400);
   const id = newId();
@@ -809,7 +831,7 @@ agency.post('/items/:id/army/send', async (c) => {
   if (!item) return c.json({ error: 'not found' }, 404);
   if (!item.army_deliverable_id) return c.json({ error: 'this deliverable is not linked to Army' }, 400);
   if (!(await armyReady(c, user))) return c.json({ error: 'Army is not available on your account.' }, 403);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const url = httpsOrEmpty(body.url) || item.link;
   const res = await uploadVersion(db, user, item.army_deliverable_id, url, str(body.note, 1000));
   if (!res.ok) return c.json({ error: res.error }, res.status);
@@ -853,7 +875,7 @@ agency.post('/items/:id/army/sync', async (c) => {
 agency.post('/time', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const client = typeof body.clientId === 'string' ? await clientRow(db, user.id, body.clientId) : null;
   if (!client) return c.json({ error: 'pick a client' }, 400);
   const day = dateOrNull(body.day);
@@ -880,7 +902,7 @@ agency.patch('/time/:id', async (c) => {
   const user = c.get('user');
   const prev = await db.prepare('SELECT id, day, minutes, billable, note FROM agency_time WHERE id = ? AND user_id = ?').bind(c.req.param('id'), user.id).first<{ id: string; day: string; minutes: number; billable: number; note: string }>();
   if (!prev) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   let day = prev.day;
   if ('day' in body) {
     const d = dateOrNull(body.day);
@@ -943,6 +965,15 @@ export async function portalClientById(db: D1Database, ownerId: string, clientId
     .first<PortalClient>();
 }
 
+/** An invoice's own Download switch, read as its page reads it (`canDownload` in routes/finance.ts): a paper that cannot be read keeps the default, on. */
+function invoiceDownload(raw: string | null): boolean {
+  try {
+    return parseInvoiceDoc(JSON.parse(raw || '{}')).show.download;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * The client's dashboard, built once for both its callers: the client link (after its password) and a client team member's read-only view
  * (/me/teams/:id/client-view). Only the parts the owner switched on are read, so PORTAL_NEVER holds by construction for both. `visit`
@@ -969,7 +1000,7 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
   type Waiting = { id: string; title: string; kind: DeliverableKind; platform: string; link: string; publish_date: string | null; revisions: number; allowed: number; trial: number };
   type Coming = { id: string; title: string; kind: DeliverableKind; platform: string; stage: DeliverableStage; publish_date: string | null; revisions: number; allowed: number };
   type Done = { id: string; title: string; kind: DeliverableKind; platform: string; link: string; published_at: string | null };
-  type PortalInvoiceRow = { number: string; total_cents: number; currency: string; status: PortalView['invoices'][number]['status']; issue_date: string; due_date: string | null; token: string };
+  type PortalInvoiceRow = { number: string; total_cents: number; currency: string; status: PortalView['invoices'][number]['status']; issue_date: string; due_date: string | null; token: string; doc_json: string | null };
   type SentDoc = { title: string; kind: PortalView['docs'][number]['kind']; status: PortalView['docs'][number]['status']; token: string };
   const [fresh, waiting, coming, done, count, channels, time, invoices, contracts, owing, signing, offer, face, docs] = await Promise.all([
     db.prepare('SELECT stage, lifecycle_json FROM agency_clients WHERE id = ?').bind(client.id).first<{ stage: string; lifecycle_json: string }>(),
@@ -981,7 +1012,7 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
       ? db.prepare("SELECT platform, SUM(CASE WHEN stage = 'published' AND published_day >= ?2 AND published_day <= ?3 THEN 1 ELSE 0 END) AS published, SUM(CASE WHEN stage != 'published' THEN 1 ELSE 0 END) AS open FROM agency_items WHERE client_id = ?1 AND platform != '' GROUP BY platform ORDER BY published DESC").bind(client.id, start, end).all<{ platform: string; published: number; open: number }>()
       : none<{ platform: string; published: number; open: number }>(),
     show.hours ? db.prepare('SELECT COALESCE(SUM(minutes), 0) AS m FROM agency_time WHERE client_id = ? AND billable = 1 AND day >= ? AND day <= ?').bind(client.id, start, end).first<{ m: number }>() : Promise.resolve(null),
-    show.invoices ? db.prepare("SELECT number, total_cents, currency, status, issue_date, due_date, token FROM invoices WHERE agency_client_id = ? AND status != 'draft' ORDER BY created_at DESC LIMIT 12").bind(client.id).all<PortalInvoiceRow>() : none<PortalInvoiceRow>(),
+    show.invoices ? db.prepare("SELECT number, total_cents, currency, status, issue_date, due_date, token, doc_json FROM invoices WHERE agency_client_id = ? AND status != 'draft' ORDER BY created_at DESC LIMIT 12").bind(client.id).all<PortalInvoiceRow>() : none<PortalInvoiceRow>(),
     show.contracts ? db.prepare("SELECT title, status, token FROM agency_contracts WHERE client_id = ? AND status IN ('sent', 'signed') AND token IS NOT NULL ORDER BY updated_at DESC LIMIT 12").bind(client.id).all<{ title: string; status: PortalView['contracts'][number]['status']; token: string }>() : none<{ title: string; status: PortalView['contracts'][number]['status']; token: string }>(),
     // What is owed, whatever is shown: a sent invoice that is not paid, and an agreement sent and not signed. Only a link, when the switch for it is on.
     db.prepare("SELECT number, token FROM invoices WHERE agency_client_id = ? AND status = 'sent' ORDER BY created_at DESC LIMIT 5").bind(client.id).all<{ number: string; token: string }>(),
@@ -1011,7 +1042,7 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
     retainer = {
       status: offer.status === 'active' ? 'active' : offer.status === 'chosen' ? 'chosen' : 'offered',
       currency,
-      options: (offer.status === 'active' && offer.months ? [{ months: offer.months, discountBps: offer.discount_bps }] : opts).map((o) => ({ months: o.months, discountBps: o.discountBps, monthlyCents: retainerMonthlyCents(offer.fee_cents, o.discountBps), totalCents: retainerTotalCents(offer.fee_cents, o.months, o.discountBps) })),
+      options: (offer.status === 'active' && offer.months ? [{ months: offer.months, discountBps: offer.discount_bps }] : opts).map((o) => ({ months: o.months, discountBps: o.discountBps, monthlyCents: retainerMonthlyCents(offer.fee_cents, o.discountBps, currency), totalCents: retainerTotalCents(offer.fee_cents, o.months, o.discountBps, currency) })),
       chosenMonths: offer.months,
       piecesPerMonth: offer.pieces_per_month,
       revisionsPerPiece: offer.revisions_per_piece,
@@ -1021,7 +1052,8 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
 
   // What is waiting on the client, in plain words.
   const waitingOn: PortalWaitingOn[] = [];
-  for (const k of signing.results) waitingOn.push({ key: `sign-${k.token}`, title: `Read and sign: ${k.title}`, line: 'Fill in the brief if there is one, then sign by typing your name.', href: show.contracts ? `/k/${k.token}` : null });
+  // A key never carries a paper's token: the token is its link, and the link stays off the page while its part is switched off.
+  for (const [i, k] of signing.results.entries()) waitingOn.push({ key: `sign-${i + 1}`, title: `Read and sign: ${k.title}`, line: 'Fill in the brief if there is one, then sign by typing your name.', href: show.contracts ? `/k/${k.token}` : null });
   if (stage === 'agreement_signed' || stage === 'strategy') {
     waitingOn.push({
       key: 'strategy',
@@ -1031,7 +1063,7 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
     });
   }
   for (const w of waiting.results) if (w.trial === 1) waitingOn.push({ key: `trial-${w.id}`, title: 'Watch the trial video', line: 'Send one set of feedback. The trial rules are below.', href: '#waiting-heading' });
-  for (const inv of owing.results) waitingOn.push({ key: `pay-${inv.token}`, title: `Pay invoice ${inv.number}`, line: 'Open it to see the amount and how to pay.', href: show.invoices ? `/i/${inv.token}` : null });
+  for (const [i, inv] of owing.results.entries()) waitingOn.push({ key: `pay-${i + 1}`, title: `Pay invoice ${inv.number}`, line: 'Open it to see the amount and how to pay.', href: show.invoices ? `/i/${inv.token}` : null });
   if (offer?.status === 'offered') waitingOn.push({ key: 'retainer', title: 'Choose how many months', line: 'Pick the length of the retainer.', href: '#retainer-heading' });
   const others = waiting.results.filter((w) => w.trial !== 1).length;
   if (others > 0) waitingOn.push({ key: 'review', title: others === 1 ? 'One piece to review' : `${others} pieces to review`, line: show.canApprove ? (others === 1 ? 'Watch it, then approve it or ask for a change.' : 'Watch each one, then approve it or ask for a change.') : 'Have a look when you can.', href: '#waiting-heading' });
@@ -1055,7 +1087,7 @@ export async function portalViewFor(db: D1Database, client: PortalClient, opts: 
     month: show.progress ? { published: count?.n ?? 0, planned: client.pieces_per_month } : null,
     channels: channels.results.map((x) => ({ channel: x.platform, published: x.published ?? 0, open: x.open ?? 0 })),
     hours: show.hours ? { usedMinutes: time?.m ?? 0, includedMinutes: client.hours_per_month * 60 } : null,
-    invoices: invoices.results.map((x) => ({ number: x.number, totalCents: x.total_cents, currency: x.currency, status: x.status, issueDate: x.issue_date, overdue: x.status === 'sent' && Boolean(x.due_date && x.due_date < todayUtc), token: x.token })),
+    invoices: invoices.results.map((x) => ({ number: x.number, totalCents: x.total_cents, currency: x.currency, status: x.status, issueDate: x.issue_date, overdue: x.status === 'sent' && Boolean(x.due_date && x.due_date < todayUtc), token: x.token, download: invoiceDownload(x.doc_json) })),
     contracts: contracts.results.map((x) => ({ title: x.title, status: x.status, token: x.token })),
     docs: docs.results.map((x) => ({ title: x.title, kind: x.kind, status: x.status, token: x.token })),
   };
@@ -1074,7 +1106,7 @@ agencyPublic.post('/:token/items/:id', async (c) => {
   const show = portalOf(client.portal_json);
   const item = await db.prepare('SELECT id, title, stage, revisions, COALESCE(revisions_allowed, ?) AS allowed FROM agency_items WHERE id = ? AND client_id = ?').bind(client.revisions_per_piece, c.req.param('id'), client.id).first<{ id: string; title: string; stage: DeliverableStage; revisions: number; allowed: number }>();
   if (!item) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody(c);
   const decision = oneOf(body.decision, ['approve', 'changes', 'paid_change', 'comment'] as const, 'comment');
   if (decision === 'comment' ? !show.canComment : !show.canApprove) return c.json({ error: 'this link is for looking only' }, 403);
   // A change can name the place it is about: a time in the video, a line, a slide.
@@ -1088,9 +1120,12 @@ agencyPublic.post('/:token/items/:id', async (c) => {
   const addNote = (kind: NoteKind) => db.prepare("INSERT INTO agency_notes (id, user_id, item_id, author, kind, shared, body, created_at) VALUES (?, ?, ?, 'client', ?, 1, ?, ?)").bind(newId(), client.user_id, item.id, kind, note, now);
   let title = '';
   if (decision === 'approve') {
-    const stmts = [db.prepare("UPDATE agency_items SET stage = 'approved', approved_at = ?, approved_day = ?, updated_at = ? WHERE id = ? AND stage = 'review'").bind(now, today, now, item.id)];
-    if (note) stmts.push(addNote('comment'));
-    await db.batch(stmts);
+    // The note rides along only if the piece moved, and nothing is said when it had moved on already (the owner pulled it back, two taps).
+    const [moved] = await db.batch([
+      db.prepare("UPDATE agency_items SET stage = 'approved', approved_at = ?, approved_day = ?, updated_at = ? WHERE id = ? AND stage = 'review'").bind(now, today, now, item.id),
+      ...(note ? [db.prepare("INSERT INTO agency_notes (id, user_id, item_id, author, kind, shared, body, created_at) SELECT ?, ?, ?, 'client', 'comment', 1, ?, ? WHERE changes() > 0").bind(newId(), client.user_id, item.id, note, now)] : []),
+    ]);
+    if (!moved?.meta.changes) return c.json({ error: 'this piece moved on; look again' }, 409);
     title = `${client.name} approved ${item.title}`;
   } else if (decision === 'changes') {
     if (!(CHANGE_FROM_STAGES as readonly string[]).includes(item.stage)) return c.json({ error: 'a change can be asked for once the piece is in review' }, 400);

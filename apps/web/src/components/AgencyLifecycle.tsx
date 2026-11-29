@@ -15,6 +15,7 @@ import { FIELD } from '../lib/ui';
 import { ConfirmDelete } from './ConfirmDelete';
 import { FieldLabel } from './Field';
 import { ClientPassword } from './ClientPassword';
+import { ErrorLine } from './ErrorLine';
 
 
 const failed = (e: unknown): string => (e instanceof ApiError ? e.message : 'That did not go through. Try again.');
@@ -73,6 +74,7 @@ export function LifecycleCard({ client, life, compact = false }: { client: Agenc
           );
         })}
       </ul>
+      {tick.isError && <ErrorLine e={failed(tick.error)} className="mt-xs" />}
     </li>
   );
   const days = (
@@ -109,11 +111,7 @@ export function LifecycleCard({ client, life, compact = false }: { client: Agenc
             {trial.isPending ? 'Adding' : 'Add the trial video to the pipeline'}
           </Button>
         )}
-        {trial.isError && (
-          <p role="alert" className="mt-xs m-0 text-subhead">
-            {failed(trial.error)}
-          </p>
-        )}
+        {trial.isError && <ErrorLine e={failed(trial.error)} className="mt-xs" />}
       </div>
     </li>
   );
@@ -162,11 +160,7 @@ export function LifecycleCard({ client, life, compact = false }: { client: Agenc
         <p className="mt-xs m-0 text-subhead text-ink-soft">The agreement stays as it is. They move on again when you send one or the client signs one, or with the move button.</p>
       )}
       {problem && <p className="mt-xs m-0 text-subhead text-ink-soft">{problem}</p>}
-      {move.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {failed(move.error)}
-        </p>
-      )}
+      {move.isError && <ErrorLine e={failed(move.error)} className="mt-xs" />}
       {!next && <p className="mt-xs m-0 text-subhead text-ink-soft">This is the last stage. The work goes on, month by month.</p>}
     </>
   );
@@ -281,11 +275,7 @@ function DaysForm({ client, life, onClose }: { client: AgencyClient; life: Clien
       <FieldLabel className="mt-sm" label="Changes included in each piece" hint="Both the trial and the retainer agreements say two rounds. A piece can be given more from its own page.">
         <input inputMode="numeric" value={revisions} onChange={(e) => setRevisions(e.target.value.replace(/\D/g, '').slice(0, 2))} className={FIELD} />
       </FieldLabel>
-      {save.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {failed(save.error)}
-        </p>
-      )}
+      {save.isError && <ErrorLine e={failed(save.error)} className="mt-sm" />}
       <div className="mt-md">
         <Button type="submit" full disabled={save.isPending}>
           {save.isPending ? 'Saving' : 'Save'}
@@ -455,11 +445,7 @@ export function RetainerCard({ client, life, currency }: { client: AgencyClient;
           <ConfirmDelete open={confirmEnd} title="End this retainer?" body="Months not yet made will not be made. What is already made stays." yes="Yes, end it" pending={end.isPending} failed={end.isError} error={end.error ? failed(end.error) : undefined} onYes={() => end.mutate(r.id)} onClose={() => setConfirmEnd(false)} />
         </>
       )}
-      {err && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {failed(err)}
-        </p>
-      )}
+      {err && <ErrorLine e={failed(err)} className="mt-xs" />}
 
       <Sheet open={offering} onClose={() => setOffering(false)} title={r?.status === 'ended' ? 'Offer a renewal' : 'Offer a retainer'}>
         {offering && <OfferForm client={client} currency={currency} previous={r} onClose={() => setOffering(false)} />}
@@ -478,7 +464,7 @@ function OptionsList({ r, currency }: { r: AgencyRetainer; currency: string }) {
       {rows.map((o) => (
         <li key={o.months} className={`rounded-tile p-sm text-subhead ${r.months === o.months ? 'bg-card-strong' : 'bg-paper'}`}>
           <strong className="text-ink">{`${o.months} ${o.months === 1 ? 'month' : 'months'}`}</strong>
-          {`: ${money(retainerMonthlyCents(r.feeCents, o.discountBps), currency)} a month, ${money(retainerTotalCents(r.feeCents, o.months, o.discountBps), currency)} in all${o.discountBps > 0 ? `, ${pct(o.discountBps)} off` : ''}`}
+          {`: ${money(retainerMonthlyCents(r.feeCents, o.discountBps, currency), currency)} a month, ${money(retainerTotalCents(r.feeCents, o.months, o.discountBps, currency), currency)} in all${o.discountBps > 0 ? `, ${pct(o.discountBps)} off` : ''}`}
           {r.months === o.months && r.status !== 'active' && r.status !== 'ended' ? ', chosen' : ''}
         </li>
       ))}
@@ -553,26 +539,18 @@ function OfferForm({ client, currency, previous, onClose }: { client: AgencyClie
           </div>
         )}
       </fieldset>
-      {badOff && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          A percent off is a number from 0.01 to 100, like 5 or 7.5. Leave it blank for no discount.
-        </p>
-      )}
+      {badOff && <ErrorLine e="A percent off is a number from 0.01 to 100, like 5 or 7.5. Leave it blank for no discount." className="mt-xs" />}
       {Number.isFinite(cents) && cents > 0 && options.length > 0 && !badOff && (
         <ul className="mt-sm m-0 list-none rounded-tile bg-paper p-sm text-subhead text-ink-soft">
           {options.map((o) => (
-            <li key={o.months}>{`${o.months} months: ${money(retainerMonthlyCents(cents, o.discountBps), currency)} a month, ${money(retainerTotalCents(cents, o.months, o.discountBps), currency)} in all`}</li>
+            <li key={o.months}>{`${o.months} months: ${money(retainerMonthlyCents(cents, o.discountBps, currency), currency)} a month, ${money(retainerTotalCents(cents, o.months, o.discountBps, currency), currency)} in all`}</li>
           ))}
         </ul>
       )}
       <div className="mt-sm">
         <Toggle compact on={auto} onChange={setAuto} label="Send each month's invoice by itself" hint="Off keeps each one as a draft for you to send." />
       </div>
-      {save.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {failed(save.error)}
-        </p>
-      )}
+      {save.isError && <ErrorLine e={failed(save.error)} className="mt-sm" />}
       <div className="mt-md">
         <Button type="submit" full disabled={save.isPending || options.length === 0 || badOff || !Number.isFinite(cents) || cents <= 0}>
           {save.isPending ? 'Sending' : 'Send the offer'}
@@ -587,11 +565,17 @@ function ConfirmForm({ retainer, currency, onClose }: { retainer: AgencyRetainer
   const [start, setStart] = useState(todayLocal());
   const [auto, setAuto] = useState(retainer.autoSend);
   const save = useMutation({
-    mutationFn: () => api.agencyRetainerConfirm(retainer.id, { startDay: start, autoSend: auto }),
+    mutationFn: () => {
+      // The length this form shows, so a choice the client changed since is never started unseen (the server answers 409).
+      const body = { startDay: start, autoSend: auto, months: retainer.months ?? undefined };
+      return api.agencyRetainerConfirm(retainer.id, body);
+    },
     onSuccess: () => {
       void refresh();
       onClose();
     },
+    // After a refusal the page reads the retainer again, so the line above shows the length as it stands while the error says why.
+    onError: () => void refresh(),
   });
   return (
     <form
@@ -607,11 +591,7 @@ function ConfirmForm({ retainer, currency, onClose }: { retainer: AgencyRetainer
       <div className="mt-sm">
         <Toggle compact on={auto} onChange={setAuto} label="Send each month's invoice by itself" />
       </div>
-      {save.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {failed(save.error)}
-        </p>
-      )}
+      {save.isError && <ErrorLine e={failed(save.error)} className="mt-sm" />}
       <div className="mt-md">
         <Button type="submit" full disabled={save.isPending || !start}>
           {save.isPending ? 'Starting' : 'Start the retainer'}

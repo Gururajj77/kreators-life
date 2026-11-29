@@ -1,6 +1,6 @@
-import { attendeeMayOpen, RELATIONSHIPS } from '@kreators/shared';
-import { Suspense, useEffect, type ReactNode } from 'react';
-import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, ScrollRestoration, useLocation } from 'react-router';
+import { attendeeMayOpen, CONSENT_VERSION, RELATIONSHIPS } from '@kreators/shared';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, ScrollRestoration, useLocation, useNavigationType } from 'react-router';
 import { Avatar } from './components/Avatar';
 import { Button } from './components/Button';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -13,9 +13,11 @@ import { ReminderBubble } from './components/Reminders';
 import { RouteFallback } from './components/RouteFallback';
 import { RouteCrash } from './components/CrashCatcher';
 import { lazyNamed } from './lib/lazy';
+import { setConsentSlot } from './lib/consentSlot';
 import { coachJoinKept } from './lib/coachJoin';
 import { friendAddKept } from './lib/friendAdd';
 import { useMe } from './lib/queries';
+import { ApiError } from './lib/api';
 import { useApplyTheme } from './lib/theme';
 import { useFocus, useSession } from './lib/store';
 import { useFocusSession } from './lib/focusSession';
@@ -25,7 +27,6 @@ import { useWide } from './lib/useWide';
 import { Auth } from './screens/Auth';
 import { Home as Dashboard } from './screens/Home';
 import { Today } from './screens/Today';
-import { SetupChat } from './screens/SetupChat';
 import { Welcome } from './screens/Welcome';
 import { Home } from './site/Home';
 
@@ -38,8 +39,12 @@ const ConsentPopup = lazyNamed(() => import('./components/ConsentPopup'), 'Conse
 const PageContents = lazyNamed(() => import('./components/PageContents'), 'PageContents');
 // The bar that invites someone who joined an event to finish setting up: its own chunk, fetched only for them.
 const AttendeeBar = lazyNamed(() => import('./components/AttendeeBar'), 'AttendeeBar');
+/** A device-only account closed after a year unused (2026-11-29): its own chunk, fetched only when /me answers that. */
+const ClosedAccount = lazyNamed(() => import('./components/ClosedAccount'), 'ClosedAccount');
 // Back to top, the small round button left of the assistant's on every screen: its own chunk after the first paint.
 const BackToTop = lazyNamed(() => import('./components/BackToTop'), 'BackToTop');
+// The setup chat is seen once (2026-11-29, out of the entry): the doors into a new account fetch it while the person reads (Standalone).
+const SetupChat = lazyNamed(() => import('./screens/SetupChat'), 'SetupChat');
 const Forgot = lazyNamed(() => import('./screens/PasswordReset'), 'Forgot');
 const ResetPassword = lazyNamed(() => import('./screens/PasswordReset'), 'ResetPassword');
 const Admin = lazyNamed(() => import('./screens/Admin'), 'Admin');
@@ -150,13 +155,17 @@ const Feature = lazyNamed(() => import('./site/Feature'), 'Feature');
 const Features = lazyNamed(() => import('./site/Features'), 'Features');
 // /7rp downloads when it is opened (2026-11-07); before, it sat in the entry beside the landing page.
 const SevenRP = lazyNamed(() => import('./site/SevenRP'), 'SevenRP');
+// Every address nobody has (2026-11-29): a page of its own with a search, Go to Home and Help, in the site's frame or the app's.
+const NotFound = lazyNamed(() => import('./site/NotFound'), 'NotFound');
+// Help for a visitor, like an FAQ (2026-11-29); someone signed in keeps the app's own Help at the same address.
+const PublicHelp = lazyNamed(() => import('./site/PublicHelp'), 'PublicHelp');
 
 function Loading() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-md px-md" role="status">
       <div className="flex gap-xs">
         {RELATIONSHIPS.map((r) => (
-          <Avatar key={r.key} relationship={r.key} size={36} />
+          <Avatar key={r.key} relationship={r.key} size={36} decorative />
         ))}
       </div>
       <p className="m-0 text-subhead text-ink-soft">Setting things up</p>
@@ -203,13 +212,24 @@ function Shell() {
   const token = useSession((s) => s.token);
   const me = useMe();
   const loc = useLocation();
+  // Help is open to a visitor (2026-11-29, the founder: "make help page public on frontend like faq"): the site's own Help page, not sign-in.
+  if (!token && loc.pathname.replace(/\/+$/, '') === '/help') return <PublicHelp />;
   if (!token) return <Navigate to={toSignIn(loc.pathname, loc.search, loc.hash)} replace />;
   if (me.isPending) return <Loading />;
+  // A device-only account closed after a year unused keeps its token (lib/api.ts): it is drawn the closed screen, which can open it again.
+  const closed = me.isError && !me.data && me.error instanceof ApiError && me.error.status === 401 && me.error.data.reason === 'closed' ? me.error.data : null;
+  if (closed) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <ClosedAccount until={typeof closed.until === 'string' ? closed.until : null} onOpened={() => void me.refetch()} />
+      </Suspense>
+    );
+  }
   // Only when there is nothing to show: a background refetch that fails (the window refocused while offline) keeps the page as it was.
   if (me.isError && !me.data) {
     return (
       <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col items-center justify-center gap-md px-md text-center" role="alert">
-        <Avatar relationship="self" size={72} mood="sleepy" />
+        <Avatar relationship="self" size={72} mood="sleepy" decorative />
         <p className="m-0 text-headline">Could not reach the server.</p>
         <p className="m-0 text-subhead text-ink-soft">Check your connection, then try again.</p>
         <Button onClick={() => me.refetch()}>Try again</Button>
@@ -261,13 +281,37 @@ function Root() {
   const wide = useWide();
   // A hash lands on its section once it is in the page, opening it when it is folded (an inbox note's link, a jump from another screen).
   useLandOnHash();
+  // Each page names the tab, and every page after the first is said to a screen reader (lib/routeName.ts, its own chunk). On a change of
+  // path only; a hash that lands is said by the landing's own focus move, so it is not said twice.
+  const { pathname, hash } = useLocation();
+  const nav = useNavigationType();
+  const lastPath = useRef<string | null>(null);
+  useEffect(() => {
+    const say = lastPath.current !== null && lastPath.current !== pathname && (hash.length < 2 || nav === 'POP');
+    lastPath.current = pathname;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import('./lib/routeName').then(
+      (m) => {
+        if (!gone) stop = m.nameRoute(pathname, say);
+      },
+      () => undefined,
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every block of text reads as a rectangle: the fixer for blocks CSS cannot balance, downloaded after the first paint.
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
-    void import('./lib/rectText').then((m) => {
-      if (!gone) stop = m.startRectText();
-    });
+    void import('./lib/rectText').then(
+      (m) => {
+        if (!gone) stop = m.startRectText();
+      },
+      () => undefined,
+    );
     return () => {
       gone = true;
       stop?.();
@@ -277,9 +321,12 @@ function Root() {
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
-    void import('./lib/smartTip').then((m) => {
-      if (!gone) stop = m.startSmartTips();
-    });
+    void import('./lib/smartTip').then(
+      (m) => {
+        if (!gone) stop = m.startSmartTips();
+      },
+      () => undefined,
+    );
     return () => {
       gone = true;
       stop?.();
@@ -318,6 +365,60 @@ function Root() {
  */
 const DOORS = new Set(['/signin', '/signup', '/forgot', '/signin/reset', '/start']);
 
+/** Whether this device has still to answer the privacy question: SiteLayout's own reading of `kreators.consent`, kept here for the doors. */
+function consentAsked(): boolean {
+  try {
+    const raw = JSON.parse(localStorage.getItem('kreators.consent') ?? 'null') as { v?: unknown; decided?: unknown } | null;
+    return !(raw && typeof raw.v === 'number' && raw.v >= CONSENT_VERSION && raw.decided === true);
+  } catch {
+    return true;
+  }
+}
+
+/** When this page load stops holding the card's room on the doors: 6 s after the first door held it, or at once (0) once the card was in. */
+let doorHoldEnd: number | null = null;
+
+/**
+ * On a phone the privacy card, while it asks, sits in the door's flow under the corner buttons (ConsentPopup portals into the slot), as on
+ * the public site, so it never lies over Start or Sign in. Its room is held while the card's chunk is on the way, as SiteLayout holds its own
+ * (the slot's 64px, the card's 243px and its 12px margin; 262px under 360px wide), so a door opened cold does not jump down when it lands.
+ */
+function DoorConsentSlot({ held }: { held: boolean }) {
+  const [hold, setHold] = useState(() => (doorHoldEnd === null || Date.now() < doorHoldEnd) && consentAsked());
+  const slotEl = useRef<HTMLDivElement | null>(null);
+  const slotRef = useCallback((el: HTMLDivElement | null) => {
+    slotEl.current = el;
+    setConsentSlot(el);
+  }, []);
+  useEffect(() => {
+    const el = slotEl.current;
+    if (!hold || !el) return;
+    const end = doorHoldEnd ?? Date.now() + 6000;
+    doorHoldEnd = end;
+    const done = () => {
+      doorHoldEnd = 0;
+      setHold(false);
+    };
+    const seen = () => {
+      if (el.childElementCount > 0) done();
+    };
+    const mo = new MutationObserver(seen);
+    mo.observe(el, { childList: true });
+    seen();
+    const t = window.setTimeout(done, Math.max(0, end - Date.now()));
+    return () => {
+      mo.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [hold]);
+  return (
+    <>
+      <div ref={slotRef} data-consent-slot="" className="peer mx-auto max-w-[480px] px-md pt-[calc(var(--spacing-xl)+env(safe-area-inset-top))] empty:hidden md:hidden" />
+      {held && hold && <div aria-hidden="true" data-consent-hold="" className="h-[calc(var(--spacing-xl)+env(safe-area-inset-top)+255px)] max-[360px]:h-[calc(var(--spacing-xl)+env(safe-area-inset-top)+274px)] peer-not-empty:hidden min-[481px]:hidden md:hidden" />}
+    </>
+  );
+}
+
 function Standalone() {
   const token = useSession((s) => s.token);
   // The vibe check carries the pill beside its own Close button.
@@ -327,7 +428,12 @@ function Standalone() {
   // The doors in (sign-in, sign-up, a lost password, Welcome) carry the mark back to the site; the other pages here keep their own
   // BackLink in that corner. On a phone a running clock takes the corner instead, as in the app.
   const door = DOORS.has(pathname) || pathname.startsWith('/join/');
-  return (
+  // Welcome, sign-up and an invite link lead to the setup chat: its chunk comes in now, so Start never waits on it.
+  const toSetup = pathname === '/start' || pathname === '/signup' || pathname.startsWith('/join/');
+  useEffect(() => {
+    if (toSetup) void import('./screens/SetupChat').catch(() => undefined);
+  }, [toSetup]);
+  const corners = (
     <>
       {door && (
         <div className={`safe-top absolute top-sm left-md z-30 no-print ${clock ? 'hidden md:block' : ''}`}>
@@ -349,7 +455,17 @@ function Standalone() {
           <FocusPill compact />
         </div>
       )}
+    </>
+  );
+  // The page comes first in the page's order, so its Skip to main content is the first stop on Tab; the corners after it sit at the same
+  // place on screen (absolute or fixed). The door's consent slot stays in the flow just above the page. The vibe check keeps the corners
+  // first: its own Close sits on the theme button's spot at the same z-index, and only coming later in the page keeps it on top.
+  return (
+    <>
+      {vibe && corners}
+      {door && <DoorConsentSlot held={!token} />}
       <Page tabs={false} />
+      {!vibe && corners}
     </>
   );
 }
@@ -532,10 +648,12 @@ function OldPath({ from, to }: { from: string; to: string }) {
   return <Navigate to={`${to}${loc.pathname.slice(from.length)}${loc.search}${loc.hash}`} replace />;
 }
 
-/** An address nobody has: Home for someone signed in (2026-11-13, the frictionless pass), the public site's home for a visitor. */
+/**
+ * An address nobody has: the not-found page (2026-11-29, the founder: "unknown addresses need 404 page"), with a search, Go to Home and Help.
+ * Before, it went straight to Home for someone signed in and to the site's home for a visitor (2026-11-13, the frictionless pass).
+ */
 function Unknown() {
-  const token = useSession((s) => s.token);
-  return <Navigate to={token ? '/home' : '/'} replace />;
+  return <NotFound />;
 }
 
 /** The matched route's pattern, such as /store/:id, never the real address. Used by the page-speed notes (lib/vitals.ts). */

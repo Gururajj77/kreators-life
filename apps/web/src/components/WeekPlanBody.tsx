@@ -7,17 +7,51 @@ import { useAuthed, useRefreshAll } from '../lib/queries';
 import { tie } from '../lib/text';
 import { FIELD } from '../lib/ui';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { Fold } from './Fold';
 import { Inert } from './Inert';
 import { Ring } from './Ring';
 import { StatusTag } from './StatusTag';
 import { StickyClose, useTallOpen } from './StickyClose';
 import { TaskPlanFields, planBody, planOf, planProblem, type Plan } from './TaskPlan';
-import { COPY } from './WeekPlan';
 import { ToggleChevron } from './ToggleMark';
 
 // The body of the Plan my week sheet: the strength, the suggestions, the fixes and Keep. It downloads when the sheet opens
 // (WeekPlan.tsx), so Daily's first download carries only the button.
+
+/** The words of the plan itself, in short plain sentences. They download with this body; the button and the sheet's frame keep
+    theirs in WeekPlan.tsx. */
+const COPY = {
+  strength: 'Plan strength',
+  strengthLede: 'Days with something planned, days that are not overloaded, and tasks that say how long they take.',
+  now: 'Now',
+  with: 'With all of these',
+  week: 'The week',
+  suggestions: 'Suggested days',
+  keep: 'Keep what fits',
+  skip: 'Skip them all',
+  look: 'Worth a look',
+  lookLede: 'Tick one when you have dealt with it. Tap Fix to change the tasks here.',
+  handled: 'Dealt with',
+  fix: 'Fix',
+  hide: 'Hide',
+  chooseDay: 'Choose a day',
+  addOn: 'Add a task on',
+  own: 'Add your own',
+  ownLede: 'Pick a task you already have, then give it a day, a length and the rest.',
+  ownFold: 'Pick a task',
+  pick: 'Find a task',
+  pickPlaceholder: 'Type part of its name',
+  change: 'Change',
+  loadingTasks: 'Loading your tasks',
+  noTasks: 'No other open tasks',
+  loadingTask: 'Opening the task.',
+  addOwnButton: 'Add to the plan',
+  remove: 'Remove',
+  allPlaced: 'Every open task already has a day.',
+  over: 'Over',
+  noneKept: 'Nothing to keep yet. Tick a suggestion or make a change.',
+} as const;
 
 const dayOption = dayLabel;
 const tone = (s: PlanStrength) => (s.label === 'Strong' ? 'good' : s.label === 'Fair' ? 'warn' : 'neutral');
@@ -83,11 +117,7 @@ function OwnForm({ node, day, today, onAdd }: { node: Node; day: string; today: 
   return (
     <div className="mt-sm flex flex-col gap-md rounded-card bg-card p-md shadow-toy-soft">
       <TaskPlanFields plan={p} onChange={setP} today={today} pillar={node.relationship} taskId={node.id} />
-      {problem && (
-        <p role="alert" className="m-0 text-subhead">
-          {problem}
-        </p>
-      )}
+      <ErrorLine e={problem} />
       <Button disabled={problem !== null} onClick={() => onAdd({ id: node.id, title: node.title, relationship: node.relationship, plan: p })}>
         {COPY.addOwnButton}
       </Button>
@@ -151,7 +181,8 @@ function AddOwn({ day, today, taken, onAdd }: { day: string; today: string; take
             {COPY.loadingTasks}
           </li>
         )}
-        {!tasks.isPending && choices.length === 0 && <li className="text-caption text-ink-soft">{COPY.noTasks}</li>}
+        {tasks.data && choices.length === 0 && <li className="text-caption text-ink-soft">{COPY.noTasks}</li>}
+        {tasks.isError && <li role="alert" className="text-caption">Could not load your tasks. Try again.</li>}
         {choices.map((t) => (
           <li key={t.id} data-pillar={t.relationship}>
             <button type="button" onClick={() => setChosen(t)} className="toy toy-flat flex min-h-[44px] w-full items-center justify-between gap-sm rounded-tile bg-paper px-sm text-left text-subhead">
@@ -523,11 +554,7 @@ export function PlanBody({ plan, blocks = [], onDone }: { plan: WeekPlanData; /*
         </Fold>
       </section>
 
-      {error && (
-        <p role="alert" className="m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      <ErrorLine e={error} />
       <div className="flex flex-wrap gap-xs">
         {(plan.suggestions.length > 0 || changes.size > 0) && (
           <Button onClick={keep} disabled={busy} className="flex-1">

@@ -1,4 +1,4 @@
-import { PRODUCT_KIND_META, productHasOwnCover, type Page, type Product } from '@kreators/shared';
+import { formatCount, money, PRODUCT_KIND_META, productHasOwnCover, type Page, type Product } from '@kreators/shared';
 import { dateTime, shortDate } from '../lib/date';
 import { Link } from 'react-router';
 import { AppIcon } from '../components/AppIcon';
@@ -7,6 +7,8 @@ import { Screen } from '../components/Screen';
 import { api } from '../lib/api';
 import { useAuthed, useLibrary } from '../lib/queries';
 import { Pager, usePage } from '../components/Pager';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 
 export function Sessions() {
   const sp = usePage('s');
@@ -15,9 +17,12 @@ export function Sessions() {
   const events = useAuthed(['browse', 'event', ep.query], () => api.browse('event', ep.query));
   const lib = useLibrary();
   const upcoming = (lib.data?.bookings ?? []).filter((b) => b.status === 'requested' || b.status === 'confirmed');
-  const list = (title: string, items: Product[] | undefined, page: Page | undefined, prefix: string) => (
+  // Each list says while it loads and when it could not load, so a failed read never reads as "None listed yet".
+  const list = (title: string, read: { isPending: boolean; error: unknown }, items: Product[] | undefined, page: Page | undefined, prefix: string) => (
     <section className="mt-lg">
       <h2 className="text-title2">{title}</h2>
+      {read.isPending && <SkeletonList className="mt-sm" count={2} lines={1} label={`Loading ${title.toLowerCase()}`} />}
+      <ErrorLine e={read.error} className="mt-xs" />
       {items && items.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">None listed yet.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {items?.map((p) => (
@@ -33,7 +38,7 @@ export function Sessions() {
                   {p.kind === 'session' ? `, ${p.durationMin} min` : p.startsAt ? `, ${shortDate(p.startsAt)}` : ''}
                 </span>
               </span>
-              <span className="shrink-0 text-subhead font-semibold">{p.pricePoints === 0 && p.priceCents === 0 ? 'Free' : `${p.pricePoints} pts`}</span>
+              <span className="shrink-0 text-subhead font-semibold">{p.pricePoints > 0 ? `${formatCount(p.pricePoints)} pts` : p.priceCents > 0 ? money(p.priceCents, p.currency) : 'Free'}</span>
             </Link>
           </li>
         ))}
@@ -59,8 +64,8 @@ export function Sessions() {
           </Link>
         </section>
       )}
-      {list('One-to-one sessions', sessions.data?.products, sessions.data?.page, 's')}
-      {list('Events', events.data?.products, events.data?.page, 'e')}
+      {list('One-to-one sessions', sessions, sessions.data?.products, sessions.data?.page, 's')}
+      {list('Events', events, events.data?.products, events.data?.page, 'e')}
     </Screen>
   );
 }

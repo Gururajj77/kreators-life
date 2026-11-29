@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCelebrate } from './Celebration';
 import { FocusRounds } from './FocusRounds';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { todayLocal } from '../lib/date';
 import { useFocusPortal } from '../lib/focusPortal';
 import { useFocusSession } from '../lib/focusSession';
@@ -51,9 +51,13 @@ export function FocusRoundsHost() {
       </p>
       {createPortal(
         <FocusRounds
-          onRound={(m, nodeId, more) =>
-            api
-              .logFocus(m, nodeId, todayLocal(), more)
+          onRound={(m, nodeId, more) => {
+            // The part's day is read once, so a resend keeps it. A network or server failure is sent once more after a moment (the
+            // clientRef keeps a part once on the server); a refusal or a second failure rejects, so the panel can say it did not save.
+            const day = todayLocal();
+            const send = () => api.logFocus(m, nodeId, day, more);
+            return send()
+              .catch((e: unknown) => (e instanceof ApiError && e.status < 500 ? Promise.reject(e) : new Promise<void>((ok) => window.setTimeout(ok, 4000)).then(send)))
               .then((r) => {
                 void qc.invalidateQueries({ queryKey: ['focus'] });
                 void qc.invalidateQueries({ queryKey: ['focus-today'] });
@@ -64,11 +68,11 @@ export function FocusRoundsHost() {
                   celebrate({ title: `${m} mindful ${m === 1 ? 'minute' : 'minutes'} logged`, color: '#9BB068' });
                 }
                 return r.id ?? undefined;
-              })
-              .catch(() => undefined)
-          }
+              });
+          }}
+          // The promise goes back to the panel, which says when the minutes did not save (a mindful log has no clientRef, so no resend).
           onLog={(m, kind) =>
-            void api.log('mindful', { date: todayLocal(), value: m, extra: { kind } }).then(() => {
+            api.log('mindful', { date: todayLocal(), value: m, extra: { kind } }).then(() => {
               refresh();
               celebrate({ title: `${m} mindful ${m === 1 ? 'minute' : 'minutes'} logged`, color: '#9BB068' });
             })

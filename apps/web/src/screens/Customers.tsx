@@ -1,4 +1,4 @@
-import { INDIAN_STATES, money, pinCodeProblem, formatCount, type KycProfile } from '@kreators/shared';
+import { INDIAN_STATES, money, pinCodeProblem, formatCount, type KycProfile, type TagTone } from '@kreators/shared';
 import { longDate } from '../lib/date';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,22 +12,25 @@ import { useAuthed, useRefreshAll } from '../lib/queries';
 import { Pager, usePage } from '../components/Pager';
 import { FIELD } from '../lib/ui';
 import { StatusTag } from '../components/StatusTag';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-tile bg-card p-sm shadow-toy-soft">
-      <p className="m-0 text-title2 type-figure leading-none">{typeof value === 'number' ? formatCount(value) : value}</p>
+      <p className="m-0 text-title2 type-figure leading-none [overflow-wrap:anywhere]">{typeof value === 'number' ? formatCount(value) : value}</p>
       <p className="mt-xs m-0 text-caption text-ink-soft">{label}</p>
     </div>
   );
 }
 
-const KYC_PILL: Record<KycProfile['status'], { label: string; cls: string }> = {
-  none: { label: 'not given', cls: 'bg-paper text-ink-soft' },
-  pending: { label: 'waiting for review', cls: 'bg-r3 text-ink-fixed' },
-  approved: { label: 'approved', cls: 'bg-r4 text-on-fill' },
-  rejected: { label: 'needs another look', cls: 'bg-r1 text-white' },
+// The payout details' state is a StatusTag like every other state.
+const KYC_PILL: Record<KycProfile['status'], { label: string; tone: TagTone }> = {
+  none: { label: 'not given', tone: 'neutral' },
+  pending: { label: 'waiting for review', tone: 'warn' },
+  approved: { label: 'approved', tone: 'good' },
+  rejected: { label: 'needs another look', tone: 'bad' },
 };
 
 export function Customers() {
@@ -83,11 +86,9 @@ export function Customers() {
             </Button>
           </div>
         </div>
-        {csvError && (
-          <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {csvError}
-          </p>
-        )}
+        {csvError && <ErrorLine e={csvError} className="mt-sm" />}
+        {customers.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Loading customers" />}
+        <ErrorLine e={customers.isError ? customers.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {customers.data?.customers.map((c) => (
             <li key={c.userId} className="rounded-tile bg-card p-sm shadow-toy-soft">
@@ -99,7 +100,7 @@ export function Customers() {
                 ) : (
                   c.name
                 )}
-                {c.email && <span className="text-ink-soft"> {c.email}</span>}
+                {c.handle && <span className="text-ink-soft"> @{c.handle}</span>}
               </p>
               <p className="m-0 text-card-note text-ink-soft">
                 {formatCount(c.orders)} {c.orders === 1 ? 'order' : 'orders'}, {formatCount(c.points)} points{c.cents > 0 ? `, ${money(c.cents)}${live ? '' : ' test'}` : ''}. First {longDate(c.firstAt)}, last {longDate(c.lastAt)}. Came from {c.source}.
@@ -119,7 +120,8 @@ export function Customers() {
           {live ? 'Money is collected by the provider and paid out to the account below once it is approved.' : 'Money stays in test mode until a payment provider is connected.'} The platform keeps {p ? (p.feeBps / 100).toFixed(p.feeBps % 100 === 0 ? 0 : 2) : '…'}% of each sale.
         </p>
 
-        <KycSection kyc={kyc.data?.kyc ?? null} onChange={() => void kyc.refetch()} />
+        <ErrorLine e={payouts.error ?? kyc.error} className="mt-md" />
+        {kyc.data && <KycSection kyc={kyc.data.kyc ?? null} onChange={() => void kyc.refetch()} />}
 
         {p && (
           <div className="mt-md grid grid-cols-3 gap-xs">
@@ -167,11 +169,7 @@ export function Customers() {
             <span className="block text-subhead">Reason, shown to no one but you</span>
             <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className={FIELD} />
           </label>
-          {refund.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {errorText(refund.error, 'Could not refund.')}
-            </p>
-          )}
+          {refund.isError && <ErrorLine e={errorText(refund.error, 'Could not refund.')} />}
           <Button type="submit" size="lg" full disabled={refund.isPending}>
             Refund now
           </Button>
@@ -211,7 +209,7 @@ function KycSection({ kyc, onChange }: { kyc: KycProfile | null; onChange: () =>
         <h3 id="kyc-heading" className="text-headline">
           Payout details
         </h3>
-        <span className={`rounded-pill px-xs text-caption font-medium leading-[20px] ${pill.cls}`}>{pill.label}</span>
+        <StatusTag tone={pill.tone}>{pill.label}</StatusTag>
       </div>
       {kyc && status !== 'none' && (
         <p className="mt-xs m-0 text-subhead text-ink-soft">
@@ -235,11 +233,11 @@ function KycSection({ kyc, onChange }: { kyc: KycProfile | null; onChange: () =>
           <div className="grid grid-cols-2 gap-xs">
             <label className="block">
               <span className="block text-subhead font-semibold">PAN</span>
-              <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} required maxLength={10} placeholder="ABCDE1234F" className={FIELD} />
+              <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} required maxLength={10} placeholder="ABCDE1234F" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" className={FIELD} />
             </label>
             <label className="block">
               <span className="block text-subhead font-semibold">IFSC</span>
-              <input value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} required maxLength={11} placeholder="HDFC0001234" className={FIELD} />
+              <input value={ifsc} onChange={(e) => setIfsc(e.target.value.toUpperCase())} required maxLength={11} placeholder="HDFC0001234" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" className={FIELD} />
             </label>
           </div>
           <label className="block">
@@ -272,11 +270,7 @@ function KycSection({ kyc, onChange }: { kyc: KycProfile | null; onChange: () =>
               {pinWrong && <span className="mt-xs block text-caption text-ink-soft">{pinWrong}</span>}
             </label>
           </div>
-          {submit.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {errorText(submit.error, 'Could not send that.')}
-            </p>
-          )}
+          {submit.isError && <ErrorLine e={errorText(submit.error, 'Could not send that.')} />}
           <Button type="submit" disabled={submit.isPending || Boolean(pinWrong)}>
             {status === 'rejected' ? 'Send again' : 'Send for review'}
           </Button>

@@ -86,7 +86,7 @@ export function Markdown({ text, className = '' }: { text: string; className?: s
         <ol key={k} className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {items.map((it, j) => (
             <li key={j} className="flex gap-xs text-prose">
-              <span className="flex size-[24px] shrink-0 items-center justify-center rounded-pill bg-ink text-caption font-medium text-on-ink" aria-hidden="true">
+              <span className="flex size-[24px] shrink-0 items-center justify-center rounded-pill bg-ink text-caption font-medium text-on-ink">
                 {j + 1}
               </span>
               <span className="min-w-0 flex-1">{inline(it.replace(/^\d+\. /, ''), `${k}-${j}`)}</span>

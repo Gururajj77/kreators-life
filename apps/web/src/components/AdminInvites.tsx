@@ -284,9 +284,10 @@ function Codes({ adminKey }: { adminKey: string }) {
           {made}
         </p>
       )}
+      {/* useCopy says "Copied" itself, so here it is only seen; a failure is still read out. */}
       {said && (
         <p role="status" className="mt-xs m-0 text-caption text-ink-soft">
-          {said}
+          <span aria-hidden={said === 'Copied' || undefined}>{said}</span>
         </p>
       )}
       <form

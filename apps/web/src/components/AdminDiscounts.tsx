@@ -81,8 +81,11 @@ export function AdminDiscounts({ adminKey }: { adminKey: string }) {
     [adminKey, q, active, area, ask],
   );
 
+  // Page 1 is also written to `ask`, so a later reload (after Switch off) reads the filtered list's first page, not the page held before.
   useEffect(() => {
-    void load({ page: 1, size: ask.size });
+    const first = { page: 1, size: ask.size };
+    setAsk(first);
+    void load(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, area]);
 
@@ -123,7 +126,9 @@ export function AdminDiscounts({ adminKey }: { adminKey: string }) {
       await adminApi.createDiscount(adminKey, body);
       setMaking(false);
       setForm(BLANK);
-      await load({ page: 1, size: ask.size });
+      const first = { page: 1, size: ask.size };
+      setAsk(first);
+      await load(first);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not make the code.');
       setBusy(false);
@@ -157,10 +162,10 @@ export function AdminDiscounts({ adminKey }: { adminKey: string }) {
 
       {totals && (
         <div className={`mt-sm grid gap-sm ${evenGrid(4, TOTAL_COLS)}`}>
-          <StatTile className={evenTile(0, 4, TOTAL_COLS)} label="Codes" value={totals.codes} hint={`${totals.live} switched on`} />
-          <StatTile className={evenTile(1, 4, TOTAL_COLS)} label="Times used" value={totals.redemptions} />
+          <StatTile className={evenTile(0, 4, TOTAL_COLS)} label="Codes" value={formatCount(totals.codes)} hint={`${formatCount(totals.live)} switched on`} />
+          <StatTile className={evenTile(1, 4, TOTAL_COLS)} label="Times used" value={formatCount(totals.redemptions)} />
           <StatTile className={evenTile(2, 4, TOTAL_COLS)} label="Money given away" value={totals.givenCents.length === 0 ? '0' : totals.givenCents.map((m) => money(m.cents, m.currency)).join(', ')} />
-          <StatTile className={evenTile(3, 4, TOTAL_COLS)} label="Points given away" value={totals.givenPoints} />
+          <StatTile className={evenTile(3, 4, TOTAL_COLS)} label="Points given away" value={formatCount(totals.givenPoints)} />
         </div>
       )}
 
@@ -169,7 +174,9 @@ export function AdminDiscounts({ adminKey }: { adminKey: string }) {
         className="mt-sm flex gap-xs"
         onSubmit={(e) => {
           e.preventDefault();
-          void load({ page: 1, size: ask.size });
+          const first = { page: 1, size: ask.size };
+          setAsk(first);
+          void load(first);
         }}
       >
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a code or note" aria-label="Search codes" className={`min-w-0 flex-1 ${FIELD_FILTER}`} />

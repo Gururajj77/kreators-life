@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { globalPrivacyControl, useConsent } from '../lib/consent';
 import { Section } from './Section';
+import { ErrorLine } from './ErrorLine';
 import { longDate } from '../lib/date';
 
 /** Profile, "Privacy choices": the three things the popup asked about, each a tick that saves at once, and what the person agreed to and when. */
@@ -45,11 +46,7 @@ export function PrivacyChoices() {
           );
         })}
       </ul>
-      {save.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          That did not save. Try again.
-        </p>
-      )}
+      {save.isError && <ErrorLine e="That did not save. Try again." className="mt-xs" />}
       <p className="mt-sm m-0 text-caption text-ink-soft">
         {d && !d.needsAcceptance ? `You agreed to the terms of use and privacy policy (version ${LEGAL_VERSION}) on ${when(d.acceptedAt.terms) ?? 'an earlier day'}. ` : ''}Read the{' '}
         <Link to="/terms" className="font-medium underline underline-offset-4">

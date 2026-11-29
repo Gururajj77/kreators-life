@@ -1,4 +1,4 @@
-import { BADGE_FAMILIES, PRODUCT_KIND_META, productHasOwnCover, BADGES, HONORS, RELATIONSHIPS, formatCount, type PublicPage } from '@kreators/shared';
+import { BADGE_FAMILIES, PRODUCT_KIND_META, productHasOwnCover, BADGES, HONORS, RELATIONSHIPS, formatCount, money, type PublicPage } from '@kreators/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Inert } from '../components/Inert';
 import { useEffect, useState } from 'react';
@@ -25,13 +25,17 @@ import { Stars } from '../components/Stars';
 import { TileGroups } from '../components/TileGroups';
 import { IconTag } from '../components/FactTag';
 import { CardHead } from '../components/CardHead';
+import { ErrorLine } from '../components/ErrorLine';
 import '../components/fx/spotlight';
 import { useMe } from '../lib/queries';
 import { useSeedOnce } from '../lib/useSeed';
 import { FIELD } from '../lib/ui';
 import { SITE_SECONDARY } from '../site/buttons';
 import { dateTime, monthYear, shortDate } from '../lib/date';
-import { pageTitle, usePageMeta } from '../lib/usePageMeta';
+import { clipDescription, pageTitle, usePageMeta } from '../lib/usePageMeta';
+import { useNoIndex } from '../lib/useNoIndex';
+import { sayStatus } from '../lib/sayStatus';
+import { focusHeadingAfter } from '../lib/focusHeading';
 
 const SOCIAL_LABEL = { instagram: 'Instagram', youtube: 'YouTube', x: 'X', website: 'Website' } as const;
 type SocialKey = keyof typeof SOCIAL_LABEL;
@@ -98,11 +102,13 @@ export function Public() {
     setEmail((e) => e || (u.email ?? ''));
   });
   const [message, setMessage] = useState('');
-  const lead = useMutation({ mutationFn: () => api.lead(handle, { name, email, message }) });
+  const lead = useMutation({ mutationFn: () => api.lead(q.data?.handle || handle, { name, email, message }) });
   const d = q.data;
   // One address for a person's page whichever way it was reached (`/u/<handle>`, `/people/<id>`, a QR code's `?add=`), so a search
-  // engine counts them as one page. A private page names none.
-  usePageMeta(null, d?.handle && !d.isPrivate ? { title: pageTitle(`${d.name} (@${d.handle})`), canonical: `/u/${encodeURIComponent(d.handle)}` } : undefined);
+  // engine counts them as one page. A private page names none. The description is the person's own line, else the Worker's words for the page.
+  usePageMeta(null, d?.handle && !d.isPrivate ? { title: pageTitle(`${d.name} (@${d.handle})`), description: clipDescription(d.bio.trim() || `${d.name} (@${d.handle}) has a public page on kreators.app.`), canonical: `/u/${encodeURIComponent(d.handle)}` } : undefined);
+  // A page its owner switched off, or one the server says is not there, is not to be listed (only on that answer, never a failed read).
+  useNoIndex(Boolean(d?.isPrivate) || (q.error instanceof ApiError && q.error.status === 404));
 
   const signedIn = Boolean(token);
   // A QR code's card owns the friend request, so the cover does not offer it twice.
@@ -146,7 +152,8 @@ export function Public() {
           <Skeleton className="mt-xs h-[56px] rounded-tile" />
         </div>
       )}
-      {q.isError && (
+      {/* Only with nothing to show: a failed refetch keeps the page that was already drawn. */}
+      {q.isError && !d && (
         <>
           <header className="pt-lg">
             <BackLink to={signedIn ? '/apps' : '/'}>kreators.app</BackLink>
@@ -245,7 +252,7 @@ export function Public() {
               <ul className="mt-xs grid list-none gap-xs p-0 m-0" style={{ gridTemplateColumns: `repeat(${socialKeys.length}, minmax(0, 1fr))` }} aria-label="Find them elsewhere">
                 {socialKeys.map((k) => (
                     <li key={k} className="flex">
-                      <a href={d.socials[k]} target="_blank" rel="noreferrer" aria-label={`${SOCIAL_LABEL[k]}, opens in a new tab`} className="toy toy-soft flex min-h-[56px] w-full flex-col items-center justify-center gap-xs rounded-tile bg-card px-xs py-xs text-caption text-ink md:min-h-[48px] md:flex-row md:rounded-pill md:text-subhead">
+                      <a href={d.socials[k]} target="_blank" rel="noreferrer ugc" aria-label={`${SOCIAL_LABEL[k]}, opens in a new tab`} className="toy toy-soft flex min-h-[56px] w-full flex-col items-center justify-center gap-xs rounded-tile bg-card px-xs py-xs text-caption text-ink md:min-h-[48px] md:flex-row md:rounded-pill md:text-subhead">
                         <SocialIcon k={k} />
                         {SOCIAL_LABEL[k]}
                       </a>
@@ -282,18 +289,18 @@ export function Public() {
                           {p.rating ? `, rated ${p.rating}` : ''}
                         </span>
                       </span>
-                      <span className="shrink-0 rounded-pill bg-paper px-sm py-xs text-subhead font-medium text-ink">{p.kind === 'link' ? 'Open' : p.pricePoints === 0 && p.priceCents === 0 ? 'Free' : `${formatCount(p.pricePoints)} pts`}</span>
+                      <span className="shrink-0 rounded-pill bg-paper px-sm py-xs text-subhead font-medium text-ink">{p.kind === 'link' ? 'Open' : p.pricePoints > 0 ? `${formatCount(p.pricePoints)} pts` : p.priceCents > 0 ? money(p.priceCents, p.currency) : 'Free'}</span>
                     </>
                   );
                   const cls = 'toy toy-soft flex items-center gap-sm rounded-tile bg-card p-sm';
                   return (
                     <li key={p.id}>
                       {p.kind === 'link' && p.url ? (
-                        <a href={p.url} target="_blank" rel="noreferrer" className={cls} onClick={() => void api.click(handle, p.id)}>
+                        <a href={p.url} target="_blank" rel="noreferrer ugc" className={cls} onClick={() => void api.click(d.handle || handle, p.id)}>
                           {inner}
                         </a>
                       ) : (
-                        <Link to={`/p/${p.id}`} className={cls} onClick={() => void api.click(handle, p.id)}>
+                        <Link to={`/p/${p.id}`} className={cls} onClick={() => void api.click(d.handle || handle, p.id)}>
                           {inner}
                         </Link>
                       )}
@@ -369,7 +376,7 @@ export function Public() {
                     <p className="m-0 text-caption text-ink-soft">
                       {p.category}, {shortDate(p.createdAt)}
                     </p>
-                    <p className="mt-xs m-0 whitespace-pre-wrap text-prose"><Inert text={p.body} /></p>
+                    <p className="mt-xs m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]"><Inert text={p.body} /></p>
                     <p className="mt-xs m-0 text-caption text-ink-soft">
                       {formatCount(p.likes)} {p.likes === 1 ? 'like' : 'likes'}, {formatCount(p.replies)} {p.replies === 1 ? 'reply' : 'replies'}
                     </p>
@@ -409,7 +416,13 @@ export function Public() {
                   className="mt-sm flex flex-col gap-md"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    lead.mutate();
+                    // The form leaves with its button: the sent line is said once and the keyboard's place moves to the section's heading.
+                    lead.mutate(undefined, {
+                      onSuccess: () => {
+                        sayStatus(`Sent. ${d.name} will see it in their inbox.`);
+                        focusHeadingAfter('lead-heading');
+                      },
+                    });
                   }}
                 >
                   <label className="block">
@@ -424,11 +437,7 @@ export function Public() {
                     <span className="block text-subhead font-semibold">Message</span>
                     <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} maxLength={1000} className={FIELD} />
                   </label>
-                  {lead.isError && (
-                    <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                      {lead.error instanceof Error ? lead.error.message : 'Could not send.'}
-                    </p>
-                  )}
+                  {lead.isError && <ErrorLine e={lead.error instanceof Error ? lead.error.message : 'Could not send.'} />}
                   <Button type="submit" variant="outline" full disabled={lead.isPending}>
                     Send
                   </Button>
@@ -456,7 +465,8 @@ export function Public() {
 
 /** What a failed Add friend says. A refusal of any kind reads as a code that does not work, so a block or a switch is never told. */
 function addFailed(e: unknown): string {
-  if (e instanceof ApiError && e.status === 429) return 'Too many tries. Wait a minute, then try again.';
+  // The server's 429 says how long is left ("too many tries, try again in about 23 minutes"), the same for every key, so it tells nothing about a code or a block.
+  if (e instanceof ApiError && e.status === 429) return `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}${/[.!?]$/.test(e.message) ? '' : '.'}`;
   if (e instanceof ApiError && e.status === 403 && typeof e.data.module === 'string') return 'Bond is off for you. Turn it on under Apps to add friends.';
   if (e instanceof ApiError && e.status >= 400 && e.status < 500) return NOBODY;
   return 'That did not work. Try again.';

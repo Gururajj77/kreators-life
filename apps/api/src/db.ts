@@ -4,6 +4,7 @@ import type { Context, Next } from 'hono';
 import type { AppEnv } from './env';
 import type { UserRow } from './env';
 import { noteStmt } from './notes.ts';
+import { bearerOf, sessionKey, sessionOpen, sessionRow, userOf } from './sessions.ts';
 import { CONNECT_PAY_KEY, CONNECT_PAYS } from './connectPay.ts';
 import { breakdownOfOrigin } from '@kreators/shared/contentDays';
 import { parseAiTables } from '@kreators/shared/dataTables';
@@ -242,7 +243,8 @@ export function parseModules(raw: string): Record<string, boolean> {
 export function parseSocials(raw: string | null | undefined): Socials {
   try {
     const v = (JSON.parse(raw || '{}') ?? {}) as Record<string, unknown>;
-    const pick = (k: keyof Socials) => (typeof v[k] === 'string' ? (v[k] as string).slice(0, 200) : '');
+    // A social link is one other people open from the public page: http or https only (httpUrl), so a value stored before that rule reads as empty.
+    const pick = (k: keyof Socials) => httpUrl(v[k], 200);
     return { instagram: pick('instagram'), youtube: pick('youtube'), x: pick('x'), website: pick('website') };
   } catch {
     return { ...EMPTY_SOCIALS };
@@ -298,9 +300,9 @@ export async function orgIdsOf(db: D1Database, userId: string): Promise<string[]
 }
 
 /** A request's JSON body as a plain object: a body that is not JSON, or is JSON but not an object (`null`, a list, a number), reads as `{}`, so a route answers 400 from its own checks and never a 500. */
-export async function objectBody(c: Context<AppEnv>): Promise<Record<string, unknown>> {
+export async function objectBody<T extends object = Record<string, unknown>>(c: { req: { json: () => Promise<unknown> } }): Promise<T> {
   const v: unknown = await c.req.json().catch(() => null);
-  return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  return (v !== null && typeof v === 'object' && !Array.isArray(v) ? v : {}) as T;
 }
 export const str = (v: unknown, max: number, fallback = '') => (typeof v === 'string' ? v.trim().slice(0, max) : fallback);
 export const num = (v: unknown, fallback: number | null, lo = -1e12, hi = 1e12): number | null => {
@@ -308,14 +310,21 @@ export const num = (v: unknown, fallback: number | null, lo = -1e12, hi = 1e12):
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.round(n))) : fallback;
 };
-export const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => ((allowed as readonly string[]).includes(String(v)) ? (v as T) : fallback);
+export const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback);
+/** One CSV cell, always quoted. Words that start like a formula (=, +, -, @, a tab or a return) get a leading quote, the rule All tables' toCsv keeps, so a name someone typed never runs in a spreadsheet; a number stays a number. */
+export const csvCell = (v: unknown): string => {
+  const s = String(v ?? '');
+  return `"${(typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+};
 
-/** Resolve the bearer session on a request, or null. */
+/** Resolve the bearer session on a request, or null: the same lookup as the session check (sessions.ts), and null for a session it would refuse (a closed account, 90 days unused). */
 export async function sessionUser(c: Context<AppEnv>): Promise<UserRow | null> {
-  const header = c.req.header('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const token = bearerOf(c.req.header('Authorization'));
   if (!token) return null;
-  return c.env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?').bind(token).first<UserRow>();
+  const key = await sessionKey(token);
+  if (!key) return null;
+  const row = await sessionRow(c.env.DB, key, token);
+  return row && sessionOpen(row, utcToday()) ? userOf(row) : null;
 }
 
 /** Middleware: the signed-in person must hold at least this role. */
@@ -387,9 +396,11 @@ export const blockedByName = (a: string, b: string): string =>
 /**
  * Whether a block keeps a line from a viewer. The writer's own block, of any kind, always does: nobody reads someone who blocked them, and the viewer can test no suspect with it.
  * The viewer's own block reaches only its kind: a block by name their named lines, a block behind a made-up name their anonymous ones.
+ * A block made from inside a Bond chat (`block_aliases.chat_id`, migration 0188) closes that chat and nothing else: a chat opened from a friend
+ * knows who is behind it, so letting it hide anonymous lines would say who wrote them (2026-11-29).
  */
 export const hiddenByBlock = (viewer: string, writer: string, anon: string): string =>
-  `(EXISTS (SELECT 1 FROM blocks bw WHERE bw.blocker_id = ${writer} AND bw.blocked_id = ${viewer}) OR CASE WHEN ${anon} = 1 THEN EXISTS (SELECT 1 FROM block_aliases ba WHERE ba.blocker_id = ${viewer} AND ba.blocked_id = ${writer}) ELSE EXISTS (SELECT 1 FROM blocks bv WHERE bv.by_name = 1 AND bv.blocker_id = ${viewer} AND bv.blocked_id = ${writer}) END)`;
+  `(EXISTS (SELECT 1 FROM blocks bw WHERE bw.blocker_id = ${writer} AND bw.blocked_id = ${viewer}) OR CASE WHEN ${anon} = 1 THEN EXISTS (SELECT 1 FROM block_aliases ba WHERE ba.blocker_id = ${viewer} AND ba.blocked_id = ${writer} AND ba.chat_id IS NULL) ELSE EXISTS (SELECT 1 FROM blocks bv WHERE bv.by_name = 1 AND bv.blocker_id = ${viewer} AND bv.blocked_id = ${writer}) END)`;
 /** Whether either of two people has blocked the other by name. A block reads like nobody, so callers answer as they would for no such person. */
 export async function blockedEither(db: D1Database, a: string, b: string): Promise<boolean> {
   const row = await db.prepare(`SELECT ${blockedByName('?1', '?2')} AS x`).bind(a, b).first<{ x: number }>();
@@ -497,16 +508,14 @@ export async function getNode(db: D1Database, userId: string, id: string): Promi
 }
 
 export async function ancestorsOf(db: D1Database, userId: string, node: NodeRow): Promise<NodeRow[]> {
-  const out: NodeRow[] = [];
-  let pid = node.parent_id;
-  // The ladder is at most six deep, so a short loop is simpler than a recursive CTE.
-  while (pid && out.length < 8) {
-    const p = await getNode(db, userId, pid);
-    if (!p) break;
-    out.push(p);
-    pid = p.parent_id;
-  }
-  return out;
+  if (!node.parent_id) return [];
+  // One round trip for the whole ladder (a loop of reads took one a layer, five on every tick). Every step keeps the owner filter, so a
+  // chain that reaches another person's node stops there, and it stops at eight as the loop did. Nearest first. CROSS JOIN starts from `up`.
+  const rows = await db
+    .prepare('WITH RECURSIVE up(id, depth) AS (SELECT ?1, 1 UNION ALL SELECT n.parent_id, up.depth + 1 FROM nodes n JOIN up ON n.id = up.id WHERE n.user_id = ?2 AND n.parent_id IS NOT NULL AND up.depth < 8) SELECT n.* FROM up CROSS JOIN nodes n ON n.id = up.id WHERE n.user_id = ?2 ORDER BY up.depth')
+    .bind(node.parent_id, userId)
+    .all<NodeRow>();
+  return rows.results;
 }
 
 export interface Stats {
@@ -530,9 +539,12 @@ export interface TaskGate {
 
 export async function taskGate(db: D1Database, userId: string): Promise<TaskGate> {
   // Only "under the free first few" is ever asked of the count, and the last tick is the end of an index, so a person with a thousand ticks reads a few rows, not a thousand.
+  // "Ever" is the done tasks or the ledger's ticked task ids, whichever is more, so deleting ticked tasks never opens the free ticks again
+  // (the same count the tick's claim in routes/nodes.ts reads, through idx_xp_user_source, stopping at the free few).
   const row = await db
     .prepare(
-      `SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' LIMIT ?2)) AS n,
+      `SELECT MAX((SELECT COUNT(*) FROM (SELECT 1 FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' LIMIT ?2)),
+          (SELECT COUNT(*) FROM (SELECT DISTINCT source_id FROM xp_events WHERE user_id = ?1 AND source IN ('task', 'task_capped') LIMIT ?2))) AS n,
         (SELECT completed_at FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' ORDER BY completed_at DESC LIMIT 1) AS last`,
     )
     .bind(userId, WAIT.freeFirstTasks)
@@ -586,7 +598,7 @@ export async function getStats(db: D1Database, userId: string): Promise<Stats> {
         (SELECT COALESCE(SUM(metres), 0) FROM run_entries WHERE user_id = ?1 AND status = 'logged') AS run_metres,
         (SELECT COUNT(*) FROM lesson_progress WHERE user_id = ?1) AS lessons_done,
         (SELECT COUNT(*) FROM certificates WHERE user_id = ?1) AS certificates,
-        (SELECT COUNT(*) FROM memberships WHERE user_id = ?1 AND status IN ('accepted', 'member', 'active')) AS club,
+        (SELECT COUNT(*) FROM memberships WHERE user_id = ?1 AND status IN ('approved', 'active')) AS club,
         (SELECT COUNT(*) FROM invite_codes WHERE created_by = ?1 AND active_at IS NOT NULL) AS invites_joined,
         (SELECT COUNT(DISTINCT k) FROM (SELECT ${CONNECT_PAY_KEY('t')} AS k FROM team_connections t WHERE t.first_user_id = ?1 AND t.came_true_at IS NOT NULL AND ${CONNECT_PAYS('t', '?1')}
            UNION ALL SELECT ${CONNECT_PAY_KEY('t')} FROM team_connections t WHERE t.second_user_id = ?1 AND t.came_true_at IS NOT NULL AND ${CONNECT_PAYS('t', '?1')})) AS connections_made`,
@@ -673,7 +685,8 @@ const BADGE_DATES_FROM = '2026-11-02';
 export async function badgeState(
   db: D1Database,
   user: Pick<UserRow, 'id' | 'xp' | 'best_streak' | 'created_at'>,
-  opts: { stats?: Stats; persist?: boolean } = {},
+  // `stats` may be a promise still being read (GET /me), so the badge reads go out in the same round trip as it.
+  opts: { stats?: Stats | Promise<Stats>; persist?: boolean } = {},
 ): Promise<{ keys: string[]; facts: BadgeFacts; at: Map<string, string | null>; given: Set<string> }> {
   const [stats, granted, stored] = await Promise.all([
     opts.stats ? Promise.resolve(opts.stats) : getStats(db, user.id),
@@ -774,3 +787,25 @@ export const liveUser = (alias = 'u'): string => `${alias}.display_name != '${DE
 /** Nobody alive may take that name, in any spelling of its case or spaces, or they would vanish from every list `liveUser` guards. Every door that sets a name asks this. */
 export const isDeletedName = (v: unknown): boolean => typeof v === 'string' && v.trim().replace(/\s+/g, ' ').toLowerCase() === DELETED_NAME.toLowerCase();
 export const DELETED_NAME_PROBLEM = 'that name is kept for closed accounts. Pick another one.';
+
+/**
+ * Whether other people may reach an account (2026-11-29): it is not closed after a year unused (inactivity.ts) and it holds an email (a device
+ * session makes nothing others see, emailFirst.ts). The one rule for both: while it is false the public page reads as not open (`pageFor`,
+ * the Worker's head, the sitemap) and nothing new starts with the person through it: no lead or tap on the page, no order, booking or offer on
+ * what they sell, no seat at what they host, no new member for their club, no new coaching link, no place in the coach directory, the public
+ * events list or Explore. What they made stays as it is and what others already have stays theirs, so opening the account again loses nothing.
+ * `openToOthersSql` is the same rule over users aliased `u`; `hostOpenSql` asks it of an event's host from any query over events aliased `e`.
+ */
+export const openToOthers = (u: { closed_at?: string | null; email?: string | null }): boolean => !u.closed_at && Boolean(u.email);
+export const openToOthersSql = (alias = 'u'): string => `${alias}.closed_at IS NULL AND ${alias}.email IS NOT NULL`;
+export const hostOpenSql = (event = 'e'): string => `EXISTS (SELECT 1 FROM users h WHERE h.id = ${event}.host_user_id AND ${openToOthersSql('h')})`;
+/** The rule by id, as one small read on the primary key (batchedReads sends it with the reads beside it). */
+export async function openToOthersById(db: D1Database, userId: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 AS ok FROM users u WHERE u.id = ? AND ${openToOthersSql('u')}`).bind(userId).first());
+}
+/** What a door to someone not open to others answers (409): said of the account, never why, so a closed account and a device one read alike. */
+export const NOT_OPEN_NOW = {
+  buy: "The seller's account is not open just now, so nothing can be bought or booked from it.",
+  event: "The host's account is not open just now, so this event takes no new guests.",
+  club: "The host's account is not open just now, so this club takes no new members.",
+} as const;

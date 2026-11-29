@@ -259,7 +259,10 @@ supplements.post('/:id/move', async (c) => {
   const list = await listOf(db, userId);
   const i = list.findIndex((s) => s.id === c.req.param('id'));
   if (i < 0) return c.json({ error: 'not found' }, 404);
-  const j = body.dir === 'up' ? i - 1 : i + 1;
+  // The screen draws the list by part of the day, so a move swaps with the next row of the same part, passing the other parts' rows by.
+  const step = body.dir === 'up' ? -1 : 1;
+  let j = i + step;
+  while (j >= 0 && j < list.length && list[j]!.time !== list[i]!.time) j += step;
   if (j < 0 || j >= list.length) return c.json({ ok: true, moved: false });
   const order = [...list];
   [order[i], order[j]] = [order[j]!, order[i]!];

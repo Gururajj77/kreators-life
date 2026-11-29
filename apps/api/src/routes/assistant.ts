@@ -26,7 +26,7 @@ import { closeRun, dateFrom, fit, ioFor as ioWith, markStop, openRun, parseToolA
 import { latestExtras, latestProfile, settingsOf } from './discover';
 import { checkArgs, TOOL_BY_NAME, type Args, type Tool } from '../assistant/tools';
 import { HELD_BACK, heldBack } from '../aiOpen';
-import { chat, MAX_OUT, ModelError, modelKeepsNothing, modelOf, tokensOf, tokensOfMessages, type Message, type ToolCall, type ToolSpec } from '../assistant/model';
+import { chat, CUT_NOTE, MAX_OUT, ModelError, modelKeepsNothing, modelOf, tokensOf, tokensOfMessages, type Message, type ToolCall, type ToolSpec } from '../assistant/model';
 
 /**
  * The assistant: typing to a model that does things in the app as the person. It needs a plan and credits; the
@@ -99,10 +99,10 @@ How you work:
 - Ask only when it is unclear which item they mean, or a number you need is missing. Then ask in one short line, naming the choices.
 - After you act, say what changed in one or two short sentences. The screen lists each change with an Undo, so never list ids.
 - When a tool says no, say why in plain words and what they can do instead. Never say something was done when the tool failed.
-- Removing things and settling money wait for the person: the tool puts a card on screen. Tell them to tap Confirm.
+- Removing things, settling money, an RSVP and joining a School cohort wait for the person: the tool puts a card on screen. Tell them to tap Confirm.
 - Read the journal or their gratitude only when they ask about it. Never bring it up yourself. read_journal reads only what they opened to AI chat. When it says a part is not open, tell them what it says. Never guess what their journal holds. If you have no tool for the journal or the trackers, say this model cannot read them and they can pick a private one.
 - Money amounts go in as they said them, in their own currency.
-- You cannot pay, buy, post, message people, or change settings. Say so and point them to the screen for it.
+- You can RSVP to events, join School cohorts, and post or reply in Community. You cannot pay money, buy things, message people, or change settings. Say so and point them to the screen for it.
 - The app's words: seven pillars, each a pyramid of layers (foundation, guiding principle, value goal, goal outcome, project, task); the small act; the not to do list; Daily; reviews by period.
 - Write short, plain sentences a teenager can read. No emoji, no tables, no headings.${p.learned ? `\n\nWhat you have learned about them, because they allowed it: ${p.learned}` : ''}`;
 }
@@ -181,6 +181,8 @@ export function assistantRoutes(appFetch: AppFetch) {
     const used = (await usedToday(db, user.id)).assistant;
     if (used >= limit.perDay) return refuse(c, 'day', `You used today's ${formatCount(limit.perDay)} credits for the assistant on ${PLANS[acct.plan].name}. They free up over the next 24 hours.`, 429);
     const budget = Math.min(left, limit.perMessage, limit.perDay - used);
+    // What is left of the day's cap is what binds: "go on" would stop in the same place until the day frees up.
+    const dayBinds = limit.perDay - used < Math.min(left, limit.perMessage);
 
     const turns = parseTurns(body.messages);
     if (!turns.length || turns[turns.length - 1]!.role !== 'user') return c.json({ error: 'Say something first.' }, 400);
@@ -188,16 +190,17 @@ export function assistantRoutes(appFetch: AppFetch) {
     const timeZone = zoneFrom(body.context?.timeZone, user.timezone || DEFAULT_ZONE);
     const path = typeof body.context?.path === 'string' ? body.context.path.slice(0, 200) : '';
 
+    // Whether the model keeps nothing, by the host's promise and the list's flag (one reading for every door here and in the Companion).
+    const priv = modelKeepsNothing(cfg);
     // A model that keeps data is never offered the journal or the trackers to read.
-    const tools = (await toolsOn(c)).filter((t) => cfg.private || !t.sensitive);
+    const tools = (await toolsOn(c)).filter((t) => priv || !t.sensitive);
     const byName = new Map(tools.map((t) => [t.name, t]));
     const specs: ToolSpec[] = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.risk === 'confirm' ? `${t.description} It waits for the person to tap Confirm.` : t.description, parameters: t.params } }));
     // What the person let the assistant learn from Discover: only when they switched it on and the model keeps nothing.
-    const dset = cfg.private ? await settingsOf(db, user.id) : null;
+    const dset = priv ? await settingsOf(db, user.id) : null;
     const learned = dset?.assistant ? learnedForAssistant(await latestProfile(db, user.id), await latestExtras(db, user.id, dset.mind)) : null;
     const system = systemPrompt({ learned, name: user.display_name, date, weekday: new Date(`${date}T12:00:00Z`).toLocaleDateString(LOCALE, { weekday: 'long', timeZone: 'Etc/UTC' }), timeZone, screen: screenOf(path) });
     const fixed = tokensOf(system) + tokensOf(JSON.stringify(specs));
-    const priv = modelKeepsNothing(cfg);
     // An earlier reply that read a table since shut to AI chat, or (for a model that may keep data) anything only a model that keeps nothing may
     // read, is sent as a line saying it is left out; what it did (the note: plain labels) stays. What Discover let it learn goes once that is off.
     const sent = turns.map((t) =>
@@ -306,7 +309,8 @@ export function assistantRoutes(appFetch: AppFetch) {
           messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: GO_AHEAD });
           continue;
         }
-        text = res.content;
+        // Words that ran out of room stand, with a line saying so, so a reply that stops short is never read as the whole answer.
+        text = res.cut && res.content ? `${res.content}\n\n${CUT_NOTE}` : res.content;
         break;
       }
       // Stop tapped while the model was thinking: its calls are not run.
@@ -335,7 +339,9 @@ export function assistantRoutes(appFetch: AppFetch) {
         : stopped === 'credits'
           ? 'I stopped there because your credits ran out. Top up to keep going.'
           : stopped === 'limit'
-            ? `I stopped there to stay under ${PLANS[acct.plan].name}'s cap for one message. Say “go on” to continue.`
+            ? dayBinds
+              ? `I stopped there: today's ${formatCount(limit.perDay)} credits for the assistant on ${PLANS[acct.plan].name} are nearly used. They free up over the next 24 hours.`
+              : `I stopped there to stay under ${PLANS[acct.plan].name}'s cap for one message. Say “go on” to continue.`
             : stopped === 'steps'
               ? 'I stopped there, at the most steps one message can take. Say “go on” to continue.'
               : rows.length
@@ -413,7 +419,13 @@ export function assistantRoutes(appFetch: AppFetch) {
     if (row.status !== 'done' || !row.undo_json) return c.json({ error: 'That cannot be undone.', receipt: toReceipt(row) }, 409);
     const body = await c.req.json<{ date?: unknown }>().catch(() => ({}) as { date?: unknown });
     try {
-      const a = await ioFor(c, dateFrom(body.date)).call(JSON.parse(row.undo_json) as Req);
+      const req = JSON.parse(row.undo_json) as Req;
+      const a = await ioFor(c, dateFrom(body.date)).call(req);
+      // A 409 on a delete means it is already gone, and on a tick or an untick that the task is already that way: what Undo wanted.
+      // Any other change answers 409 once the person changed it since (gratitude edited on Journal): it stays as they left it, and the
+      // receipt keeps 'done' and loses its Undo.
+      const already = req.method === 'DELETE' || /\/(un)?complete$/.test(req.path);
+      if (a.status === 409 && !already) return c.json({ error: 'It was changed since, so it stays as it is now.', receipt: toReceipt(await settle(db, row, { undo_json: '' })) }, 409);
       if (!a.ok && a.status !== 409) throw new ToolError(typeof a.data?.error === 'string' ? a.data.error : `That did not work (${a.status}).`);
       return c.json({ receipt: toReceipt(await settle(db, row, { status: 'undone', undo_json: '' })) });
     } catch (e) {

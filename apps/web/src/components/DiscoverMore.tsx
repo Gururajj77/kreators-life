@@ -16,8 +16,10 @@ import { Toggle } from './Toggle';
 import { AppIcon } from './AppIcon';
 import { FIELD, RED_YES } from '../lib/ui';
 import { useTapTwice } from '../lib/useTapTwice';
+import { sayStatus } from '../lib/sayStatus';
 import { StatusTag } from './StatusTag';
 import { CardHead } from './CardHead';
+import { ErrorLine } from './ErrorLine';
 import './fx/spotlight';
 import { TabRow } from './TabRow';
 import { Sheet } from './Sheet';
@@ -117,10 +119,10 @@ function RateScreen({ items, scale, value, onChange }: { items: readonly { text:
                 type="button"
                 role="radio"
                 aria-checked={rates[k] === v}
-                aria-label={`${label}: ${it.text}`}
+                aria-label={`${v + 1}, ${label}: ${it.text}`}
                 onClick={() => rate(k, v)}
                 className="flex size-[44px] items-center justify-center rounded-pill border-2 text-subhead font-medium transition-colors"
-                style={{ borderColor: rates[k] === v ? 'var(--color-r4)' : 'var(--color-line)', background: rates[k] === v ? 'var(--color-r4)' : 'transparent', color: rates[k] === v ? 'var(--color-on-fill)' : 'var(--color-ink)' }}
+                style={{ borderColor: rates[k] === v ? 'var(--color-r4)' : 'var(--tick-empty)', background: rates[k] === v ? 'var(--color-r4)' : 'transparent', color: rates[k] === v ? 'var(--color-on-fill)' : 'var(--color-ink)' }}
               >
                 {v + 1}
               </button>
@@ -318,6 +320,7 @@ function UseSwitches({ kind }: { kind: ExtraKind }) {
         <Toggle on={s.steps} onChange={(v) => save.mutate({ steps: v })} label="Shape my next steps" hint="Home’s daily brief picks steps that fit you. Plain rules, no AI." />
         <Toggle on={s.assistant} onChange={(v) => save.mutate({ assistant: v })} label="Let the assistant learn from them" hint="The assistant uses the summary to choose its tone and the size of a step. Only a model that keeps no data can read it. Your Discover tables reach AI chat only while this is on too." />
         {kind === 'mind' && <Toggle on={s.mind} onChange={(v) => save.mutate({ mind: v })} label="Include how my mind works" hint="Off until you switch it on. It then shapes next steps and, if the assistant is allowed, helps it pace things for you. It never names a condition." />}
+        <ErrorLine e={save.error} />
       </div>
     </Section>
   );
@@ -338,6 +341,18 @@ function QuizScreen({ kind, onBack }: { kind: ExtraKind; onBack: () => void }) {
   const [mode, setMode] = useState<'result' | 'quiz' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dirty = useRef(false);
+  // The step line takes the keyboard's place on every step change (a love pick moves on by itself and its option goes with the step), so a
+  // screen reader hears where it is. The quiz opening keeps focus where it is.
+  const stepLine = useRef<HTMLParagraphElement>(null);
+  const seenQuiz = useRef(false);
+  useEffect(() => {
+    if (mode !== 'quiz') return;
+    if (!seenQuiz.current) {
+      seenQuiz.current = true;
+      return;
+    }
+    stepLine.current?.focus({ preventScroll: true });
+  }, [at, mode]);
 
   // Open on the result when there is one and no draft, or on the quiz where the draft left off.
   useEffect(() => {
@@ -447,7 +462,7 @@ function QuizScreen({ kind, onBack }: { kind: ExtraKind; onBack: () => void }) {
         {kind === 'mind' && <CareNote lead="A self-check, not a diagnosis.">{MIND_NOTE}</CareNote>}
         <div className="mt-md" data-pillar={ACCENT[kind]}>
           <div className="flex items-baseline justify-between gap-sm">
-            <p className="m-0 text-eyebrow uppercase text-ink-soft">
+            <p ref={stepLine} tabIndex={-1} className="m-0 text-eyebrow uppercase text-ink-soft">
               {kind === 'love' ? (at < LOVE_PAIRS.length ? 'Receiving love' : 'Showing love') : meta.name}, {at + 1} of {total}
             </p>
             <p className="m-0 text-caption text-ink-soft">{doneNow} answered</p>
@@ -460,9 +475,7 @@ function QuizScreen({ kind, onBack }: { kind: ExtraKind; onBack: () => void }) {
             {body}
           </div>
           {error && (
-            <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {error}
-            </p>
+            <ErrorLine e={error} className="mt-sm" />
           )}
           <div className="mt-md flex gap-xs">
             <Button variant="outline" onClick={() => setAt((n) => Math.max(0, n - 1))} disabled={at === 0}>
@@ -809,9 +822,7 @@ function DesignForm({ initial, birthDate, onDone }: { initial: DesignInput; birt
       </label>
       <p className="m-0 rounded-tile bg-paper p-sm text-caption text-ink-soft">Only you see your birth details. The assistant and your next steps only ever learn your type, strategy, authority and profile, and only if you allow them.</p>
       {(error ?? (dirty.current ? problem : null)) && (
-        <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {error ?? problem}
-        </p>
+        <ErrorLine e={error ?? problem} />
       )}
       <Button type="submit" size="lg" full disabled={submit.isPending || problem !== null}>
         {submit.isPending ? 'Working it out' : 'Work out my chart'}
@@ -831,10 +842,16 @@ function AddGoal({ pillar, title, step }: { pillar: RelationshipKey; title: stri
       return api.createNode({ kind: 'task', parentId: project.id, relationship: pillar, title: title.slice(0, 140), note: step.slice(0, 500) });
     },
     onSuccess: () => {
-      setMsg('Added. It waits in Not scheduled yet on Daily until you pick a day.');
+      const words = 'Added. It waits in Not scheduled yet on Daily until you pick a day.';
+      setMsg(words);
+      sayStatus(words);
       refresh();
     },
-    onError: (e) => setMsg(e instanceof Error ? e.message : 'Could not add it.'),
+    onError: (e) => {
+      const words = e instanceof Error ? e.message : 'Could not add it.';
+      setMsg(words);
+      sayStatus(words);
+    },
   });
   return (
     <div>
@@ -1233,7 +1250,7 @@ function DesignScreen({ onBack }: { onBack: () => void }) {
 <span className="sr-only" aria-live="polite">{chartAsk.isArmed(true) ? 'Tap again to delete' : ''}</span>
         </Button>
       </div>
-      {remove.isError && <p role="alert" className="mt-xs m-0 text-subhead text-r1">That did not work. Try again.</p>}
+      <ErrorLine e={remove.isError ? 'That did not work. Try again.' : null} className="mt-xs" />
     </>
   );
 }

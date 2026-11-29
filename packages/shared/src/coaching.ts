@@ -140,7 +140,7 @@ export interface CoachRosterRow {
   /** The routine's last seven days: kept, missed, or no record. */
   week: (boolean | null)[] | null;
   contractDays: number | null;
-  /** Last week (Monday to Sunday) came in under the contract's days. */
+  /** Last week (Monday to Sunday) came in under the contract's days, on a contract whose short week picked The coach sees it (2026-11-29); false with another choice. */
   redWeek: boolean | null;
   focus: RelationshipKey[] | null;
 }

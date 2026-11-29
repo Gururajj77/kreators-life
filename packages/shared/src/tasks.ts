@@ -115,6 +115,10 @@ export function repeatLabel(rule: Repeat, base: string | null = null): string {
   const days = rule.days.length ? rule.days : base ? [isoWeekday(base)] : [];
   const list = days.map((d) => WEEKDAY_NAMES_SHORT[d - 1]!);
   const on = list.length ? ` on ${list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]}` : '';
+  // A monthly rule clamped to a short month's last day still falls on the day it started on, as nextOccurrence reads it.
+  const baseDay = base ? Number(base.slice(8, 10)) : 0;
+  const started = rule.anchor ? Number(rule.anchor.slice(8, 10)) : 0;
+  const monthDay = base && started > baseDay && baseDay === daysInMonth(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1) ? started : baseDay;
   const head =
     rule.kind === 'daily'
       ? n === 1 ? 'Every day' : `Every ${n} days`
@@ -123,7 +127,7 @@ export function repeatLabel(rule: Repeat, base: string | null = null): string {
         : rule.kind === 'weekly'
           ? `${n === 1 ? 'Every week' : `Every ${n} weeks`}${on}`
           : rule.kind === 'monthly'
-            ? `${n === 1 ? 'Every month' : `Every ${n} months`}${base ? ` on the ${ORDINAL(Number(base.slice(8, 10)))}` : ''}`
+            ? `${n === 1 ? 'Every month' : `Every ${n} months`}${base ? ` on the ${ORDINAL(monthDay)}` : ''}`
             : n === 1 ? 'Every year' : `Every ${n} years`;
   return rule.until ? `${head}, until ${rule.until}` : head;
 }
@@ -170,6 +174,8 @@ export interface MonthTask {
   estimateMin: number | null;
   /** The repeat rule in words, or null when it does not repeat. */
   repeat: string | null;
+  /** Whether it counts as a habit (taskIsHabit); absent from an older answer. */
+  habit?: boolean;
   /** When it can first be ticked (a new task waits a few minutes). */
   readyAt: string | null;
   completedAt: string | null;

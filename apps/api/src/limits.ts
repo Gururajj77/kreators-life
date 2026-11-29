@@ -1,8 +1,9 @@
 /**
  * Every rate limit in the app, in one place. Change a number here and it changes everywhere.
  * A limit counts hits per window: by the signed-in person, or by the address on the doors that
- * take no session. Going over answers 429 "too many tries, wait a minute" (or, for a limit counted by the day, "too many tries today, try
- * again tomorrow").
+ * take no session. Going over answers 429 with Retry-After and words that say how long the window has left (`tooMany` and `waitWords` in
+ * ops.ts): "too many tries, try again in about 23 minutes", "too many tries, wait a minute" in its last minute, and "too many tries today,
+ * try again tomorrow" for a day. A refusal more than LOG_OVER (100) past its limit writes nothing and leaves no line in Logs.
  */
 export const LIMITS = {
   // Doors without a session, counted per address.
@@ -14,8 +15,17 @@ export const LIMITS = {
   /** Per email: a reset link goes out at most this often. */
   forgotEmail: { max: 3, windowSec: 3600 },
   reset: { max: 20, windowSec: 3600 },
-  anon: { max: 60, windowSec: 3600 },
+  /**
+   * Device sessions (POST /auth/anon, Welcome's door), per address (an IPv6 sender by its /64): ten an hour, the same as `signup` (2026-11-29, the
+   * founder: "apply best practice"; sixty before). One person makes one per device, and Welcome makes it only when the device holds none, so ten
+   * leaves room for a family or a classroom behind one shared address (mobile networks in India share an IPv4 between many phones), and an event's
+   * page, which makes one per guest before their sign-up, is held by `signup`'s ten in any case. Each one is an account row the free plan writes;
+   * sixty an hour let one address make 1,440 a day.
+   */
+  anon: { max: 10, windowSec: 3600 },
   lead: { max: 5, windowSec: 60 },
+  /** The same lead form over an hour, per address: five a minute alone let one address leave 7,200 made-up leads and inbox notes a day (2026-11-29). */
+  leadHour: { max: 20, windowSec: 3600 },
   /**
    * Guesses at the shared admin key (X-Admin-Key on /api/admin): ten in ten minutes, then even the right key waits. A right key takes its place
    * back and an admin's own session never takes one (`adminKeyDoor` in ops.ts). Ten, since the Admin screen opens with five calls at once.
@@ -91,6 +101,16 @@ export const LIMITS = {
    */
   insights: { max: 240, windowSec: 3600 },
   /**
+   * Reading a Leaderboard board (GET /leaderboard), per person. The season and badge sorts visit every task of up to 200 people; a person
+   * stepping through boards asks once a change (2026-11-29). Its own name, so Emerging's `insights` budget is never shared.
+   */
+  leaderboard: { max: 300, windowSec: 3600 },
+  /**
+   * Search under the box as a person types (GET /search, one ask 300 ms after the last key), per person. Each search reads several whole tables
+   * (people, posts, products, store items) when few rows match, so a script looping on it is held to this (2026-11-29).
+   */
+  search: { max: 240, windowSec: 3600 },
+  /**
    * All tables (2026-11-13): reading a page of a table, per person, whoever's tables they are (their own, a student's as a coach, a member's as
    * an admin). Each page is one round trip of reads; paging, sorting and filtering a big table asks a few times a minute at most.
    */
@@ -152,10 +172,24 @@ export const LIMITS = {
   lifecycle: { max: 120, windowSec: 3600 },
   /** Changing the password from Profile, per person: the current password is checked, so a stolen session cannot guess it. */
   passwordChange: { max: 5, windowSec: 900 },
+  /**
+   * The current password typed before the export, erasing progress or deleting the account (2026-11-29, the founder: "ask password"), per
+   * person whatever the route, each password tried (`passwordAsk` in routes/me.ts), as sign-in counts per email.
+   */
+  accountPassword: { max: 10, windowSec: 900 },
+  /** Sign out everywhere on the Profile tab, per person (2026-11-29). */
+  signOutAll: { max: 10, windowSec: 3600 },
+  /** Opening a device-only account again after it closed for a year unused (POST /auth/reopen), per address (2026-11-29). */
+  reopen: { max: 20, windowSec: 3600 },
   /** Lines written in Community and Bond channels. A room is chattier than a one-to-one chat, so this is above `message`. */
   channelMessage: { max: 180, windowSec: 3600 },
   /** The public list of events and one event's landing page (/events, /events/:id), read without an account, per address. */
   eventsPublic: { max: 300, windowSec: 600 },
+  /**
+   * A creator's public page by id and a product page (GET /public/people/:id, /public/products/:id), per address: neither has a shared copy,
+   * since each reads its viewer. Generous, so a real visitor never meets it; it bounds one script looping on a page (2026-11-29).
+   */
+  publicRead: { max: 300, windowSec: 600 },
   /** Joining an event from its public page (POST /party/events/:id/arrive), per person. */
   eventJoin: { max: 30, windowSec: 3600 },
   /** Whether an invite code works (GET /public/invite/:code), per address: enough for a few typos, too few to guess at a ten-character code. */
@@ -164,6 +198,37 @@ export const LIMITS = {
   waitlist: { max: 5, windowSec: 3600 },
   /** Making invite codes (up to twenty at a time) and taking one back, per person. */
   inviteMake: { max: 30, windowSec: 3600 },
+  /**
+   * Task writes on Daily and a pillar page, per person (2026-11-29): making, changing, ticking, unticking and deleting a task and its subtasks.
+   * Generous, so a real planning session never meets it; it bounds a client stuck in a loop, since rows written are a daily limit for everyone.
+   */
+  task: { max: 600, windowSec: 3600 },
+  /**
+   * The whole data export (GET /me/export), per person: it reads every table the person has in one go, some of them not through a per-person
+   * index, so thirty a day. A person needs one; a script looping on it would spend the free plan's daily rows for everyone (2026-11-29).
+   */
+  dataExport: { max: 30, windowSec: 86400 },
+  /** A creator's broadcast, per person: each one writes a note into every follower's or buyer's inbox, so five an hour (2026-11-29). */
+  broadcast: { max: 5, windowSec: 3600 },
+  /**
+   * Explore on the public site (the list, its counts and one listing), per address, read without an account (2026-11-29). Each ask reads up to
+   * a few hundred rows; the numbers match the public events list. /api/* runs Worker first (run_worker_first in wrangler.jsonc), so no CDN copy
+   * sits in front of it: the one copy is this data centre's Workers cache, and the count is taken only when that cache has none (wired in
+   * routes/explore.ts after its cache, not in ROUTE_LIMITS), so a visitor answered from the copy writes no row for it.
+   */
+  explorePublic: { max: 300, windowSec: 600 },
+  /** A tap on a link block of a public page (POST /public/:handle/click), per address: the owner reads these as real taps (2026-11-29). */
+  pageClick: { max: 60, windowSec: 600 },
+  /**
+   * A tracked link's click (/go/:code) and a partner link's tap (/out/:kind/:id), per address and per link: past this the redirect still goes
+   * out at once and only the row is not written, so a script cannot inflate a creator's numbers (2026-11-29). Read in routes/go.ts.
+   */
+  linkClick: { max: 20, windowSec: 600 },
+  /**
+   * Dev Tools' change log and growth funnel (GET /internal/changelog and /internal/funnel), per person, team only (2026-11-29). The log's
+   * search asks once 300 ms after the last key; the funnel reads up to 5,000 accounts, so a script looping on it is held to this.
+   */
+  devTools: { max: 600, windowSec: 3600 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
@@ -171,10 +236,11 @@ export type LimitName = keyof typeof LIMITS;
 /**
  * A delegated row call from All tables spends this budget in place of the route's own: only the Request the edit and bulk doors' caller built in
  * this Worker (`tablesCalls` in assistant/dispatch.ts, read by `rateLimit` in ops.ts), never a request that only carries the `X-Kreators-Via: tables`
- * header, which anyone can send. Only `prefs`: every other route limit (create, message, checkout and the rest) holds as it is, so Tables never
- * makes a thing cheaper to do than it is on its own screen (the review of 2026-11-14).
+ * header, which anyone can send. Only `prefs` and `task` (a clean-up of tasks never locks Daily's own task writes, 2026-11-29): every other route
+ * limit (create, message, checkout and the rest) holds as it is, so Tables never makes a thing cheaper to do than it is on its own screen (the
+ * review of 2026-11-14).
  */
-export const VIA_TABLES: Partial<Record<LimitName, LimitName>> = { prefs: 'tablesRows' };
+export const VIA_TABLES: Partial<Record<LimitName, LimitName>> = { prefs: 'tablesRows', task: 'tablesRows' };
 
 type Door = { method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; path: string; limit: LimitName };
 /** The same doors for the channels of each app: /community/channels (public, guides) and /bond/channels (private, friends). */
@@ -210,7 +276,9 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/auth/forgot', limit: 'forgot' },
   { method: 'POST', path: '/auth/reset', limit: 'reset' },
   { method: 'POST', path: '/auth/anon', limit: 'anon' },
+  { method: 'POST', path: '/auth/reopen', limit: 'reopen' },
   { method: 'POST', path: '/public/:handle/lead', limit: 'lead' },
+  { method: 'POST', path: '/public/:handle/lead', limit: 'leadHour' },
   { method: 'POST', path: '/store/:productId/checkout', limit: 'checkout' },
   { method: 'POST', path: '/community', limit: 'post' },
   { method: 'POST', path: '/community/:id/replies', limit: 'reply' },
@@ -241,6 +309,26 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/run/collabs/:id/apply', limit: 'apply' },
   { method: 'POST', path: '/run/runs/:id/entry', limit: 'entry' },
   { method: 'POST', path: '/studio/brands', limit: 'create' },
+  // A course drafted by Workers AI shares the strategist's budget (each is a model call); filling a product's lessons from a draft makes up
+  // to forty rows, so it counts as making things; Stop writes one row a run, an everyday save (2026-11-29).
+  { method: 'POST', path: '/studio/draft', limit: 'generate' },
+  { method: 'POST', path: '/studio/products/:id/draft', limit: 'create' },
+  // Tracking a post, refreshing its numbers and reading a Win entry's views each ask the YouTube API on the server's one key, which the cron and
+  // Win's checks share, so they count as research (2026-11-29).
+  { method: 'POST', path: '/studio/content', limit: 'research' },
+  { method: 'POST', path: '/studio/content/:id/refresh', limit: 'research' },
+  { method: 'POST', path: '/win/submissions/:id/metrics', limit: 'research' },
+  // Writes that put a note in other people's inboxes (2026-11-29): a broadcast to every follower or buyer, the host told of a join, every entrant
+  // told of a reward's change, every guest of a new photo link, the seller of a booking, a move, a cancel or a review.
+  { method: 'POST', path: '/studio/broadcasts', limit: 'broadcast' },
+  { method: 'POST', path: '/run/clubs/:id/join', limit: 'follow' },
+  { method: 'PATCH', path: '/win/:id', limit: 'create' },
+  { method: 'PUT', path: '/connect/:app/:id/photos', limit: 'create' },
+  { method: 'POST', path: '/store/:productId/book', limit: 'create' },
+  { method: 'POST', path: '/store/:productId/review', limit: 'create' },
+  { method: 'POST', path: '/store/bookings/:id/reschedule', limit: 'prefs' },
+  { method: 'POST', path: '/store/bookings/:id/cancel', limit: 'prefs' },
+  { method: 'POST', path: '/assistant/stop', limit: 'prefs' },
   { method: 'POST', path: '/assistant', limit: 'assistant' },
   { method: 'POST', path: '/assistant/feelings', limit: 'feelings' },
   { method: 'POST', path: '/companion', limit: 'companion' },
@@ -249,9 +337,21 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/party/events/:id/claim', limit: 'claim' },
   { method: 'POST', path: '/circles/events/:id/claim', limit: 'claim' },
   { method: 'POST', path: '/party/events/:id/duplicate', limit: 'create' },
+  // A private event's new invite link (2026-11-29): a setting the host changes, under `prefs`.
+  { method: 'POST', path: '/party/events/:id/invite-link', limit: 'prefs' },
+  // Inside a Bond chat (2026-11-29): blocking the other side behind their made-up name, as a line's block-author does, and reporting the chat.
+  { method: 'POST', path: '/bond/chats/:id/block', limit: 'follow' },
+  { method: 'POST', path: '/bond/chats/:id/report', limit: 'ticket' },
   // The event attendee's way in (2026-11-07): the public list and landing page per address, the join per person.
   { method: 'GET', path: '/public/events', limit: 'eventsPublic', by: 'address' },
   { method: 'GET', path: '/public/events/:id', limit: 'eventsPublic', by: 'address' },
+  // A creator's public page by id and a product page, per address (2026-11-29). Never '/public/:handle': that pattern matches every
+  // one-segment GET under /public (join, business, books, explore and the rest).
+  { method: 'GET', path: '/public/people/:id', limit: 'publicRead', by: 'address' },
+  { method: 'GET', path: '/public/products/:id', limit: 'publicRead', by: 'address' },
+  // Explore on the public site is limited per address too (`explorePublic`), but in routes/explore.ts after its Workers cache, so a visitor
+  // the copy answers writes no row for the count: every open door here runs before the routes and their caches.
+  { method: 'POST', path: '/public/:handle/click', limit: 'pageClick', by: 'address' },
   { method: 'POST', path: '/party/events/:id/arrive', limit: 'eventJoin' },
   { method: 'POST', path: '/community/:id/follow-post', limit: 'follow' },
   { method: 'POST', path: '/community/replies/:id/react', limit: 'like' },
@@ -346,6 +446,13 @@ export const ROUTE_LIMITS: readonly {
   { method: 'PUT', path: '/time-blocks/days', limit: 'prefs' },
   { method: 'POST', path: '/time-blocks/restore', limit: 'prefs' },
   { method: 'GET', path: '/insights', limit: 'insights' },
+  { method: 'GET', path: '/leaderboard', limit: 'leaderboard' },
+  { method: 'GET', path: '/me/export', limit: 'dataExport' },
+  // The export for an account with a password (2026-11-29): its password goes in the body of a POST. The same daily count as the GET.
+  { method: 'POST', path: '/me/export', limit: 'dataExport' },
+  { method: 'GET', path: '/search', limit: 'search' },
+  { method: 'GET', path: '/internal/changelog', limit: 'devTools' },
+  { method: 'GET', path: '/internal/funnel', limit: 'devTools' },
   // All tables (2026-11-13): reads per person, a download its own count (by the hour, then by the day: each row is its own check, the hourly
   // first, so a download it refuses never spends a day's place), and a change or an archive action as a preference (the route it is sent to
   // keeps its own limit too).
@@ -495,6 +602,7 @@ export const ROUTE_LIMITS: readonly {
     { method: 'POST' as const, path, limit: 'discountAddress' as const, by: 'address' as const, when: 'discountCode' as const },
   ]),
   { method: 'POST', path: '/me/password', limit: 'passwordChange' },
+  { method: 'POST', path: '/me/sign-out-everywhere', limit: 'signOutAll' },
   // How the app groups start and the order of apps in them (Profile, Features): counted only when a save carries it.
   { method: 'PATCH', path: '/me', limit: 'prefs', when: 'appPrefs' },
   // The date and time format (Profile): likewise.
@@ -504,6 +612,36 @@ export const ROUTE_LIMITS: readonly {
   // Daily's Place my day (one write for the whole plan) and a content day's Add to my tasks (one task and its steps), 2026-11-12.
   { method: 'POST', path: '/nodes/place', limit: 'prefs' },
   { method: 'POST', path: '/nodes/breakdown', limit: 'create' },
+  // The everyday writes of Daily and the trackers (2026-11-29): tasks and subtasks under their own generous `task`, the day's marks, a journal
+  // entry, a tracker's log and a saved review as everyday saves, and spending points on a reward as a checkout. Each kind of log is named, so a
+  // focus round (POST /wellbeing/focus, already `prefs`) is never counted twice.
+  { method: 'POST', path: '/nodes', limit: 'task' },
+  { method: 'PATCH', path: '/nodes/:id', limit: 'task' },
+  { method: 'DELETE', path: '/nodes/:id', limit: 'task' },
+  { method: 'POST', path: '/nodes/:id/complete', limit: 'task' },
+  { method: 'POST', path: '/nodes/:id/uncomplete', limit: 'task' },
+  { method: 'POST', path: '/nodes/:id/subtasks', limit: 'task' },
+  { method: 'PATCH', path: '/nodes/subtasks/:sid', limit: 'task' },
+  { method: 'DELETE', path: '/nodes/subtasks/:sid', limit: 'task' },
+  { method: 'POST', path: '/today/checkin', limit: 'prefs' },
+  { method: 'POST', path: '/today/spark', limit: 'prefs' },
+  { method: 'POST', path: '/today/not-to-do', limit: 'prefs' },
+  { method: 'POST', path: '/today/not-to-do/:id/day', limit: 'prefs' },
+  { method: 'DELETE', path: '/today/not-to-do/:id', limit: 'prefs' },
+  { method: 'POST', path: '/journal', limit: 'prefs' },
+  { method: 'PATCH', path: '/journal/:id', limit: 'prefs' },
+  ...(['mood', 'sleep', 'stress', 'mindful', 'move'] as const).map((kind) => ({ method: 'POST' as const, path: `/wellbeing/${kind}`, limit: 'prefs' as const })),
+  { method: 'PUT', path: '/reviews', limit: 'prefs' },
+  { method: 'POST', path: '/rewards/:key/redeem', limit: 'checkout' },
+  // The other doors that take or give back points: a seat, an enrolment, a featured week and a seller's refund as a checkout (2026-11-29).
+  // The two cancels are everyday saves (`prefs`), since All tables' Remove sends them a row at a time, up to 100 a round, and VIA_TABLES
+  // turns `prefs` into `tablesRows` for those calls; `checkout` would stop a clean-up at its tenth row.
+  { method: 'POST', path: '/rewards/redemptions/:id/cancel', limit: 'prefs' },
+  { method: 'POST', path: '/party/events/:id/rsvp', limit: 'checkout' },
+  { method: 'POST', path: '/party/events/:id/cancel-rsvp', limit: 'prefs' },
+  { method: 'POST', path: '/school/cohorts/:id/enroll', limit: 'checkout' },
+  { method: 'POST', path: '/market/feature', limit: 'checkout' },
+  { method: 'POST', path: '/studio/orders/:id/refund', limit: 'checkout' },
   // Hiding and showing your own apps, one at a time or several in one write.
   { method: 'PATCH', path: '/me/modules', limit: 'prefs' },
   // The rest of Agency's writes: everyday work under `agency`, the heavy ones (a fresh client link ends every session, an

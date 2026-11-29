@@ -23,25 +23,33 @@ export function DocStyleSheet({ open, onClose, value, onChange, disabled = false
   const set = (patch: Partial<DocStyle>) => onChange(parseDocStyle({ ...s, ...patch }));
   const settings = useAuthed(['agency', 'settings'], () => api.agency(), open);
   const [msg, setMsg] = useState('');
+  // Whether the line says something failed: then it is read out at once (an alert), a saved line politely (a status).
+  const [bad, setBad] = useState(false);
   const [busy, setBusy] = useState(false);
   const makeDefault = useMutation({
     mutationFn: () => api.agencySettings({ profile: { ...(settings.data?.settings.profile ?? emptyProfile()), docStyle: s } }),
     onSuccess: async () => {
+      setBad(false);
       setMsg('Saved. New documents will start with this look.');
       await qc.invalidateQueries({ queryKey: ['agency'] });
       if (asDefault) onClose();
     },
-    onError: (e: Error) => setMsg(e.message),
+    onError: (e: Error) => {
+      setBad(true);
+      setMsg(e.message);
+    },
   });
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    setBad(false);
     setMsg('');
     try {
       const { url } = await api.uploadMedia(await shrinkImage(file));
       // The picture's address ends in its id; the document keeps only that.
       set({ logo: url.split('/').pop() ?? '' });
     } catch (e) {
+      setBad(true);
       setMsg(e instanceof Error ? e.message : 'That picture did not upload.');
     } finally {
       setBusy(false);
@@ -63,9 +71,9 @@ export function DocStyleSheet({ open, onClose, value, onChange, disabled = false
             <span className={LABEL}>Logo</span>
             <div className="mt-xs flex flex-wrap items-center gap-xs">
               {s.logo && <img src={`/api/public/media/${s.logo}`} alt="Your logo" className="max-h-[48px] max-w-[120px] object-contain" />}
-              <label className="toy toy-soft inline-flex min-h-[44px] cursor-pointer items-center rounded-pill border-2 border-line bg-card px-md text-subhead font-semibold">
+              <label className="toy toy-soft inline-flex min-h-[44px] cursor-pointer items-center rounded-pill border-2 border-line bg-card px-md text-subhead font-semibold has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-offset-3 has-[input:focus-visible]:outline-[color:var(--deep-self)]">
                 {busy ? 'Uploading' : s.logo ? 'Change the logo' : 'Add a logo'}
-                <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="sr-only" disabled={busy} onChange={(e) => void upload(e.target.files?.[0])} />
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" className="sr-only" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void upload(f); }} />
               </label>
               {s.logo && (
                 <Button size="sm" variant="ghost" onClick={() => set({ logo: '' })}>
@@ -107,8 +115,9 @@ export function DocStyleSheet({ open, onClose, value, onChange, disabled = false
           <Chips label="Signature blocks" options={opts('signLayout', DOC_SIGN_LAYOUTS)} value={s.signLayout} onChange={(v) => set({ signLayout: v as DocStyle['signLayout'] })} />
         </div>
         <p className="m-0 text-caption text-ink-mute">The running title and page numbers appear in Chrome and Edge. Other browsers print the page without them.</p>
+        {/* Keyed by its kind, so a failure that replaces a saved line is a new alert and is read out, not a status that changed role. */}
         {msg && (
-          <p role="status" className="m-0 text-subhead">
+          <p key={bad ? 'alert' : 'status'} role={bad ? 'alert' : 'status'} className="m-0 text-subhead">
             {msg}
           </p>
         )}

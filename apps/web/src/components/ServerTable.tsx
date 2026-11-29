@@ -234,6 +234,8 @@ function EditCell({ col, row, options, onDone, save }: { col: DataColumn; row: T
     onDone(back);
   };
   const keys = (e: KeyboardEvent) => {
+    // A key that ends a word still being composed (an IME for Hindi, Japanese and the rest) belongs to the composition, never the cell.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -246,7 +248,8 @@ function EditCell({ col, row, options, onDone, save }: { col: DataColumn; row: T
   const common = {
     'aria-label': `${col.label}, change it`,
     'aria-invalid': error ? true : undefined,
-    'aria-describedby': error ? errorId : undefined,
+    // The note under the field (what the change does, or the shape it needs) is read with it; an error takes its place.
+    'aria-describedby': error ? errorId : edit.note ? `${errorId}-note` : undefined,
     onKeyDown: keys,
   } as const;
   let input: ReactNode;
@@ -305,7 +308,7 @@ function EditCell({ col, row, options, onDone, save }: { col: DataColumn; row: T
           {error}
         </p>
       ) : (
-        edit.note && <p className="mt-xs m-0 max-w-[280px] whitespace-normal text-caption text-ink-soft">{edit.note}</p>
+        edit.note && <p id={`${errorId}-note`} className="mt-xs m-0 max-w-[280px] whitespace-normal text-caption text-ink-soft">{edit.note}</p>
       )}
     </div>
   );
@@ -456,7 +459,8 @@ function RowForm({ formKey, row, columns, options, editor, onDone, name }: { for
           };
           const err = errors[col.key];
           const errId = `${idOf(col.key)}-error`;
-          const common = { id: idOf(col.key), 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? errId : undefined } as const;
+          const noteId = `${idOf(col.key)}-note`;
+          const common = { id: idOf(col.key), 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? errId : edit.note ? noteId : undefined } as const;
           let input: ReactNode;
           if (edit.input === 'toggle') input = <Switch on={d === true} label={col.label} disabled={saving} onChange={(on) => set(on)} />;
           else if (edit.input === 'select') {
@@ -513,7 +517,7 @@ function RowForm({ formKey, row, columns, options, editor, onDone, name }: { for
                   {err}
                 </p>
               ) : (
-                edit.note && <p className="mt-xs m-0 text-caption text-ink-soft">{edit.note}</p>
+                edit.note && <p id={noteId} className="mt-xs m-0 text-caption text-ink-soft">{edit.note}</p>
               )}
             </div>
           );
@@ -595,7 +599,8 @@ export function ServerTable({ label, columns, rows, options, currency, sort, onS
         data-cell={id}
         disabled={busy}
         onClick={() => setEditing(id)}
-        aria-label={`${col.label}: ${words ? (words.length > 120 ? `${words.slice(0, 120)}…` : words) : 'empty'}. Change it`}
+        // The name holds the words on the button (WCAG 2.5.3): an empty cell shows "Add", so it is named "…: empty. Add".
+        aria-label={words ? `${col.label}: ${words.length > 120 ? `${words.slice(0, 120)}…` : words}. Change it` : `${col.label}: empty. Add`}
         className="-mx-xs block min-h-[44px] w-[calc(100%+var(--spacing-md))] rounded-tile px-xs text-left hover:bg-paper focus-visible:bg-paper disabled:opacity-60"
       >
         {shown ? <span className="block whitespace-pre-line">{col.format === 'inert' ? <Inert text={shown} /> : shown}</span> : <span className="text-ink-mute">Add</span>}
@@ -605,7 +610,7 @@ export function ServerTable({ label, columns, rows, options, currency, sort, onS
 
   return (
     <>
-      <div className="overflow-x-auto rounded-card bg-card shadow-toy-soft" onFocus={showFocused}>
+      <div className="overflow-x-auto overscroll-x-contain rounded-card bg-card shadow-toy-soft" onFocus={showFocused}>
         <table className="w-full border-collapse text-left" aria-label={label} aria-busy={busy}>
           <thead>
             <tr className="border-b-2 border-line">

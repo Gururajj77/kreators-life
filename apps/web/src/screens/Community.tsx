@@ -1,4 +1,4 @@
-import { canModerate, canMute, communityRankOf, isStaffFor, FEED_FILTER_META, FEED_FILTERS, FEED_SORT_META, FEED_SORTS, MAX_PINNED, POST_CATEGORIES, REACTION_META, REACTIONS, SOCIAL_REWARDS, type CommunityPost, type CommunityReply, type FeedFilter, type FeedSort, type ReactionCounts, type ReactionKind, DEFAULT_PAGE_SIZE, pageQuery, type PageSize } from '@kreators/shared';
+import { canModerate, canMute, communityRankOf, isStaffFor, FEED_FILTER_META, FEED_FILTERS, FEED_SORT_META, FEED_SORTS, FEED_WINDOW_DEFAULT, FEED_WINDOW_META, FEED_WINDOWS, feedSortHasWindow, parseFeedWindow, type FeedWindow, MAX_PINNED, POST_CATEGORIES, REACTION_META, REACTIONS, SOCIAL_REWARDS, type CommunityPost, type CommunityReply, type FeedFilter, type FeedSort, type ReactionCounts, type ReactionKind, DEFAULT_PAGE_SIZE, pageQuery, type PageSize } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Inert } from '../components/Inert';
 import { useEffect, useRef, useState } from 'react';
@@ -26,12 +26,14 @@ import { FilterBar, FilterSelect } from '../components/FilterSelect';
 import { Fold } from '../components/Fold';
 import { AskSheet, type Ask } from '../components/Channels';
 import { ConfirmDelete } from '../components/ConfirmDelete';
+import { ErrorLine } from '../components/ErrorLine';
 import { ToggleChevron } from '../components/ToggleMark';
 import { StickyClose, useTallOpen } from '../components/StickyClose';
 import { shortDate } from '../lib/date';
 
 const FILTER_ITEMS = FEED_FILTERS.map((f) => ({ key: f, label: FEED_FILTER_META[f] }));
 const SORT_ITEMS = FEED_SORTS.map((k) => ({ key: k, label: FEED_SORT_META[k] }));
+const WINDOW_ITEMS = FEED_WINDOWS.map((k) => ({ key: k, label: FEED_WINDOW_META[k].label }));
 const CATEGORY_ITEMS = ['', ...POST_CATEGORIES].map((c) => ({ key: c, label: c || 'All topics' }));
 
 /** A reaction's icon. Love is the animated heart: it fills and beats when it is picked. */
@@ -46,6 +48,8 @@ function ReactionGlyph({ kind, size, picked }: { kind: ReactionKind; size: numbe
  */
 function Reactions({ counts, mine, onPick, busy }: { counts: ReactionCounts; mine: ReactionKind | null; onPick: (k: ReactionKind) => void; busy: boolean }) {
   const [open, setOpen] = useState(false);
+  // Picking one closes the row it sits in, so focus goes back to React or Change instead of falling to the page.
+  const toggle = useRef<HTMLButtonElement>(null);
   const shown = REACTIONS.filter((k) => (counts[k] ?? 0) > 0);
   return (
     <span className="flex flex-wrap items-center gap-xs">
@@ -54,7 +58,7 @@ function Reactions({ counts, mine, onPick, busy }: { counts: ReactionCounts; min
           <ReactionGlyph kind={k} size={16} picked={mine === k} /> {counts[k]}
         </button>
       ))}
-      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs rounded-pill bg-paper px-sm text-subhead font-medium">
+      <button ref={toggle} type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs rounded-pill bg-paper px-sm text-subhead font-medium">
         {mine ? 'Change' : 'React'}
         <ToggleChevron open={open} size={14} />
       </button>
@@ -71,6 +75,7 @@ function Reactions({ counts, mine, onPick, busy }: { counts: ReactionCounts; min
               onClick={() => {
                 setOpen(false);
                 onPick(k);
+                toggle.current?.focus();
               }}
               className={`toy toy-soft flex size-[44px] items-center justify-center rounded-pill ${mine === k ? 'bg-r1/15' : 'bg-card'}`}
             >
@@ -105,7 +110,7 @@ function MutedList() {
               <span className="block text-balance text-card-title [overflow-wrap:anywhere]">{m.name}</span>
               <span className="block text-card-note text-ink-soft">Muted by {m.by}{m.reason ? `: ${m.reason}` : ''}</span>
             </span>
-            <Button variant="outline" size="sm" onClick={() => { unmute.reset(); setLifting({ userId: m.userId, name: m.name }); }} disabled={unmute.isPending}>
+            <Button variant="outline" size="sm" aria-label={`Lift the mute on ${m.name}`} onClick={() => { unmute.reset(); setLifting({ userId: m.userId, name: m.name }); }} disabled={unmute.isPending}>
               Lift
             </Button>
           </li>
@@ -142,6 +147,7 @@ function HeldPosts() {
       <div className="mt-xs">
         <Toggle compact on={q.data?.holdFirstPosts ?? false} disabled={hold.isPending} onChange={(on) => hold.mutate(on)} label="Hold a new member’s first post until a guide says okay" />
       </div>
+      <ErrorLine e={approve.error ?? hold.error} className="mt-xs" />
       {posts.length > 0 && (
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {posts.map((p) => (
@@ -149,8 +155,8 @@ function HeldPosts() {
               <p className="m-0 text-caption text-ink-soft">
                 {p.authorName}, {p.category}
               </p>
-              <p className="mt-xs m-0 whitespace-pre-wrap text-subhead"><Inert text={p.body} /></p>
-              <Button size="sm" className="mt-xs" disabled={approve.isPending} onClick={() => approve.mutate(p.id)}>
+              <p className="mt-xs m-0 whitespace-pre-wrap text-subhead [overflow-wrap:anywhere]"><Inert text={p.body} /></p>
+              <Button size="sm" className="mt-xs" aria-label={`Say okay to ${p.authorName}'s post`} disabled={approve.isPending} onClick={() => approve.mutate(p.id)}>
                 Say okay
               </Button>
             </li>
@@ -189,6 +195,9 @@ function CommunityFeed() {
   const [category, setCategory] = useParamState('category', '');
   const [sortRaw, setSortRaw] = useParamState('sort', 'recent');
   const [filterRaw, setFilterRaw] = useParamState('filter', 'all');
+  // How far back Popular and Most replies look (2026-11-29), kept in the address; Recent has no window.
+  const [withinRaw, setWithinRaw] = useParamState('within', FEED_WINDOW_DEFAULT);
+  const within: FeedWindow = parseFeedWindow(withinRaw);
   const sort: FeedSort = (FEED_SORTS as readonly string[]).includes(sortRaw) ? (sortRaw as FeedSort) : 'recent';
   const filter: FeedFilter = (FEED_FILTERS as readonly string[]).includes(filterRaw) ? (filterRaw as FeedFilter) : 'all';
   const [showHidden, setShowHidden] = useState(false);
@@ -199,7 +208,9 @@ function CommunityFeed() {
   const setSort = (s: FeedSort) => { setSortRaw(s); pg.reset(); };
   const setFilter = (f: FeedFilter) => { setFilterRaw(f); pg.reset(); };
   const setTopic = (c: string) => { setCategory(c); pg.reset(); };
-  const q = useCommunity(category || undefined, product, isMod && showHidden, sort, filter, pg.query);
+  const setWithin = (w: FeedWindow) => { setWithinRaw(w); pg.reset(); };
+  const windowed = feedSortHasWindow(sort);
+  const q = useCommunity(category || undefined, product, isMod && showHidden, sort, filter, pg.query, windowed ? within : undefined);
   const celebrate = useCelebrate();
   const refresh = useRefreshAll();
   const [writing, setWriting] = useState(false);
@@ -208,7 +219,6 @@ function CommunityFeed() {
   // the hash lands on the reply once the sheet lists it (lib/useLandOnHash.ts). Closing the sheet takes the post out of the address.
   const [postParam, setPostParam] = useParamState('post', '');
   const linked = useAuthed(['community-post', postParam], () => api.communityPost(postParam), Boolean(postParam) && !product);
-  const sheetPost = open ?? (postParam ? (linked.data?.post ?? null) : null);
   const closeSheet = () => {
     setOpen(null);
     if (postParam) setPostParam('');
@@ -218,17 +228,19 @@ function CommunityFeed() {
   const followPost = useMutation({ mutationFn: (id: string) => api.followPost(id), onSuccess: () => refresh() });
   const pin = useMutation({ mutationFn: (v: { id: string; pinned: boolean }) => api.pinPost(v.id, v.pinned), onSuccess: () => refresh() });
   const [notice, setNotice] = useState<string | null>(null);
-  const failed = pin.error ?? like.error;
+  const failed = pin.error ?? like.error ?? followPost.error;
   const follow = useMutation({ mutationFn: (id: string) => api.followUser(id), onSuccess: () => refresh() });
   const remove = useMutation({ mutationFn: (id: string) => api.deletePost(id), onSuccess: () => refresh() });
   const hide = useMutation({ mutationFn: ({ id, hidden }: { id: string; hidden: boolean }) => api.hidePost(id, hidden), onSuccess: () => refresh() });
   const posts = q.data?.posts ?? [];
+  // The open post as the feed has it now, so the sheet's title counts a reply just sent.
+  const sheetPost = open ? (posts.find((x) => x.id === open.id) ?? open) : postParam ? (linked.data?.post ?? null) : null;
   // Anyone can block a member. A guide, staff member or admin can also mute one, but only someone of a lower rank.
   const myRank = me.data ? communityRankOf({ role: me.data.user.role, permissions: me.data.user.permissions }) : 'member';
   // By post, so an anonymous author can be blocked without anyone learning who they are.
   const block = useMutation({ mutationFn: (postId: string) => api.blockPostAuthor(postId), onSuccess: () => refresh() });
   const mute = useMutation({ mutationFn: (id: string) => api.mute(id), onSuccess: () => refresh() });
-  const modFailed = block.error ?? mute.error ?? hide.error;
+  const modFailed = block.error ?? mute.error ?? hide.error ?? remove.error ?? follow.error;
 
   return (
     <Screen>
@@ -248,9 +260,10 @@ function CommunityFeed() {
       {!product && <ChannelTabs />}
       {/* Show, Sort and Topic each pick one value, so they are dropdowns in one row (one per line on a phone), as on the Store. */}
       <div className="mt-md">
-        <FilterBar label="Feed filters" count={product ? 2 : 3}>
+        <FilterBar label="Feed filters" count={(product ? 2 : 3) + (windowed ? 1 : 0)}>
           <FilterSelect label="Show" items={FILTER_ITEMS} value={filter} onChange={setFilter} />
           <FilterSelect label="Sort" items={SORT_ITEMS} value={sort} onChange={setSort} />
+          {windowed && <FilterSelect label="From" items={WINDOW_ITEMS} value={within} onChange={setWithin} />}
           {!product && <FilterSelect label="Topic" items={CATEGORY_ITEMS} value={category} onChange={setTopic} />}
         </FilterBar>
       </div>
@@ -270,11 +283,7 @@ function CommunityFeed() {
           You are muted in Community for now. You can read, but not post or reply. A guide or admin can lift it.
         </p>
       )}
-      {(failed ?? modFailed) && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {(failed ?? modFailed) instanceof Error ? ((failed ?? modFailed) as Error).message : 'That did not work.'}
-        </p>
-      )}
+      {(failed ?? modFailed) && <ErrorLine e={(failed ?? modFailed) instanceof Error ? ((failed ?? modFailed) as Error).message : 'That did not work.'} className="mt-sm" />}
       {isMod && (
         <label className="mt-sm flex min-h-[44px] cursor-pointer items-center gap-xs text-subhead text-ink-soft">
           <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} className="size-[18px] accent-ink" />
@@ -283,7 +292,7 @@ function CommunityFeed() {
       )}
       {q.isError && <p className="mt-md font-semibold">{q.error instanceof Error ? q.error.message : 'Could not load.'}</p>}
       {q.isPending && <SkeletonList className="mt-md" count={3} lines={3} label="Loading posts" />}
-      {posts.length === 0 && q.data && <p className="mt-md m-0 text-subhead text-ink-soft">{filter === 'following' ? 'Nobody you follow has posted yet. Follow people from their posts.' : filter === 'mine' ? 'You have not posted yet.' : 'No posts here yet. Start the conversation.'}</p>}
+      {posts.length === 0 && q.data && <p className="mt-md m-0 text-subhead text-ink-soft">{windowed && within !== 'all' ? `Nothing here from the ${FEED_WINDOW_META[within].label.toLowerCase()}. Pick a longer time under From.` : filter === 'following' ? 'Nobody you follow has posted yet. Follow people from their posts.' : filter === 'mine' ? 'You have not posted yet.' : 'No posts here yet. Start the conversation.'}</p>}
       <ul className="mt-md flex list-none flex-col gap-sm p-0 m-0">
         {posts.map((p) => (
           <li key={p.id} data-pillar="friendship" className={`rounded-card bg-card p-md shadow-toy-soft ${p.hidden || p.held ? 'opacity-60' : ''}`}>
@@ -317,11 +326,11 @@ function CommunityFeed() {
                 </button>
               )}
             </div>
-            <p className="mt-sm m-0 whitespace-pre-wrap text-prose"><Inert text={p.body} /></p>
+            <p className="mt-sm m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]"><Inert text={p.body} /></p>
             <div className="mt-sm flex flex-wrap items-center gap-xs">
               {!p.held && <Reactions counts={p.reactions} mine={p.myReaction} busy={like.isPending} onPick={(kind) => like.mutate({ id: p.id, kind })} />}
               {!p.held && (
-                <button type="button" onClick={() => setOpen(p)} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs rounded-pill bg-paper px-sm text-subhead font-medium">
+                <button type="button" onClick={() => setOpen(p)} aria-label={`${p.replies} ${p.replies === 1 ? 'reply' : 'replies'}. Open the replies`} className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs rounded-pill bg-paper px-sm text-subhead font-medium">
                   <Icon icon={MessageCircle} size={16} /> {p.replies}
                 </button>
               )}
@@ -381,7 +390,7 @@ function PostSheet({ open, product, onClose, onSaved }: { open: boolean; product
           <legend className="text-subhead font-semibold">Pick a category</legend>
           <div className="mt-xs grid grid-cols-3 gap-xs">
             {POST_CATEGORIES.map((c) => (
-              <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={`min-h-[44px] rounded-tile border-2 text-caption ${category === c ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={`pick-pill min-h-[44px] rounded-tile border-2 text-caption ${category === c ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {c}
               </button>
             ))}
@@ -392,11 +401,7 @@ function PostSheet({ open, product, onClose, onSaved }: { open: boolean; product
           <textarea autoFocus value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} rows={5} placeholder="What is on your mind?" className="mt-xs w-full rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
         </label>
         <AnonToggle on={anonymous} onChange={setAnonymous} />
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not post.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not post.'} />}
         <Button type="submit" size="lg" full disabled={save.isPending || !body.trim()}>
           Create post
         </Button>
@@ -447,7 +452,7 @@ function ReplyThread({ t, folded, onFold, reacting, onReact, onReply, onBlock }:
           {r.anonymous && <IconTag className="ml-xs" tone="neutral" icon="UserRound">{r.mine ? 'Anonymous, you' : 'Anonymous'}</IconTag>}{' '}
           <span className="text-ink-soft">{shortDate(r.createdAt)}</span>
         </p>
-        <p className="mt-xs m-0 text-callout"><Inert text={r.body} /></p>
+        <p className="mt-xs m-0 text-callout [overflow-wrap:anywhere]"><Inert text={r.body} /></p>
         <div className="mt-xs flex flex-wrap items-center gap-xs">
           <Reactions counts={r.reactions} mine={r.myReaction} busy={reacting} onPick={(kind) => onReact(r.id, kind)} />
           <Button variant="ghost" size="sm" onClick={() => onReply(r)}>
@@ -502,16 +507,30 @@ function RepliesSheet({ post, onClose, onSaved, onAsk }: { post: CommunityPost |
   // The reply being answered, or null for a reply straight to the post.
   const [to, setTo] = useState<CommunityReply | null>(null);
   const [folded, setFolded] = useState<Set<string>>(new Set());
+  // What belongs to one post (the reply being answered, a draft, the folded threads) goes when another post opens; closing and
+  // opening the same post keeps it.
+  const lastPost = useRef('');
+  useEffect(() => {
+    if (!postId || postId === lastPost.current) return;
+    lastPost.current = postId;
+    setTo(null);
+    setText('');
+    setFolded(new Set());
+  }, [postId]);
+  // Reply on a reply puts the cursor in the box, right under "Replying to".
+  const replyBox = useRef<HTMLInputElement>(null);
   const react = useMutation({ mutationFn: (v: { id: string; kind: ReactionKind }) => api.reactReply(v.id, v.kind), onSuccess: () => void q.refetch() });
   const blockAuthor = useMutation({ mutationFn: (id: string) => api.blockReplyAuthor(id), onSuccess: () => void q.refetch() });
+  // The words go as the mutation's own, so the box is free for the next line at once; a failure puts them back if the box is still empty.
   const send = useMutation({
-    mutationFn: () => api.reply(post!.id, text, { anonymous, parentId: to?.id ?? null }),
+    mutationFn: (sent: string) => api.reply(post!.id, sent, { anonymous, parentId: to?.id ?? null }),
+    onMutate: () => setText(''),
     onSuccess: (r) => {
-      setText('');
       setTo(null);
       q.refetch();
       onSaved(r.awarded.xp);
     },
+    onError: (_e, sent) => setText((cur) => cur || sent),
   });
   const replies = q.data?.replies ?? [];
   const threads = threadsOf(replies);
@@ -532,15 +551,17 @@ function RepliesSheet({ post, onClose, onSaved, onAsk }: { post: CommunityPost |
           </p>
           <ul className="mt-md flex list-none flex-col gap-xs p-0 m-0">
             {threads.map((t) => (
-              <ReplyThread key={t.r.id} t={t} folded={folded} onFold={fold} reacting={react.isPending} onReact={(id, kind) => react.mutate({ id, kind })} onReply={setTo} onBlock={(r) => onAsk({ title: `Block ${r.authorName}?`, body: "You will not see each other's posts or replies.", action: 'Yes, block', run: () => blockAuthor.mutate(r.id) })} />
+              <ReplyThread key={t.r.id} t={t} folded={folded} onFold={fold} reacting={react.isPending} onReact={(id, kind) => react.mutate({ id, kind })} onReply={(r) => { setTo(r); replyBox.current?.focus(); }} onBlock={(r) => onAsk({ title: `Block ${r.authorName}?`, body: "You will not see each other's posts or replies.", action: 'Yes, block', run: () => blockAuthor.mutate(r.id) })} />
             ))}
           </ul>
+          <ErrorLine e={(react.error ?? blockAuthor.error) ? ((react.error ?? blockAuthor.error) instanceof Error ? ((react.error ?? blockAuthor.error) as Error).message : 'That did not work.') : null} className="mt-xs" />
           <PagerBar page={q.data?.page} onPage={(page, size) => setRp({ page, size })} label="replies" />
           <form
             className="mt-md flex flex-col gap-xs"
             onSubmit={(e) => {
               e.preventDefault();
-              if (text.trim()) send.mutate();
+              const sent = text.trim();
+              if (sent) send.mutate(sent);
             }}
           >
             {to && (
@@ -552,13 +573,13 @@ function RepliesSheet({ post, onClose, onSaved, onAsk }: { post: CommunityPost |
               </p>
             )}
             <div className="flex gap-xs">
-              <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={to ? 'Write your answer' : 'Write a reply'} aria-label="Reply" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-md py-sm text-body" />
+              <input ref={replyBox} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={to ? 'Write your answer' : 'Write a reply'} aria-label="Reply" enterKeyHint="send" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-md py-sm text-body" />
               <Button type="submit" disabled={send.isPending || !text.trim()}>
                 Send
               </Button>
             </div>
             <AnonToggle on={anonymous} onChange={setAnonymous} />
-            {send.isError && <p role="alert" className="m-0 text-subhead">{send.error instanceof Error ? send.error.message : 'That did not send.'}</p>}
+            {send.isError && <ErrorLine e={send.error instanceof Error ? send.error.message : 'That did not send.'} />}
           </form>
         </>
       )}

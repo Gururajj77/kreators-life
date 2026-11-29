@@ -117,6 +117,32 @@ const habitValue = (v: unknown): 0 | 1 | null => (v === true ? 1 : v === false ?
 /** The do date is the day it will be done, the due date is the day it has to be done before: the first cannot come after the second. */
 export const DATES_PROBLEM = 'Do it on or before the day it is due.';
 
+/** A day sent that is not on the calendar (2026-02-31) is refused out loud, never dropped. */
+export const TASK_DAY_PROBLEM = 'That day is not on the calendar.';
+const notADay = (v: unknown): boolean => typeof v === 'string' && v !== '' && !DATE_RE.test(v);
+/** The repeat's end day as it was sent, before `parseRepeat` turns one that is not a real day into none. */
+function sentUntil(raw: unknown): unknown {
+  let v = raw;
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return undefined;
+    }
+  }
+  return v && typeof v === 'object' ? (v as Record<string, unknown>).until : undefined;
+}
+/**
+ * A do date, due date or repeat end day that is not a real calendar day, in words, or null. null and '' keep meaning what they always
+ * meant (clear it, or leave it). editNode cannot refuse, so its callers ask this first; createNode asks it itself.
+ */
+export function taskDayProblem(body: NodeBody): string | null {
+  if (notADay(body.doDate) || notADay(body.dueDate)) return TASK_DAY_PROBLEM;
+  const until = sentUntil(body.repeat);
+  if (typeof until === 'string' && until !== '' && parseRepeat(body.repeat)?.until === null) return TASK_DAY_PROBLEM;
+  return null;
+}
+
 /**
  * Add a layer to someone's pyramid. The one rule for it: the person's own tap, and a life coach adding a task to a
  * student's pyramid (`addedBy` is the coach), so a coach's task waits, pays and ticks exactly like the student's own.
@@ -127,6 +153,8 @@ export async function createNode(db: D1Database, ownerId: string, body: NodeBody
   const kind = body.kind;
   const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
   if (!title) return { error: 'title required', status: 400 };
+  const dayProblem = taskDayProblem(body);
+  if (dayProblem) return { error: dayProblem, status: 400 };
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
   const dueDate = typeof body.dueDate === 'string' && DATE_RE.test(body.dueDate) ? body.dueDate : null;
   const dueTime = kind === 'task' && typeof body.dueTime === 'string' && TIME_RE.test(body.dueTime) ? body.dueTime : null;
@@ -160,25 +188,22 @@ export async function createNode(db: D1Database, ownerId: string, body: NodeBody
 
   const now = nowIso();
   const id = newId();
-  const sortRow = await db
-    .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nodes WHERE user_id = ? AND kind = ? AND relationship = ?')
-    .bind(ownerId, kind, body.relationship)
-    .first<{ next: number }>();
-  await db
-    .prepare(
-      `INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, note, status, xp, due_date, completed_at, ready_at, sort_order, created_at, updated_at, due_time, estimate_min, added_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(id, ownerId, kind, parentId, body.relationship, title, note, dueDate, kind === 'task' ? readyFromNow() : null, sortRow?.next ?? 0, now, now, dueTime, estimateMin, addedBy)
-    .run();
   const priority = kind === 'task' ? parsePriority(body.priority) : null;
   const remind = kind === 'task' && body.remind === true ? 1 : 0;
   const forReview = kind === 'task' && body.forReview === true ? 1 : 0;
   const habit = kind === 'task' ? habitValue(body.habit) : null;
   const lifeArea = kind === 'task' ? parseLifeArea(body.lifeArea) : null;
   const openKind = kind === 'task' ? parseOpenKind(body.openKind) : null;
-  if (doDate || repeat || priority !== null || remind || forReview || habit !== null || lifeArea || timeBlockId || openKind) await db.prepare('UPDATE nodes SET do_date = ?, repeat_json = ?, priority = ?, remind = ?, for_review = ?, habit = ?, life_area = ?, time_block_id = ?, open_kind = ? WHERE id = ?').bind(doDate, repeat ? JSON.stringify(repeat) : null, priority, remind, forReview, habit, lifeArea, timeBlockId, openKind, id).run();
-  const row = await getNode(db, ownerId, id);
+  // One statement: the next place in the pillar (read through the pillar's own index, so never every task the person ever had), the row with
+  // its plan, and the row back. A plan column left unset holds the column's own default (null, or 0 for Remember and For review).
+  const row = await db
+    .prepare(
+      `INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, note, status, xp, due_date, completed_at, ready_at, sort_order, created_at, updated_at, due_time, estimate_min, added_by, do_date, repeat_json, priority, remind, for_review, habit, life_area, time_block_id, open_kind)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'active', 0, ?8, NULL, ?9, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM nodes INDEXED BY idx_nodes_user_rel WHERE user_id = ?2 AND kind = ?3 AND relationship = ?5), ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+       RETURNING *`,
+    )
+    .bind(id, ownerId, kind, parentId, body.relationship, title, note, dueDate, kind === 'task' ? readyFromNow() : null, now, dueTime, estimateMin, addedBy, doDate, repeat ? JSON.stringify(repeat) : null, priority, remind, forReview, habit, lifeArea, timeBlockId, openKind)
+    .first<NodeRow>();
   return row ? { row } : { error: 'not found', status: 404 };
 }
 
@@ -186,7 +211,7 @@ export async function createNode(db: D1Database, ownerId: string, body: NodeBody
  * Change a layer's words, date and plan, or archive it and bring it back. The one rule, for the person and for a
  * life coach changing a task (who never sends a status). Returns the row as it is now.
  */
-export async function editNode(db: D1Database, row: NodeRow, body: NodeBody, own: { hideDay?: string } = {}): Promise<NodeRow> {
+export async function editNode(db: D1Database, row: NodeRow, body: NodeBody, own: { hideDay?: string; block?: { id: string | null } } = {}): Promise<NodeRow> {
   const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 140) : row.title;
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : row.note;
   const dueDate = body.dueDate === null ? null : typeof body.dueDate === 'string' && DATE_RE.test(body.dueDate) ? body.dueDate : row.due_date;
@@ -201,42 +226,56 @@ export async function editNode(db: D1Database, row: NodeRow, body: NodeBody, own
   const readyAt = row.kind === 'task' && title !== row.title ? readyFromNow() : row.ready_at;
   // Letting a task go ends its hide too (2026-11-12), so one brought back from Let go is on Daily again, never waiting unseen under Hidden tasks.
   const letGo = status === 'archived' && row.status === 'active' ? 1 : 0;
-  await db
-    .prepare('UPDATE nodes SET title = ?, note = ?, due_date = ?, status = ?, ready_at = ?, updated_at = ?, due_time = ?, estimate_min = ?, hidden_until = CASE WHEN ? = 1 THEN NULL ELSE hidden_until END WHERE id = ?')
-    .bind(title, note, dueDate, status, readyAt, nowIso(), dueTime, estimateMin, letGo, row.id)
-    .run();
-  if (row.kind === 'task' && ('doDate' in body || 'repeat' in body)) {
+  // Every change goes in ONE statement (a plan's Save sends every field): each part below only adds its columns when the body carries it.
+  const sets = ['title = ?', 'note = ?', 'due_date = ?', 'status = ?', 'ready_at = ?', 'updated_at = ?', 'due_time = ?', 'estimate_min = ?'];
+  const vals: unknown[] = [title, note, dueDate, status, readyAt, nowIso(), dueTime, estimateMin];
+  const set = (column: string, value: unknown) => {
+    sets.push(`${column} = ?`);
+    vals.push(value);
+  };
+  // Clearing the due date alone is read here too, so a rule left with no day to count from goes with it.
+  if (row.kind === 'task' && ('doDate' in body || 'repeat' in body || body.dueDate === null)) {
     const doDate = body.doDate === null ? null : typeof body.doDate === 'string' && DATE_RE.test(body.doDate) ? body.doDate : (row.do_date ?? null);
     let repeat = 'repeat' in body ? (body.repeat === null ? null : (parseRepeat(body.repeat) ?? parseRepeat(row.repeat_json))) : parseRepeat(row.repeat_json);
     // A rule with no day to count from is no rule.
     if (!doDate && !dueDate) repeat = null;
-    await db.prepare('UPDATE nodes SET do_date = ?, repeat_json = ? WHERE id = ?').bind(doDate, repeat ? JSON.stringify(repeat) : null, row.id).run();
+    set('do_date', doDate);
+    set('repeat_json', repeat ? JSON.stringify(repeat) : null);
   }
   if (row.kind === 'task' && ('priority' in body || 'remind' in body)) {
     const priority = 'priority' in body ? parsePriority(body.priority) : parsePriority(row.priority);
     // Remember is a tag. With a day it also sends an inbox note on that day; without one it waits in the To remember list on Daily.
     const remind = 'remind' in body ? body.remind === true : (row.remind ?? 0) === 1;
-    await db.prepare('UPDATE nodes SET priority = ?, remind = ? WHERE id = ?').bind(priority, remind ? 1 : 0, row.id).run();
+    set('priority', priority);
+    set('remind', remind ? 1 : 0);
   }
   // For review is a flag: the review for the period lists the task, and a tap puts it into an answer.
-  if (row.kind === 'task' && 'forReview' in body) await db.prepare('UPDATE nodes SET for_review = ? WHERE id = ?').bind(body.forReview === true ? 1 : 0, row.id).run();
+  if (row.kind === 'task' && 'forReview' in body) set('for_review', body.forReview === true ? 1 : 0);
   // Count it as a habit: the person's own pick, or null to go back to the old rule.
-  if (row.kind === 'task' && 'habit' in body) await db.prepare('UPDATE nodes SET habit = ? WHERE id = ?').bind(habitValue(body.habit), row.id).run();
+  if (row.kind === 'task' && 'habit' in body) set('habit', habitValue(body.habit));
   // The area of life: a tag and a filter, never a change to what a tick pays. A value the route did not check is left alone.
-  if (row.kind === 'task' && 'lifeArea' in body && !lifeAreaProblem(body.lifeArea)) await db.prepare('UPDATE nodes SET life_area = ? WHERE id = ?').bind(parseLifeArea(body.lifeArea), row.id).run();
+  if (row.kind === 'task' && 'lifeArea' in body && !lifeAreaProblem(body.lifeArea)) set('life_area', parseLifeArea(body.lifeArea));
   // Open business: a tag and a filter, like the area. Ending one is the ordinary action (a day, a tick, or the archive to let it go).
-  if (row.kind === 'task' && 'openKind' in body && !openKindProblem(body.openKind)) await db.prepare('UPDATE nodes SET open_kind = ? WHERE id = ?').bind(parseOpenKind(body.openKind), row.id).run();
+  if (row.kind === 'task' && 'openKind' in body && !openKindProblem(body.openKind)) set('open_kind', parseOpenKind(body.openKind));
   // The time block: the person's own (the task's owner, so a coach can only pick the student's), or cleared. A value that is not theirs is left alone.
+  // The person's PATCH already looked it up (`own.block`), so it is not looked up twice.
   if (row.kind === 'task' && namesBlock(body)) {
-    const picked = await blockFromBody(db, row.user_id, body);
-    if (picked && !('error' in picked)) await db.prepare('UPDATE nodes SET time_block_id = ? WHERE id = ? AND user_id = ?').bind(picked.id, row.id, row.user_id).run();
+    const picked = own.block ?? (await blockFromBody(db, row.user_id, body));
+    if (picked && !('error' in picked)) set('time_block_id', picked.id);
   }
   // Hide it (2026-11-12): only the person's own PATCH passes their day (`own.hideDay`), so a coach's edit never hides or shows a task.
   // Until tomorrow writes that day as the last hidden one; Until I unhide it writes HIDDEN_ALWAYS; showing it clears the column.
-  if (row.kind === 'task' && own.hideDay && 'hide' in body && !taskHideProblem(body.hide)) {
-    await db.prepare('UPDATE nodes SET hidden_until = ? WHERE id = ? AND user_id = ?').bind(hiddenUntilFor(parseTaskHide(body.hide), own.hideDay), row.id, row.user_id).run();
+  // Otherwise letting a task go clears its hide (a hide sent beside the let-go wins, as it always did).
+  if (row.kind === 'task' && own.hideDay && 'hide' in body && !taskHideProblem(body.hide)) set('hidden_until', hiddenUntilFor(parseTaskHide(body.hide), own.hideDay));
+  else {
+    sets.push('hidden_until = CASE WHEN ? = 1 THEN NULL ELSE hidden_until END');
+    vals.push(letGo);
   }
-  return (await getNode(db, row.user_id, row.id)) ?? row;
+  const fresh = await db
+    .prepare(`UPDATE nodes SET ${sets.join(', ')} WHERE id = ? AND user_id = ? RETURNING *`)
+    .bind(...vals, row.id, row.user_id)
+    .first<NodeRow>();
+  return fresh ?? row;
 }
 
 /**
@@ -261,13 +300,15 @@ async function spawnNext(db: D1Database, row: NodeRow, today: string): Promise<N
   const dueDate = row.due_date ? (row.do_date ? addDays(next, gap) : next) : null;
   const id = newId();
   const now = nowIso();
-  const sortRow = await db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nodes WHERE user_id = ? AND kind = ? AND relationship = ?').bind(row.user_id, 'task', row.relationship).first<{ next: number }>();
+  // The next place in the pillar, read through the pillar's own index, so never every task the person ever had.
+  const sortRow = await db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM nodes INDEXED BY idx_nodes_user_rel WHERE user_id = ? AND kind = ? AND relationship = ?').bind(row.user_id, 'task', row.relationship).first<{ next: number }>();
+  // A task the strategy session or vibe check made stays From pillar in its next round; a content day's list (`breakdown:`) names one day, so it is not carried.
   await db
     .prepare(
-      `INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, note, status, xp, due_date, completed_at, ready_at, sort_order, created_at, updated_at, due_time, estimate_min, added_by, do_date, repeat_json, spawned_from, priority, remind, for_review, habit, life_area, time_block_id, open_kind)
-       VALUES (?, ?, 'task', ?, ?, ?, ?, 'active', 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, note, status, xp, due_date, completed_at, ready_at, sort_order, created_at, updated_at, due_time, estimate_min, added_by, do_date, repeat_json, spawned_from, priority, remind, for_review, habit, life_area, time_block_id, open_kind, origin)
+       VALUES (?, ?, 'task', ?, ?, ?, ?, 'active', 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id, row.user_id, row.parent_id, row.relationship, row.title, row.note, dueDate, readyFromNow(), sortRow?.next ?? 0, now, now, row.due_time, row.estimate_min, row.added_by ?? null, doDate, carried, row.id, row.priority ?? null, row.remind ?? 0, row.for_review ?? 0, row.habit ?? null, row.life_area ?? null, row.time_block_id ?? null, row.open_kind ?? null)
+    .bind(id, row.user_id, row.parent_id, row.relationship, row.title, row.note, dueDate, readyFromNow(), sortRow?.next ?? 0, now, now, row.due_time, row.estimate_min, row.added_by ?? null, doDate, carried, row.id, row.priority ?? null, row.remind ?? 0, row.for_review ?? 0, row.habit ?? null, row.life_area ?? null, row.time_block_id ?? null, row.open_kind ?? null, row.origin === 'build' ? 'build' : null)
     .run();
   // The checklist comes back too, all unticked.
   await db
@@ -392,6 +433,11 @@ nodes.patch('/:id', async (c) => {
   const row = await getNode(db, user.id, c.req.param('id'));
   if (!row) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<NodeBody>().catch(() => ({}) as NodeBody);
+  const dayProblem = taskDayProblem(body);
+  if (dayProblem) return c.json({ error: dayProblem }, 400);
+  // The block the request names, looked up once here and handed to editNode.
+  let block: { id: string | null } | undefined;
+  let moved = row;
   if (row.kind === 'task') {
     const doNext = body.doDate === null ? null : typeof body.doDate === 'string' && DATE_RE.test(body.doDate) ? body.doDate : (row.do_date ?? null);
     const dueNext = body.dueDate === null ? null : typeof body.dueDate === 'string' && DATE_RE.test(body.dueDate) ? body.dueDate : row.due_date;
@@ -416,6 +462,7 @@ nodes.patch('/:id', async (c) => {
     if (namesBlock(body)) {
       const picked = await blockFromBody(db, user.id, body);
       if (picked && 'error' in picked) return c.json({ error: picked.error }, 400);
+      block = picked;
     }
     // Moving a task to another project (and with it, maybe another pillar): only an open task, and only under one of the person's own
     // active projects. The task takes that project's pillar. A ticked task stays where its xp was earned.
@@ -424,12 +471,13 @@ nodes.patch('/:id', async (c) => {
       const to = typeof body.parentId === 'string' ? await getNode(db, user.id, body.parentId) : null;
       if (!to || to.kind !== 'project' || to.status !== 'active') return c.json({ error: 'Pick one of your open projects.' }, 400);
       await db.prepare('UPDATE nodes SET parent_id = ?, relationship = ?, updated_at = ? WHERE id = ? AND user_id = ?').bind(to.id, to.relationship, nowIso(), row.id, user.id).run();
+      // Read again only when it moved; otherwise the row read above is the row as it is.
+      moved = (await getNode(db, user.id, row.id)) ?? row;
     }
   }
-  const moved = (await getNode(db, user.id, row.id)) ?? row;
   // The person's own day, for Until tomorrow: their device's when it is within a day of their zone's today, else their zone's.
   const hideDay = personDay(typeof body.today === 'string' ? body.today : null, user.timezone);
-  return c.json({ node: toNode(await editNode(db, moved, body, { hideDay })) });
+  return c.json({ node: toNode(await editNode(db, moved, body, { hideDay, block })) });
 });
 
 /** A task's checklist. Owner only; it pays nothing and never blocks ticking the task. */
@@ -525,10 +573,13 @@ nodes.post('/:id/complete', async (c) => {
   const since = new Date(Date.now() - 86_400_000).toISOString();
   const [gate, rewarded, keptBefore] = await Promise.all([
     taskGate(db, user.id),
+    // Counted from the xp ledger: a paid tick whose task was deleted afterwards still counts in its rolling day (its xp stays), so deleting
+    // ticked tasks never opens room under the cap. A task unticked (its xp taken back) does not count, whether or not it was deleted since.
     db
       .prepare(
-        `SELECT COUNT(DISTINCT e.source_id) AS n FROM xp_events e JOIN nodes n ON n.id = e.source_id
-       WHERE e.user_id = ? AND e.source = 'task' AND e.created_at >= ? AND n.status = 'done'`,
+        `SELECT COUNT(DISTINCT e.source_id) AS n FROM xp_events e LEFT JOIN nodes n ON n.id = e.source_id
+       WHERE e.user_id = ? AND e.source = 'task' AND e.created_at >= ?
+         AND (n.status = 'done' OR (n.id IS NULL AND NOT EXISTS (SELECT 1 FROM xp_events u WHERE u.user_id = e.user_id AND u.source = 'task_undo' AND u.source_id = e.source_id AND u.id > e.id)))`,
       )
       .bind(user.id, since)
       .first<{ n: number }>(),
@@ -549,13 +600,28 @@ nodes.post('/:id/complete', async (c) => {
   const now = nowIso();
 
   // Claim the task. Only one request can move it from active to done, so two
-  // taps arriving together never pay twice.
+  // taps arriving together never pay twice. The gap after the last tick is checked inside the claim too, so many tasks ticked at once
+  // cannot all pass the wait read above: past the free first ticks (ever, counted from the done tasks and from the ledger, so a deleted
+  // tick still counts), a tick lands only when no other landed in the last few minutes. Paid ticks never overlap, so the cap holds too.
+  const gapStart = new Date(Date.now() - WAIT.gapMinutes * 60_000).toISOString();
   const claim = await db
-    .prepare("UPDATE nodes SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'active'")
-    .bind(now, now, row.id, user.id)
+    .prepare(
+      `UPDATE nodes SET status = 'done', completed_at = ?1, updated_at = ?1
+       WHERE id = ?2 AND user_id = ?3 AND status = 'active'
+         AND (MAX((SELECT COUNT(*) FROM (SELECT 1 FROM nodes WHERE user_id = ?3 AND kind = 'task' AND status = 'done' LIMIT ?4)),
+                  (SELECT COUNT(*) FROM (SELECT DISTINCT source_id FROM xp_events WHERE user_id = ?3 AND source IN ('task', 'task_capped') LIMIT ?4))) < ?4
+              OR NOT EXISTS (SELECT 1 FROM nodes WHERE user_id = ?3 AND kind = 'task' AND status = 'done' AND completed_at > ?5))`,
+    )
+    .bind(now, row.id, user.id, WAIT.freeFirstTasks, gapStart)
     .run();
   if (claim.meta.changes !== 1) {
-    const fresh = await getNode(db, user.id, row.id);
+    const [fresh, gateNow] = await Promise.all([getNode(db, user.id, row.id), taskGate(db, user.id)]);
+    // Still open: another tick landed inside the gap a moment ago. The same answer as the wait above.
+    if (fresh?.status === 'active') {
+      const left = gateNow.lastDoneAt ? new Date(gateNow.lastDoneAt).getTime() + WAIT.gapMinutes * 60_000 - Date.now() : 0;
+      const wait = Math.max(1, Math.ceil(left / 60_000));
+      return c.json({ error: `Ready in ${wait} ${wait === 1 ? 'minute' : 'minutes'}. One at a time: give it a breath after the last tick.`, readyInMinutes: wait }, 429);
+    }
     return c.json({ error: 'already done', node: fresh ? toNode(fresh) : null }, 409);
   }
 
@@ -665,10 +731,11 @@ nodes.post('/:id/uncomplete', async (c) => {
     return c.json({ error: 'already not done', node: fresh ? toNode(fresh) : null }, 409);
   }
 
-  // Un-ticking a repeating task takes back the next one it made, as long as nobody has touched it.
+  // Un-ticking a repeating task takes back the next one it made, as long as nobody has touched it: spawnNext writes both stamps from one
+  // moment and every change moves updated_at, so a next task the person already planned stays (the next tick finds it by spawned_from).
   // An untick lowers a count, so the kept ones are read again next time.
   await db.prepare('UPDATE users SET stats_at = NULL WHERE id = ?').bind(user.id).run();
-  await db.prepare("DELETE FROM nodes WHERE spawned_from = ? AND user_id = ? AND status = 'active' AND xp = 0").bind(row.id, user.id).run();
+  await db.prepare("DELETE FROM nodes WHERE spawned_from = ? AND user_id = ? AND status = 'active' AND xp = 0 AND updated_at = created_at").bind(row.id, user.id).run();
   const ancestors = await ancestorsOf(db, user.id, row);
 
   // Take back the task's xp only if its last tick actually paid. A tick past

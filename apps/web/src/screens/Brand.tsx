@@ -8,11 +8,14 @@ import { TapTwice } from '../components/TapTwice';
 import { IconButton } from '../components/IconButton';
 import { Markdown } from '../components/Markdown';
 import { AppCover } from '../components/AppCover';
+import { BackLink } from '../components/PageHeader';
+import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
 import { Pager, usePage } from '../components/Pager';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { api, errorText } from '../lib/api';
 import { useAuthed } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { useParamState } from '../lib/useParamState';
 import { ToolsLine } from './Content';
 import { AppIcon } from '../components/AppIcon';
@@ -22,6 +25,7 @@ import { FIELD, chip } from '../lib/ui';
 import { copyPlain } from '../lib/clipboard';
 import { dateTime } from '../lib/date';
 import { ErrorLine } from '../components/ErrorLine';
+import { sayStatus } from '../lib/sayStatus';
 import { WorkingLine } from '../components/fx/WorkingLine';
 import { TabRow } from '../components/TabRow';
 import { evenGrid, evenTile } from '../lib/bento';
@@ -81,7 +85,8 @@ export function Brand() {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const pg = usePage();
-  const q = useAuthed(['brand', id, pg.query], () => api.brand(id, pg.query));
+  // A page turn inside the folder keeps the folder on screen; another folder's answer is never shown under this one's address.
+  const q = useAuthed(['brand', id, pg.query], () => api.brand(id, pg.query), true, (last) => last[1] === id);
   const [tabRaw, setTab] = useParamState('tab', 'sources');
   const tab: Tab = TABS.some((t) => t.key === tabRaw) ? (tabRaw as Tab) : 'sources';
   const [editing, setEditing] = useState(false);
@@ -92,14 +97,29 @@ export function Brand() {
   const [deleting, setDeleting] = useState(false);
   const d = q.data;
 
-  if (q.isError) {
+  // A refetch that fails keeps the folder on screen (queryGone); only a real refusal, or a first read with nothing to show, swaps it out.
+  if (queryGone(q)) {
+    const out = refusedRead(q.error);
     return (
       <Screen>
-        <AppCover back={{ to: '/shop/content', label: 'Content' }} title="That folder is gone" lede={errorText(q.error, 'It may have been removed.')} />
+        <AppCover back={{ to: '/shop/content', label: 'Content' }} title={out ? 'That folder is gone' : 'Could not load this'} lede={out ? errorText(q.error, 'It may have been removed.') : errorText(q.error)} />
       </Screen>
     );
   }
-  if (!d) return null;
+  if (!d) {
+    // While the folder loads, the way back and a placeholder, never an empty page.
+    return (
+      <Screen>
+        <header className="pt-lg">
+          <BackLink to="/shop/content">Content</BackLink>
+        </header>
+        <Busy label="Loading the folder" className="mt-md grid gap-md">
+          <Skeleton className="h-[36px] w-1/3" />
+          <SkeletonCard lines={6} />
+        </Busy>
+      </Screen>
+    );
+  }
   const b = d.brand;
 
   return (
@@ -506,10 +526,17 @@ function PieceSheet({ id, piece, onClose, onChange }: { id: string; piece: Brand
     if (!piece) return;
     if (!(await copyPlain(piece.body))) return;
     setCopied(true);
+    sayStatus('Copied.');
     window.setTimeout(() => setCopied(false), 1500);
   };
+  // An old failure goes on the way out, so it never greets the next piece opened.
+  const close = () => {
+    keep.reset();
+    remove.reset();
+    onClose();
+  };
   return (
-    <Sheet open={piece !== null} onClose={onClose} title={piece?.title ?? ''}>
+    <Sheet open={piece !== null} onClose={close} title={piece?.title ?? ''}>
       {piece && (
         <>
           <p className="m-0 text-caption text-ink-soft">
@@ -526,6 +553,7 @@ function PieceSheet({ id, piece, onClose, onChange }: { id: string; piece: Brand
             <TapTwice key={piece.id} size="sm" variant="ghost" name={piece.title} onYes={() => remove.mutate()} disabled={remove.isPending} />
           </div>
           {remove.isError && <ErrorLine e={remove.error} className="mt-xs" />}
+          <ErrorLine e={keep.error} className="mt-xs" />
           <Markdown text={piece.body} className="mt-md" />
         </>
       )}

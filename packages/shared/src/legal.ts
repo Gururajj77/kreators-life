@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 /** The version of the terms and the privacy policy (the day they were last changed). A new version is shown to people once. */
-export const LEGAL_VERSION = '2026-11-14';
+export const LEGAL_VERSION = '2026-11-29';
 export const LEGAL_DOCS = [
   { key: 'terms', name: 'Terms of use', path: '/terms' },
   { key: 'privacy', name: 'Privacy policy', path: '/privacy' },
@@ -50,7 +50,8 @@ export const RETENTION: readonly RetentionRule[] = [
   { category: 'A note that a super admin opened or downloaded one of your tables (who, which table and when; never what is in it)', keep: 'As long as the team’s record of who did what. When you delete your account, which table it was is cleared, and the rest stays with no name.', why: 'So every look at your tables can be checked. Your export lists when each one happened.' },
   { category: 'The waitlist (your name, your email and the line you wrote, if any)', keep: 'Thirty days after the invite you were sent is used or runs out, 180 days after the team says no, or a year if nobody has answered yet. It goes at once if you ask us, or when you delete an account with that email.', why: 'So the team can let you in when there is a place, and so an address is not kept once that is settled.' },
   { category: 'Invite codes you made, and the one you joined with', keep: 'Until you delete your account. Then a code you made that nobody used is taken back, and the label you gave a code is cleared; a used code stays, so it can never be used again.', why: 'A code works once, for one account, and a join is credited to whoever made the code.' },
-  { category: 'Sign-in sessions', keep: 'Until you sign out, you pass the device limit, or thirty days after you were signed out by it', why: 'To keep you signed in, and to say why you were signed out.' },
+  { category: 'Sign-in sessions (kept only as a scrambled form of the token, never the token itself)', keep: 'Until you sign out, you pass the device limit, you sign out everywhere, or 90 days pass without a visit on an account with an email; a note of why stays thirty days. A session of an account that lives only on its device never ends this way.', why: 'To keep you signed in, to sign out a device you no longer use, and to say why you were signed out.' },
+  { category: 'An account nobody opens for a year', keep: 'After eleven months without a visit we send one note, and an email if the account has one, saying it closes in a month; an account with an email is not closed until that email has gone out. At a year it closes: nobody sees your page, and you leave the boards. For thirty days after that, signing in (or opening the app on the device, for an account with no email) opens it again with nothing lost. Then it is deleted the same way as when you delete it yourself. Staff, and anyone on a paid plan that is still running, are left alone.', why: 'So an account nobody uses is not kept for ever, and you can still get it back, or download your data first.' },
   { category: 'A client\'s unlock of an Agency link that has a password (a random token kept only as a hash)', keep: 'Twelve hours, or until the owner changes the password', why: 'So a client does not type the password on every page.' },
   { category: 'A client\'s ask for a new Agency link password (the day, and a short reason if they gave one)', keep: 'Until the owner sets a new one or dismisses it, then ninety days', why: 'So the owner knows the link may be at risk.' },
   { category: 'Password reset links', keep: 'Thirty minutes to use; the used or expired row is removed within a week', why: 'Safety.' },
@@ -63,6 +64,8 @@ export const RETENTION: readonly RetentionRule[] = [
   { category: 'Discount codes you used (which code, what it took off, when)', keep: 'Until you delete your account', why: 'To hold each code to its limits and to show what it cost.' },
   { category: 'Tracked link clicks (an address hash, never the address)', keep: 'Thirteen months', why: 'So a creator can compare this year with last year.' },
   { category: 'Your terms and privacy choices', keep: 'Until you delete your account', why: 'To show what you agreed to and when.' },
+  { category: 'A line you delete in a Bond chat', keep: 'It leaves the chat for both of you at once. Its words are kept hidden for thirty days, then removed, unless the chat is reported in that time: then a copy stays with the report, for the team alone. Your export lists it until then, and deleting your account removes it from the chat at once.', why: 'Safety: if the chat is reported in those thirty days, the team can read what was said, even a line deleted since. Nobody else ever sees it.' },
+  { category: 'A report you send about a Bond chat', keep: 'As long as the team keeps the message it opened, like any message to the team. The chat\'s recent lines it carries, deleted ones among them, are kept with it for the team alone; you and the other person never see them there.', why: 'So the team can act on what was said.' },
   { category: 'Lines you write in Community and Bond channels, run discussions and School cohort discussions', keep: 'A year after each line was written (a cohort thread goes a year after its newest line), or until you delete the line or your account', why: 'A channel is a running chat, not a record.' },
   { category: 'Data requests (the date, what was asked, when it was done; no names)', keep: 'Three years', why: 'To show we answered in time.' },
   { category: 'Copyright notices', keep: 'Three years after they were settled', why: 'To show what was done about a notice.' },
@@ -90,7 +93,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
 ];
 
 /** The days after which a thing is removed by the daily tidy-up. One list, read by the cron. */
-export const RETENTION_DAYS = { outbox: 90, webhooks: 365, clicks: 396, resets: 7, requests: 1095, notices: 1095, channelLines: 365, passwordRequests: 90, rateLimits: 2, waitlistDeclined: 180, waitlistWaiting: 365, waitlistSettled: 30 } as const;
+export const RETENTION_DAYS = { outbox: 90, webhooks: 365, clicks: 396, resets: 7, requests: 1095, notices: 1095, channelLines: 365, passwordRequests: 90, rateLimits: 2, waitlistDeclined: 180, waitlistWaiting: 365, waitlistSettled: 30, chatDeletedLines: 30 } as const;
 
 /** What the business that runs kreators.app wants shown on the contact page and in the copyright notice process. Every field is set by the owner, never in code. */
 export interface BusinessInfo {

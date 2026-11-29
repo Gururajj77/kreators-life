@@ -2,6 +2,7 @@ import { FOCUS_DEFAULTS, parseFocusSettings, type FocusSettings } from '@kreator
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef } from 'react';
 import { api } from './api';
+import { setSoundOn } from './audioCore';
 import { useMe } from './queries';
 import { useSession } from './store';
 
@@ -33,6 +34,10 @@ export function useFocusPrefs(): { settings: FocusSettings; set: (next: FocusSet
   const adopted = useRef(false);
 
   const settings = q.data?.settings ?? (uid ? readLocal(cacheKey(uid)) : null) ?? FOCUS_DEFAULTS;
+  // The ruler's tick (lib/audioCore.ts) follows this account's master switch, never another account's copy on the device.
+  useEffect(() => {
+    if (q.data || uid) setSoundOn(settings.sound);
+  }, [q.data, uid, settings.sound]);
 
   const push = useCallback((next: FocusSettings) => {
     if (timer.current) window.clearTimeout(timer.current);

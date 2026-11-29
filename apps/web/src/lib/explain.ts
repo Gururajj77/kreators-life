@@ -1,4 +1,5 @@
-import { MAP_LEVELS, MODULES, RELATIONSHIPS, SETUP_APP_LINES, TERMS } from '@kreators/shared';
+import { MAP_LEVELS, MODULES, RELATIONSHIPS, SETUP_APP_LINES } from '@kreators/shared';
+import { TERMS } from '@kreators/shared/terms';
 
 export { isQuestion } from './isQuestion';
 
@@ -18,6 +19,9 @@ const EXTRA: readonly { words: readonly string[]; answer: string }[] = [
   { words: ['start-of-year setting', 'start of year setting', 'start-of-year', 'start of year', 'start of the year'], answer: 'Start-of-year setting: in Reviews, the half-year review of July to December, opened in January beside the yearly review. It looks at your guiding principles too.' },
   { words: ['life dashboard', 'life report'], answer: 'Life dashboard: the Life app scores the five areas of your life from what you log. Emerging shows them by period, with the seven pillars beside them.' },
   { words: ['hidden apps', 'hide an app', 'hide apps', 'unhide'], answer: 'Hidden apps: hide an app you do not use from Apps or Profile, Features. It waits under Hidden apps at the end of its group, and nothing is deleted.' },
+  // TERMS['7RP'] is in capitals, which the TERMS loop below reads only as typed; "7rp" is no ordinary word, so it answers however it is typed
+  // (the founder said it as "7 rp is 7 relationships pyramid"). The same words as the TERMS hit, so typing "7RP" gives one answer, not two.
+  { words: ['7rp', '7 rp', '7-rp', '7 relationships pyramid', '7 relationship pyramid', 'seven relationships pyramid', 'seven relationship pyramid'], answer: `7RP: ${TERMS['7RP']}` },
 ];
 
 /**

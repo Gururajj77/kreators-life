@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { DAILY_GROUPED_MAX, dayTypeOf, slotIndexOfTask, slotOrder, PLAN_DEFAULT_MINUTES, startingTemplateFor, weekDates, type DayPlan, type DayTypeResponse, MONTH_RE, MONTH_TASKS_MAX, monthShift, repeatLabel, type MonthProject, type MonthTask, type TodayMonthResponse, PLAN_DAY_MINUTES, planWeek, type PlanTask, MAX_NOT_TO_DO, NOT_TO_DO_TITLE_MAX, notToDoStreak, notToDoWeek, POINTS, RELATIONSHIPS, sparkFor, XP, zonedToUtc, type CheckinResponse, type NotToDo, type NotToDoStatus, type RelationshipKey, TODAY_AGENCY_MAX, type TodayAgency, type TodayEvent, type TodayResponse, type TodayWaitingResponse, parseLifeArea, isTaskSort, isOpenFilter, DONE_PAGE_SIZE, DONE_PAGE_SIZES, OPEN_KINDS, type DoneTasksResponse, isTaskTab, TASK_TAB_CMP, TASK_TAB_PAGE_SIZES, TASK_TAB_PAGE_SIZE, taskTabSort, type TaskTab, type TodayTabResponse, HIDDEN_PAGE_PREFIX, taskHiddenOn, type HiddenTasksResponse } from '@kreators/shared';
+import { DAILY_GROUPED_MAX, dayTypeOf, slotIndexOfTask, slotOrder, PLAN_DEFAULT_MINUTES, startingTemplateFor, weekDates, type DayPlan, type DayTypeResponse, MONTH_RE, MONTH_TASKS_MAX, monthShift, repeatLabel, taskIsHabit, type MonthProject, type MonthTask, type TodayMonthResponse, PLAN_DAY_MINUTES, planWeek, type PlanTask, MAX_NOT_TO_DO, NOT_TO_DO_TITLE_MAX, notToDoStreak, notToDoWeek, POINTS, RELATIONSHIPS, sparkFor, XP, zonedToUtc, type CheckinResponse, type NotToDo, type NotToDoStatus, type RelationshipKey, TODAY_AGENCY_MAX, type TodayAgency, type TodayEvent, type TodayResponse, type TodayWaitingResponse, parseLifeArea, isTaskSort, isOpenFilter, DONE_PAGE_SIZE, DONE_PAGE_SIZES, OPEN_KINDS, type DoneTasksResponse, isTaskTab, TASK_TAB_CMP, TASK_TAB_PAGE_SIZES, TASK_TAB_PAGE_SIZE, taskTabSort, type TaskTab, type TodayTabResponse, HIDDEN_PAGE_PREFIX, taskHiddenOn, type HiddenTasksResponse } from '@kreators/shared';
 import { breakdownOfOrigin } from '@kreators/shared/contentDays';
 import type { AppEnv } from '../env';
 import { resolveAccess } from '../access';
@@ -253,7 +253,7 @@ today.get('/', async (c) => {
     // the default) by context, the same order as `sortTasks` 'context' (priority, then the template's lead pillar, then its second), so a P0
     // is never left out behind a P2. Grouped (`?group=1`): up to DAILY_GROUPED_MAX by priority, then day, and the boxes sort them.
     db
-      .prepare(`SELECT n.* FROM nodes n WHERE ${openWhere} ${OPEN_TASKS_ORDER} LIMIT ?6`)
+      .prepare(`SELECT n.* FROM nodes n INDEXED BY idx_nodes_user_open_day WHERE ${openWhere} ${OPEN_TASKS_ORDER} LIMIT ?6`)
       .bind(user.id, date, ...order, shownMax + 1)
       .all<NodeRow>(),
     // The true count of what waits (2026-11-06): every open task the list's cut holds, under the same cuts, and how many open tasks are late
@@ -284,7 +284,8 @@ today.get('/', async (c) => {
       )
       .bind(user.id, date, PLAN_DEFAULT_MINUTES)
       .all<NodeRow & { loose_total: number }>(),
-    // The day's time plan counts every timed task due today, not just the six shown.
+    // The day's time plan counts every timed task due today, not just the six shown. Minutes done are the tasks ticked on the person's own
+    // day (dayBounds, as Done today reads them), never the UTC date.
     db
       .prepare(
         `SELECT
@@ -292,18 +293,18 @@ today.get('/', async (c) => {
         (SELECT COALESCE(SUM(estimate_min), 0) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' AND completed_at >= ?3 AND completed_at < ?4 AND estimate_min IS NOT NULL) AS done,
         (SELECT COUNT(*) FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) <= ?2 AND due_time IS NOT NULL${shownOn('', '?2')}) AS timed`,
       )
-      .bind(user.id, date, date, shiftDate(date, 1))
+      .bind(user.id, date, dayStart, dayEnd)
       .first<{ planned: number; done: number; timed: number }>(),
     // The main list is only what has a day that has come. A task with no date at all (no do date and no due date) waits in the not scheduled list below it until either is picked.
     db
       .prepare(
-        `SELECT * FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND do_date IS NULL AND due_date IS NULL${shownOn('', '?2')}${cutSql('')}${openSql('open_kind')}${blockSql('')}
+        `SELECT * FROM nodes INDEXED BY idx_nodes_user_open_day WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) IS NULL${shownOn('', '?2')}${cutSql('')}${openSql('open_kind')}${blockSql('')}
        ORDER BY remind DESC, created_at DESC LIMIT 60`,
       )
       .bind(user.id, date)
       .all<NodeRow>(),
     db
-      .prepare(`SELECT COUNT(*) AS n FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND do_date IS NULL AND due_date IS NULL${shownOn('', '?2')}${cutSql('')}${openSql('open_kind')}${blockSql('')}`)
+      .prepare(`SELECT COUNT(*) AS n FROM nodes INDEXED BY idx_nodes_user_open_day WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) IS NULL${shownOn('', '?2')}${cutSql('')}${openSql('open_kind')}${blockSql('')}`)
       .bind(user.id, date)
       .first<{ n: number }>(),
     // What was ticked today stays in sight under the tasks still waiting, so a tick can be seen and undone: the first page, ten, with the
@@ -340,7 +341,7 @@ today.get('/', async (c) => {
     // all of them, never from the six shown or the Area filter's cut.
     db
       .prepare(
-        `SELECT time_block_id, due_time, SUM(COALESCE(estimate_min, ?3)) AS min FROM nodes
+        `SELECT time_block_id, due_time, SUM(COALESCE(estimate_min, ?3)) AS min FROM nodes INDEXED BY idx_nodes_user_open_day
        WHERE user_id = ?1 AND kind = 'task' AND status = 'active' AND COALESCE(do_date, due_date) = ?2 AND (time_block_id IS NOT NULL OR due_time IS NOT NULL)${shownOn('', '?2')}
        GROUP BY time_block_id, due_time LIMIT 2000`,
       )
@@ -443,7 +444,7 @@ today.get('/waiting', async (c) => {
   const ask = pageOf(c, 'w');
   const skip = (grouped ? DAILY_GROUPED_MAX : 6) + ask.offset;
   const rows = await db
-    .prepare(`SELECT n.* FROM nodes n WHERE ${openTasksWhere(cut, cmp)} ${OPEN_TASKS_ORDER} LIMIT ?6 OFFSET ?7`)
+    .prepare(`SELECT n.* FROM nodes n INDEXED BY idx_nodes_user_open_day WHERE ${openTasksWhere(cut, cmp)} ${OPEN_TASKS_ORDER} LIMIT ?6 OFFSET ?7`)
     .bind(user.id, date, ...order, ask.limit, skip)
     .all<NodeRow>();
   const { items, page } = paged(rows.results, ask);
@@ -569,7 +570,7 @@ today.get('/week-plan', async (c) => {
   const dates = weekDates(date).slice(0, 7);
   const [rows, blocking] = await Promise.all([
     db
-      .prepare(`SELECT id, title, relationship, estimate_min, priority, do_date, due_date, origin, time_block_id, life_area, due_time FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'active'${shownOn('', '?2')} ORDER BY created_at LIMIT 600`)
+      .prepare(`SELECT id, title, relationship, estimate_min, priority, do_date, due_date, origin, time_block_id, life_area, due_time FROM nodes INDEXED BY idx_nodes_user_done WHERE user_id = ?1 AND kind = 'task' AND status = 'active'${shownOn('', '?2')} ORDER BY created_at LIMIT 600`)
       .bind(user.id, date)
       .all<{ id: string; title: string; relationship: RelationshipKey; estimate_min: number | null; priority: number | null; do_date: string | null; due_date: string | null; origin: string | null; time_block_id: string | null; life_area: string | null; due_time: string | null }>(),
     loadBlocking(db, user.id, dates),
@@ -642,6 +643,8 @@ today.get('/month', async (c) => {
       time: n.dueTime,
       estimateMin: n.estimateMin,
       repeat: n.repeat ? repeatLabel(n.repeat, day) : null,
+      // The person's own Count it as a habit, so a repeating task they switched off never reads Habit in the day sheet.
+      habit: taskIsHabit(n),
       readyAt: n.readyAt,
       completedAt: n.completedAt,
     };
@@ -669,21 +672,24 @@ today.post('/checkin', async (c) => {
   const now = nowIso();
   const streakBonus = streak % POINTS.streakBonusEvery === 0 ? POINTS.streakBonus : 0;
   const points = POINTS.checkin + streakBonus;
+  // The claim is the paying statement: it moves the row only while last_checkin is still what this request read (`IS`, so a first check-in's
+  // NULL matches), and each ledger line after it lands only when the one before it did (`changes() = 1` chains), so check-ins sent together
+  // pay once and the ledger never parts from the balance.
   const stmts = [
     db
-      .prepare('UPDATE users SET streak = ?, best_streak = ?, last_checkin = ?, xp = xp + ?, points = points + ? WHERE id = ?')
-      .bind(streak, best, date, XP.checkin, points, user.id),
+      .prepare('UPDATE users SET streak = ?, best_streak = ?, last_checkin = ?, xp = xp + ?, points = points + ? WHERE id = ? AND last_checkin IS ?')
+      .bind(streak, best, date, XP.checkin, points, user.id, user.last_checkin ?? null),
     db
-      .prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) VALUES (?, NULL, ?, ?, ?, ?)')
+      .prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) SELECT ?, NULL, ?, ?, ?, ? WHERE changes() = 1')
       .bind(user.id, 'checkin', date, XP.checkin, now),
     db
-      .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1')
       .bind(user.id, POINTS.checkin, 'checkin', date, now),
   ];
   if (streakBonus > 0) {
     stmts.push(
       db
-        .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)')
+        .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE changes() = 1')
         .bind(user.id, streakBonus, 'streak_bonus', String(streak), now),
     );
   }
@@ -693,6 +699,12 @@ today.post('/checkin', async (c) => {
   const invite = inviteActiveStmts(db, user);
   const done = await db.batch([...stmts, ...invite]);
   await afterInviteActive(db, done.slice(-invite.length));
+  if (done[0]?.meta.changes !== 1) {
+    // Another request checked in first: answer as a second tap does, from the row as it is now.
+    const fresh = await getUser(db, user.id);
+    const res: CheckinResponse = { streak: fresh?.streak ?? user.streak, bestStreak: fresh?.best_streak ?? user.best_streak, awarded: 0, points: 0, streakBonus: 0, alreadyCheckedIn: true };
+    return c.json(res);
+  }
   const res: CheckinResponse = { streak, bestStreak: best, awarded: XP.checkin, points, streakBonus, alreadyCheckedIn: false };
   return c.json(res);
 });
@@ -711,14 +723,22 @@ today.post('/spark', async (c) => {
 
   const relationship = await weakestRelationship(db, user.id);
   const now = nowIso();
-  await db.batch([
-    db.prepare('INSERT INTO spark_completions (user_id, date, relationship, created_at) VALUES (?, ?, ?, ?)').bind(user.id, date, relationship, now),
-    db.prepare('UPDATE relationship_scores SET xp = xp + ? WHERE user_id = ? AND relationship = ?').bind(XP.spark, user.id, relationship),
-    db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(XP.spark, user.id),
-    db
-      .prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(user.id, relationship, 'spark', date, XP.spark, now),
-  ]);
+  try {
+    await db.batch([
+      db.prepare('INSERT INTO spark_completions (user_id, date, relationship, created_at) VALUES (?, ?, ?, ?)').bind(user.id, date, relationship, now),
+      db.prepare('UPDATE relationship_scores SET xp = xp + ? WHERE user_id = ? AND relationship = ?').bind(XP.spark, user.id, relationship),
+      db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(XP.spark, user.id),
+      db
+        .prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(user.id, relationship, 'spark', date, XP.spark, now),
+    ]);
+  } catch (err) {
+    // A second tap sent at the same moment meets the day's row (PRIMARY KEY (user_id, date)) and the whole batch rolls back: answer as a
+    // second tap does, never a 500.
+    const done = await db.prepare('SELECT relationship FROM spark_completions WHERE user_id = ? AND date = ?').bind(user.id, date).first<{ relationship: RelationshipKey }>();
+    if (done) return c.json({ awarded: 0, relationship: done.relationship, alreadyDone: true });
+    throw err;
+  }
   const fresh = await getUser(db, user.id);
   return c.json({ awarded: XP.spark, relationship, alreadyDone: false, xp: fresh?.xp ?? user.xp });
 });
@@ -757,22 +777,25 @@ today.post('/not-to-do/:id/day', async (c) => {
   const stmts = status
     ? [db.prepare('INSERT INTO not_to_do_days (item_id, user_id, day, status, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(item_id, day) DO UPDATE SET status = excluded.status').bind(row.id, user.id, date, status, now)]
     : [db.prepare('DELETE FROM not_to_do_days WHERE item_id = ? AND day = ?').bind(row.id, date)];
-  // A kept day pays once, however many times the box is ticked and unticked, and is never clawed back.
-  let awarded = 0;
+  // A kept day pays once, however many times the box is ticked and unticked, and is never clawed back. The claim is the paying statement:
+  // the xp line lands only while this item's day is unpaid and the date has paid fewer than a full list's MAX_NOT_TO_DO (so deleting an
+  // item and adding it back never pays the same day again past that), and the totals move only when it did (`changes() = 1` chains), so two
+  // taps at once pay once. A day is only ever marked within a day of the UTC date, so its lines are never older than two days before it.
   if (status === 'kept') {
-    const paid = await db.prepare("SELECT 1 FROM xp_events WHERE user_id = ? AND source = 'not_to_do' AND source_id = ?").bind(user.id, `${row.id}:${date}`).first();
-    if (!paid) {
-      awarded = XP.notToDo;
-      stmts.push(db.prepare('UPDATE users SET xp = xp + ? WHERE id = ?').bind(awarded, user.id));
-      if (row.relationship) stmts.push(db.prepare('UPDATE relationship_scores SET xp = xp + ? WHERE user_id = ? AND relationship = ?').bind(awarded, user.id, row.relationship));
-      stmts.push(
-        db
-          .prepare('INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .bind(user.id, row.relationship, 'not_to_do', `${row.id}:${date}`, awarded, now),
-      );
-    }
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO xp_events (user_id, relationship, source, source_id, amount, created_at) SELECT ?1, ?2, 'not_to_do', ?3, ?4, ?5
+           WHERE NOT EXISTS (SELECT 1 FROM xp_events WHERE user_id = ?1 AND source = 'not_to_do' AND source_id = ?3)
+             AND (SELECT COUNT(*) FROM xp_events INDEXED BY idx_xp_user_created WHERE user_id = ?1 AND created_at >= ?6 AND source = 'not_to_do' AND substr(source_id, -10) = ?7) < ?8`,
+        )
+        .bind(user.id, row.relationship, `${row.id}:${date}`, XP.notToDo, now, shiftDate(date, -2), date, MAX_NOT_TO_DO),
+      db.prepare('UPDATE users SET xp = xp + ? WHERE id = ? AND changes() = 1').bind(XP.notToDo, user.id),
+    );
+    if (row.relationship) stmts.push(db.prepare('UPDATE relationship_scores SET xp = xp + ? WHERE user_id = ? AND relationship = ? AND changes() = 1').bind(XP.notToDo, user.id, row.relationship));
   }
-  await db.batch(stmts);
+  const marked = await db.batch(stmts);
+  const awarded = status === 'kept' && marked[1]?.meta.changes ? XP.notToDo : 0;
   const all = await db.prepare('SELECT day, status FROM not_to_do_days WHERE item_id = ? ORDER BY day DESC LIMIT 2000').bind(row.id).all<{ day: string; status: NotToDoStatus }>();
   const days: DayMap = {};
   for (const d of all.results) days[d.day] = d.status;

@@ -303,7 +303,8 @@ insights.get('/dashboard', async (c) => {
   const before: Period = { ...prev, end: prevEnd < prev.end ? prevEnd : prev.end };
 
   const uid = user.id;
-  const ctx = await numbersContext(db, uid);
+  // The session already holds this person's row (a core route, so the gate read no access: that one is read here).
+  const ctx = await numbersContext(db, uid, { user });
   const currency = currencyOf(user);
   const chartFrom = picked ? dashChartStart(picked) : p.start;
   const chart = periodWindow({ kind: p.kind, start: chartFrom, end: p.end }, ctx.zone);

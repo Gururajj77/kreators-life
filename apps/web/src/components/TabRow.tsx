@@ -246,6 +246,8 @@ export function TabRow<K extends string>({
       return (
         <span key={i.key} data-key={i.key} data-wrap={wrap || undefined} data-pillar={i.pillar} title={i.title} className={`${pill(false, true, wrap)} ${fill}`}>
           {i.label}
+          {/* A title on a plain span is never read, so the reason a tab cannot be picked is said in words too. */}
+          {i.title && <span className="sr-only">: {i.title}</span>}
         </span>
       );
     if (href)
@@ -316,6 +318,7 @@ export function TabRow<K extends string>({
               {i.disabled ? (
                 <span title={i.title} className="flex min-h-[48px] w-full items-center rounded-tile bg-line px-sm text-left text-body text-ink-soft line-through">
                   {i.name ?? i.label}
+                  {i.title && <span className="sr-only">: {i.title}</span>}
                 </span>
               ) : href ? (
                 <a

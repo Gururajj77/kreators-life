@@ -10,7 +10,7 @@ In this lesson you'll learn:
 
 ## The seven pillars
 
-Riya opens the **Pillars** tab. It reads "Your seven pillars". Each pillar is one relationship: Servitude, Friends, Family, Love, Yourself, Teachers and Faith. Each has its own guide, like Ember for Servitude and Dew for Yourself.
+Riya opens the **Pillars** tab. It reads "Your seven pillars". Each pillar is one relationship: Servitude, Friends, Family, Love, Yourself, Teachers and Faith. Each has its own guide, like Ember for Servitude and Dew for Yourself. Together, the seven pillars and their pyramids are called **7RP**, the 7 Relationships Pyramid. The site's 7RP page and the 7RP Challenge game use the name, so members may ask what it means.
 
 Before the session, a dark card sits near the top: **Set up your pillars: the strategy session**. She taps it.
 
@@ -43,7 +43,7 @@ Next she names fears and insecurities. A fear shows up when she is about to act.
 2. Her routine appears. It has six blocks, built from her real day. She ticks each block on Daily as she does it, and the morning has its own short steps too. She taps **Looks right**.
 3. Lumen, guide to faith, asks for her morning practices: a mantra, a breathing exercise, a line to say and something to read. **Those are my practices**.
 
-For every week she keeps the routine on five days, her wake-up time moves thirty minutes earlier, until half past six.
+For every week she keeps the routine on five days, her wake-up and lights-out each move thirty minutes earlier, until half past six and half past eleven. Once her Sunday is over, the app checks the week, changes her routine and tells her in her inbox. Her routine card on Daily shows this week's times and what happened.
 
 ## Step five: the contract
 
@@ -51,7 +51,7 @@ The contract turns the plan into a promise.
 
 - **Days a week, at least:** five to start with.
 - **Daily check-in time:** a reminder lands in her inbox at that time on any day she has not checked in.
-- **When a week falls short:** The streak breaks, Unlocks wait, or The coach sees it.
+- **When a week falls short:** her times never move. On top of that she picks The streak breaks, Only the times wait, or The coach sees it. The streak breaks puts her routine streak back to zero. The coach sees it marks the week below the plan on a life coach's list, if one sees her routine.
 - **Type your name to sign:** she types "Riya" and taps **Sign it**.
 
 A switch offers a live call with a coach, for ₹10,000. Saying yes asks the team and charges nothing while payments are off. Saying no changes nothing.

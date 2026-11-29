@@ -16,6 +16,7 @@ import { Pager, usePage } from './Pager';
 import { StatusTag } from './StatusTag';
 import { CardHead } from './CardHead';
 import { useView, ViewToggle } from './ViewToggle';
+import { ErrorLine } from './ErrorLine';
 
 const COPY = {
   noClients: 'Add a client first. A deliverable always belongs to one.',
@@ -245,9 +246,7 @@ export function AgencyPipeline({ clientId, defaultView = 'board', adding, onAddi
       {view === 'board' ? (
         <div className="mt-sm">
           {boardQ.isError && (
-            <p role="alert" className="m-0 text-subhead">
-              {COPY.boardFail}
-            </p>
+            <ErrorLine e={COPY.boardFail} />
           )}
           {boardQ.isPending && <Loading />}
           {boardQ.data && (
@@ -275,9 +274,7 @@ export function AgencyPipeline({ clientId, defaultView = 'board', adding, onAddi
         <div className="mt-sm">
           {listQ.isPending && <Loading />}
           {listQ.isError && (
-            <p role="alert" className="m-0 text-subhead">
-              {COPY.boardFail}
-            </p>
+            <ErrorLine e={COPY.boardFail} />
           )}
           <ul className="flex list-none flex-col gap-xs p-0 m-0">
             {listQ.data?.items.map((item) => (
@@ -294,9 +291,7 @@ export function AgencyPipeline({ clientId, defaultView = 'board', adding, onAddi
       )}
 
       {move.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          That move did not save, so the card went back.
-        </p>
+        <ErrorLine e="That move did not save, so the card went back." className="mt-sm" />
       )}
       <DeliverableSheet open={open || outside} item={current} clientId={clientId ?? (clientRaw || undefined)} clients={clients} onClose={closeSheet} />
     </div>

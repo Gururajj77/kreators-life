@@ -1,8 +1,8 @@
-import { birthDateProblem, EVENT_TYPE_META, fact, MIN_AGE, passwordProblem, PHONE_PICK_HINT, phoneProblem, type EventType, type Listing, type PublicEvent } from '@kreators/shared';
+import { birthDateProblem, EVENT_TYPE_META, fact, formatCount, MIN_AGE, passwordProblem, PHONE_PICK_HINT, phoneProblem, type EventType, type Listing, type PublicEvent } from '@kreators/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
 import { FactTag } from '../components/FactTag';
 import { MediaCover } from '../components/Media';
 import { Pager, usePage } from '../components/Pager';
@@ -10,6 +10,7 @@ import { SkeletonList } from '../components/Skeleton';
 import { TermsBox } from '../components/TermsBox';
 import { PhoneField } from '../components/PhoneField';
 import { api, ApiError, publicApi } from '../lib/api';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { evenGrid, evenTile } from '../lib/bento';
 import { displayZone, eventTime, todayLocal, zoneName } from '../lib/date';
 import { useMe } from '../lib/queries';
@@ -31,10 +32,10 @@ const kindOf = (e: PublicEvent): string => EVENT_TYPE_META[e.eventType as EventT
 function seatsLine(e: PublicEvent): string {
   if (e.seatsLeft === null) return 'Open to all';
   if (e.seatsLeft === 0) return 'Full, waitlist open';
-  return `${e.seatsLeft} seat${e.seatsLeft === 1 ? '' : 's'} left`;
+  return `${formatCount(e.seatsLeft)} seat${e.seatsLeft === 1 ? '' : 's'} left`;
 }
 
-const priceLine = (e: PublicEvent) => `${e.pricePoints} points`;
+const priceLine = (e: PublicEvent) => `${formatCount(e.pricePoints)} points`;
 
 /** A public event as a card on the list, in the site's listing look: the time is the visitor's own (lib/date.ts), never the server's. */
 function toListing(e: PublicEvent): Listing {
@@ -75,13 +76,13 @@ export function EventsList() {
         <h1 className="type-hook text-display-1">Events</h1>
         <p className="mt-xs m-0 max-w-[640px] text-callout text-ink-soft">Meetups, workshops and days you can join. Pick one to save your seat.</p>
       </header>
-      <section className="mt-lg" aria-live="polite" aria-label="Upcoming events">
+      <section className="mt-lg" aria-label="Upcoming events">
+        {/* The one short status a screen reader hears on a load or a page turn; the cards themselves are read when someone moves into them. */}
+        <p className="sr-only" role="status">
+          {q.data ? (list.length ? `${list.length} ${list.length === 1 ? 'event' : 'events'} on this page` : 'No events are open right now.') : ''}
+        </p>
         {q.isPending && <SkeletonList count={3} label="Loading events" />}
-        {q.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            Could not load the events. Try again in a moment.
-          </p>
-        )}
+        {q.isError && <ErrorLine e="Could not load the events. Try again in a moment." />}
         {q.data && list.length === 0 && (
           <div className="rounded-card bg-card p-md shadow-toy-soft">
             <p className="m-0 text-callout text-ink-soft">No events are open right now. Check back soon.</p>
@@ -94,7 +95,7 @@ export function EventsList() {
           <>
             <ul data-tile-list="paged" className={`grid list-none gap-sm p-0 m-0 ${evenGrid(list.length, LISTING_COLS)}`}>
               {list.map((e, i) => (
-                <ListingCard key={e.id} listing={toListing(e)} maxFacts={4} className={evenTile(i, list.length, LISTING_COLS)} />
+                <ListingCard key={e.id} listing={toListing(e)} maxFacts={4} as="h2" className={evenTile(i, list.length, LISTING_COLS)} />
               ))}
             </ul>
             <Pager page={q.data?.page} label="events" />
@@ -181,16 +182,19 @@ export function EventLanding() {
   const weak = v.password ? passwordProblem(v.password, v.email) : null;
   const mismatch = v.confirm.length > 0 && v.confirm !== v.password;
   const phoneBad = v.phone ? phoneProblem(v.phone) : null;
-  const ageBad = v.birthDate ? birthDateProblem(v.birthDate) : null;
+  const ageBad = v.birthDate ? birthDateProblem(v.birthDate, todayLocal()) : null;
   const formReady = v.email.includes('@') && v.password.length > 0 && !weak && v.confirm === v.password && v.phone.length > 0 && !phoneBad && v.birthDate.length > 0 && !ageBad && agree;
   const set = (k: keyof Account) => (value: string) => setV((x) => ({ ...x, [k]: value }));
 
-  if (q.isError) {
+  // A refetch that fails keeps the last good answer, so a weak connection or a 429 halfway through the form never swaps the page for
+  // "gone"; only a real refusal (401, 403, 404, 410), or a first read with nothing to show, leaves it.
+  if (queryGone(q)) {
+    const out = refusedRead(q.error);
     return (
       <SiteLayout wide={false}>
         <header className="pt-lg">
-          <h1 className="type-hook text-display-2">Not open here</h1>
-          <p className="mt-xs m-0 text-callout text-ink-soft">This event is not public, or it is gone.</p>
+          <h1 className="type-hook text-display-2">{out ? 'Not open here' : 'Could not load this event'}</h1>
+          <p className="mt-xs m-0 text-callout text-ink-soft">{out ? 'This event is not public, or it is gone.' : errorText(q.error)}</p>
         </header>
         <Link to="/events" className={`mt-md ${SITE_SECONDARY}`}>
           See upcoming events
@@ -221,7 +225,7 @@ export function EventLanding() {
         <p className="m-0 type-eyebrow text-ink-mute">
           <span className="inline-block">{kindOf(e)},</span> <span className="inline-block">hosted by {e.hostName}</span>
         </p>
-        <h1 className="mt-xs type-hook text-display-2">{e.title}</h1>
+        <h1 className="mt-xs type-hook text-display-2 [overflow-wrap:anywhere]">{e.title}</h1>
       </header>
 
       {e.media?.some((m) => m.url) && (
@@ -239,7 +243,7 @@ export function EventLanding() {
         <div className="mt-sm flex">
           <span className="fill-row-all flex min-w-0 flex-wrap gap-xs">
             {e.pricePoints > 0 ? <FactTag kind="price">{`${priceLine(e)} a ticket`}</FactTag> : <FactTag kind="free">Free</FactTag>}
-            {e.online ? <FactTag kind="online">Online</FactTag> : <FactTag kind="place">{e.venue || 'Place to be announced'}</FactTag>}
+            {e.online ? <FactTag kind="online">Online</FactTag> : <FactTag kind="place" className="max-w-full [overflow-wrap:anywhere]">{e.venue || 'Place to be announced'}</FactTag>}
             <FactTag kind="availability">{seatsLine(e)}</FactTag>
           </span>
         </div>
@@ -278,16 +282,20 @@ export function EventLanding() {
                   <span className="block text-subhead font-semibold">Email</span>
                   <input type="email" required value={v.email} onChange={(x) => set('email')(x.target.value)} autoComplete="email" maxLength={254} className={FIELD_CARD} />
                 </label>
-                <PasswordField label="Password" value={v.password} onChange={set('password')} autoComplete="new-password" hint={weak ?? 'Eight characters or more. Not your email, not one from the usual guess lists.'} />
-                <PasswordField label="Password, once more" value={v.confirm} onChange={set('confirm')} autoComplete="new-password" hint={mismatch ? 'The two do not match yet.' : undefined} />
-                <PhoneField required surface="card" value={v.phone} onChange={set('phone')} hint={phoneBad ?? `${PHONE_PICK_HINT} Never shown to anyone.`} />
+                <PasswordField label="Password" value={v.password} onChange={set('password')} autoComplete="new-password" bad={Boolean(weak)} hint={weak ?? 'Eight characters or more. Not your email, not one from the usual guess lists.'} />
+                <PasswordField label="Password, once more" value={v.confirm} onChange={set('confirm')} autoComplete="new-password" bad={mismatch} hint={mismatch ? 'The two do not match yet.' : undefined} />
+                <PhoneField required surface="card" value={v.phone} onChange={set('phone')} bad={Boolean(phoneBad)} hint={phoneBad ?? `${PHONE_PICK_HINT} Never shown to anyone.`} />
                 <label className="block">
                   <span className="block text-subhead font-semibold">Date of birth</span>
-                  <input type="date" required value={v.birthDate} onChange={(x) => set('birthDate')(x.target.value)} autoComplete="bday" max={todayLocal()} className={FIELD_CARD} />
+                  <input type="date" required value={v.birthDate} onChange={(x) => set('birthDate')(x.target.value)} autoComplete="bday" max={todayLocal()} aria-invalid={ageBad ? true : undefined} className={FIELD_CARD} />
                   <span className="mt-xs block text-caption text-ink-soft">{ageBad ?? 'Nobody else sees it.'}</span>
                 </label>
                 <TermsBox checked={agree} onChange={setAgree} />
                 {!token && (gate.data?.inviteOnly || invite || inviteRefusal(join.error)) && <InviteCodeField value={invite} onChange={setInvite} />}
+                {/* The first open problem, read out once when it appears (Join stays off until every field passes), as on the sign-up page. */}
+                <p role="status" className="sr-only">
+                  {weak ?? (mismatch ? 'The two passwords do not match yet.' : (phoneBad ?? ageBad ?? ''))}
+                </p>
               </>
             )}
             {!paid && (

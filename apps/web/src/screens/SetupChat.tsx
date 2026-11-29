@@ -34,10 +34,11 @@ import { Check as CheckGlyph } from 'lucide-react';
 import { AppIcon } from '../components/AppIcon';
 import { Icon } from '../components/Icon';
 import { ChatActions, ChatLinks, ChatScreen, ChoiceChips, ChoiceGroups, typingTime, type ChatChoice, type ChatChoiceGroup, type ChatLine } from '../components/Chat';
-import { api, errorText } from '../lib/api';
+import { api, ApiError, errorText } from '../lib/api';
 import { isQuestion } from '../lib/isQuestion';
 import { forgetKept, useKept, useKeptRef } from '../lib/kept';
 import { useModules } from '../lib/modules';
+import { keepNext, keptNext } from '../lib/nextPath';
 import { useMe, useRefreshAll } from '../lib/queries';
 import { useSession } from '../lib/store';
 import { ToggleChevron } from '../components/ToggleMark';
@@ -64,12 +65,16 @@ interface Chat {
   part: Part;
   /** The first account card, kept until the second one sends. Never saved anywhere else. */
   signIn?: Record<string, string>;
+  /** The second card's phone and birthday after a refused send, so the card comes back filled (for the tab only, like signIn). */
+  priv?: Record<string, string>;
   answers: SetupAnswers;
   /** The questions already answered, by a tap or by something typed. */
   asked: Question[];
   ask: Ask | null;
   /** The choices at the end, kept so they come back after the profile card. */
   doneChips?: ChatChoice[];
+  /** The ticks on the card when this step was left, so Change my last answer gives them back (only in the history). */
+  picks?: string[];
 }
 const EMPTY: SetupAnswers = { identities: [], goals: [], blockers: [] };
 
@@ -102,7 +107,7 @@ const tagChoice = (k: string): ChatChoice => ({ value: k, label: IDENTITY_BY_KEY
 
 function Check({ on }: { on: boolean }) {
   return (
-    <span aria-hidden="true" className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 text-[12px] font-bold ${on ? 'border-ink bg-ink text-on-ink' : 'border-line'}`}>
+    <span aria-hidden="true" className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 text-[12px] font-bold ${on ? 'border-ink bg-ink text-on-ink' : 'border-[color:var(--tick-empty)]'}`}>
       {on ? <Icon icon={CheckGlyph} size={14} strokeWidth={3} /> : null}
     </span>
   );
@@ -347,10 +352,14 @@ export function SetupChat() {
     const discoverChip: ChatChoice = { value: 'discover', label: 'Take the Discover quiz' };
     // The strategy session is always the last choice, on a line of its own, and the pills before it fill their lines, so none is left alone.
     const sessionChip: ChatChoice = { value: '/session', label: 'Start the strategy session', row: true };
+    // Someone who came from a link (a product, an event) to make an account is offered the way back first (lib/nextPath.ts).
+    // Never a second chip for a place already offered (a sign-in that began at /home or /session), which would also repeat a chip's key.
+    const back = keptNext();
+    const backChip: ChatChoice[] = back && !['/home', '/session', m.session === 'now' ? '' : top?.path].includes(back.split(/[?#]/)[0]) ? [{ value: back, label: 'Back to where you were' }] : [];
     const chips: ChatChoice[] =
       m.session === 'now'
-        ? [discoverChip, { value: '/home', label: 'Maybe later. Go to Home' }]
-        : [{ value: '/home', label: 'Go to Home' }, ...(top ? [{ value: top.path, label: `Open ${top.name}` }] : []), discoverChip];
+        ? [...backChip, discoverChip, { value: '/home', label: 'Maybe later. Go to Home' }]
+        : [...backChip, { value: '/home', label: 'Go to Home' }, ...(top ? [{ value: top.path, label: `Open ${top.name}` }] : []), discoverChip];
     const withSession = [...chips, sessionChip];
     setChat((c) => ({ ...c, doneChips: withSession }));
     say(
@@ -389,16 +398,16 @@ export function SetupChat() {
 
   // ---- server calls
 
-  const askSignIn = (lead: Line[], name: string) =>
+  const askSignIn = (lead: Line[], name: string, email = '') =>
     say([...lead, "I'll help you set up kreators.app so it fits you.", "First, let's make your account, so nothing you tell me gets lost. Fill in the card below, then tap Next."], {
       part: 'account',
-      ask: { kind: 'form', render: (send) => <SignInCard initialName={name} onSend={send} />, more: 'The password needs eight or more letters, numbers or signs. It cannot be your email or a common one, like 12345678.' },
+      ask: { kind: 'form', render: (send) => <SignInCard initialName={name} initialEmail={email} onSend={send} />, more: 'The password needs eight or more letters, numbers or signs. It cannot be your email or a common one, like 12345678.' },
     });
 
   const askPrivate = (name: string) =>
     say([`Thanks${name ? `, ${name}` : ''}! Just two more details: your phone number and your date of birth.`, 'You need to be 18 or older to join, which is why I ask for your birthday. Both stay private: nobody else ever sees them.'], {
       part: 'private',
-      ask: { kind: 'form', render: (send) => <PrivateCard onSend={send} />, more: 'You can change your phone later in Profile. Your birthday stays as you set it.' },
+      ask: { kind: 'form', render: (send) => <PrivateCard initial={chatRef.current.priv} onSend={send} />, more: 'You can change your phone later in Profile. Your birthday stays as you set it.' },
     });
 
   const submitAccount = (rec: Record<string, string>) => {
@@ -407,16 +416,23 @@ export function SetupChat() {
     api
       .signup({ email: first.email ?? '', password: first.password ?? '', displayName: first.name || undefined, phone: rec.phone ?? '', birthDate: rec.birthDate ?? '', acceptTerms: rec.acceptTerms === 'yes' })
       .then(async (r) => {
-        setChat((c) => ({ ...c, signIn: undefined }));
+        setChat((c) => ({ ...c, signIn: undefined, priv: undefined }));
         setToken(r.token);
         await refresh();
         beginRef.current(r.user?.displayName ?? '', true);
       })
       .catch((e) => {
-        // Most often the email is taken or the password too common: back to the first card.
         setNotice(errorText(e, 'That did not work.'));
-        setChat((c) => ({ ...c, signIn: undefined }));
-        askSignIn(['That did not go through. The note below says why.'], first.name ?? '');
+        const failed = 'That did not go through. The note below says why.';
+        // The connection, the hourly limit or the server: nothing typed was refused, so both cards keep it and the second one tries again.
+        const refusedTyping = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429;
+        if (!refusedTyping) {
+          say([failed, 'Tap Make my account to try again.'], { part: 'private', ask: { kind: 'form', render: (send) => <PrivateCard initial={rec} onSend={send} /> } });
+          return;
+        }
+        // Most often the email is taken or the password too common: back to the first card, the email and the second card's details kept.
+        setChat((c) => ({ ...c, signIn: undefined, priv: rec }));
+        askSignIn([failed], first.name ?? '', first.email ?? '');
       });
   };
 
@@ -447,7 +463,7 @@ export function SetupChat() {
 
   const answer = (value: string | string[] | Record<string, string>, label: string) => {
     const c = chatRef.current;
-    setHistory((h) => [...h.slice(-20), c]);
+    setHistory((h) => [...h.slice(-20), { ...c, picks }]);
     you(label);
     setNotice(null);
     const a = c.answers;
@@ -462,11 +478,16 @@ export function SetupChat() {
     }
     if (c.part === 'private') return submitAccount(rec);
     if (c.part === 'hello') {
-      if (str === 'keep') return nav('/you');
+      if (str === 'keep') {
+        // Back where they were going (a private event's invite link, say, after "Add an email"), else the Profile tab; forgotten once used.
+        const back = keptNext();
+        keepNext(null);
+        return nav(back ?? '/you', back ? { replace: true } : undefined);
+      }
       return next(a, [], ["Great. I've filled in what you said last time. Change anything you like."]);
     }
     if (c.part === 'goals') {
-      const goals = list.slice(0, MAX_SETUP_GOALS);
+      const goals = list.filter((g) => SETUP_GOAL_BY_KEY[g]).slice(0, MAX_SETUP_GOALS);
       return next({ ...a, goals }, asked('goals'), [`Got it. You want to ${listed(goals.map((g) => SETUP_GOAL_BY_KEY[g]!.to))}.`]);
     }
     if (c.part === 'who') {
@@ -502,14 +523,26 @@ export function SetupChat() {
       if (str === 'profile') return askProfile();
       // Discover is off until someone picks it, so this turns the app on and then opens it.
       if (str === 'discover') {
-        void api.setModule('discover', true).then(() => {
-          refresh();
-          nav('/discover', { replace: true });
-        });
+        keepNext(null);
+        void api.setModule('discover', true).then(
+          () => {
+            refresh();
+            nav('/discover', { replace: true });
+          },
+          (e) => {
+            // Refused or offline: say why and offer the last card's choices again.
+            setNotice(errorText(e, 'That did not work.'));
+            say([], { part: 'done', ask: { kind: 'chips', chips: chatRef.current.doneChips ?? [{ value: '/home', label: 'Go to Home' }] } });
+          },
+        );
         return;
       }
       if (rec.skip || rec.interests !== undefined) return saveProfile(rec);
-      if (str) nav(str, { replace: true });
+      if (str) {
+        // Leaving the chat: the way back was offered, so it is forgotten whichever choice was taken.
+        keepNext(null);
+        nav(str, { replace: true });
+      }
     }
   };
 
@@ -517,7 +550,7 @@ export function SetupChat() {
 
   const typed = (text: string) => {
     const c = chatRef.current;
-    setHistory((h) => [...h.slice(-20), c]);
+    setHistory((h) => [...h.slice(-20), { ...c, picks }]);
     you(text);
     setNotice(null);
     const keep = { part: c.part, ask: c.ask };
@@ -556,6 +589,7 @@ export function SetupChat() {
     setTyping(false);
     setHistory((h) => h.slice(0, -1));
     setChat(prev);
+    setPicks(prev.picks ?? []);
   };
 
   const tellMore = (more: string) => {

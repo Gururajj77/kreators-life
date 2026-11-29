@@ -84,7 +84,9 @@ export const MODULE_FOR_PREFIX: Record<string, readonly string[]> = {
 export function modulesForPath(path: string): readonly string[] | null {
   const parts = path.replace(/^\/api\//, '').split('/').filter(Boolean);
   const two = parts.length > 1 ? `${parts[0]}/${parts[1]}` : '';
-  return MODULE_FOR_PREFIX[two] ?? MODULE_FOR_PREFIX[parts[0] ?? ''] ?? null;
+  // Own keys only: the map is a plain literal, so /api/constructor or /api/__proto__ would find Object's own and the gate would throw.
+  const own = (k: string) => (Object.hasOwn(MODULE_FOR_PREFIX, k) ? MODULE_FOR_PREFIX[k] : undefined);
+  return own(two) ?? own(parts[0] ?? '') ?? null;
 }
 
 /**
@@ -152,9 +154,12 @@ async function readAccessContext(db: D1Database): Promise<AccessContext> {
   return { settings, overrides: ovs.results };
 }
 
-/** Flag, then override, then rollout, then role, then the person's own toggle. */
-export async function resolveAccess(db: D1Database, user: UserRow): Promise<{ settings: Record<string, ModuleSetting>; access: Record<string, ModuleAccess>; orgIds: string[] }> {
-  const [orgIds, ctx] = await Promise.all([orgIdsOf(db, user.id), loadAccessContext(db)]);
+/**
+ * Flag, then override, then rollout, then role, then the person's own toggle. `knownOrgIds` is the person's organizations when the caller
+ * already read them (the session check reads them beside the session for a gated path), so they are not read a second time.
+ */
+export async function resolveAccess(db: D1Database, user: UserRow, knownOrgIds?: string[]): Promise<{ settings: Record<string, ModuleSetting>; access: Record<string, ModuleAccess>; orgIds: string[] }> {
+  const [orgIds, ctx] = await Promise.all([knownOrgIds ?? orgIdsOf(db, user.id), loadAccessContext(db)]);
   return { settings: ctx.settings, access: accessFor(user, ctx, orgIds), orgIds };
 }
 

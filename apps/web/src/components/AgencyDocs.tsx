@@ -27,6 +27,7 @@ import { Pager, usePage } from './Pager';
 import { Sheet } from './Sheet';
 import { StatusTag } from './StatusTag';
 import { CardHead } from './CardHead';
+import { ErrorLine } from './ErrorLine';
 import { FIELD } from '../lib/ui';
 
 
@@ -148,11 +149,7 @@ export function NewDocSheet({ open, onClose, clientId, retainer }: { open: boole
           </ul>
         )}
         {needsClient && <p className="m-0 text-subhead">A monthly report is for one client. Choose a client first.</p>}
-        {err && (
-          <p role="alert" className="m-0 text-subhead">
-            {err}
-          </p>
-        )}
+        {err && <ErrorLine e={err} />}
         <div className="flex flex-wrap gap-xs">
           <Button onClick={() => make.mutate()} disabled={make.isPending || needsClient}>
             {make.isPending ? 'Making it' : 'Start this document'}
@@ -223,11 +220,7 @@ export function AgencyDocsList({ clientId, retainer, kinds, heading }: { clientI
         )}
         {kinds}
       </div>
-      {list.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          Could not load the documents. Try again.
-        </p>
-      )}
+      {list.isError && <ErrorLine e="Could not load the documents. Try again." className="mt-sm" />}
       {list.data && list.data.docs.length === 0 && <p className="mt-sm m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft shadow-toy-soft">No documents here yet. Start one from a template.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {list.data?.docs.map((d: AgencyDocListItem) => (

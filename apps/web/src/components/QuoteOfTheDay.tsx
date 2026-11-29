@@ -100,8 +100,9 @@ export function QuoteOfTheDay({ date }: { date: string }) {
   };
   const label = shown.key === day.key ? 'Line of the day' : shown.tip ? 'A tip' : 'A line to think about';
   return (
-    // The first thing on Home: on a phone it starts 64px down, clear of the logo and the corner buttons (as a screen's first header does).
-    <aside className="span-all relative mt-xl md:mt-md" aria-label="Line of the day">
+    // The first thing on Home: on a phone it starts 64px down, clear of the logo and the corner buttons (as a screen's first header does),
+    // as padding, since a margin here collapses through main to body and Home jumped 64px when it replaced the loading frame.
+    <aside className="span-all relative pt-xl md:pt-0 md:mt-md" aria-label="Line of the day">
       <figure className="tip-card relative m-0 rounded-tile border border-line p-sm shadow-toy-soft">
         <div className="flex items-start justify-between gap-sm">
           <figcaption className="m-0 text-eyebrow uppercase text-ink-soft">{label}</figcaption>

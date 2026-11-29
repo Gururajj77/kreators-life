@@ -11,6 +11,7 @@ import {
   editValue,
   EVENT_TYPE_OPTIONS,
   listTables,
+  PARTY_EVENT_STATE_OPTIONS,
   parseTableQuery,
   plainCall,
   rowEditable,
@@ -100,7 +101,11 @@ describe('All tables: Party, Kreators Run and Circles (2026-11-14)', () => {
     expect(ATTENDEE_XP_MOST).toBe(ATTENDEE_XP_MAX);
     expect(CODE_OPENS_MINUTES).toBe(RUN_CODE_WINDOW.before);
     const party = read('../../../apps/web/src/screens/Party.tsx');
-    expect(party).toContain("e.status === 'published' ? 'Live' : e.status === 'cancelled' ? 'Cancelled' : 'Done'");
+    // An event's state reads as Party's Hosting list says it, a draft (hidden by the team, or never published) too, and a run's has no draft.
+    expect(pairs(PARTY_EVENT_STATE_OPTIONS).map(([v]) => v)).toEqual(['published', 'draft', 'cancelled', 'done']);
+    for (const [v, label] of pairs(PARTY_EVENT_STATE_OPTIONS)) expect(party, v).toMatch(new RegExp(`\\b${v}: \\['\\w+', '${label}'\\]`));
+    for (const k of ['partyHosted', 'partyJoined']) expect(tableColumn(dataTableByKey[k]!, k === 'partyHosted' ? 'state' : 'eventState')!.options, k).toBe(PARTY_EVENT_STATE_OPTIONS);
+    expect(pairs(tableColumn(dataTableByKey.runsHosted!, 'state')!.options!).map(([v]) => v)).not.toContain('draft');
     for (const [v, label] of pairs(tableColumn(dataTableByKey.partyHosted!, 'visibility')!.options!)) expect(party, v).toContain(`['${v}', '${label}']`);
     const run = read('../../../apps/web/src/screens/Run.tsx');
     for (const [v, label] of pairs(tableColumn(dataTableByKey.runClubsHosted!, 'visibility')!.options!)) expect(run, v).toContain(`{ key: '${v}', label: '${label}' }`);

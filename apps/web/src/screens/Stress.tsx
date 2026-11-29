@@ -9,14 +9,17 @@ import { AnimatedIcon } from '../components/AnimatedIcon';
 import { TapTwiceIcon } from '../components/TapTwiceIcon';
 import { ErrorLine } from '../components/ErrorLine';
 import { useTapTwice } from '../lib/useTapTwice';
-import { AreaLine, Bubbles, Gauge, PillBars } from '../components/Charts';
+import { AreaLine, Gauge, PillBars } from '../components/Charts';
+import { Bubbles } from '../components/ChartsMore';
 import { Hero } from '../components/Hero';
 import { BackLink } from '../components/PageHeader';
 import { Screen } from '../components/Screen';
+import { Busy, Skeleton } from '../components/Skeleton';
 import { api } from '../lib/api';
 import { lastDays, shortDay, todayLocal, dayLabel } from '../lib/date';
 import { useLogs, useRefreshAll, useWellbeing } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { barWords, lineWords } from '../lib/chartWords';
 
 const DAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -70,6 +73,13 @@ export function Stress() {
         <BackLink to="/wellbeing">Wellbeing</BackLink>
         <h1 className="text-large-title">Stress</h1>
         <p className="mt-xs m-0 text-subhead text-ink-soft">Name the level and what is behind it. Naming it is half the work.</p>
+        {/* While the week loads, a block of the hero's height holds its place, so the log form under it never jumps (270px stacked on a
+            phone, 184px side by side from sm). */}
+        {wb.isPending && (
+          <Busy label="Loading your week" className="mt-md">
+            <Skeleton className="h-[270px] w-full rounded-card sm:h-[184px]" />
+          </Busy>
+        )}
         {wb.data && (
           // Life's hero: this week's average as a gauge (calm is a full ring), its word, and Pip, whose mood follows it.
           <Hero color="var(--color-r2)" deep="var(--deep-friendship)" className="mt-md" character="friendship" mood={avg7 === null ? 'happy' : avg7 >= 4 ? 'sleepy' : avg7 <= 2 ? 'excited' : 'happy'}>
@@ -94,7 +104,7 @@ export function Stress() {
           Right now
         </h2>
         <p className="mt-md text-center text-large-title leading-none">{STRESS_LEVELS[level - 1]}</p>
-        <input type="range" min={1} max={5} value={level} onChange={(e) => (touch('level'), setLevel(Number(e.target.value)))} aria-label="Stress level" className="mt-md h-[44px] w-full cursor-pointer accent-ink" />
+        <input type="range" min={1} max={5} value={level} onChange={(e) => (touch('level'), setLevel(Number(e.target.value)))} aria-label="Stress level" aria-valuetext={STRESS_LEVELS[level - 1]} className="mt-md h-[44px] w-full cursor-pointer accent-ink" />
         <p className="mt-md m-0 text-subhead font-semibold">What is behind it</p>
         <div className="fill-row-all mt-xs flex flex-wrap gap-xs" role="group" aria-label="Stressors">
           {STRESSORS.map((s) => {
@@ -105,7 +115,7 @@ export function Stress() {
                 type="button"
                 aria-pressed={on}
                 onClick={() => (touch('stressors'), setPicked((p) => (on ? p.filter((x) => x !== s) : [...p, s])))}
-                className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
+                className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
               >
                 {s}
               </button>
@@ -128,7 +138,7 @@ export function Stress() {
         <Button full size="lg" className="mt-md" onClick={() => save.mutate()} disabled={save.isPending || !logs.data}>
           {current ? 'Update today' : 'Save today'}
         </Button>
-        <ErrorLine e={save.error} className="mt-xs" />
+        <ErrorLine e={save.error ?? (logs.isError ? 'Could not load your stress days, so Save is off. Try again in a moment.' : null)} className="mt-xs" />
         <p role="status" className={`${saved ? 'mt-xs ' : ''}m-0 text-subhead text-ink-soft`}>
           {saved ? 'Saved.' : ''}
         </p>
@@ -139,7 +149,12 @@ export function Stress() {
           This week
         </h2>
         <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
-          {wb.data && <PillBars allLabels values={wb.data.week.map((w) => w.stress)} max={5} color="var(--color-r2)" labels={wb.data.week.map((w) => DAY[new Date(`${w.date}T00:00:00`).getDay()] ?? '')} label="Stress by day" />}
+          {wb.data &&
+            ((week) => {
+              const labels = week.map((w) => DAY[new Date(`${w.date}T00:00:00`).getDay()] ?? '');
+              const values = week.map((w) => w.stress);
+              return <PillBars allLabels values={values} max={5} color="var(--color-r2)" labels={labels} label={`Stress by day: ${barWords(labels, values)}`} />;
+            })(wb.data.week)}
         </div>
       </section>
 
@@ -153,7 +168,9 @@ export function Stress() {
           {(() => {
             const days = lastDays(30);
             const byDay = new Map((logs.data?.logs ?? []).map((l) => [l.date, l.value]));
-            return <AreaLine values={days.map((d) => byDay.get(d) ?? null)} max={5} min={1} color="var(--color-r2)" labels={days.map(shortDay)} height={140} label="Stress level over the last thirty days" />;
+            const vals = days.map((d) => byDay.get(d) ?? null);
+            const w = lineWords(vals);
+            return <AreaLine values={vals} max={5} min={1} color="var(--color-r2)" labels={days.map(shortDay)} height={140} label={`Stress level over the last thirty days${w ? `, ${w}` : ''}`} />;
           })()}
           <p className="mt-xs m-0 text-caption text-ink-soft">Lower is calmer. A line that climbs for a week is worth a word with someone.</p>
         </div>
@@ -165,7 +182,7 @@ export function Stress() {
         </h2>
         <p className="mt-xs m-0 text-subhead text-ink-soft">How often each stressor came up in the last thirty days. The biggest bubble is the one to look at first.</p>
         <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
-          <Bubbles items={[...counts.entries()].map(([label, value], i) => ({ label, value, color: BUBBLE_COLORS[i % BUBBLE_COLORS.length] ?? 'var(--color-r2)' }))} label="Stressors by how often they came up" />
+          <Bubbles items={[...counts.entries()].map(([label, value], i) => ({ label, value, color: BUBBLE_COLORS[i % BUBBLE_COLORS.length] ?? 'var(--color-r2)' }))} label={counts.size ? `Stressors by how often they came up: ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([l, v]) => `${l} ${v} ${v === 1 ? 'time' : 'times'}`).join(', ')}` : 'Stressors by how often they came up'} />
         </div>
       </section>
 

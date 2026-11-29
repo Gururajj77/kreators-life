@@ -3,7 +3,7 @@ import { CHANNEL_LINES, channelCursor, channelMessageProblem, cleanChannelMessag
 import type { AppEnv, UserRow } from '../env';
 import { newRunCode, setRunCode } from '../attendee';
 import { ROUTE_TRIPS, tripsOf } from '../d1Batch';
-import { anonAlias, audit, badgesNow, can, dayFromDevice, diffBadges, hiddenByBlock, inBatches, isStaff, nameOf, newId, noteStmt, notify, notifyMany, nowIso, num, oneOf, orgIdsOf, orgRole, seenBy, shiftDate, str, pageOf, paged } from '../db';
+import { anonAlias, audit, badgesNow, blockedByName, can, dayFromDevice, dayInZone, diffBadges, hiddenByBlock, inBatches, isStaff, nameOf, newId, noteStmt, notify, notifyMany, nowIso, num, oneOf, orgIdsOf, orgRole, seenBy, shiftDate, str, pageOf, paged, NOT_OPEN_NOW, openToOthersById } from '../db';
 import { blockBehind } from './community';
 import { LOG_COLS, logMoveFrom, removeMoveFrom, toMove, type LogRow } from '../fitness';
 import { RUN_TOOL_KINDS, type RunMovesResponse } from '@kreators/shared/fitness';
@@ -104,8 +104,10 @@ run.get('/', async (c) => {
   const user = c.get('user');
   const now = nowIso();
   const ask = pageOf(c);
-  const [clubs, upcoming, mine, collabs, track] = await Promise.all([
+  const [clubs, own, upcoming, mine, collabs, track] = await Promise.all([
     db.prepare(`${CLUB} WHERE k.status = 'active' AND (k.visibility = 'public' OR k.host_user_id = ?1 OR k.id IN (SELECT club_id FROM run_members WHERE user_id = ?1 AND status = 'member')) ORDER BY (next_run_at IS NULL), next_run_at, members DESC, k.created_at DESC LIMIT ? OFFSET ?`).bind(user.id, now, ask.limit, ask.offset).all<ClubRow>(),
+    // My clubs and the host's start codes come from the person's own clubs, never from the page of every club shown (the full lists are All tables').
+    db.prepare(`${CLUB} WHERE k.status = 'active' AND (k.host_user_id = ?1 OR k.id IN (SELECT club_id FROM run_members WHERE user_id = ?1 AND status = 'member')) ORDER BY (next_run_at IS NULL), next_run_at, k.created_at DESC LIMIT 50`).bind(user.id, now).all<ClubRow>(),
     // Runs whose start code still works, done or not: people log a run on the way home.
     db.prepare(`${RUN} WHERE r.status IN ('published','done') AND r.ends_at >= ?2 AND r.club_id IN (SELECT club_id FROM run_members WHERE user_id = ?1 AND status = 'member') ORDER BY r.starts_at LIMIT 20`).bind(user.id, new Date(Date.now() - RUN_CODE_WINDOW.after * 60_000).toISOString()).all<RunRow>(),
     db.prepare(`${ENTRY} WHERE e.user_id = ? AND e.status = 'logged'`).bind(user.id).all<EntryRow>(),
@@ -113,12 +115,12 @@ run.get('/', async (c) => {
     tracking(db, user.id),
   ]);
   const myEntries = new Map(mine.results.map((e) => [e.run_id, toEntry(e)]));
-  const hosted = new Set(clubs.results.filter((k) => k.host_user_id === user.id).map((k) => k.id));
+  const hosted = new Set(own.results.filter((k) => k.host_user_id === user.id).map((k) => k.id));
   const pg = paged(clubs.results, ask);
   const res: RunResponse = {
     page: pg.page,
     clubs: pg.items.map((k) => toClub(k, user.id)),
-    mine: clubs.results.filter((k) => k.mine > 0 || k.host_user_id === user.id).map((k) => toClub(k, user.id)),
+    mine: own.results.map((k) => toClub(k, user.id)),
     upcoming: upcoming.results.map((r) => toRun(r, myEntries.get(r.id) ?? null, hosted.has(r.club_id) || can(user, 'events'))),
     tracking: track,
     collabsOpen: collabs?.n ?? 0,
@@ -166,7 +168,8 @@ run.get('/clubs/:id', async (c) => {
     db.prepare(`${RUN} WHERE r.club_id = ? AND r.status != 'cancelled' AND r.ends_at >= ? ORDER BY r.starts_at, r.id LIMIT ? OFFSET ?`).bind(row.id, closedBefore, upAsk.limit, upAsk.offset).all<RunRow>(),
     db.prepare(`${RUN} WHERE r.club_id = ? AND (r.status = 'cancelled' OR r.ends_at < ?) ORDER BY r.starts_at DESC, r.id LIMIT ? OFFSET ?`).bind(row.id, closedBefore, pastAsk.limit, pastAsk.offset).all<RunRow>(),
     db.prepare(`${ENTRY} WHERE e.club_id = ? AND e.user_id = ?`).bind(row.id, user.id).all<EntryRow>(),
-    db.prepare("SELECT e.user_id, u.display_name AS name, SUM(e.metres) AS metres, COUNT(*) AS runs FROM run_entries e JOIN users u ON u.id = e.user_id WHERE e.club_id = ? AND e.status = 'logged' AND e.logged_at >= ? GROUP BY e.user_id ORDER BY metres DESC LIMIT 20").bind(row.id, month).all<{ user_id: string; name: string; metres: number; runs: number }>(),
+    // The month's board leaves out anyone the viewer and they blocked by name, either way, as every other board does.
+    db.prepare(`SELECT e.user_id, u.display_name AS name, SUM(e.metres) AS metres, COUNT(*) AS runs FROM run_entries e JOIN users u ON u.id = e.user_id WHERE e.club_id = ?1 AND e.status = 'logged' AND e.logged_at >= ?2 AND NOT ${blockedByName('?3', 'e.user_id')} GROUP BY e.user_id ORDER BY metres DESC LIMIT 20`).bind(row.id, month, user.id).all<{ user_id: string; name: string; metres: number; runs: number }>(),
     db.prepare(`${COLLAB} WHERE c.id IN (SELECT collab_id FROM run_collab_applications WHERE club_id = ? AND status = 'accepted') ORDER BY c.ends_at DESC, c.id LIMIT ? OFFSET ?`).bind(row.id, collabAsk.limit, collabAsk.offset).all<CollabRow>(),
     host ? db.prepare(`${ENTRY} WHERE e.club_id = ? ORDER BY e.logged_at DESC LIMIT ? OFFSET ?`).bind(row.id, entryAsk.limit, entryAsk.offset).all<EntryRow>() : Promise.resolve({ results: [] as EntryRow[] }),
   ]);
@@ -220,8 +223,11 @@ run.post('/clubs/:id/join', async (c) => {
   if (!row) return c.json({ error: 'not found' }, 404);
   // Said in words (2026-11-14, All tables' Clubs you are in): a club its host closed takes no one, a member who left included.
   if (row.status !== 'active') return c.json({ error: 'This club is closed, so it takes no new members.' }, 409);
-  await db.prepare("INSERT INTO run_members (club_id, user_id, status, joined_at) VALUES (?, ?, 'member', ?) ON CONFLICT (club_id, user_id) DO UPDATE SET status = 'member', joined_at = excluded.joined_at").bind(row.id, user.id, nowIso()).run();
-  if (row.host_user_id !== user.id) await notify(db, row.host_user_id, 'run', `${nameOf(user)} joined ${row.name}`, 'Say hello at the next run.', `/run/clubs/${row.id}`);
+  // A host whose account is not open to others (closed after a year unused, or a device one) takes no new member; the club stays as it was.
+  if (row.host_user_id !== user.id && !(await openToOthersById(db, row.host_user_id))) return c.json({ error: NOT_OPEN_NOW.club }, 409);
+  // A member who joins again changes nothing: their joined_at (which past runs' talk they read) stays, and the host hears once, not on every send.
+  const joined = await db.prepare("INSERT INTO run_members (club_id, user_id, status, joined_at) VALUES (?, ?, 'member', ?) ON CONFLICT (club_id, user_id) DO UPDATE SET status = 'member', joined_at = excluded.joined_at WHERE run_members.status <> 'member'").bind(row.id, user.id, nowIso()).run();
+  if (joined.meta.changes === 1 && row.host_user_id !== user.id) await notify(db, row.host_user_id, 'run', `${nameOf(user)} joined ${row.name}`, 'Say hello at the next run.', `/run/clubs/${row.id}`);
   return c.json({ ok: true }, 201);
 });
 
@@ -380,11 +386,13 @@ run.post('/runs/:id/entry', async (c) => {
   const id = newId();
   const now = nowIso();
   const before = await badgesNow(db, user.id);
-  await db.prepare("INSERT INTO run_entries (id, run_id, club_id, user_id, metres, minutes, xp, points, status, logged_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'logged', ?)").bind(id, r.id, club.id, user.id, metres, minutes, now).run();
+  // Two entries at once both pass the read above: the second writes nothing and is answered in words before any pay, never a server error.
+  const logged = await db.prepare("INSERT INTO run_entries (id, run_id, club_id, user_id, metres, minutes, xp, points, status, logged_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'logged', ?) ON CONFLICT (run_id, user_id) DO NOTHING").bind(id, r.id, club.id, user.id, metres, minutes, now).run();
+  if (!logged.meta.changes) return c.json({ error: 'You already logged this run.' }, 409);
   const paid = await payRun(db, user.id, r.id, id, r.xp);
   // The minutes count as movement for the Life physical score, the same as a run logged by hand.
   if (minutes > 0) {
-    await db.prepare("INSERT INTO wellbeing_logs (id, user_id, kind, date, value, extra, note, created_at) VALUES (?, ?, 'move', ?, ?, ?, ?, ?)").bind(newId(), user.id, now.slice(0, 10), minutes, JSON.stringify({ source: 'run', runId: r.id, metres }), r.title, now).run();
+    await db.prepare("INSERT INTO wellbeing_logs (id, user_id, kind, date, value, extra, note, created_at) VALUES (?, ?, 'move', ?, ?, ?, ?, ?)").bind(newId(), user.id, dayInZone(user.timezone), minutes, JSON.stringify({ source: 'run', runId: r.id, metres }), r.title, now).run();
   }
   const after = await badgesNow(db, user.id);
   const row = await db.prepare(`${ENTRY} WHERE e.id = ?`).bind(id).first<EntryRow>();
@@ -753,12 +761,13 @@ run.post('/talk/:runId/messages', async (c) => {
   if (problem) return c.json({ error: problem }, 400);
   const text = cleanChannelMessage(body.body);
   const anonymous = body.anonymous === true;
-  let parent: { id: string; user_id: string } | null = null;
+  // still_in: whether the answered writer is still one of the run's people, so a reply note never reaches someone who left the club.
+  let parent: { id: string; user_id: string; still_in: number } | null = null;
   if (typeof body.replyTo === 'string' && body.replyTo) {
     parent = await db
-      .prepare(`SELECT m.id, m.user_id FROM run_messages m WHERE m.id = ?2 AND m.run_id = ?3 AND m.deleted_at IS NULL AND ${TALK_LINE_SHOWN('m')}`)
+      .prepare(`SELECT pm.id, pm.user_id, EXISTS (SELECT 1 FROM runs r JOIN run_clubs k ON k.id = r.club_id WHERE r.id = ?3 AND ${TALK_PERSON.split('?1').join('pm.user_id')}) AS still_in FROM run_messages pm WHERE pm.id = ?2 AND pm.run_id = ?3 AND pm.deleted_at IS NULL AND ${TALK_LINE_SHOWN('pm')}`)
       .bind(user.id, body.replyTo, t.id)
-      .first<{ id: string; user_id: string }>();
+      .first<{ id: string; user_id: string; still_in: number }>();
     if (!parent) return c.json({ error: 'That line is gone.' }, 404);
   }
   const now = nowIso();
@@ -783,7 +792,7 @@ run.post('/talk/:runId/messages', async (c) => {
     for (const r of named.results) told.add(r.id);
     await notifyMany(db, [...told], 'mention', `${label} mentioned you in ${t.title}`, text.slice(0, 120), talkLink(t.id));
   }
-  if (parent && !told.has(parent.user_id) && (await seenBy(db, user.id, anonymous, [parent.user_id])).has(parent.user_id)) await notify(db, parent.user_id, 'reply', `${label} replied to you in ${t.title}`, text.slice(0, 120), talkLink(t.id));
+  if (parent && !told.has(parent.user_id) && parent.still_in === 1 && (await seenBy(db, user.id, anonymous, [parent.user_id])).has(parent.user_id)) await notify(db, parent.user_id, 'reply', `${label} replied to you in ${t.title}`, text.slice(0, 120), talkLink(t.id));
   const saved = await db.prepare(`${LINE_SQL} WHERE m.id = ?`).bind(id).first<LineRow>();
   return c.json({ line: saved ? ((await presentRunLines(c, t, [saved]))[0] ?? null) : null, seq: res.meta.last_row_id }, 201);
 });

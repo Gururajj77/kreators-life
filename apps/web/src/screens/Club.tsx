@@ -9,7 +9,8 @@ import { api } from '../lib/api';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { Pager, usePage } from '../components/Pager';
 import { FIELD } from '../lib/ui';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { ConfirmDelete } from '../components/ConfirmDelete';
 import { CardHead } from '../components/CardHead';
 
 
@@ -25,7 +26,12 @@ const STATUS_COPY: Record<Membership['status'], { title: string; blurb: string; 
 
 export function Club() {
   const pg = usePage();
-  const q = useAuthed(['club', pg.query], () => api.club(pg.query));
+  // Turning the pager keeps the last answer until the next lands (ux-flows-8), so the page and the pager stay put.
+  const q = useAuthed(['club', pg.query], () => api.club(pg.query), true, true);
+  // How it works waits for the first load, as on Daily, so it is not pushed off the first screen when it lands; after that it stays
+  // drawn, open or closed, while pages change.
+  const [howReady, setHowReady] = useState(false);
+  if (!howReady && !q.isPending) setHowReady(true);
   const refresh = useRefreshAll();
   const [note, setNote] = useState('');
   const apply = useMutation({
@@ -41,7 +47,7 @@ export function Club() {
   const canApply = !mine || mine.status === 'rejected' || mine.status === 'expired';
 
   return (
-    <Screen>
+    <Screen howTo={howReady}>
       <AppCover
         back={{ to: '/apps', label: 'Apps' }}
         title="Club"
@@ -127,6 +133,15 @@ function ReviewQueue({ queue, staff, page, onChange }: { queue: Membership[]; st
     mutationFn: ({ id, status }: { id: string; status: Membership['status'] }) => api.decideMembership(id, { status, note: notes[id] ?? '', months: Number(months) || 12 }),
     onSuccess: onChange,
   });
+  // Reject and Suspend decide for someone else, so each asks first in a sheet; Approve and Reinstate stay one tap.
+  // The last one asked stays while the sheet slides away, so its words never change on the way out.
+  const [asking, setAsking] = useState<{ m: Membership; status: 'rejected' | 'suspended' } | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const ask = (m: Membership, status: 'rejected' | 'suspended') => {
+    decide.reset();
+    setAsking({ m, status });
+    setAskOpen(true);
+  };
   const applied = queue.filter((m) => m.status === 'applied');
   const others = queue.filter((m) => m.status !== 'applied');
   const row = (m: Membership) => (
@@ -149,21 +164,21 @@ function ReviewQueue({ queue, staff, page, onChange }: { queue: Membership[]; st
       <div className="mt-sm flex flex-wrap gap-xs">
         {m.status === 'applied' && (
           <>
-            <Button onClick={() => decide.mutate({ id: m.id, status: 'approved' })} disabled={decide.isPending}>
+            <Button aria-label={`Approve for ${months} months: ${m.userName}`} onClick={() => decide.mutate({ id: m.id, status: 'approved' })} disabled={decide.isPending}>
               Approve for {months} months
             </Button>
-            <Button variant="outline" onClick={() => decide.mutate({ id: m.id, status: 'rejected' })} disabled={decide.isPending}>
+            <Button variant="outline" aria-label={`Reject ${m.userName}`} onClick={() => ask(m, 'rejected')} disabled={decide.isPending}>
               Reject
             </Button>
           </>
         )}
         {(m.status === 'approved' || m.status === 'active') && (
-          <Button variant="outline" onClick={() => decide.mutate({ id: m.id, status: 'suspended' })} disabled={decide.isPending}>
+          <Button variant="outline" aria-label={`Suspend ${m.userName}`} onClick={() => ask(m, 'suspended')} disabled={decide.isPending}>
             Suspend
           </Button>
         )}
         {m.status === 'suspended' && (
-          <Button variant="outline" onClick={() => decide.mutate({ id: m.id, status: 'active' })} disabled={decide.isPending}>
+          <Button variant="outline" aria-label={`Reinstate ${m.userName}`} onClick={() => decide.mutate({ id: m.id, status: 'active' })} disabled={decide.isPending}>
             Reinstate
           </Button>
         )}
@@ -209,6 +224,24 @@ function ReviewQueue({ queue, staff, page, onChange }: { queue: Membership[]; st
         </>
       )}
       <Pager page={page} label="memberships" />
+      <ConfirmDelete
+        open={askOpen}
+        title={asking ? `${asking.status === 'suspended' ? 'Suspend' : 'Reject'} ${asking.m.userName}?` : ''}
+        body={
+          asking?.status === 'suspended'
+            ? 'Their Club access pauses now. They get an Inbox note, with your note to them if you wrote one. You can reinstate them later.'
+            : 'They get an Inbox note, with your note to them if you wrote one. They can apply again later.'
+        }
+        pending={decide.isPending}
+        failed={decide.isError}
+        error={decide.isError ? errorText(decide.error) : undefined}
+        yes={asking?.status === 'suspended' ? 'Yes, suspend' : 'Yes, reject'}
+        keep={asking?.status === 'suspended' ? 'Keep them in' : 'Keep it in review'}
+        onYes={() => {
+          if (asking) decide.mutate({ id: asking.m.id, status: asking.status }, { onSuccess: () => setAskOpen(false) });
+        }}
+        onClose={() => setAskOpen(false)}
+      />
     </section>
   );
 }

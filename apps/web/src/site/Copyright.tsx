@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '../components/Button';
+import { ErrorLine } from '../components/ErrorLine';
 import { StickyAction } from '../components/StickyAction';
 import { Bullets, Fact, Grievance, H, LegalPage, Mail, NOT_SET, P, Strong, contactEmail, useBusiness } from './legalBits';
 import { Link } from 'react-router';
 import { FIELD } from '../lib/ui';
 import { SITE_LINK } from './buttons';
 import { usePageMeta } from '../lib/usePageMeta';
+import { sayStatus } from '../lib/sayStatus';
 
 
 interface Blank {
@@ -39,6 +41,8 @@ function NoticeForm({ kind }: { kind: 'notice' | 'counter' }) {
         setError(body.error ?? 'That did not send. Try again in a moment.');
       } else {
         setReference(body.reference);
+        // The form that had focus is replaced by the reference, the one thing to keep, so it is said out loud too.
+        sayStatus(`We have it. Your reference is ${body.reference}. Keep it.`);
         setV(BLANK);
       }
     } catch {
@@ -63,28 +67,28 @@ function NoticeForm({ kind }: { kind: 'notice' | 'counter' }) {
       <label className="block text-subhead font-semibold" htmlFor={id('name')}>
         Your full name
       </label>
-      <input id={id('name')} required value={v.name} onChange={set('name')} maxLength={120} autoComplete="name" className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">We need it to act on this.</p>
+      <input id={id('name')} required value={v.name} onChange={set('name')} maxLength={120} autoComplete="name" aria-describedby={`${id('name')}-hint`} className={FIELD} />
+      <p id={`${id('name')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">We need it to act on this.</p>
       <label className="mt-sm block text-subhead font-semibold" htmlFor={id('email')}>
         Your email
       </label>
-      <input id={id('email')} required type="email" value={v.email} onChange={set('email')} maxLength={200} autoComplete="email" className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">We write back to this address.</p>
+      <input id={id('email')} required type="email" value={v.email} onChange={set('email')} maxLength={200} autoComplete="email" aria-describedby={`${id('email')}-hint`} className={FIELD} />
+      <p id={`${id('email')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">We write back to this address.</p>
       <label className="mt-sm block text-subhead font-semibold" htmlFor={id('work')}>
         {counter ? 'What was removed, and where it was shown before' : 'The work that was copied'}
       </label>
-      <textarea id={id('work')} required value={v.work} onChange={set('work')} rows={3} maxLength={1000} className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">{counter ? 'Its title, or a few words on what it was.' : 'Its title, or a link to your own copy.'}</p>
+      <textarea id={id('work')} required value={v.work} onChange={set('work')} rows={3} maxLength={1000} aria-describedby={`${id('work')}-hint`} className={FIELD} />
+      <p id={`${id('work')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">{counter ? 'Its title, or a few words on what it was.' : 'Its title, or a link to your own copy.'}</p>
       <label className="mt-sm block text-subhead font-semibold" htmlFor={id('urls')}>
         {counter ? 'The addresses where it was shown' : 'The addresses (links) on kreators.app where it is shown'}
       </label>
-      <textarea id={id('urls')} required value={v.urls} onChange={set('urls')} rows={3} maxLength={2000} className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">{counter ? 'One link on each line.' : 'One link on each line, from kreators.app.'}</p>
+      <textarea id={id('urls')} required value={v.urls} onChange={set('urls')} rows={3} maxLength={2000} aria-describedby={`${id('urls')}-hint`} className={FIELD} />
+      <p id={`${id('urls')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">{counter ? 'One link on each line.' : 'One link on each line, from kreators.app.'}</p>
       <label className="mt-sm block text-subhead font-semibold" htmlFor={id('statement')}>
         {counter ? 'Your statement, with your address and phone number' : 'Your statement'}
       </label>
-      <textarea id={id('statement')} value={v.statement} onChange={set('statement')} rows={4} maxLength={1000} className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">
+      <textarea id={id('statement')} value={v.statement} onChange={set('statement')} rows={4} maxLength={1000} aria-describedby={`${id('statement')}-hint`} className={FIELD} />
+      <p id={`${id('statement')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">
         {counter
           ? 'Say that you believe, in good faith, that it was removed by mistake or because it was wrongly identified, that this is true under penalty of perjury, and that you accept the courts of your home country for any claim.'
           : 'Say that you believe, in good faith, that the use is not allowed by the owner, the law or a licence, that what you wrote is accurate, and, under penalty of perjury, that you own the right or may act for the owner.'}
@@ -92,13 +96,9 @@ function NoticeForm({ kind }: { kind: 'notice' | 'counter' }) {
       <label className="mt-sm block text-subhead font-semibold" htmlFor={id('signature')}>
         Your signature (type your full name)
       </label>
-      <input id={id('signature')} required value={v.signature} onChange={set('signature')} maxLength={120} className={FIELD} />
-      <p className="mt-xs m-0 text-caption text-ink-mute">Type the same name you gave at the top.</p>
-      {error && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      <input id={id('signature')} required value={v.signature} onChange={set('signature')} maxLength={120} aria-describedby={`${id('signature')}-hint`} className={FIELD} />
+      <p id={`${id('signature')}-hint`} className="mt-xs m-0 text-caption text-ink-mute">Type the same name you gave at the top.</p>
+      {error && <ErrorLine e={error} className="mt-sm" />}
       {/* One solid button a page: the notice is the main form, the counter-notice wears the site's secondary look. The notice's
           button is the page's main action and its form runs well past a phone's screen, so it stays in reach (StickyAction). */}
       {counter ? (

@@ -62,11 +62,14 @@ work.post('/opportunities', async (c) => {
   if (!organizationId && !can(user, 'talent')) return c.json({ error: 'post from a brand you belong to' }, 403);
   const title = str(body.title, 120);
   if (!title) return c.json({ error: 'title required' }, 400);
+  // The apply-by day is a real calendar day or nothing, as the change route already asks.
+  const deadline = str(body.deadline, 10);
+  if (deadline && !DATE_RE.test(deadline)) return c.json({ error: 'Pick a real day to apply by.' }, 400);
   const id = newId();
   const skills = Array.isArray(body.skillsRequired) ? body.skillsRequired.filter((x): x is string => typeof x === 'string').slice(0, 10) : [];
   await db
     .prepare('INSERT INTO opportunities (id, organization_id, created_by, title, description, opportunity_type, skills_required, location_mode, location_text, compensation_min, compensation_max, currency, deliverables, deadline, status, eligibility, club_only, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, organizationId, user.id, title, str(body.description, 5000), oneOf(body.opportunityType, OPPORTUNITY_TYPES, 'gig'), JSON.stringify(skills), oneOf(body.locationMode, ['remote', 'on_site', 'hybrid'] as const, 'remote'), str(body.locationText, 120), num(body.compensationMin, null, 0), num(body.compensationMax, null, 0), str(body.currency, 3, 'INR').toUpperCase(), str(body.deliverables, 2000), str(body.deadline, 10) || null, 'draft', str(body.eligibility, 1000), body.clubOnly === true ? 1 : 0, nowIso())
+    .bind(id, organizationId, user.id, title, str(body.description, 5000), oneOf(body.opportunityType, OPPORTUNITY_TYPES, 'gig'), JSON.stringify(skills), oneOf(body.locationMode, ['remote', 'on_site', 'hybrid'] as const, 'remote'), str(body.locationText, 120), num(body.compensationMin, null, 0), num(body.compensationMax, null, 0), str(body.currency, 3, 'INR').toUpperCase(), str(body.deliverables, 2000), deadline || null, 'draft', str(body.eligibility, 1000), body.clubOnly === true ? 1 : 0, nowIso())
     .run();
   return c.json({ ok: true, id }, 201);
 });
@@ -76,10 +79,10 @@ work.get('/opportunities/:id', async (c) => {
   const user = c.get('user');
   const row = await db.prepare(`${SELECT} WHERE o.id = ?`).bind(c.req.param('id')).first<OppRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
-  const owner = await owns(db, user, row);
-  if (row.status !== 'published' && !owner) return c.json({ error: 'not found' }, 404);
+  const [owner, mine] = await Promise.all([owns(db, user, row), db.prepare(`${APP_SELECT} WHERE a.opportunity_id = ? AND a.creator_user_id = ?`).bind(row.id, user.id).first<AppRow>()]);
+  // Someone who applied may still read a listing closed since (their note and Your applications link here); a draft stays its team's.
+  if (row.status !== 'published' && !owner && !(mine && row.status === 'closed')) return c.json({ error: 'not found' }, 404);
   if (row.club_only === 1 && !owner && !(await isClubMember(db, user.id))) return c.json({ error: 'Club members only. Apply under Club for the first look.' }, 403);
-  const mine = await db.prepare(`${APP_SELECT} WHERE a.opportunity_id = ? AND a.creator_user_id = ?`).bind(row.id, user.id).first<AppRow>();
   const ask = pageOf(c);
   const apps = owner ? await db.prepare(`${APP_SELECT} WHERE a.opportunity_id = ? ORDER BY a.submitted_at DESC LIMIT ? OFFSET ?`).bind(row.id, ask.limit, ask.offset).all<AppRow>() : { results: [] as AppRow[] };
   const pg = paged(apps.results, ask);

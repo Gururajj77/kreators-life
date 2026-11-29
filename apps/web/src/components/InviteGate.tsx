@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { inviteApi } from '../lib/inviteApi';
 import { keptInvite } from '../lib/invite';
+import { sayStatus } from '../lib/sayStatus';
 import { FIELD_CARD } from '../lib/ui';
 import { Button } from './Button';
 import { ErrorLine, errorText } from './ErrorLine';
@@ -69,6 +70,7 @@ function Waitlist({ open }: { open: boolean }) {
     try {
       await inviteApi.waitlist({ email: email.trim(), name: name.trim(), ...(note.trim() ? { note: note.trim() } : {}) });
       setDone(true);
+      sayStatus(WAITLIST_DONE);
     } catch (err) {
       setError(err instanceof Error && /email does not look right/.test(err.message) ? BAD_EMAIL : err);
     } finally {

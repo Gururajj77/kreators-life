@@ -668,9 +668,14 @@ function tidyPart(p: string): string | null {
  * An empty result takes one space before it with it, so "the {{formatName|}} format" reads "the format".
  */
 const EITHER = /( ?)\{\{(\w+)(?:\?([^|{}]*))?\|([^{}]*)\}\}/g;
+/** A blank's value: only the document's own string, so a blank named {{constructor}} or {{__proto__}} finds nothing. */
+const varOf = (vars: Record<string, string>, k: string): string => {
+  const v = Object.hasOwn(vars, k) ? vars[k] : '';
+  return typeof v === 'string' ? v.trim() : '';
+};
 function resolveEither(body: string, vars: Record<string, string>): string {
   return body.replace(EITHER, (_m, space: string, k: string, when: string | undefined, fallback: string) => {
-    const v = (vars[k] ?? '').trim();
+    const v = varOf(vars, k);
     const out = v ? (when === undefined ? v : when.split('$').join(v)) : fallback;
     return out ? `${space}${out}` : '';
   });
@@ -691,11 +696,11 @@ function dropBareSubheads(text: string): string {
  * ("Phone:") goes with them, so the client reads a clean page and the owner reads the same page plus one notice of what to add.
  */
 export function fillContractText(body: string, vars: Record<string, string>, audience?: DocAudience, writeOn?: ReadonlySet<string>): string {
-  const has = (k: string) => Boolean(vars[k] && vars[k]!.trim());
+  const has = (k: string) => Boolean(varOf(vars, k));
   const either = resolveEither(body, vars);
-  if (!audience) return either.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => (has(k) ? vars[k]!.trim() : BLANK));
+  if (!audience) return either.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => (has(k) ? varOf(vars, k) : BLANK));
   // `writeOn` names the blanks a typed agreement keeps as a line to write on (the client's name and address, as the paper has them).
-  const raw = either.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => (has(k) ? vars[k]!.trim() : writeOn?.has(k) ? WRITE_ON : GONE));
+  const raw = either.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => (has(k) ? varOf(vars, k) : writeOn?.has(k) ? WRITE_ON : GONE));
   if (!raw.includes(GONE)) return raw;
   return dropBareSubheads(
     raw

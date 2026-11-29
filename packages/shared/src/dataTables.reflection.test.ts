@@ -257,6 +257,9 @@ describe('All tables, Reflection: Edit and Delete for the owner (2026-11-14)', (
     }
     // The owner's mount alone has the write routes; nothing in the assistant reaches the new owner routes.
     const tools = read('../../../apps/api/src/assistant/tools.ts');
-    for (const path of ['/wellbeing/mindful/', '/reminders/water/${', '/companion/messages', '/reviews/kpis/', "values/"]) expect(tools, path).not.toContain(path);
+    for (const path of ['/wellbeing/mindful/', '/companion/messages', '/reviews/kpis/', "values/"]) expect(tools, path).not.toContain(path);
+    // The one water route by id it reaches is log_water's own Undo, which takes back the amount it logged by that row's id (2026-11-29).
+    expect([...tools.matchAll(/\/reminders\/water\/\$\{/g)].length).toBe(1);
+    expect(tools).toContain("{ method: 'DELETE', path: `/reminders/water/${seg(r.id)}` }");
   });
 });

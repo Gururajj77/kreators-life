@@ -1,4 +1,4 @@
-import { canInvite, FOCUS_OPTIONS, HONORS, IDENTITY_STAGES, identityLine, levelFromXp, passwordProblem, POINTS, RELATIONSHIPS, BADGE_META, badgeRoleOf, type MeResponse, MODULE_GROUP_ORDER, nextBadge, DEFAULT_ZONE } from '@kreators/shared';
+import { canInvite, FOCUS_OPTIONS, HONORS, IDENTITY_STAGES, identityLine, levelFromXp, passwordProblem, POINTS, RELATIONSHIPS, BADGE_META, badgeRoleOf, type MeResponse, MODULE_GROUP_ORDER, nextBadge, DEFAULT_ZONE, normalizePhone, phoneProblem, PHONE_PICK_HINT, formatCount } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -6,6 +6,8 @@ import { Avatar } from '../components/Avatar';
 import { BadgeArt } from '../components/BadgeArt';
 import { Busy, Skeleton } from '../components/Skeleton';
 import { Button } from '../components/Button';
+import { ErrorLine } from '../components/ErrorLine';
+import { PhoneField } from '../components/PhoneField';
 import { MyCoachSection } from '../components/MyCoach';
 import { FriendQr } from '../components/FriendQr';
 import { Nudge } from '../components/Nudge';
@@ -34,6 +36,7 @@ import { Icon } from '../components/Icon';
 import { StatTile } from '../components/Charts';
 import { monthYear } from '../lib/date';
 import { DatesAndTimes, datePrefsChange } from '../components/DatesAndTimes';
+import { Toggle } from '../components/Toggle';
 
 const BadgeGallery = lazyNamed(() => import('../components/BadgeGallery'), 'BadgeGallery');
 const ActivityGrid = lazyNamed(() => import('../components/ActivityGrid'), 'ActivityGrid');
@@ -79,8 +82,15 @@ function YouView({ data }: { data: MeResponse }) {
     },
   });
   const [confirmText, setConfirmText] = useState('');
+  // An account with a password types it before the export, erasing and deleting (2026-11-29, the founder: "ask password"); a device-only
+  // account has none, so it is never asked.
+  const hasPassword = Boolean(user.email);
+  const [exporting, setExporting] = useState(false);
+  const [exportPw, setExportPw] = useState('');
+  const [erasePw, setErasePw] = useState('');
+  const [deletePw, setDeletePw] = useState('');
   const exportData = useMutation({
-    mutationFn: () => api.exportMe(),
+    mutationFn: () => api.exportMe(hasPassword ? exportPw : undefined),
     onSuccess: (data) => {
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
       const a = document.createElement('a');
@@ -88,13 +98,31 @@ function YouView({ data }: { data: MeResponse }) {
       a.download = 'kreators-export.json';
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExporting(false);
+      setExportPw('');
     },
   });
   const deleteAccount = useMutation({
-    mutationFn: () => api.deleteMe(),
+    mutationFn: () => api.deleteMe(hasPassword ? deletePw : undefined),
     onSuccess: () => {
       setToken(null);
       nav('/', { replace: true });
+    },
+  });
+  // Sign out everywhere (2026-11-29): every other device, and this one too when asked. Asked first in a sheet.
+  const [everywhere, setEverywhere] = useState(false);
+  const [alsoHere, setAlsoHere] = useState(false);
+  const [endedLine, setEndedLine] = useState('');
+  const signOutAll = useMutation({
+    mutationFn: () => api.signOutEverywhere(alsoHere),
+    onSuccess: (r) => {
+      setEverywhere(false);
+      if (r.here) {
+        setToken(null);
+        nav('/signin', { replace: true });
+        return;
+      }
+      setEndedLine(r.ended === 0 ? 'No other device was signed in.' : `Signed out ${r.ended === 1 ? 'one other device' : `${r.ended} other devices`}.`);
     },
   });
   const [name, setName] = useState(user.displayName);
@@ -103,10 +131,16 @@ function YouView({ data }: { data: MeResponse }) {
   const [timezone, setTimezone] = useState(user.timezone || DEFAULT_ZONE);
   const [dateFormat, setDateFormat] = useState(user.datePrefs.date);
   const [timeFormat, setTimeFormat] = useState(user.datePrefs.time);
+  // The phone can be changed here (the date of birth cannot). Only a new number is sent, and only once it passes the server's own rule;
+  // an untouched or emptied field sends nothing.
+  const [phone, setPhone] = useState(user.phone);
+  const phoneNew = Boolean(phone) && normalizePhone(phone) !== user.phone;
+  const phoneBad = phoneNew ? phoneProblem(phone) : null;
   const [saved, setSaved] = useState(false);
 
   const save = useMutation({
-    mutationFn: () => api.updateMe({ displayName: name, focus: type, leaderboardOptIn: optIn, timezone, ...datePrefsChange(user.datePrefs, dateFormat, timeFormat) }),
+    // The board switch rides along only when it changed, so a save of the name or the zone never asks what switching it on asks (an email).
+    mutationFn: () => api.updateMe({ displayName: name, focus: type, ...(optIn !== user.leaderboardOptIn ? { leaderboardOptIn: optIn } : {}), timezone, ...datePrefsChange(user.datePrefs, dateFormat, timeFormat), ...(phoneNew && !phoneBad ? { phone } : {}) }),
     onSuccess: () => {
       refresh();
       setSaved(true);
@@ -114,7 +148,7 @@ function YouView({ data }: { data: MeResponse }) {
     },
   });
   const reset = useMutation({
-    mutationFn: () => api.reset(),
+    mutationFn: () => api.reset(hasPassword ? erasePw : undefined),
     onSuccess: async () => {
       await refresh();
       nav('/onboarding', { replace: true });
@@ -155,7 +189,7 @@ function YouView({ data }: { data: MeResponse }) {
             </span>
             {/* The name in full (it wraps, never cut short); the Pro and role marks follow it and drop under it when there is no room. */}
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-sm gap-y-xs">
-              <h1 className="min-w-0 text-balance text-large-title">{user.displayName ? user.displayName : 'You'}</h1>
+              <h1 className="min-w-0 text-balance text-large-title [overflow-wrap:anywhere]">{user.displayName ? user.displayName : 'You'}</h1>
               {(user.isPro || badgeRoleOf(user) !== 'user') && (
                 <span className="flex shrink-0 items-center gap-xs">
                   {user.isPro && <span className="rounded-pill bg-r7 px-sm py-xs text-subhead font-medium text-white">Pro</span>}
@@ -276,12 +310,27 @@ function YouView({ data }: { data: MeResponse }) {
             <p className="mt-xs m-0 text-card-note text-ink-soft">
               Your pillars are saved to this account. Sign in on any phone to pick them up.
             </p>
-            <div className="mt-sm flex flex-wrap gap-xs">
+            {/* The three fill each line at every width (`fill-row-all`, 2026-11-29): a tablet's column wraps them two and one, and
+                Sign out then takes its line whole instead of standing alone at its own width. */}
+            <div className="mt-sm fill-row-all flex flex-wrap gap-xs">
               <Button variant="outline" onClick={() => setPwOpen(true)}>
                 Change password
               </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEndedLine('');
+                  setAlsoHere(false);
+                  setEverywhere(true);
+                }}
+              >
+                Sign out everywhere
+              </Button>
               <SignOut />
             </div>
+            <p role="status" className={endedLine ? 'mt-xs m-0 text-card-note text-ink-soft' : 'sr-only'}>
+              {endedLine}
+            </p>
           </div>
         ) : (
           <div data-pillar="parent_child" className="mt-sm flex flex-wrap-reverse items-center justify-between gap-sm rounded-card p-md" style={{ background: 'var(--tint-yellow)' }}>
@@ -294,12 +343,23 @@ function YouView({ data }: { data: MeResponse }) {
             </Link>
           </div>
         )}
-        <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
+        <div id="your-data" className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
           <p className="m-0 text-card-title">Your data</p>
           <p className="mt-xs m-0 text-card-note text-ink-soft">Everything we hold about you as one file, or the whole account gone.</p>
+          <p className="mt-xs m-0 text-card-note text-ink-soft">An account nobody opens for a year is closed, then deleted a month later. Signing in before then keeps it.</p>
           <div className="mt-sm fill-row-all flex flex-wrap gap-xs">
-            <Button variant="outline" onClick={() => exportData.mutate()} disabled={exportData.isPending}>
-              {exportData.isPending ? 'Preparing' : 'Export my data'}
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (!hasPassword) exportData.mutate();
+                else {
+                  exportData.reset();
+                  setExporting(true);
+                }
+              }}
+              disabled={exportData.isPending}
+            >
+              {exportData.isPending && !exporting ? 'Preparing' : 'Export my data'}
             </Button>
             <Button variant="ghost" disabled={reset.isPending} onClick={() => setErasing(true)}>
               Erase everything
@@ -308,12 +368,44 @@ function YouView({ data }: { data: MeResponse }) {
               Delete my account
             </Button>
           </div>
-          {exportData.isError && (
-            <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              Could not prepare the export. Try again.
-            </p>
+          {exportData.isError && !exporting && (
+            <ErrorLine e="Could not prepare the export. Try again." className="mt-xs" />
           )}
         </div>
+        <Sheet open={exporting} onClose={() => setExporting(false)} title="Export your data">
+          <form
+            className="flex flex-col gap-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (exportPw) exportData.mutate();
+            }}
+          >
+            <p className="m-0 text-subhead text-ink-soft">Type your password, and everything we hold about you downloads as one file.</p>
+            <label className="block">
+              <span className="block text-subhead font-semibold">Your password</span>
+              <input type="password" required value={exportPw} onChange={(e) => setExportPw(e.target.value)} autoComplete="current-password" className={FIELD} />
+            </label>
+            {exportData.isError && <ErrorLine e={exportData.error instanceof Error ? exportData.error.message : 'Could not prepare the export. Try again.'} />}
+            <Button type="submit" size="lg" full disabled={exportData.isPending || !exportPw}>
+              {exportData.isPending ? 'Preparing' : 'Download my data'}
+            </Button>
+          </form>
+        </Sheet>
+        <Sheet open={everywhere} onClose={() => setEverywhere(false)} title="Sign out everywhere?">
+          <p className="m-0 text-subhead text-ink-soft">Every other device signed in to this account is signed out at once. Each needs your email and password to come back.</p>
+          <div className="mt-md">
+            <Toggle on={alsoHere} onChange={setAlsoHere} label="Sign out this device too" />
+          </div>
+          {signOutAll.isError && <ErrorLine e={signOutAll.error instanceof Error ? signOutAll.error.message : 'Could not sign them out. Try again.'} className="mt-xs" />}
+          <div className="mt-md flex flex-col gap-xs">
+            <button type="button" disabled={signOutAll.isPending} onClick={() => signOutAll.mutate()} className={RED_YES_LG}>
+              {signOutAll.isPending ? 'Signing out' : 'Yes, sign out everywhere'}
+            </button>
+            <Button variant="outline" size="lg" onClick={() => setEverywhere(false)} disabled={signOutAll.isPending}>
+              Stay signed in
+            </Button>
+          </div>
+        </Sheet>
         <Sheet open={pwOpen} onClose={() => setPwOpen(false)} title="Change your password">
         <form
           className="flex flex-col gap-sm"
@@ -338,9 +430,7 @@ function YouView({ data }: { data: MeResponse }) {
           {pwNew && passwordProblem(pwNew, user.email ?? '') && <p className="m-0 text-subhead text-ink-soft">{passwordProblem(pwNew, user.email ?? '')}</p>}
           {pwAgain && pwNew !== pwAgain && <p className="m-0 text-subhead text-ink-soft">The two do not match yet.</p>}
           {setPassword.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {setPassword.error instanceof Error ? setPassword.error.message : 'Could not save it.'}
-            </p>
+            <ErrorLine e={setPassword.error instanceof Error ? setPassword.error.message : 'Could not save it.'} />
           )}
           <Button type="submit" size="lg" full disabled={setPassword.isPending || !pwCurrent || Boolean(passwordProblem(pwNew, user.email ?? '')) || pwNew !== pwAgain}>
             {setPassword.isPending ? 'Saving' : 'Change password'}
@@ -357,16 +447,20 @@ function YouView({ data }: { data: MeResponse }) {
           </ul>
           <label className="mt-md block">
             <span className="block text-subhead font-semibold">Type DELETE to confirm</span>
-            <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" className={FIELD} />
+            <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} className={FIELD} />
           </label>
+          {hasPassword && (
+            <label className="mt-sm block">
+              <span className="block text-subhead font-semibold">Your password</span>
+              <input type="password" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} autoComplete="current-password" className={FIELD} />
+            </label>
+          )}
           {deleteAccount.isError && (
-            <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {deleteAccount.error instanceof Error ? deleteAccount.error.message : 'Could not delete the account.'}
-            </p>
+            <ErrorLine e={deleteAccount.error instanceof Error ? deleteAccount.error.message : 'Could not delete the account.'} className="mt-xs" />
           )}
           <button
             type="button"
-            disabled={confirmText !== 'DELETE' || deleteAccount.isPending}
+            disabled={confirmText.trim().toUpperCase() !== 'DELETE' || (hasPassword && !deletePw) || deleteAccount.isPending}
             onClick={() => deleteAccount.mutate()}
             className={`${RED_YES_LG} mt-md w-full`}
           >
@@ -375,15 +469,19 @@ function YouView({ data }: { data: MeResponse }) {
         </Sheet>
       <Sheet open={erasing} onClose={() => setErasing(false)} title="Erase everything?">
         <p className="m-0 text-subhead text-ink-soft">Your pillars, xp, streak and badges go, and you start over. There is no undo.</p>
+        {hasPassword && (
+          <label className="mt-md block">
+            <span className="block text-subhead font-semibold">Your password</span>
+            <input type="password" value={erasePw} onChange={(e) => setErasePw(e.target.value)} autoComplete="current-password" className={FIELD} />
+          </label>
+        )}
         {reset.isError && (
-          <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            Could not erase it. Try again.
-          </p>
+          <ErrorLine e={reset.error instanceof Error ? reset.error.message : 'Could not erase it. Try again.'} className="mt-xs" />
         )}
         <div className="mt-md flex flex-col gap-xs">
           <button
             type="button"
-            disabled={reset.isPending}
+            disabled={reset.isPending || (hasPassword && !erasePw)}
             onClick={() => reset.mutate()}
             className={RED_YES_LG}
           >
@@ -451,7 +549,7 @@ function YouView({ data }: { data: MeResponse }) {
         </h2>
         <div className="mt-sm flex items-center gap-sm rounded-card bg-card p-md shadow-toy-soft">
           <div className="min-w-0 flex-1">
-            <p className="m-0 text-large-title type-figure leading-none">{user.points}</p>
+            <p className="m-0 text-large-title type-figure leading-none">{formatCount(user.points)}</p>
             <p className="mt-xs m-0 text-subhead text-ink-soft">
               {POINTS.checkin} per check-in, {POINTS.streakBonus} bonus every {POINTS.streakBonusEvery}th day. Trade them for real things.
             </p>
@@ -566,6 +664,11 @@ function YouView({ data }: { data: MeResponse }) {
           className="mt-sm flex flex-col gap-md rounded-card bg-card p-md shadow-toy-soft"
           onSubmit={(e) => {
             e.preventDefault();
+            // A number that does not pass yet holds the save; the keyboard goes to it, where the line under it says why.
+            if (phoneBad) {
+              e.currentTarget.querySelector<HTMLInputElement>('input[type="tel"]')?.focus();
+              return;
+            }
             save.mutate();
           }}
         >
@@ -573,6 +676,7 @@ function YouView({ data }: { data: MeResponse }) {
             <span className="block text-subhead font-semibold">Name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="nickname" className={FIELD} />
           </label>
+          {user.email && <PhoneField value={phone} onChange={setPhone} bad={Boolean(phoneBad)} hint={phoneBad ?? `${PHONE_PICK_HINT} Never shown to anyone.`} />}
           <fieldset className="m-0 border-0 p-0">
             <legend className="text-subhead">What fills most of your days</legend>
             <div className="fill-row-all mt-xs flex flex-wrap gap-xs">
@@ -582,7 +686,7 @@ function YouView({ data }: { data: MeResponse }) {
                   type="button"
                   aria-pressed={type === t}
                   onClick={() => setType(t)}
-                  className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
+                  className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}
                 >
                   {t}
                 </button>
@@ -605,6 +709,7 @@ function YouView({ data }: { data: MeResponse }) {
             </Link>
             .
           </p>
+          <ErrorLine e={save.error} />
           <Button type="submit" full disabled={save.isPending}>
             {saved ? 'Saved' : 'Save profile'}
           </Button>

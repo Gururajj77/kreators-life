@@ -81,7 +81,10 @@ export function AdminConnect({ door, titled = true }: { door: ConnectDoor; title
   const [second, setSecond] = useState('');
   const [firstP, setFirstP] = useState<ConnectPerson | null>(null);
   const [secondP, setSecondP] = useState<ConnectPerson | null>(null);
-  const [mode, setMode] = useState<ConnectMode>('ask');
+  // The way picked last; a kind made one way only (a Club manager, a cohort's manager) always reads its own way, so a staff member whose
+  // only kind is direct gets the reason field at once, with no change of kind to correct it.
+  const [pickedMode, setMode] = useState<ConnectMode>('ask');
+  const mode: ConnectMode = meta.modes.includes(pickedMode) ? pickedMode : (meta.modes[0] ?? 'ask');
   const [reason, setReason] = useState('');
   const [role, setRole] = useState<TeamRole>('content_creator');
   const [places, setPlaces] = useState<ConnectPlace[]>([]);

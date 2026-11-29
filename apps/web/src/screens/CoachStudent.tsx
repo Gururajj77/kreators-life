@@ -12,7 +12,7 @@ import { ReportCharts, ReportNumbers, ReportPillars } from '../components/CoachR
 import { TaskLine } from '../components/CoachTaskLine';
 import { CoachTaskSheet, type CoachEditing } from '../components/CoachTaskSheet';
 import { ConfirmDelete } from '../components/ConfirmDelete';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
 import { Fold } from '../components/Fold';
 import { Hero, HeroNumber } from '../components/Hero';
 import { Inert } from '../components/Inert';
@@ -27,6 +27,7 @@ import { TabRow } from '../components/TabRow';
 import { api } from '../lib/api';
 import { clockOf, dateTime, longDate, shortDay } from '../lib/date';
 import { useAuthed } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { FIELD } from '../lib/ui';
 import { useParamState } from '../lib/useParamState';
 
@@ -233,7 +234,8 @@ export function CoachStudent() {
   const logPg = usePage('log');
   const donePg = usePage('cd', DONE_PAGES);
   const query = `${rev.query}&${revd.query}&${ct.query}&${notePg.query}&${logPg.query}&${donePg.query}`;
-  const q = useAuthed(['coach-student', id, query], () => api.coachStudent(id, query));
+  // Turning one of the page's pagers keeps this student's last answer on screen until the new page lands (never another student's).
+  const q = useAuthed(['coach-student', id, query], () => api.coachStudent(id, query), true, (last) => last[1] === id);
   const sections = useCoachSections(true);
   const [kindRaw, setKind] = useParamState('period', 'week');
   const [dateRaw, setDate] = useParamState('date', '');
@@ -290,13 +292,14 @@ export function CoachStudent() {
     void q.refetch();
     void report.refetch();
   };
-  if (q.isError)
+  // A failed refetch keeps the last good answer on screen; only a real refusal, or a first read with nothing to show, swaps it.
+  if (queryGone(q))
     return (
       <Screen>
         <header className="pt-lg">
           <BackLink to="/coaching">Coaching</BackLink>
-          <h1 className="text-large-title">Not your student</h1>
-          <p className="mt-xs m-0 text-subhead text-ink-soft">{q.error instanceof Error ? q.error.message : 'That did not work.'}</p>
+          <h1 className="text-large-title">{refusedRead(q.error) ? 'Not your student' : 'Could not load this'}</h1>
+          <p className="mt-xs m-0 text-subhead text-ink-soft">{errorText(q.error)}</p>
         </header>
       </Screen>
     );
@@ -319,7 +322,7 @@ export function CoachStudent() {
     <Screen>
       <header className="pt-lg">
         <BackLink to="/coaching">Coaching</BackLink>
-        <h1 className="text-large-title">{s.name}</h1>
+        <h1 className="text-large-title [overflow-wrap:anywhere]">{s.name}</h1>
         <p className="mt-xs m-0 text-subhead text-ink-soft">
           {s.handle ? `@${s.handle}. ` : ''}Your student since {longDate(d.link.answeredAt ?? d.link.createdAt)}. They pick what you see.
         </p>
@@ -366,7 +369,7 @@ export function CoachStudent() {
         <CoachPatterns studentId={id} name={s.name} enabled={sections.state('patterns') === 'open'} onNote={prefillNote} onTask={(t) => setEditing({ mode: 'add', parentId: t.projectId ?? '', title: t.title, habit: t.habit })} />
       </CoachFold>
 
-      <CoachFold sections={sections} k="notes" id="notes-heading" title="Notes" hint={d.notes.length ? formatCount(d.notes.length) : undefined} lede="They read every note, here and in their inbox.">
+      <CoachFold sections={sections} k="notes" id="notes-heading" title="Notes" hint={d.notesPage.page === 1 && !d.notesPage.more && d.notes.length ? formatCount(d.notes.length) : undefined} lede="They read every note, here and in their inbox.">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -418,7 +421,7 @@ export function CoachStudent() {
       )}
 
       {d.coachTasks && (
-        <CoachFold sections={sections} k="tasks" id="tasks-heading" title="Tasks you added" hint={d.coachTasks.tasks.length ? formatCount(d.coachTasks.tasks.length) : undefined} lede="Newest first, with how each stands. Only they tick a task.">
+        <CoachFold sections={sections} k="tasks" id="tasks-heading" title="Tasks you added" hint={d.coachTasks.page.page === 1 && !d.coachTasks.page.more && d.coachTasks.tasks.length ? formatCount(d.coachTasks.tasks.length) : undefined} lede="Newest first, with how each stands. Only they tick a task.">
           {d.coachTasks.tasks.length === 0 && <p className="m-0 text-subhead text-ink-soft">No tasks from you yet.</p>}
           <ol className="m-0 flex list-none flex-col gap-xs p-0">
             {d.coachTasks.tasks.map((t) => (
@@ -486,7 +489,7 @@ export function CoachStudent() {
           </ol>
           <Pager page={d.reflection.reviewsPage} prefix="rev" label="reviews" />
           {(d.reflection.dayReviews.length > 0 || revd.page > 1) && (
-            <Fold title="Daily reviews" hint={formatCount(d.reflection.dayReviews.length)} className="mt-sm">
+            <Fold title="Daily reviews" hint={d.reflection.dayReviewsPage.page === 1 && !d.reflection.dayReviewsPage.more ? formatCount(d.reflection.dayReviews.length) : undefined} className="mt-sm">
               <ol className="m-0 flex list-none flex-col gap-xs p-0">
                 {d.reflection.dayReviews.map((r) => (
                   <ReviewFold key={r.id} r={r} />

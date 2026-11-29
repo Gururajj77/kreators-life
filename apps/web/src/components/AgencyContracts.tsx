@@ -11,6 +11,7 @@ import { Phrases } from './Phrases';
 import { AgencyDocsList } from './AgencyDocs';
 import { AgencyInvoices, FILTER_SELECT, PAPER_FILL, PaperLoading, PaperRowMenu, paperRow } from './AgencyInvoices';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { Segmented } from './fx/Segmented';
 import { KanbanBoard } from './KanbanBoard';
 import { Pager, usePage } from './Pager';
@@ -147,7 +148,7 @@ export function AgencyAgreements({ clientId, adding: outside, onAdding, kinds }:
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
 
   return (
-    <section aria-labelledby="agreements-heading">
+    <div>
       <div className={`flex flex-wrap items-center justify-between gap-sm ${paperRow(kinds)}`}>
         <div className={kinds ? 'basis-full @min-[34rem]:basis-auto' : ''}>
           <ViewToggle view={view} onChange={setView} label="How to see agreements" className={kinds ? PAPER_FILL : undefined} />
@@ -169,11 +170,7 @@ export function AgencyAgreements({ clientId, adding: outside, onAdding, kinds }:
       {view === 'board' ? (
         <div className="mt-sm">
           {board.isPending && <PaperLoading label="Loading agreements" />}
-          {board.isError && (
-            <p role="alert" className="m-0 text-subhead">
-              Could not load the board. Try again in a moment.
-            </p>
-          )}
+          {board.isError && <ErrorLine e="Could not load the board. Try again in a moment." />}
           {board.data && (
             <KanbanBoard<ContractListItem>
               columns={columns}
@@ -211,11 +208,7 @@ export function AgencyAgreements({ clientId, adding: outside, onAdding, kinds }:
               <PaperLoading label="Loading agreements" />
             </div>
           )}
-          {list.isError && (
-            <p role="alert" className="mt-sm m-0 text-subhead">
-              Could not load the agreements. Try again in a moment.
-            </p>
-          )}
+          {list.isError && <ErrorLine e="Could not load the agreements. Try again in a moment." className="mt-sm" />}
           {list.data && list.data.contracts.length === 0 && <p className="mt-sm m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft shadow-toy-soft">No agreements here yet. Start one from a template.</p>}
           <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
             {list.data?.contracts.map((c) => (
@@ -301,11 +294,7 @@ export function AgencyAgreements({ clientId, adding: outside, onAdding, kinds }:
             ))}
           </ul>
         )}
-        {create.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {create.error instanceof ApiError ? create.error.message : 'That did not work. Try again.'}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={create.error instanceof ApiError ? create.error.message : 'That did not work. Try again.'} className="mt-sm" />}
         <div className="mt-md flex flex-wrap gap-xs">
           <Button onClick={() => create.mutate()} disabled={create.isPending}>
             {create.isPending ? 'Making it' : 'Start this agreement'}
@@ -329,7 +318,7 @@ export function AgencyAgreements({ clientId, adding: outside, onAdding, kinds }:
         }}
         yes="Yes, void it"
       />
-    </section>
+    </div>
   );
 }
 
@@ -389,31 +378,31 @@ export function AgreementTemplates() {
           <PaperLoading label="Loading your templates" />
         </div>
       )}
-      {q.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          Could not load your templates. Try again.
-        </p>
-      )}
+      {q.isError && <ErrorLine e="Could not load your templates. Try again." className="mt-xs" />}
       {q.data && templates.length === 0 && <p className="mt-xs m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft shadow-toy-soft">No templates of your own yet.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {templates.map((t) => (
           <li key={t.id} className="rounded-tile bg-card p-sm shadow-toy-soft">
             {editing === t.id ? (
-              <form
-                className="flex flex-wrap items-center gap-xs"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (name.trim()) rename.mutate({ id: t.id, to: name.trim() });
-                }}
-              >
-                <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Template name" className="min-h-[44px] min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-sm text-body" />
-                <Button type="submit" size="sm" disabled={rename.isPending || !name.trim()}>
-                  Save
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                  Cancel
-                </Button>
-              </form>
+              <>
+                <form
+                  className="flex flex-wrap items-center gap-xs"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (name.trim()) rename.mutate({ id: t.id, to: name.trim() });
+                  }}
+                >
+                  <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Template name" className="min-h-[44px] min-w-0 flex-1 rounded-pill border-2 border-line bg-paper px-sm text-body" />
+                  <Button type="submit" size="sm" disabled={rename.isPending || !name.trim()}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                </form>
+                {/* A refused rename says why under the field, which keeps what was typed. */}
+                {rename.variables?.id === t.id && <ErrorLine e={rename.error} className="mt-xs" />}
+              </>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-xs">
                 {/* The name keeps at least 40% of the row, so the longer "Tap again to remove" wraps under it instead of squeezing it. */}
@@ -427,6 +416,7 @@ export function AgreementTemplates() {
                     variant="outline"
                     onClick={() => {
                       setArmed(null);
+                      rename.reset();
                       setEditing(t.id);
                       setName(t.name);
                     }}
@@ -449,11 +439,7 @@ export function AgreementTemplates() {
           </li>
         ))}
       </ul>
-      {remove.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {remove.error instanceof ApiError ? remove.error.message : 'That did not remove. Try again.'}
-        </p>
-      )}
+      {remove.isError && <ErrorLine e={remove.error instanceof ApiError ? remove.error.message : 'That did not remove. Try again.'} className="mt-xs" />}
     </div>
   );
 }

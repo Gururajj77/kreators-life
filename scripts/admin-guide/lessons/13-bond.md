@@ -38,7 +38,14 @@ A chat in Bond always runs under two made-up names. Nobody's real name moves thr
 2. The chat opens under her alias and his.
 3. She writes and sends. The chat shows under **Chats** at the top of Bond.
 
-A chat can also start from someone at her circle table, or from a person's page with **Chat anonymously**. There is no reveal button. That is the rule.
+A chat can also start from someone at her circle table, or from a person's page with **Chat anonymously**. A chat from a circle table is a thread of its own, under new names, so it never joins up with a chat the two have in Bond. There is no reveal button. That is the rule.
+
+Inside a chat, the **More** menu has two things:
+
+- **Report this chat:** an optional line on what went wrong, then **Send the report**. The team gets the chat's recent lines, still under aliases.
+- **Block** with the other alias: it asks first, then closes this one chat both ways. It touches no friendship, post or other chat.
+
+Riya can delete a line of her own with two taps on its bin. It leaves the chat for both of them at once. For safety, its words stay hidden for thirty days, so a report in that time still shows what was said, and then they are removed.
 
 ## Channels for friends
 
@@ -95,7 +102,7 @@ The server enforces both, not only the screen.
 - **Anonymity:** chats and circle members are aliases only. Member ids never reach the browser, and there is no reveal, for you either.
 - **Deleted accounts:** a deleted member never shows in friends or requests.
 - **Switches:** in **Admin**, **Flags**, the Bond row sets **On**, **Minimum role**, **Rollout %** and **Overrides**. In **People**, tap a row, then **What does this person see?** to set it for one person.
-- **Reports:** a reported channel line becomes a help ticket with the line's words, in the support queue.
+- **Reports:** a reported channel line becomes a help ticket with the line's words, in the support queue. A reported Bond chat becomes a ticket too, and its recent lines, deleted ones from the last thirty days among them, show only to the team, under **For the team only**. The member who sent it never sees them there.
 - **Public page:** the friend and chat switches are the member's own choice. Do not ask them to turn them on.
 
 If someone says they cannot add a friend, check three things: Bond is on for both, the other person allows friend requests, and neither has blocked the other. A block reads the same as an unknown person, on purpose.

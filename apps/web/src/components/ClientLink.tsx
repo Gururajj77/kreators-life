@@ -9,7 +9,9 @@ import { MoreMenu } from './MoreMenu';
 import { Sheet } from './Sheet';
 import { Toggle } from './Toggle';
 import { copyPlain } from '../lib/clipboard';
+import { sayStatus } from '../lib/sayStatus';
 import { RED_YES } from '../lib/ui';
+import { ErrorLine } from './ErrorLine';
 
 const COPY = {
   off: 'Switch the link on to share it. Until then nobody can open this dashboard.',
@@ -59,6 +61,8 @@ export function ClientLink({ client, life }: { client: AgencyClient; life: Clien
   const copy = async () => {
     if (await copyPlain(url)) {
       setCopied(true);
+      // The button's word changes, which most screen readers do not say, so the news goes through the one live region too.
+      sayStatus('Copied.');
       timers.current.push(window.setTimeout(() => setCopied(false), 2500));
     } else {
       // A browser that blocks the clipboard: show the address so it can be copied by hand.
@@ -117,9 +121,7 @@ export function ClientLink({ client, life }: { client: AgencyClient; life: Clien
         </Button>
       </div>
       {send.isError && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {COPY.failed}
-        </p>
+        <ErrorLine e={COPY.failed} className="mt-sm" />
       )}
     </div>
 
@@ -150,9 +152,7 @@ export function ClientLink({ client, life }: { client: AgencyClient; life: Clien
           </ul>
         </Fold>
         {send.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {COPY.failed}
-          </p>
+          <ErrorLine e={COPY.failed} className="mt-sm" />
         )}
         <div className="mt-md pb-xl">
           <Button full onClick={() => setSheet(null)}>Done</Button>

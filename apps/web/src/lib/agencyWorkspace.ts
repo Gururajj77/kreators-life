@@ -10,6 +10,8 @@ import { useSession } from './store';
  */
 const KEY = 'kreators.agencyTeam';
 let current: string | null = null;
+/** The session mark the choice was made under, checked on every read, so a sign-out and someone else signing in on the same tab start on their own Agency. */
+let currentMark = '';
 let gone: string | null = null;
 let loaded = false;
 const listeners = new Set<() => void>();
@@ -23,7 +25,10 @@ function load() {
   try {
     const raw = sessionStorage.getItem(KEY);
     const kept = raw ? (JSON.parse(raw) as { s?: string; id?: string }) : null;
-    if (kept?.id && kept.s === mark()) current = kept.id;
+    if (kept?.id && kept.s === mark()) {
+      current = kept.id;
+      currentMark = kept.s;
+    }
   } catch {
     // not kept: the person starts on their own Agency
   }
@@ -36,15 +41,26 @@ function emit() {
 /** The team row the /agency requests act on, or null for the person's own Agency. */
 export function agencyTeamNow(): string | null {
   load();
-  // A different session (signed out, someone else) never inherits the choice.
-  if (current && !useSession.getState().token) return null;
+  // A different session (signed out, someone else) never inherits the choice; one made with no session never counts either.
+  if (current && (!currentMark || currentMark !== mark())) {
+    current = null;
+    currentMark = '';
+    gone = null;
+    try {
+      sessionStorage.removeItem(KEY);
+    } catch {
+      // kept in memory only
+    }
+  }
   return current;
 }
 
 export function setAgencyTeam(id: string | null) {
-  load();
+  // Read through the session check first, so a choice left by someone else is dropped before it is compared.
+  agencyTeamNow();
   if (id === current) return;
   current = id;
+  currentMark = id ? mark() : '';
   if (id) gone = null;
   try {
     if (id) sessionStorage.setItem(KEY, JSON.stringify({ s: mark(), id }));
@@ -57,8 +73,7 @@ export function setAgencyTeam(id: string | null) {
 
 /** The server said the member is no longer on the team they were working in: back to their own Agency. */
 export function markAgencyTeamGone() {
-  load();
-  if (!current) return;
+  if (!agencyTeamNow()) return;
   gone = current;
   setAgencyTeam(null);
 }

@@ -9,6 +9,8 @@ import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { ConfirmDelete } from '../components/ConfirmDelete';
+import { ErrorLine } from '../components/ErrorLine';
+import { Busy, Skeleton } from '../components/Skeleton';
 import { Toggle } from '../components/Toggle';
 import { api } from '../lib/api';
 import { shortDate, todayLocal, inZone, monthYear } from '../lib/date';
@@ -31,12 +33,22 @@ const toCents = (v: string): number => {
   const c = typedCents(v);
   return Number.isInteger(c) ? c : 0;
 };
+/** Words `typedCents` cannot read ("5k", "1,2oo", a lone "." or "-"); an empty field is not one of them. */
+const cannotRead = (v: string) => v.trim() !== '' && Number.isNaN(typedCents(v));
+/**
+ * What the forms flag as it is typed: what `cannotRead` finds, except a lone minus, dot or comma (with the currency sign or spaces
+ * `typedCents` skips), the first key of "-5" or ".5". That number is still being typed, so no error flashes for one key. Their Save stays
+ * off on it anyway, since it reads as 0.
+ */
+const unreadable = (v: string) => cannotRead(v) && !/^-?[.,]?$/.test(v.trim().replace(/[\s₹$€£]/g, ''));
+const AMOUNT_HELP = 'Type the amount as a number, like 4000 or 4,000.50.';
 
 type SheetKind = 'income' | 'expense' | 'budgets' | 'due' | 'recurring' | 'goal' | null;
 
 /** Money in, money out, who it was with, what is owed, what repeats, and where you are heading. Private to the person. */
 export function Finance() {
-  const thisMonth = new Date().toISOString().slice(0, 7);
+  // The device's own month, never the UTC one: from midnight to 05:30 IST on the 1st the UTC month is still last month.
+  const thisMonth = todayLocal().slice(0, 7);
   // The month lives in the URL, so Back and a link keep it; changing it also drops the entries' page, in one navigation (writeParams composes the two).
   const [monthRaw, setMonth] = useParamState('month', thisMonth);
   const month = MONTH_RE.test(monthRaw) && monthRaw <= thisMonth ? monthRaw : thisMonth;
@@ -50,8 +62,14 @@ export function Finance() {
   return (
     <Screen>
       <AppCover back={{ to: '/apps', label: 'Apps' }} title="Finance" lede="Money in, money out, who with, what is owed, what repeats, and your goals. Brands and the leaderboard never see it.">
+        {/* The four all-time tiles hold their room while the totals load, so Money in and Money out never jump down under them. */}
+        {q.isPending && (
+          <Busy label="Loading your totals" className="mt-md grid grid-cols-2 gap-xs md:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[69px]" />)}
+          </Busy>
+        )}
         {d && (
-          <div className="mt-md grid grid-cols-2 gap-xs md:grid-cols-4" aria-label="All time">
+          <div className="mt-md grid grid-cols-2 gap-xs md:grid-cols-4" role="group" aria-label="All time">
             <Stat label="earned, all time" value={money(d.totals.incomeCents, d.currency)} tone="var(--tint-green)" />
             <Stat label="spent, all time" value={money(d.totals.expenseCents, d.currency)} tone="var(--tint-red)" />
             <Stat label="kept" value={money(d.totals.netCents, d.currency)} tone={d.totals.netCents >= 0 ? 'var(--tint-yellow)' : 'var(--tint-red)'} />
@@ -83,11 +101,7 @@ export function Finance() {
         </div>
       </AppCover>
 
-      {q.isError && (
-        <p role="alert" className="span-all mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          Could not load your numbers. Try again in a moment.
-        </p>
-      )}
+      {q.isError && <ErrorLine e="Could not load your numbers. Try again in a moment." className="span-all mt-md" />}
 
       {d && (
         <>
@@ -105,7 +119,7 @@ export function Finance() {
                 ›
               </button>
             </div>
-            <div className="mt-sm grid grid-cols-2 gap-xs" aria-label="This month">
+            <div className="mt-sm grid grid-cols-2 gap-xs" role="group" aria-label="This month">
               <Stat label="in" value={money(d.incomeCents, d.currency)} tone="var(--tint-green)" />
               <Stat label="out" value={money(d.expenseCents, d.currency)} tone="var(--tint-red)" />
               <Stat label="net" value={money(d.netCents, d.currency)} tone={d.netCents >= 0 ? 'var(--tint-yellow)' : 'var(--tint-red)'} />
@@ -129,7 +143,7 @@ export function Finance() {
               )}
             </p>
             {d.owedToYou.length > 0 && (
-              <div className={`mt-sm grid gap-xs ${evenGrid(d.owedToYou.length, OWED_COLS)}`} data-pillar="self" aria-label="Agency invoices owed to you">
+              <div className={`mt-sm grid gap-xs ${evenGrid(d.owedToYou.length, OWED_COLS)}`} data-pillar="self" role="group" aria-label="Agency invoices owed to you">
                 {d.owedToYou.map((o, i) => (
                   <StatTile
                     key={o.currency}
@@ -280,7 +294,7 @@ export function Finance() {
 function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
     <div className="rounded-tile p-sm" style={{ background: tone }}>
-      <p className="m-0 truncate text-title2 type-figure leading-none">{value}</p>
+      <p className="m-0 text-title2 type-figure leading-none [overflow-wrap:anywhere]">{value}</p>
       <p className="mt-xs m-0 text-caption text-ink-soft">{label}</p>
     </div>
   );
@@ -349,7 +363,7 @@ function TxRow({ t, currency, onChange }: { t: FinanceTransaction; currency: str
         </span>
         <span className="shrink-0 text-headline">{money(t.kind === 'income' ? t.amountCents : -t.amountCents, t.currency || currency)}</span>
         {t.source === 'manual' && (
-          <button type="button" onClick={() => setAsking(true)} disabled={del.isPending} aria-label="Remove" className="toy toy-soft flex size-[44px] shrink-0 items-center justify-center rounded-pill bg-paper text-ink-soft">
+          <button type="button" onClick={() => setAsking(true)} disabled={del.isPending} aria-label={`Remove ${t.category}, ${money(t.amountCents, t.currency || currency)}`} className="toy toy-soft flex size-[44px] shrink-0 items-center justify-center rounded-pill bg-paper text-ink-soft">
             ×
           </button>
         )}
@@ -361,13 +375,14 @@ function TxRow({ t, currency, onChange }: { t: FinanceTransaction; currency: str
               <span>
                 {s.name}’s share {money(s.cents, t.currency || currency)}
               </span>
-              <button type="button" onClick={() => paySplit.mutate(i)} disabled={paySplit.isPending} className={`toy toy-soft min-h-[36px] md:min-h-[44px] tap-pad rounded-pill px-sm text-caption font-medium ${s.status === 'paid' ? 'bg-r4 text-on-fill' : 'bg-paper'}`}>
+              <button type="button" onClick={() => paySplit.mutate(i)} disabled={paySplit.isPending} aria-label={`${s.status === 'paid' ? 'Paid' : 'Mark paid'}: ${s.name}`} className={`toy toy-soft min-h-[36px] md:min-h-[44px] tap-pad rounded-pill px-sm text-caption font-medium ${s.status === 'paid' ? 'bg-r4 text-on-fill' : 'bg-paper'}`}>
                 {s.status === 'paid' ? 'Paid' : 'Mark paid'}
               </button>
             </li>
           ))}
         </ul>
       )}
+      <ErrorLine e={paySplit.error} className="mt-xs" />
       <ConfirmDelete
         open={asking}
         title="Delete this transaction?"
@@ -410,14 +425,15 @@ function DueRow({ due, currency, onChange }: { due: FinanceDue; currency: string
       </div>
       {due.status === 'open' && (
         <div className="mt-xs flex gap-xs">
-          <Button onClick={() => settle.mutate()} disabled={settle.isPending}>
+          <Button onClick={() => settle.mutate()} disabled={settle.isPending} aria-label={`${due.direction === 'owed' ? 'Received' : 'Paid'}: ${due.counterparty}, ${money(due.amountCents, due.currency || currency)}`}>
             {due.direction === 'owed' ? 'Received' : 'Paid'}
           </Button>
-          <Button variant="ghost" onClick={() => setAsking(true)} disabled={del.isPending}>
+          <Button variant="ghost" onClick={() => setAsking(true)} disabled={del.isPending} aria-label={`Remove: ${due.counterparty}, ${money(due.amountCents, due.currency || currency)}`}>
             Remove
           </Button>
         </div>
       )}
+      <ErrorLine e={settle.error} className="mt-xs" />
       <ConfirmDelete
         open={asking}
         title="Remove this due?"
@@ -451,6 +467,7 @@ function RecurringRow({ r, currency, onChange }: { r: FinanceRecurring; currency
         hint={`Day ${r.dayOfMonth} of the month, next on ${day(r.nextDate)}${r.note ? `, ${r.note}` : ''}`}
         disabled={set.isPending}
       />
+      <ErrorLine e={set.error} className="mt-xs" />
       <Button variant="ghost" className="mt-xs" onClick={() => setAsking(true)} disabled={del.isPending}>
         Remove
       </Button>
@@ -513,7 +530,7 @@ function GoalRow({ goal, currency, onChange }: { goal: FinanceGoal; currency: st
               if (toCents(amount) !== 0) add.mutate();
             }}
           >
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Put aside" aria-label="Amount to put aside" className={`${FIELD_LINE} min-w-0 flex-1`} />
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Put aside" aria-label="Amount to put aside" aria-invalid={unreadable(amount) || undefined} className={`${FIELD_LINE} min-w-0 flex-1`} />
             <Button variant="outline" type="submit" disabled={add.isPending || toCents(amount) === 0}>
               Add
             </Button>
@@ -522,7 +539,11 @@ function GoalRow({ goal, currency, onChange }: { goal: FinanceGoal; currency: st
         <Button variant="ghost" onClick={() => setAsking(true)} disabled={del.isPending}>
           Remove
         </Button>
+        {goal.kind === 'save' && unreadable(amount) && (
+          <ErrorLine e={AMOUNT_HELP} className="basis-full" />
+        )}
       </div>
+      <ErrorLine e={add.error} className="mt-xs" />
       <ConfirmDelete
         open={asking}
         title="Remove this goal?"
@@ -543,7 +564,7 @@ function CategoryChips({ cats, value, onChange }: { cats: readonly string[]; val
       <legend className="text-subhead font-semibold">Category</legend>
       <div className="fill-row mt-xs flex flex-wrap gap-xs">
         {cats.map((c) => (
-          <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${value === c ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+          <button key={c} type="button" aria-pressed={value === c} onClick={() => onChange(c)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${value === c ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
             {c}
           </button>
         ))}
@@ -574,8 +595,13 @@ function AddSheet({ kind, onClose, onDone }: { kind: 'income' | 'expense' | null
       onClose();
     },
   });
+  // An old failure is cleared on the way out, so it does not greet the next visit.
+  const close = () => {
+    add.reset();
+    onClose();
+  };
   return (
-    <Sheet open={kind !== null} onClose={onClose} title={kind === 'expense' ? 'Money out' : 'Money in'}>
+    <Sheet open={kind !== null} onClose={close} title={kind === 'expense' ? 'Money out' : 'Money in'}>
       <form
         className="flex flex-col gap-md"
         onSubmit={(e) => {
@@ -586,12 +612,15 @@ function AddSheet({ kind, onClose, onDone }: { kind: 'income' | 'expense' | null
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Amount</span>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus required className={FIELD} />
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" autoFocus required aria-invalid={unreadable(amount) || undefined} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">{kind === 'expense' ? 'To whom' : 'From whom'}</span>
             <input value={counterparty} onChange={(e) => setCounterparty(e.target.value)} maxLength={80} placeholder={kind === 'expense' ? 'Editor, landlord, a tool' : 'A brand, a client'} className={FIELD} />
           </label>
+          {unreadable(amount) && (
+            <ErrorLine e={AMOUNT_HELP} className="col-span-2" />
+          )}
         </div>
         <CategoryChips cats={cats} value={cat} onChange={setCategory} />
         <div className="grid grid-cols-2 gap-xs">
@@ -610,9 +639,9 @@ function AddSheet({ kind, onClose, onDone }: { kind: 'income' | 'expense' | null
           <ul className="mt-xs flex list-none flex-col gap-xs p-0 m-0">
             {splits.map((s, i) => (
               <li key={i} className="grid grid-cols-[1fr_120px_44px] gap-xs">
-                <input aria-label="Name" value={s.name} onChange={(e) => setSplits(splits.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Who" className={FIELD_LINE} />
-                <input aria-label="Share" inputMode="decimal" value={s.amount} onChange={(e) => setSplits(splits.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="0.00" className={FIELD_LINE} />
-                <button type="button" onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label="Remove split" className="toy toy-soft rounded-tile bg-paper text-ink-soft">
+                <input aria-label={`Split ${i + 1} name`} value={s.name} onChange={(e) => setSplits(splits.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Who" className={FIELD_LINE} />
+                <input aria-label={`Split ${i + 1} share`} inputMode="decimal" value={s.amount} onChange={(e) => setSplits(splits.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} placeholder="0.00" className={FIELD_LINE} />
+                <button type="button" onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label={`Remove split ${i + 1}`} className="toy toy-soft rounded-tile bg-paper text-ink-soft">
                   ×
                 </button>
               </li>
@@ -622,16 +651,10 @@ function AddSheet({ kind, onClose, onDone }: { kind: 'income' | 'expense' | null
             Add a split
           </Button>
           {splitTotal > toCents(amount) && toCents(amount) > 0 && (
-            <p role="alert" className="m-0 text-subhead text-r1">
-              Splits add up to more than the amount.
-            </p>
+            <ErrorLine e="Splits add up to more than the amount." />
           )}
         </fieldset>
-        {add.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {add.error instanceof Error ? add.error.message : 'Could not save it.'}
-          </p>
-        )}
+        {add.isError && <ErrorLine e={add.error instanceof Error ? add.error.message : 'Could not save it.'} />}
         <Button type="submit" size="lg" full disabled={add.isPending || toCents(amount) <= 0 || splitTotal > toCents(amount)}>
           Save
         </Button>
@@ -660,8 +683,12 @@ function DueSheet({ open, onClose, onDone }: { open: boolean; onClose: () => voi
       onClose();
     },
   });
+  const close = () => {
+    add.reset();
+    onClose();
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="Owed">
+    <Sheet open={open} onClose={close} title="Owed">
       <form
         className="flex flex-col gap-md"
         onSubmit={(e) => {
@@ -688,8 +715,11 @@ function DueSheet({ open, onClose, onDone }: { open: boolean; onClose: () => voi
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Amount</span>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required className={FIELD} />
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required aria-invalid={unreadable(amount) || undefined} className={FIELD} />
           </label>
+          {unreadable(amount) && (
+            <ErrorLine e={AMOUNT_HELP} className="col-span-2" />
+          )}
         </div>
         <CategoryChips cats={cats} value={cat} onChange={setCategory} />
         <div className="grid grid-cols-2 gap-xs">
@@ -703,11 +733,7 @@ function DueSheet({ open, onClose, onDone }: { open: boolean; onClose: () => voi
           </label>
         </div>
         <Toggle on={recurring} onChange={setRecurring} label="Every month" hint="When you settle it, next month’s comes up by itself." />
-        {add.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {add.error instanceof Error ? add.error.message : 'Could not save it.'}
-          </p>
-        )}
+        {add.isError && <ErrorLine e={add.error instanceof Error ? add.error.message : 'Could not save it.'} />}
         <Button type="submit" size="lg" full disabled={add.isPending || !counterparty.trim() || toCents(amount) <= 0}>
           Save
         </Button>
@@ -735,8 +761,12 @@ function RecurringSheet({ open, onClose, onDone }: { open: boolean; onClose: () 
       onClose();
     },
   });
+  const close = () => {
+    add.reset();
+    onClose();
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="Repeats monthly">
+    <Sheet open={open} onClose={close} title="Repeats monthly">
       <form
         className="flex flex-col gap-md"
         onSubmit={(e) => {
@@ -759,12 +789,15 @@ function RecurringSheet({ open, onClose, onDone }: { open: boolean; onClose: () 
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Amount</span>
-            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required autoFocus className={FIELD} />
+            <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required autoFocus aria-invalid={unreadable(amount) || undefined} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Day of the month</span>
-            <input type="number" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} className={FIELD} />
           </label>
+          {unreadable(amount) && (
+            <ErrorLine e={AMOUNT_HELP} className="col-span-2" />
+          )}
         </div>
         <CategoryChips cats={cats} value={cat} onChange={setCategory} />
         <div className="grid grid-cols-2 gap-xs">
@@ -778,6 +811,7 @@ function RecurringSheet({ open, onClose, onDone }: { open: boolean; onClose: () 
           </label>
         </div>
         <p className="m-0 text-subhead text-ink-soft">Posted to your entries on that day each month, starting with the next one.</p>
+        {add.isError && <ErrorLine e={add.error instanceof Error ? add.error.message : 'Could not save it.'} />}
         <Button type="submit" size="lg" full disabled={add.isPending || toCents(amount) <= 0}>
           Save
         </Button>
@@ -800,8 +834,12 @@ function GoalSheet({ open, onClose, onDone }: { open: boolean; onClose: () => vo
       onClose();
     },
   });
+  const close = () => {
+    add.reset();
+    onClose();
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="New goal">
+    <Sheet open={open} onClose={close} title="New goal">
       <form
         className="flex flex-col gap-md"
         onSubmit={(e) => {
@@ -829,13 +867,17 @@ function GoalSheet({ open, onClose, onDone }: { open: boolean; onClose: () => vo
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Target</span>
-            <input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="0.00" required className={FIELD} />
+            <input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="0.00" required aria-invalid={unreadable(target) || undefined} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">By (optional)</span>
             <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className={FIELD} />
           </label>
+          {unreadable(target) && (
+            <ErrorLine e={AMOUNT_HELP} className="col-span-2" />
+          )}
         </div>
+        {add.isError && <ErrorLine e={add.error instanceof Error ? add.error.message : 'Could not save it.'} />}
         <Button type="submit" size="lg" full disabled={add.isPending || !title.trim() || toCents(target) <= 0}>
           Save goal
         </Button>
@@ -853,21 +895,44 @@ function BudgetSheet({ open, summary, onClose, onDone }: { open: boolean; summar
       onClose();
     },
   });
+  // The save sends only the budgets above 0 and the server keeps only what it was sent, so a typo or a minus would clear a budget without a
+  // word: those stop the save and say why. An empty field still clears its budget, as it always did. Save is never off here, so a lone "."
+  // or "-" stops it too (`cannotRead`): it would clear that budget. While typing only what the other forms flag is marked (`unreadable`),
+  // so the first key of ".5" flashes nothing; once Save was tapped every field that stopped it is marked.
+  const [tried, setTried] = useState(false);
+  const bad = EXPENSE_CATEGORIES.filter((c) => cannotRead(values[c] ?? '') || toCents(values[c] ?? '') < 0);
+  const shown = bad.filter((c) => tried || unreadable(values[c] ?? '') || toCents(values[c] ?? '') < 0);
+  const close = () => {
+    save.reset();
+    setTried(false);
+    onClose();
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="Monthly budgets">
+    <Sheet open={open} onClose={close} title="Monthly budgets">
       <form
         className="flex flex-col gap-sm"
         onSubmit={(e) => {
           e.preventDefault();
+          const first = bad[0];
+          if (first) {
+            setTried(true);
+            e.currentTarget.querySelector<HTMLElement>(`[data-budget="${CSS.escape(first)}"]`)?.focus();
+            return;
+          }
+          setTried(false);
           save.mutate();
         }}
       >
         {EXPENSE_CATEGORIES.map((c) => (
           <label key={c} className="grid grid-cols-[1fr_120px] items-center gap-xs">
             <span className="text-subhead font-semibold">{c}</span>
-            <input inputMode="decimal" value={values[c] ?? ''} onChange={(e) => setValues({ ...values, [c]: e.target.value })} placeholder="0" className={FIELD_LINE} />
+            <input inputMode="decimal" value={values[c] ?? ''} onChange={(e) => setValues({ ...values, [c]: e.target.value })} placeholder="0" data-budget={c} aria-invalid={shown.includes(c) || undefined} className={FIELD_LINE} />
           </label>
         ))}
+        {shown.length > 0 && (
+          <ErrorLine e={AMOUNT_HELP} />
+        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save it.'} />}
         <Button type="submit" size="lg" full disabled={save.isPending}>
           Save budgets
         </Button>

@@ -59,7 +59,8 @@ import {
   typedMetres,
   type EatInput,
 } from './fitness';
-import { BADGE_STATS, CAUSE_WORDS, earningGuide, ICON_NAMES, MODULE_BY_KEY, SETUP_APP_LINES, TERMS } from './index';
+import { BADGE_STATS, CAUSE_WORDS, earningGuide, ICON_NAMES, MODULE_BY_KEY, SETUP_APP_LINES } from './index';
+import { TERMS } from './terms.ts';
 import { HOW_TO } from './help';
 
 describe('fitness: movement', () => {

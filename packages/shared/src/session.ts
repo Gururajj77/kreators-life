@@ -1,5 +1,6 @@
 import { RELATIONSHIP_BY_KEY } from './core.ts';
 import type { RelationshipKey } from './core.ts';
+import { addDays, DATE_PATTERN, isoWeekday } from './dates.ts';
 
 // ---------------------------------------------------------------------------
 // The strategy session: onboarding as a self-serve session. A map of levels, a placement per
@@ -636,21 +637,213 @@ export function affirmationFor(focus: RelationshipKey[]): string {
   return `I show up for ${names.join(' and ')} today, scared or not. Courage first; the rest follows.`;
 }
 
+/**
+ * What a short week costs, the contract's one choice (2026-11-29, the founder: "build them"). Every short week leaves wake-up and lights-out
+ * where they are (only a kept week moves them, `judgeRoutineWeek`); each choice says what else happens, and the weekly check (routineWeeks.ts
+ * in the API) does exactly that. `streak` puts the routine streak (`weeksKept`) back to zero. `roster` shows the week as below the plan on a
+ * life coach's list (coaching.ts `rosterRow`), only while that coach sees the routine. The key `unlock` once promised that "the next app
+ * does not open until a full week is in"; nothing in the app opens apps by the week, so its words say what it does: nothing more.
+ */
 export const PENALTIES = [
-  { key: 'streak', name: 'The streak breaks', blurb: 'A missed week resets the routine streak to zero.' },
-  { key: 'unlock', name: 'Unlocks wait', blurb: 'The next app does not open until a full week is in.' },
-  { key: 'roster', name: 'The coach sees it', blurb: 'A red week shows on the coach roster.' },
+  { key: 'streak', name: 'The streak breaks', blurb: 'A short week puts your routine streak back to zero.' },
+  { key: 'unlock', name: 'Only the times wait', blurb: 'Nothing else changes. Your times move again once you keep a week.' },
+  { key: 'roster', name: 'The coach sees it', blurb: 'If a life coach sees your routine, a short week shows on their list.' },
 ] as const;
+export type PenaltyKey = (typeof PENALTIES)[number]['key'];
 export interface Contract {
   minDays: number;
   checkinTime: string;
-  penalty: (typeof PENALTIES)[number]['key'];
+  penalty: PenaltyKey;
   nextWeekly: string;
   nextMonthly: string;
   signedName: string;
   signedAt: string;
+  /** The routine streak: weeks kept since signing; with the `streak` choice a short week puts it back to zero (so it counts weeks in a row). */
+  weeksKept?: number;
+  /** What the weekly check found for the last week it read, or null before the first. */
+  lastWeek?: RoutineWeek | null;
 }
 export const CONTRACT_MIN_DAYS_DEFAULT = 5;
+
+// ---------------------------------------------------------------------------
+// The weekly check (2026-11-29, the founder: "build them"): the ramp and what a short week costs
+// ---------------------------------------------------------------------------
+
+/** A time that moved: what it was and what it is now, as HH:MM. */
+export interface TimeMove {
+  from: string;
+  to: string;
+}
+/** kept: at least the contract's days were kept. short: fewer. part: the week began before the contract was signed, so it did not count. */
+export const ROUTINE_WEEK_OUTCOMES = ['kept', 'short', 'part'] as const;
+export type RoutineWeekOutcome = (typeof ROUTINE_WEEK_OUTCOMES)[number];
+/** One week as the weekly check read it, kept on the contract (`last_week_json`) for Daily's routine card and the life map. */
+export interface RoutineWeek {
+  /** The Sunday it ended on; the week is the seven days to it, Monday to Sunday. */
+  end: string;
+  /** Days the morning routine was done (every step ticked), out of seven. */
+  kept: number;
+  minDays: number;
+  outcome: RoutineWeekOutcome;
+  penalty: PenaltyKey;
+  /** The routine streak after the week. */
+  weeksKept: number;
+  /** Wake-up and lights-out on a normal day, when they moved. */
+  wake: TimeMove | null;
+  sleep: TimeMove | null;
+  /** A kept week whose ramp found the routine changed by the person a moment before it wrote: their times stay as they set them. */
+  held?: boolean;
+}
+
+/** The Sunday a week ends on, for any day in it (a Sunday is its own). */
+export function weekSunday(day: string): string {
+  return addDays(day, 7 - isoWeekday(day));
+}
+/**
+ * Which week the check reads now, from the week end the contract holds and the person's own today: null while that Sunday has not
+ * ended yet; else that week, unless it is more than a week gone (the check did not run, or a contract signed before 2026-11-29), and
+ * then only the week that just ended, so old weeks are never judged late.
+ */
+export function routineWeekToJudge(storedEnd: string, today: string): string | null {
+  if (!DATE_PATTERN.test(storedEnd) || !DATE_PATTERN.test(today) || storedEnd >= today) return null;
+  const lastSunday = weekSunday(addDays(today, -7));
+  return storedEnd < lastSunday ? lastSunday : storedEnd;
+}
+/**
+ * Whether the contract covered a week whole: signed (the day in the person's own zone, `startDay`) on or before its Monday. The weekly
+ * check counts only such a week, and a life coach's list marks a red week by the same rule, so the two never disagree.
+ */
+export function routineWeekWhole(signedDay: string, weekEnd: string): boolean {
+  return DATE_PATTERN.test(signedDay) && DATE_PATTERN.test(weekEnd) && signedDay <= addDays(weekEnd, -6);
+}
+/**
+ * The one week rule. A week counts only when the contract covered all of it (`whole`: signed on or before its Monday). A kept week
+ * (`kept` days at or over `minDays`) adds one to the streak and moves the times; a short one moves nothing, and with the `streak`
+ * choice puts the streak back to zero. A week that did not count changes nothing.
+ */
+export function judgeRoutineWeek(w: { kept: number; minDays: number; penalty: PenaltyKey; weeksKept: number; whole: boolean }): { outcome: RoutineWeekOutcome; weeksKept: number; ramp: boolean } {
+  const streak = Math.max(0, Math.floor(w.weeksKept) || 0);
+  if (!w.whole) return { outcome: 'part', weeksKept: streak, ramp: false };
+  if (w.kept >= w.minDays) return { outcome: 'kept', weeksKept: streak + 1, ramp: true };
+  return { outcome: 'short', weeksKept: w.penalty === 'streak' ? 0 : streak, ramp: false };
+}
+/** Whether a block runs outside the waking day counted from wake-up: it starts or ends after lights out. */
+function pastLightsOut(day: Pick<RealDay, 'wake' | 'sleep'>, b: RoutineBlock | undefined): boolean {
+  if (!b || !isClock(b.start) || !isClock(b.end)) return false;
+  const DAY = 24 * 60;
+  const w = toMin(day.wake);
+  const t = (x: string) => (((toMin(x) - w) % DAY) + DAY) % DAY;
+  const D = t(day.sleep) || DAY;
+  const end = t(b.end) === 0 && D === DAY ? DAY : t(b.end);
+  return t(b.start) > D || end > D;
+}
+const sameSpan = (b: RoutineBlock | undefined, s: DaySpan) => Boolean(b) && b!.start === s.start && b!.end === s.end;
+/**
+ * One week's step of the ramp on a saved routine (one day type): wake-up and lights-out each move RAMP_MINUTES earlier toward
+ * TARGET_WAKE and TARGET_SLEEP and never past them (`rampTime` with one week). The morning keeps its length; lights out ends at the new
+ * wake-up when it ended at the old one. Food and water, People and Learning move with the day while they sit where the app laid them out
+ * (`dayLayout`); a block the person moved stays theirs, unless it would now run past lights out, when it is laid out again (People and
+ * Learning as a pair). Nothing else changes. Pure, so the tests read it; a routine already at its targets comes back as it was.
+ */
+export function rampRoutineBlocks(blocks: RoutineBlock[], dayType: DayType = 'general'): { blocks: RoutineBlock[]; wake: TimeMove | null; sleep: TimeMove | null } {
+  const day = Array.isArray(blocks) ? routineDayOf(blocks) : null;
+  if (!day) return { blocks, wake: null, sleep: null };
+  const wakeTo = rampTime(day.wake, TARGET_WAKE, 1, 'earlier');
+  const sleepTo = rampTime(day.sleep, TARGET_SLEEP, 1, 'earlier');
+  if (wakeTo === day.wake && sleepTo === day.sleep) return { blocks, wake: null, sleep: null };
+  const next = { ...day, wake: wakeTo, sleep: sleepTo };
+  const before = dayLayout(day);
+  const after = dayLayout(next);
+  const earlier = (((toMin(day.wake) - toMin(wakeTo)) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const food = blockIn(blocks, 'nutrition');
+  const people = blockIn(blocks, 'social');
+  const learning = blockIn(blocks, 'skills');
+  const learnSpan = (lay: DayLayout) => (dayType === 'exceptional' ? lay.learningShort : lay.learning);
+  const foodMoves = sameSpan(food, before.food);
+  const pairMoves = sameSpan(people, before.people) && sameSpan(learning, learnSpan(before));
+  let out = blocks.map((b): RoutineBlock => {
+    if (!b || typeof b !== 'object') return b;
+    if (b.key === 'morning') return { ...b, start: wakeTo, end: toHHMM(toMin(b.end) - earlier) };
+    if (b.key === 'sleep') return { ...b, start: sleepTo, end: b.end === day.wake ? wakeTo : b.end };
+    if (b.key === 'nutrition' && foodMoves) return { ...b, start: after.food.start, end: after.food.end, note: b.note === FOOD_NOTE || b.note === FOOD_NOTE_MOVED ? foodNoteFor(after.food.end) : b.note };
+    if (b.key === 'social' && pairMoves) return { ...b, start: after.people.start, end: after.people.end };
+    if (b.key === 'skills' && pairMoves) return { ...b, start: learnSpan(after).start, end: learnSpan(after).end };
+    return b;
+  });
+  // A block of the person's own that the earlier lights out would now cut into is laid out again, as a repair would.
+  const outFood = pastLightsOut(next, blockIn(out, 'nutrition'));
+  const outPair = pastLightsOut(next, blockIn(out, 'social')) || pastLightsOut(next, blockIn(out, 'skills'));
+  if (outFood || outPair) {
+    out = out.map((b) => {
+      if (outFood && b.key === 'nutrition') return { ...b, start: after.food.start, end: after.food.end, note: b.note === FOOD_NOTE || b.note === FOOD_NOTE_MOVED ? foodNoteFor(after.food.end) : b.note };
+      if (outPair && b.key === 'social') return { ...b, start: after.people.start, end: after.people.end };
+      if (outPair && b.key === 'skills') return { ...b, start: learnSpan(after).start, end: learnSpan(after).end };
+      return b;
+    });
+  }
+  return {
+    blocks: repairRoutineBlocks(out, dayType),
+    wake: wakeTo === day.wake ? null : { from: day.wake, to: wakeTo },
+    sleep: sleepTo === day.sleep ? null : { from: day.sleep, to: sleepTo },
+  };
+}
+/** Wake-up and lights-out as a routine's own blocks hold them (the morning's start and lights out's start). */
+export function routineTimes(blocks: readonly RoutineBlock[]): { wake: string; sleep: string } | null {
+  const day = Array.isArray(blocks) ? routineDayOf(blocks) : null;
+  return day ? { wake: day.wake, sleep: day.sleep } : null;
+}
+/** "Weeks kept" for most choices; with `streak` a short week resets it, so it reads as weeks in a row. */
+export function routineStreakLine(weeksKept: number, penalty: PenaltyKey): string {
+  const n = Math.max(0, Math.floor(weeksKept) || 0);
+  const weeks = `${n} ${n === 1 ? 'week' : 'weeks'}`;
+  if (penalty === 'streak') return n === 0 ? 'Routine streak: no weeks in a row yet.' : `Routine streak: ${weeks} in a row.`;
+  return n === 0 ? 'Weeks kept: none yet.' : `Weeks kept: ${weeks}.`;
+}
+/**
+ * The week in words, for the inbox note (title and body) and, after "Last week:", for Daily's routine card and the life map. `clock`
+ * writes a time (the screens pass the person's own format; the note its own 12-hour one). Never a number the week does not hold.
+ */
+export function routineWeekWords(w: RoutineWeek, clock: (hhmm: string) => string): { title: string; body: string; line: string } {
+  const days = `${w.kept} ${w.kept === 1 ? 'day' : 'days'} kept, the deal is ${w.minDays}.`;
+  if (w.outcome === 'part') {
+    const body = 'That week began before you signed, so it did not count. Each week now runs Monday to Sunday.';
+    return { title: 'Your routine weeks start now', body, line: 'Your first week began before you signed, so it did not count.' };
+  }
+  if (w.outcome === 'kept') {
+    const moved = w.held ? 'You changed your times, so they stay as you set them.' : w.wake && w.sleep ? `Wake-up moved to ${clock(w.wake.to)} and lights-out to ${clock(w.sleep.to)}.` : w.wake ? `Wake-up moved to ${clock(w.wake.to)}. Lights-out is at its goal.` : w.sleep ? `Lights-out moved to ${clock(w.sleep.to)}. Wake-up is at its goal.` : 'Your times are at their goal, so they stay.';
+    const body = `${days} ${moved}`;
+    return { title: 'You kept your routine last week', body, line: `Last week: ${body}` };
+  }
+  const cost = w.penalty === 'streak' ? ' Your routine streak went back to zero.' : w.penalty === 'roster' ? ' If a life coach sees your routine, it shows on their list.' : '';
+  const body = `${days} Your times stay where they are.${cost}`;
+  return { title: 'Last week fell short', body, line: `Last week: ${body}` };
+}
+/** A saved week read back kindly: null for anything that is not one. */
+export function parseRoutineWeek(raw: unknown): RoutineWeek | null {
+  let v: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const move = (m: unknown): TimeMove | null => {
+    const x = m && typeof m === 'object' ? (m as Record<string, unknown>) : null;
+    return x && isClock(x.from) && isClock(x.to) ? { from: x.from, to: x.to } : null;
+  };
+  const whole = (n: unknown, max: number) => (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= max ? n : null);
+  const kept = whole(o.kept, 7);
+  const minDays = whole(o.minDays, 7);
+  const weeksKept = whole(o.weeksKept, 100000);
+  const outcome = ROUTINE_WEEK_OUTCOMES.find((k) => k === o.outcome);
+  const penalty = PENALTIES.find((p) => p.key === o.penalty)?.key;
+  if (typeof o.end !== 'string' || !DATE_PATTERN.test(o.end) || kept === null || minDays === null || weeksKept === null || !outcome || !penalty) return null;
+  const held = o.held === true && outcome === 'kept';
+  return { end: o.end, kept, minDays, outcome, penalty, weeksKept, wake: held ? null : move(o.wake), sleep: held ? null : move(o.sleep), ...(held ? { held: true } : {}) };
+}
 
 export interface Assessment {
   id: string;

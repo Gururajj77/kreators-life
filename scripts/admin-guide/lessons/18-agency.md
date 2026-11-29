@@ -77,7 +77,7 @@ The screen says plainly that a typed name is not a certified e-signature.
 - **Print this section:** it sits in a section's menu, and it works on a signed agreement too. It never changes the words.
 - **Email a copy:** in More. It opens a note written for her to change, naming each paper with its own link. Nothing is attached. A first send names the agreement and the invoice together, from whichever she opened it on. If one has no link yet, the note says it will follow in a separate email, and the sheet says why, with a way to it. Other notes cover a change to the paper, a reply about clauses and a payment reminder. A note never holds the client's password.
 
-For money, she taps **New invoice**, fills the lines, then **Send to client**. When the brand pays, she taps **Mark paid**. A sent invoice can be voided from More, and **Restore** brings it back with the same number.
+For money, she taps **New invoice**, fills the lines, then **Send to client**. On an invoice in rupees every amount is a whole rupee, half a rupee up: ₹3,333.50 becomes ₹3,334, and a package of 3 for ₹10,000 is 3 at ₹3,333. An invoice sent before this keeps its paise. When the brand pays, she taps **Mark paid**. A sent invoice can be voided from More, and **Restore** brings it back with the same number.
 
 ## The client link and the team link
 

@@ -116,6 +116,17 @@ const STACKED = { table: '', head: 'hidden', body: 'block', row: '', cell: '', l
  * The page frame every legal page shares: the title, a one-line lede, the version in small type, and the one action people
  * come for (write to us, send a notice) before the reading body. `reading` (on unless said) marks the body as a reading page.
  */
+/** A display title whose last two words keep to one line from 22.5em up (see LegalPage); fewer than three words are left as they are. */
+function TiedTail({ text }: { text: string }) {
+  const words = text.trim().split(/\s+/);
+  if (words.length < 3) return <>{text}</>;
+  return (
+    <>
+      {words.slice(0, -2).join(' ')} <span className="min-[22.5em]:whitespace-nowrap">{words.slice(-2).join(' ')}</span>
+    </>
+  );
+}
+
 export function LegalPage({
   title,
   lede,
@@ -138,7 +149,10 @@ export function LegalPage({
   return (
     <SiteLayout wide={wide}>
       <header className="pt-lg">
-        <h1 className="type-hook m-0 text-display-1">{tie(title)}</h1>
+        {/* Display type: the last two words stay together from a 360px screen up (22.5em, so a larger text size moves it), so a title never
+            ends on one word ("Refunds and / cancellations"); under it they may break, since "and cancellations" at this size is wider than a
+            320px phone's column. A span, not a non-breaking space, so the heading's words stay as written. */}
+        <h1 className="type-hook m-0 text-display-1"><TiedTail text={title} /></h1>
         <p className="mt-xs m-0 text-prose text-ink-soft">{lede}</p>
         {note && <p className="mt-xs m-0 text-subhead text-ink-mute">{note}</p>}
         {action && <div className="mt-sm flex flex-wrap gap-sm">{action}</div>}

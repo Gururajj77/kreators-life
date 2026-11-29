@@ -40,8 +40,8 @@ Tags never show on her public page.
 ## Step four: privacy, account and data
 
 - **Privacy choices:** the same three choices as the first privacy card. Each tick saves at once.
-- **Account:** her email, **Change password** and **Sign out**.
-- **Your data:** **Export my data** gives everything as one file. **Erase everything** clears her pillars, xp, streak and badges, and asks first. **Delete my account** asks her to type DELETE.
+- **Account:** her email, **Change password**, **Sign out everywhere** and **Sign out**.
+- **Your data:** **Export my data** gives everything as one file. **Erase everything** clears her pillars, xp, streak and badges, and asks first. **Delete my account** asks her to type DELETE. All three ask for her password first. A line on the card says an account nobody opens for a year is closed, then deleted a month later.
 
 ## Step five: points, her year and badges
 
@@ -79,7 +79,7 @@ Her journal and wellbeing never appear on her page. The page ends with "Made wit
 1. **One person's apps:** in **Admin**, **People**, tap her row. Under **What does this person see?** tick to allow and untick to block. A struck-through app is not allowed for her. **Reset** brings the usual rules back. Locked apps, like Daily, cannot be blocked.
 2. **Everyone's apps:** the **Flags** tab sets an app's on or off, its **Minimum role** and its **Rollout %**. An override can force it for one person, one role or one brand, and can expire.
 3. **Badges and honors:** in her row, **Badges given by hand** and **Honors**. A badge she earned is never taken away there.
-4. **Her page:** you cannot change her page. If a page breaks the terms, the account can be deleted from People, after a sheet asks first.
+4. **Her page:** you cannot change her page. If a page breaks the terms, the account can be deleted from People, after a sheet asks first. A page opens to others only while its account has an email and is not closed. If someone says their page reads as not open, check those two before the switches.
 5. **Her tags:** tags are private. They never reach her public page.
 
 ## The bottom line

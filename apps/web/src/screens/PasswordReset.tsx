@@ -5,12 +5,15 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { MailCheck } from 'lucide-react';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
+import { ErrorLine } from '../components/ErrorLine';
 import { Icon } from '../components/Icon';
 import { Screen } from '../components/Screen';
 import { api } from '../lib/api';
 import { useRefreshAll } from '../lib/queries';
+import { sayStatus } from '../lib/sayStatus';
 import { useSession } from '../lib/store';
 import { FIELD_CARD } from '../lib/ui';
+import { usePageMeta } from '../lib/usePageMeta';
 import { PasswordField } from './Auth';
 
 // Forgot and reset, the two pages a reset link uses. They download when opened (App.tsx), apart from sign-in.
@@ -18,7 +21,13 @@ import { PasswordField } from './Auth';
 /** Forgot the password: an email in, and a "check your mail" card out, whatever the email. */
 export function Forgot() {
   const [email, setEmail] = useState('');
-  const send = useMutation({ mutationFn: () => api.forgot(email) });
+  // The form that had focus goes with the answer, so the card's words are said through the one live region. The card itself is no live
+  // region: a screen reader that reads one inserted with its words would say them twice.
+  const send = useMutation({
+    mutationFn: () => api.forgot(email),
+    onSuccess: (r) => sayStatus(`Check your mail. If ${email} has an account, a reset link is on its way. It works once, for ${r.minutes} minutes.`),
+  });
+  usePageMeta(null, { title: 'Forgot your password? | kreators.app' });
   return (
     <Screen tabs={false}>
       <div className="pt-xl">
@@ -27,7 +36,7 @@ export function Forgot() {
         <p className="mt-xs m-0 text-callout text-ink-soft">Type your email and we will send you a link to choose a new password.</p>
       </div>
       {send.isSuccess ? (
-        <div className="mt-lg rounded-card bg-card p-md shadow-toy-soft" role="status">
+        <div className="mt-lg rounded-card bg-card p-md shadow-toy-soft">
           <Icon icon={MailCheck} size={32} />
           <h2 className="mt-xs text-title2">Check your mail</h2>
           <p className="mt-xs m-0 text-subhead text-ink-soft">
@@ -50,11 +59,7 @@ export function Forgot() {
             <span className="block text-subhead font-semibold">Email</span>
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} className={FIELD_CARD} />
           </label>
-          {send.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {send.error instanceof Error ? send.error.message : 'That did not work. Check your connection and try again.'}
-            </p>
-          )}
+          {send.isError && <ErrorLine e={send.error instanceof Error ? send.error.message : 'That did not work. Check your connection and try again.'} />}
           <Button type="submit" size="lg" full disabled={send.isPending || !email}>
             {send.isPending ? 'Sending' : 'Email me a reset link'}
           </Button>
@@ -76,6 +81,7 @@ export function ResetPassword() {
   const refresh = useRefreshAll();
   const setToken = useSession((s) => s.setToken);
   const token = new URLSearchParams(loc.search).get('token') ?? '';
+  usePageMeta(null, { title: token ? 'Choose a new password | kreators.app' : 'That link did not work | kreators.app' });
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const reset = useMutation({
@@ -105,13 +111,13 @@ export function ResetPassword() {
             if (ready) reset.mutate();
           }}
         >
-          <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" hint={weak ?? 'Eight characters or more. Not your email, not one from the usual guess lists.'} />
-          <PasswordField label="Password, once more" value={confirm} onChange={setConfirm} autoComplete="new-password" hint={mismatch ? 'The two do not match yet.' : undefined} />
-          {reset.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {reset.error instanceof Error ? reset.error.message.charAt(0).toUpperCase() + reset.error.message.slice(1) : 'That did not work. Check your connection and try again.'}
-            </p>
-          )}
+          <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" hint={weak ?? 'Eight characters or more. Not your email, not one from the usual guess lists.'} bad={Boolean(weak)} />
+          <PasswordField label="Password, once more" value={confirm} onChange={setConfirm} autoComplete="new-password" hint={mismatch ? 'The two do not match yet.' : undefined} bad={mismatch} />
+          {reset.isError && <ErrorLine e={reset.error instanceof Error ? reset.error.message.charAt(0).toUpperCase() + reset.error.message.slice(1) : 'That did not work. Check your connection and try again.'} />}
+          {/* The first open problem, read out once when it appears (the button stays off until both fields pass). */}
+          <p role="status" className="sr-only">
+            {weak ?? (mismatch ? 'The two passwords do not match yet.' : '')}
+          </p>
           <Button type="submit" size="lg" full disabled={reset.isPending || !ready}>
             {reset.isPending ? 'Saving' : 'Save and sign in'}
           </Button>

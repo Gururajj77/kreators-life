@@ -143,7 +143,9 @@ export function slotsFor(input: SlotInput): string[] {
       const end = start + durationMin * 60_000;
       if (start < earliest || start > latest) continue;
       if (busy.some((b) => start < b.e && end > b.s)) continue;
-      out.push(new Date(start).toISOString());
+      // Two rules that overlap, or the morning the clocks go forward, can give one start twice; it is listed once.
+      const iso = new Date(start).toISOString();
+      if (!out.includes(iso)) out.push(iso);
     }
   }
   return out;

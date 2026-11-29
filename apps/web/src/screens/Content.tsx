@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Button } from '../components/Button';
+import { ErrorLine } from '../components/ErrorLine';
 import { Nudge } from '../components/Nudge';
 import { AppCover } from '../components/AppCover';
 import { Pager, usePage } from '../components/Pager';
@@ -158,11 +159,7 @@ export function NewBrandSheet({ open, onClose, onMade }: { open: boolean; onClos
           <span className="block text-subhead font-semibold">How it sounds</span>
           <textarea value={voice} onChange={(e) => setVoice(e.target.value)} rows={2} maxLength={1000} placeholder="Warm and direct. Jokes allowed. Never says 'game-changer'." className={FIELD} />
         </label>
-        {make.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(make.error, 'Could not make the folder.')}
-          </p>
-        )}
+        {make.isError && <ErrorLine e={errorText(make.error, 'Could not make the folder.')} />}
         <Button type="submit" size="lg" full disabled={make.isPending || !name.trim()}>
           Make the folder
         </Button>

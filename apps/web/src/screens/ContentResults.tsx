@@ -1,10 +1,12 @@
-import { CONTENT_KINDS, LINK_SOURCES, SOCIAL_PLATFORM_META, type ContentItem, type TrackedLink } from '@kreators/shared';
+import { CONTENT_KINDS, LINK_SOURCES, SOCIAL_PLATFORM_META, formatCount, type ContentItem, type TrackedLink } from '@kreators/shared';
 import { dateTime } from '../lib/date';
 import { useMutation } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { Button } from '../components/Button';
 import { ConfirmDelete, DELETE_BTN } from '../components/ConfirmDelete';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
@@ -15,11 +17,12 @@ import { FIELD } from '../lib/ui';
 import { copyPlain } from '../lib/clipboard';
 import { StatTile } from '../components/Charts';
 import { Fold } from '../components/Fold';
+import { sayStatus } from '../lib/sayStatus';
 
 /** Agency's PAPER_FILL (components/AgencyInvoices.tsx), copied so this page does not pull the Agency chunk in: equal parts on a
  * phone's row, each its own width from 34rem. */
 const PAPER_FILL = 'flex w-full *:flex-1 *:px-xs @min-[34rem]:inline-flex @min-[34rem]:w-auto @min-[34rem]:*:flex-none @min-[34rem]:*:px-sm';
-const chip = (on: boolean) => `min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`;
+const chip = (on: boolean) => `pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`;
 
 
 
@@ -29,7 +32,8 @@ export function ContentResults() {
   const [sort, setSort] = useState<'revenue' | 'views' | 'recent'>('revenue');
   const pg = usePage();
   const kp = usePage('k');
-  const content = useAuthed(['content', sort, pg.query], () => api.content(sort, pg.query));
+  // A new sort or page keeps the last answer on screen until the next one lands, so the tiles never blink to a placeholder.
+  const content = useAuthed(['content', sort, pg.query], () => api.content(sort, pg.query), true, true);
   const links = useAuthed(['links', kp.query], () => api.links(kp.query));
   const studio = useStudio();
   const [adding, setAdding] = useState(false);
@@ -43,11 +47,16 @@ export function ContentResults() {
     <Screen>
       <AppCover back={{ to: '/shop/content', label: 'Content' }} title="Posts and links" lede="Which post made money. Share the /go link instead of the plain one and every sale is credited to the post it came from." />
 
-      <section className="mt-md grid grid-cols-3 gap-xs" aria-label="Numbers">
-        <StatTile label="sales from links" value={attributed} />
-        <StatTile label="profile direct" value={direct} />
-        <StatTile label="points via links" value={d?.items.reduce((a, i) => a + i.revenuePoints, 0) ?? 0} />
-      </section>
+      {/* The numbers draw once the posts are in, so a loading or failed read never reads as three zeros. */}
+      {d ? (
+        <section className="mt-md grid grid-cols-3 gap-xs" aria-label="Numbers">
+          <StatTile label="sales from links" value={attributed} />
+          <StatTile label="profile direct" value={direct} />
+          <StatTile label="points via links" value={d.items.reduce((a, i) => a + i.revenuePoints, 0)} />
+        </section>
+      ) : content.isPending ? (
+        <SkeletonList className="mt-md" count={1} lines={1} label="Loading your numbers" />
+      ) : null}
 
       <section className="mt-lg" aria-labelledby="posts-heading">
         <h2 id="posts-heading" className="text-title2">
@@ -76,6 +85,7 @@ export function ContentResults() {
           </Button>
         </div>
         {d && d.items.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">No posts yet. Add the link to a Reel, post or video and you get a tracked link for it.</p>}
+        <ErrorLine e={content.isError ? content.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {d?.items.map((item) => (
             <ContentCard key={item.id} item={item} onChange={() => void Promise.all([content.refetch(), links.refetch()])} />
@@ -98,6 +108,7 @@ export function ContentResults() {
             <Button variant="outline" onClick={() => setLinking(true)}>New link</Button>
           </div>
         </div>
+        <ErrorLine e={links.isError ? links.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {links.data?.links.map((l) => (
             <LinkCard key={l.id} link={l} goBase={goBase} onChange={() => void links.refetch()} />
@@ -136,8 +147,9 @@ function ContentCard({ item, onChange }: { item: ContentItem; onChange: () => vo
   const [comments, setComments] = useState(String(item.comments));
   const refresh = useMutation({
     mutationFn: (body?: { views: number; likes?: number; comments?: number }) => api.refreshContent(item.id, body),
-    onSuccess: () => {
+    onSuccess: (r) => {
       setTyping(false);
+      sayStatus(r.why);
       onChange();
     },
   });
@@ -172,11 +184,7 @@ function ContentCard({ item, onChange }: { item: ContentItem; onChange: () => vo
           </div>
         ))}
       </dl>
-      {refresh.isError && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {errorText(refresh.error, 'Could not read the numbers.')}
-        </p>
-      )}
+      {refresh.isError && <ErrorLine e={errorText(refresh.error, 'Could not read the numbers.')} className="mt-sm" />}
       {refresh.isSuccess && !typing && <p className="mt-sm m-0 text-subhead">{refresh.data.why}</p>}
       {typing ? (
         <form
@@ -188,15 +196,15 @@ function ContentCard({ item, onChange }: { item: ContentItem; onChange: () => vo
         >
           <label className="block min-w-[96px] flex-1">
             <span className="block text-caption">Views</span>
-            <input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} />
           </label>
           <label className="block min-w-[96px] flex-1">
             <span className="block text-caption">Likes</span>
-            <input type="number" min={0} value={likes} onChange={(e) => setLikes(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={likes} onChange={(e) => setLikes(e.target.value)} className={FIELD} />
           </label>
           <label className="block min-w-[96px] flex-1">
             <span className="block text-caption">Comments</span>
-            <input type="number" min={0} value={comments} onChange={(e) => setComments(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={comments} onChange={(e) => setComments(e.target.value)} className={FIELD} />
           </label>
           <Button type="submit" disabled={refresh.isPending}>
             Save
@@ -241,6 +249,7 @@ function LinkCard({ link, goBase, onChange }: { link: TrackedLink; goBase: strin
     // Clipboard blocked: the link is visible to select by hand.
     if (!(await copyPlain(url))) return;
     setCopied(true);
+    sayStatus('Copied.');
     window.setTimeout(() => setCopied(false), 1500);
   };
   return (
@@ -248,7 +257,7 @@ function LinkCard({ link, goBase, onChange }: { link: TrackedLink; goBase: strin
       <p className="m-0 text-card-title">{link.label || `Link ${link.code}`}</p>
       <p className="mt-xs m-0 break-all text-card-note">{url}</p>
       <p className="m-0 text-card-note text-ink-soft">
-        Opens {link.productTitle ?? 'your page'}, from {link.sourceType}. {link.clicks} clicks, {link.checkouts} checkouts, {link.sales} sales, {link.revenuePoints} points.
+        Opens {link.productTitle ?? 'your page'}, from {link.sourceType}. {formatCount(link.clicks)} clicks, {formatCount(link.checkouts)} checkouts, {formatCount(link.sales)} sales, {formatCount(link.revenuePoints)} points.
       </p>
       <div className="mt-sm flex flex-wrap gap-xs fill-row">
         <Button variant="outline" onClick={() => void copy()}>
@@ -300,7 +309,7 @@ function AddPostSheet({ open, onClose, products, onDone }: { open: boolean; onCl
       >
         <label className="block">
           <span className="block text-subhead font-semibold">Public link to the post</span>
-          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://" className={FIELD} />
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD} />
           <span className="mt-xs block text-caption text-ink-soft">YouTube numbers are read automatically. For Instagram, TikTok and others, type the views yourself.</span>
         </label>
         <label className="block">
@@ -330,13 +339,9 @@ function AddPostSheet({ open, onClose, products, onDone }: { open: boolean; onCl
         </label>
         <label className="block">
           <span className="block text-subhead">Views so far, if the platform cannot be read</span>
-          <input type="number" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} placeholder="Optional" />
+          <input type="number" inputMode="numeric" min={0} value={views} onChange={(e) => setViews(e.target.value)} className={FIELD} placeholder="Optional" />
         </label>
-        {add.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(add.error, 'Could not add it.')}
-          </p>
-        )}
+        {add.isError && <ErrorLine e={errorText(add.error, 'Could not add it.')} />}
         <Button type="submit" size="lg" full disabled={add.isPending || !url.trim()}>
           Add post and make its link
         </Button>
@@ -404,11 +409,7 @@ function NewLinkSheet({ open, onClose, products, items, onDone }: { open: boolea
             </select>
           </label>
         )}
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(create.error, 'Could not create it.')}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={errorText(create.error, 'Could not create it.')} />}
         <Button type="submit" size="lg" full disabled={create.isPending}>
           Create link
         </Button>

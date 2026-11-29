@@ -17,6 +17,7 @@ import {
   parseRoutineBlocks,
   repairRoutineBlocks,
   routineTimesProblem,
+  parseRoutineWeek,
   PENALTIES,
   pickFocus,
   placementFlags,
@@ -40,9 +41,10 @@ import {
   type SessionResponse,
 } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { BEFORE_JOINED, beforeStart, DATE_RE, newId, nowIso, num, oneOf, personDay, shiftDate, startDay, str } from '../db';
+import { BEFORE_JOINED, beforeStart, DATE_RE, newId, nowIso, num, oneOf, personDay, shiftDate, startDay, str, objectBody } from '../db';
 import { localDay } from '../coaching';
 import { askForCall, callPaymentsLive, openCall, withdrawCall } from '../liveCall';
+import { rampAtFor } from '../routineWeeks';
 
 /** The strategy session: the assessment, the plan it produces, and the morning routine day by day. */
 export const session = new Hono<AppEnv>();
@@ -50,7 +52,7 @@ export const session = new Hono<AppEnv>();
 interface ARow { id: string; kind: Assessment['kind']; fears_json: string; insecurities_json: string; scores_json: string; real_day_json: string; focus_json: string; away_json?: string; created_at: string }
 interface PRow { relationship: RelationshipKey; core_level: number; floor_level: number; evidence: string }
 interface RRow { id: string; assessment_id: string; ramp_step: number; general_json: string; exceptional_json: string; practices_json: string; created_at: string }
-interface CRow { min_days: number; checkin_time: string; penalty: Contract['penalty']; next_weekly: string; next_monthly: string; signed_name: string; signed_at: string }
+interface CRow { min_days: number; checkin_time: string; penalty: Contract['penalty']; next_weekly: string; next_monthly: string; signed_name: string; signed_at: string; weeks_kept?: number; last_week_json?: string | null }
 interface DRow { day: string; day_type: RoutineDay['dayType']; steps_json: string; blocks_json: string; done: number }
 const json = <T,>(s: string, fb: T): T => {
   try {
@@ -97,6 +99,22 @@ export async function latest(db: D1Database, userId: string, date: string): Prom
   return (await latestRead(db, userId, date)).res;
 }
 
+/**
+ * The contract's next weekly and monthly review as of `date`, worked out on read with no write (they are stored once, at signing, and were
+ * shown long past): a weekly day gone by becomes the next Sunday on or after `date` (the signing rule), and a monthly one steps on by whole
+ * thirties until it is on or after `date`.
+ */
+function nextReviews(weekly: string, monthly: string, date: string): { weekly: string; monthly: string } {
+  const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const w = DATE_RE.test(weekly) && weekly >= date ? weekly : shiftDate(date, dow === 0 ? 0 : 7 - dow);
+  let m = monthly;
+  if (DATE_RE.test(m) && m < date) {
+    const gapDays = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${m}T00:00:00Z`)) / 86_400_000);
+    m = shiftDate(m, Math.ceil(gapDays / 30) * 30);
+  }
+  return { weekly: w, monthly: m };
+}
+
 /** latest, with the routine's repair to keep when it needed one (GET /session keeps it; a coach's read never writes). */
 async function latestRead(db: D1Database, userId: string, date: string): Promise<{ res: SessionResponse; fix: RoutineFix | null }> {
   // Independent reads go out together, so the assistant's get_routine and the screens cost one trip here, not four.
@@ -129,10 +147,12 @@ async function latestRead(db: D1Database, userId: string, date: string): Promise
   const today = byDay.get(date);
   const week = Array.from({ length: 7 }, (_, i) => shiftDate(date, i - 6)).map((d) => (byDay.has(d) ? byDay.get(d)!.done === 1 : null));
   const blocks = r ? routineRead(r) : null;
+  const reviews = c ? nextReviews(c.next_weekly, c.next_monthly, date) : null;
   const res: SessionResponse = {
     assessment,
     routine: r && blocks ? { id: r.id, rampStep: r.ramp_step, general: blocks.general, exceptional: blocks.exceptional, practices: json<Practices>(r.practices_json, { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }), createdAt: r.created_at } : null,
-    contract: c ? { minDays: c.min_days, checkinTime: c.checkin_time, penalty: c.penalty, nextWeekly: c.next_weekly, nextMonthly: c.next_monthly, signedName: c.signed_name, signedAt: c.signed_at } : null,
+    // The weekly check's streak and its last week (routineWeeks.ts), for Daily's routine card and the life map.
+    contract: c ? { minDays: c.min_days, checkinTime: c.checkin_time, penalty: c.penalty, nextWeekly: reviews?.weekly ?? c.next_weekly, nextMonthly: reviews?.monthly ?? c.next_monthly, signedName: c.signed_name, signedAt: c.signed_at, weeksKept: c.weeks_kept ?? 0, lastWeek: parseRoutineWeek(c.last_week_json ?? null) } : null,
     today: today ? { day: today.day, dayType: today.day_type, steps: json<string[]>(today.steps_json, []), blocks: json<BlockKey[]>(today.blocks_json, []), done: today.done === 1 } : null,
     week: { done: week.filter((d) => d === true).length, days: week },
   };
@@ -181,7 +201,11 @@ session.post('/call', async (c) => {
   try {
     return c.json(await askForCall(c.env.DB, c.env, c.get('user')), 201);
   } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : 'The ask for a live call did not go through. Nothing was charged; try again.' }, 502);
+    // As app.onError does: the cause goes to the log under the request's id, and the answer is one plain line, never the error's own text.
+    const requestId = c.get('requestId') ?? '';
+    console.error(requestId, e);
+    c.set('logNote', `[${requestId}] ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`.slice(0, 300));
+    return c.json({ error: 'The ask for a live call did not go through. Nothing was charged; try again.', requestId }, 502);
   }
 });
 /**
@@ -200,7 +224,7 @@ session.post('/call/:id/withdraw', async (c) => {
 session.post('/assessment', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const kind = oneOf(body.kind, ['onboard', 'monthly', 'quarterly', 'biannual'] as const, 'onboard');
   const placements: Placement[] = [];
   for (const raw of Array.isArray(body.placements) ? body.placements : []) {
@@ -261,7 +285,7 @@ session.post('/assessment', async (c) => {
 session.put('/away', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const k = parseAway([body.relationship])[0];
   if (!k) return c.json({ error: 'only love, teachers or faith can be set aside' }, 400);
   const a = await db.prepare("SELECT * FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<ARow>();
@@ -281,7 +305,7 @@ session.put('/away', async (c) => {
 session.post('/plan', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const a = await db.prepare("SELECT * FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<ARow>();
   if (!a) return c.json({ error: 'do the assessment first' }, 400);
   const ps = await db.prepare('SELECT relationship, core_level, floor_level, evidence FROM placements WHERE assessment_id = ?').bind(a.id).all<PRow>();
@@ -314,7 +338,9 @@ session.post('/plan', async (c) => {
   await db.batch([
     db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ?').bind(JSON.stringify(focus), a.id),
     db.prepare('INSERT INTO routines (id, user_id, assessment_id, ramp_step, general_json, exceptional_json, practices_json, created_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)').bind(newId(), user.id, a.id, JSON.stringify(routine.general), JSON.stringify(routine.exceptional), JSON.stringify(practices), now),
-    db.prepare('INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), user.id, a.id, num(ct.minDays, CONTRACT_MIN_DAYS_DEFAULT, 1, 7) ?? CONTRACT_MIN_DAYS_DEFAULT, checkinTime, oneOf(ct.penalty, PENALTIES.map((p) => p.key) as unknown as readonly Contract['penalty'][], 'streak'), nextWeekly, nextMonthly, signedName, now),
+    // The weekly check reads only the newest contract: the older ones stop being read, and the new one is read once its first Sunday is over.
+    db.prepare('UPDATE contracts SET ramp_at = NULL WHERE user_id = ? AND ramp_at IS NOT NULL').bind(user.id),
+    db.prepare('INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at, ramp_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), user.id, a.id, num(ct.minDays, CONTRACT_MIN_DAYS_DEFAULT, 1, 7) ?? CONTRACT_MIN_DAYS_DEFAULT, checkinTime, oneOf(ct.penalty, PENALTIES.map((p) => p.key) as unknown as readonly Contract['penalty'][], 'streak'), nextWeekly, nextMonthly, signedName, now, rampAtFor(nextWeekly, user.timezone)),
     // The contract's check-in time is the daily reminder: one time, one place.
     db.prepare('UPDATE users SET reminder_time = ? WHERE id = ?').bind(checkinTime, user.id),
   ]);
@@ -326,7 +352,7 @@ session.post('/plan', async (c) => {
 session.patch('/routine', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const r = await db.prepare('SELECT * FROM routines WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(user.id).first<RRow>();
   if (!r) return c.json({ error: 'no routine yet; run the strategy session first' }, 400);
   // The saved routine is put right first, so a save never writes a block that runs backwards back.
@@ -345,7 +371,7 @@ session.patch('/routine', async (c) => {
 session.post('/day', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   // Any past day, never one still to come (routineDayProblem); a body with no day ticks the person's own today.
   if (body.date !== undefined) {
     const problem = routineDayProblem(body.date, body.today, user.timezone, startDay(user.created_at, user.timezone));
@@ -383,7 +409,7 @@ session.patch('/day/:date', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   const date = c.req.param('date');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const problem = routineDayProblem(date, body.today, user.timezone, startDay(user.created_at, user.timezone));
   if (problem) return c.json({ error: problem }, 400);
   if (body.done !== undefined && typeof body.done !== 'boolean') return c.json({ error: 'Pick yes or no.' }, 400);

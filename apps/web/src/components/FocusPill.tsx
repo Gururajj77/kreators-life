@@ -97,7 +97,8 @@ export function FocusPill({ compact = false, dot = false }: { compact?: boolean;
       </Link>
       {asking && (
         <span className="flex items-center gap-xs pr-xs" role="group" aria-label={`Stop. Keep ${kept} ${kept === 1 ? 'minute' : 'minutes'}?`}>
-          <button type="button" className="focus-pill-btn min-h-[44px] whitespace-nowrap rounded-pill px-sm text-subhead font-medium text-on-fill" onClick={() => (setAsking(false), send('stopKeep'))}>
+          {/* Focus moves onto the question as it appears (the Stop button that had it is gone), so the group's label is read. */}
+          <button type="button" autoFocus className="focus-pill-btn min-h-[44px] whitespace-nowrap rounded-pill px-sm text-subhead font-medium text-on-fill" onClick={() => (setAsking(false), send('stopKeep'))}>
             Keep {kept} min
           </button>
           <button type="button" className="focus-pill-btn min-h-[44px] whitespace-nowrap rounded-pill px-sm text-subhead font-medium text-on-fill" onClick={() => (setAsking(false), send('stopDrop'))}>

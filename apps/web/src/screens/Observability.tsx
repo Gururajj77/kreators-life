@@ -1,6 +1,6 @@
 import { formatCount, MODULE_GROUP_ACCENT, MODULE_GROUPS, MODULE_BY_KEY, PROGRAM_VISIBILITIES, PROGRAM_VISIBILITY_META, RELATIONSHIP_BY_KEY, ROLE_META, ROLES, type ObservedUser, type Role } from '@kreators/shared';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Button } from '../components/Button';
 import { HBars, StatTile } from '../components/Charts';
@@ -20,6 +20,13 @@ import { longDate } from '../lib/date';
 import { StatusTag } from '../components/StatusTag';
 import { FIELD_FILTER, SELECT_SM } from '../lib/ui';
 import { ErrorLine } from '../components/ErrorLine';
+import { Skeleton } from '../components/Skeleton';
+import { lazyNamed } from '../lib/lazy';
+
+// The growth funnel and the change log are chunks of their own (2026-11-29): the funnel for every reader of Dev Tools, the log for a super
+// admin only, whose entries the Worker serves (never a web chunk).
+const GrowthFunnel = lazyNamed(() => import('../components/GrowthFunnel'), 'GrowthFunnel');
+const ChangeLog = lazyNamed(() => import('../components/ChangeLog'), 'ChangeLog');
 
 
 /**
@@ -79,7 +86,10 @@ export function Observability() {
   const [asking, setAsking] = useState<{ user: ObservedUser; role: Role } | null>(null);
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setQuery(q.trim());
+      // Only words that really changed go back to page 1: the first run on opening keeps the page the address names.
+      const next = q.trim();
+      if (next === query) return;
+      setQuery(next);
       pg.reset();
     }, 250);
     return () => window.clearTimeout(t);
@@ -113,7 +123,7 @@ export function Observability() {
 
   return (
     <Screen>
-      <PageHeader back={{ to: '/apps', label: 'Apps' }} eyebrow={MODULE_GROUPS.manage} aside={isAdmin ? <Link to="/internal/logs" className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border border-line bg-card-strong px-md text-subhead font-semibold">Logs</Link> : undefined} title="Dev Tools" lede="Counts for each app, who is here and the build map. Only the team sees this. Private things never show, not even as a count." />
+      <PageHeader back={{ to: '/apps', label: 'Apps' }} eyebrow={MODULE_GROUPS.manage} aside={isAdmin ? <Link to="/internal/logs" className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border border-line bg-card-strong px-md text-subhead font-semibold">Logs</Link> : undefined} title="Dev Tools" lede="Counts for each app, who is here, the build map and the change log. Only the team sees this. Private things never show, not even as a count." />
 
       {d.isPending && (
         <p className="mt-md m-0 text-subhead text-ink-soft" role="status">
@@ -135,9 +145,13 @@ export function Observability() {
             </div>
           </Section>
 
+          <Suspense fallback={<Skeleton className="mt-lg h-[240px]" />}>
+            <GrowthFunnel />
+          </Suspense>
+
           <Section id="obs-apps" title="People per app" lede="How many have each app on. Essentials are always on, so they sit at the top.">
             <div className="rounded-card bg-card p-md shadow-toy-soft">
-              <HBars rows={appRows} label="People per app" />
+              <HBars rows={appRows} label={`People per app: ${appRows.map((r) => `${r.label} ${r.text}`).join(', ')}`} />
             </div>
           </Section>
 
@@ -192,7 +206,7 @@ export function Observability() {
             <div className="rounded-card bg-card p-md shadow-toy-soft">
               <HBars
                 rows={data.additions.games.map((g) => ({ key: g.key, label: g.name, value: data.totals.users ? g.unlocked / data.totals.users : 0, text: `${formatCount(g.unlocked)} ${g.unlocked === 1 ? 'person' : 'people'}`, color: RELATIONSHIP_BY_KEY.friendship.color }))}
-                label="People per game"
+                label={`People per game: ${data.additions.games.map((g) => `${g.name} ${formatCount(g.unlocked)} ${g.unlocked === 1 ? 'person' : 'people'}`).join(', ')}`}
               />
             </div>
           </Section>
@@ -276,7 +290,11 @@ export function Observability() {
                     {isAdmin && u.id !== me.data?.user.id ? (
                       <label className="shrink-0">
                         <span className="sr-only">Role for {u.name}</span>
-                        <select value={u.role} onChange={(e) => setAsking({ user: u, role: e.target.value as Role })} className={SELECT_SM}>
+                        <select value={u.role} onChange={(e) => {
+                            // A refusal for the last person stays with them: the new sheet opens clean.
+                            setRole.reset();
+                            setAsking({ user: u, role: e.target.value as Role });
+                          }} className={SELECT_SM}>
                           {ROLES.map((r) => (
                             <option key={r} value={r}>
                               {ROLE_META[r].name}
@@ -313,6 +331,12 @@ export function Observability() {
       )}
 
       <BuildMap />
+
+      {isAdmin && (
+        <Suspense fallback={<Skeleton className="mt-lg h-[240px]" />}>
+          <ChangeLog />
+        </Suspense>
+      )}
 
       <Sheet open={Boolean(asking)} onClose={() => setAsking(null)} title={asking ? `Make ${asking.user.name} ${ROLE_META[asking.role].name === 'Admin' ? 'an' : 'a'} ${ROLE_META[asking.role].name.toLowerCase()}?` : 'Change role'}>
         {asking && (

@@ -1,9 +1,10 @@
-import { BADGES, KIND_META, RELATIONSHIPS } from '@kreators/shared';
+import { BADGES, KIND_META, RELATIONSHIPS, formatCount } from '@kreators/shared';
 import { m as motion, useReducedMotion } from 'motion/react';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { BadgeMedal } from './BadgeArt';
 import type { Celebration } from './Celebration';
 import { fillFor, ON_FILL } from '../lib/relFill';
+import { sayStatus } from '../lib/sayStatus';
 
 // The celebration's overlay, out of Celebration.tsx (2026-11-07): the provider stays in the first download, this loads after it.
 const PALETTE = RELATIONSHIPS.map((r) => r.color);
@@ -47,6 +48,22 @@ export function CelebrationOverlay({ c }: { c: Celebration }) {
   // read on the card, which is cream in dark mode). Words in the pillar's own colour vanished there; a fill carries its own ground, and
   // orange and yellow take the dark ink by app.css's on-fill rule.
   const pill = { background: fillFor(c.color), color: ON_FILL };
+  // What it earned (a tick, a post, an unlock), said once through the app's one live region (a region inserted already holding its words is not read out
+  // everywhere, see sayStatus.ts). The overlay is keyed by each celebration, so this runs once per celebration; the card itself is hidden
+  // from screen readers so it is not read twice.
+  useEffect(() => {
+    sayStatus(
+      [
+        c.title,
+        c.totalXp > 0 && `+${formatCount(c.totalXp)} xp`,
+        c.points > 0 && `+${formatCount(c.points)} points`,
+        c.projectCleared && `Project cleared: ${c.projectCleared.title}`,
+        ...c.newBadges.map((k) => `New badge: ${BADGES.find((x) => x.key === k)?.name ?? k}`),
+      ]
+        .filter(Boolean)
+        .join('. '),
+    );
+  }, [c]);
   return (
     <motion.div
       className="pointer-events-none fixed inset-0 z-[60]"
@@ -56,7 +73,7 @@ export function CelebrationOverlay({ c }: { c: Celebration }) {
       transition={{ duration: 0.25 }}
     >
       <Confetti />
-      <div className="safe-bottom absolute inset-x-0 bottom-[96px] mx-auto w-full max-w-[480px] px-md" role="status" aria-live="polite">
+      <div className="safe-bottom absolute inset-x-0 bottom-[96px] mx-auto w-full max-w-[480px] px-md" aria-hidden="true">
         <motion.div
           className="rounded-card bg-ink p-md text-on-ink shadow-[0_8px_0_0_rgba(22,21,19,0.15)]"
           initial={{ y: reduce ? 0 : 24, scale: reduce ? 1 : 0.96 }}
@@ -68,10 +85,10 @@ export function CelebrationOverlay({ c }: { c: Celebration }) {
             <span className="flex shrink-0 gap-xs">
               {c.totalXp > 0 && (
                 <span className="rounded-pill px-sm py-xs text-subhead font-medium" style={pill}>
-                  +{c.totalXp} xp
+                  +{formatCount(c.totalXp)} xp
                 </span>
               )}
-              {c.points > 0 && <span className="rounded-pill bg-paper px-sm py-xs text-subhead font-medium text-ink">+{c.points} points</span>}
+              {c.points > 0 && <span className="rounded-pill bg-paper px-sm py-xs text-subhead font-medium text-ink">+{formatCount(c.points)} points</span>}
             </span>
           </div>
           {climb.length > 0 && (

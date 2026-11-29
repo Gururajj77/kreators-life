@@ -34,6 +34,7 @@ import { Toggle } from './Toggle';
 import { feeCents, FIELD } from '../lib/ui';
 import { FieldLabel } from './Field';
 import { StickyAction } from './StickyAction';
+import { ErrorLine } from './ErrorLine';
 
 
 const COPY = {
@@ -199,7 +200,7 @@ function Form({ item, clientId, clients, onClose }: { item: AgencyDeliverable | 
         {showFee && (
           <FieldLabel className="mt-sm" label="Fee" hint={COPY.feeHint}>
             <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} aria-invalid={badFee || undefined} className={FIELD} />
-            {badFee && <p role="alert" className="mt-xs m-0 text-subhead">Type the amount as a number, like 4000 or 4,000.50.</p>}
+            <ErrorLine e={badFee ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
           </FieldLabel>
         )}
         {!member && (
@@ -208,11 +209,7 @@ function Form({ item, clientId, clients, onClose }: { item: AgencyDeliverable | 
           </FieldLabel>
         )}
         </fieldset>
-        {save.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {(save.error as Error).message || 'That did not save.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={(save.error as Error).message || 'That did not save.'} className="mt-sm" />}
         {edit && (
         <StickyAction className="mt-md flex flex-wrap items-center gap-xs">
           <Button type="submit" className="flex-1" disabled={save.isPending || !title.trim() || !client || badFee}>
@@ -298,11 +295,7 @@ function Army({ item, link, onDone }: { item: AgencyDeliverable; link: string; o
           {said}
         </p>
       )}
-      {err && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {err.message}
-        </p>
-      )}
+      {err && <ErrorLine e={err.message} className="mt-xs" />}
     </section>
   );
 }
@@ -345,11 +338,7 @@ function Changes({ item, onDone, edit = true }: { item: AgencyDeliverable; onDon
           {said}
         </p>
       )}
-      {change.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          That did not save. Try again.
-        </p>
-      )}
+      {change.isError && <ErrorLine e="That did not save. Try again." className="mt-xs" />}
     </section>
   );
 }
@@ -446,11 +435,7 @@ function Thread({ itemId, onDone }: { itemId: string; onDone: () => void }) {
         {!member && !forTeam && <Toggle compact on={shared} onChange={setShared} label="Share with the client" />}
         {!member && hasTeam && <Toggle compact on={forTeam} onChange={setForTeam} label="Share with your team" />}
         {member && <p className="mt-xs m-0 text-caption text-ink-soft">Your team sees this note. The client never does.</p>}
-        {add.isError && (
-          <p role="alert" className="m-0 text-subhead">
-            That did not save. Try again.
-          </p>
-        )}
+        {add.isError && <ErrorLine e="That did not save. Try again." />}
         <div className="mt-xs">
           <Button type="submit" size="sm" full disabled={add.isPending || !text.trim()}>
             Add the note
@@ -504,11 +489,7 @@ function TimeLog({ item, onDone }: { item: AgencyDeliverable; onDone: () => void
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className={FIELD} />
         </FieldLabel>
         <Toggle compact on={billable} onChange={setBillable} label="Counts as billable" />
-        {log.isError && (
-          <p role="alert" className="m-0 text-subhead">
-            That did not save. Try again.
-          </p>
-        )}
+        {log.isError && <ErrorLine e="That did not save. Try again." />}
         {said && (
           <p role="status" className="m-0 text-subhead">
             {said}

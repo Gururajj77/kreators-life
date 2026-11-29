@@ -28,6 +28,7 @@ export function Fold({
   adds = false,
   tone = 'paper',
   closeLabel,
+  keep = false,
   children,
   className = '',
 }: {
@@ -43,6 +44,8 @@ export function Fold({
   tone?: 'paper' | 'plain';
   /** The sticky close's name, when "Close" and the title's words do not say it ("Close Add a task" by default). */
   closeLabel?: string;
+  /** Keep what it holds in the page while folded (drawn hidden): only for static words a search engine should read, never a form or a query. */
+  keep?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -108,8 +111,8 @@ export function Fold({
         )}
       </button>
       {railOn && <StickyClose onClose={() => setOpen(() => false)} label={closeLabel ?? `Close ${shownTitle}`.trim()} title={shownTitle.trim() || undefined} opener={() => button.current} />}
-      {open && (
-        <div id={id} className="mt-xs">
+      {(open || keep) && (
+        <div id={id} hidden={!open} className="mt-xs">
           {children}
         </div>
       )}

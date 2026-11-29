@@ -21,6 +21,7 @@ import { ConfirmDelete } from './ConfirmDelete';
 import { StatusTag } from './StatusTag';
 import { useView, ViewToggle } from './ViewToggle';
 import { evenGrid, evenTile } from '../lib/bento';
+import { ErrorLine } from './ErrorLine';
 
 const PER_STEP = 25;
 // The new invoice's choices: however many templates a person keeps, the rows stay full (lib/bento.ts).
@@ -152,22 +153,18 @@ export function AgencyInvoices({ clientId, adding: outside, onAdding, kinds }: {
         {!onAdding && edit && <Button onClick={() => setAdding(true)}>New invoice</Button>}
       </div>
       {msg && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {msg}
-        </p>
+        <ErrorLine e={msg} className="mt-sm" />
       )}
 
       {view === 'board' && (
         <div className="mt-sm">
           {board.isError && (
-            <p role="alert" className="m-0 text-subhead">
-              Could not load the invoices. Try again.
-            </p>
+            <ErrorLine e="Could not load the invoices. Try again." />
           )}
           {board.isPending && <PaperLoading label="Loading invoices" />}
           {board.data && (
             <KanbanBoard
-              columns={board.data.columns.map((c) => ({ ...c, stage: c.stage, name: INVOICE_STATUS_NAME[c.stage as Invoice['status']], note: c.cents > 0 ? money(c.cents) : undefined }))}
+              columns={board.data.columns.map((c) => ({ ...c, stage: c.stage, name: INVOICE_STATUS_NAME[c.stage as Invoice['status']], note: c.cents > 0 ? money(c.cents, c.items[0]?.currency) : undefined }))}
               card={(inv) => <Card inv={inv} />}
               itemLabel={(inv) => inv.number}
               onMore={() => setPer((n) => n + PER_STEP)}
@@ -215,9 +212,7 @@ export function AgencyInvoices({ clientId, adding: outside, onAdding, kinds }: {
             </div>
           )}
           {list.isError && (
-            <p role="alert" className="mt-sm m-0 text-subhead">
-              Could not load the invoices. Try again.
-            </p>
+            <ErrorLine e="Could not load the invoices. Try again." className="mt-sm" />
           )}
           {list.data && list.data.invoices.length === 0 && <p className="mt-sm m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft">No invoices here yet.</p>}
           <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
@@ -373,9 +368,7 @@ function NewInvoice({ open, clientId, onClose, onMade }: { open: boolean; client
           </p>
         )}
         {err && (
-          <p role="alert" className="m-0 text-subhead">
-            {err}
-          </p>
+          <ErrorLine e={err} />
         )}
       </div>
     </Sheet>
@@ -426,9 +419,7 @@ export function InvoiceTemplates() {
       {(q.isError || q.data || msg) && (
         <div className="mt-xs rounded-tile bg-card p-sm *:first:mt-0">
           {q.isError && (
-            <p role="alert" className="mt-xs m-0 text-subhead">
-              Could not load your templates. Try again.
-            </p>
+            <ErrorLine e="Could not load your templates. Try again." className="mt-xs" />
           )}
           {q.data && list.length === 0 && <p className="mt-xs m-0 text-subhead font-semibold">You have none yet.</p>}
           <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">

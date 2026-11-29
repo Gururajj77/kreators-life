@@ -10,6 +10,7 @@ import { Hero } from '../components/Hero';
 import { Ring } from '../components/Ring';
 import { BackLink } from '../components/PageHeader';
 import { Screen } from '../components/Screen';
+import { Busy, Skeleton } from '../components/Skeleton';
 import { api } from '../lib/api';
 import { FIELD_LINE } from '../lib/ui';
 import { useAuthed, useWellbeing } from '../lib/queries';
@@ -17,7 +18,10 @@ import { AppIcon } from '../components/AppIcon';
 import { Icon } from '../components/Icon';
 import { ArrowUpRight } from 'lucide-react';
 import { EmergenceSlot } from '../components/EmergenceSlot';
-import { weekday } from '../lib/date';
+import { todayLocal, weekday } from '../lib/date';
+import { sayStatus } from '../lib/sayStatus';
+import { ErrorLine } from '../components/ErrorLine';
+import { barWords } from '../lib/chartWords';
 
 /** Five areas of a life on one screen, each part opening the place where you act on it. */
 export function Life() {
@@ -25,7 +29,13 @@ export function Life() {
   const d = q.data;
   const wb = useWellbeing();
   const [minutes, setMinutes] = useState('30');
-  const move = useMutation({ mutationFn: () => api.log('move', { value: Number(minutes) || 30 }), onSuccess: () => q.refetch() });
+  const move = useMutation({
+    mutationFn: () => api.log('move', { date: todayLocal(), value: Number(minutes) || 30 }),
+    onSuccess: () => {
+      sayStatus('Minutes logged.');
+      return q.refetch();
+    },
+  });
 
   return (
     <Screen>
@@ -33,6 +43,13 @@ export function Life() {
         <BackLink to="/apps">Apps</BackLink>
         <h1 className="text-large-title">Life</h1>
         <p className="mt-xs m-0 text-subhead text-ink-soft">Physical, financial, mental, emotional and spiritual, scored from what you already log. Tap any part to go where you act on it. Only you see this.</p>
+        {/* While the score loads, blocks of the hero's and the five areas card's heights hold their places, so nothing under them jumps
+            when it lands (the hero is 301px stacked on a phone and 184px side by side from sm). */}
+        {q.isPending && (
+          <Busy label="Loading your life score" className="mt-md">
+            <Skeleton className="h-[301px] w-full rounded-card sm:h-[184px]" />
+          </Busy>
+        )}
         {d && (
           <Hero color="var(--color-r4)" deep="var(--deep-lover_partner)" className="mt-md" character="lover_partner" mood={d.overall >= 60 ? "excited" : d.overall >= 40 ? "happy" : "sleepy"}>
             <p className="m-0 text-eyebrow uppercase opacity-90">Life score</p>
@@ -50,6 +67,7 @@ export function Life() {
         )}
       </header>
 
+      {q.isPending && <Skeleton className="mt-md h-[256px] w-full rounded-card sm:h-[235px]" />}
       {d && (
         <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-label="The five areas this week">
           <div className="flex items-baseline justify-between gap-sm">
@@ -62,7 +80,7 @@ export function Life() {
             </p>
           </div>
           <div className="mt-sm">
-            <PillBars allLabels values={d.areas.map((a) => a.score)} max={100} labels={d.areas.map((a) => LIFE_AREAS[a.key].name)} colors={d.areas.map((a) => (Math.round(a.trend) < 0 ? 'var(--color-r2)' : RELATIONSHIP_BY_KEY[LIFE_AREAS[a.key].relationship].color))} color="var(--color-r4)" label="Score per area" height={120} />
+            <PillBars allLabels values={d.areas.map((a) => a.score)} max={100} labels={d.areas.map((a) => LIFE_AREAS[a.key].name)} colors={d.areas.map((a) => (Math.round(a.trend) < 0 ? 'var(--color-r2)' : RELATIONSHIP_BY_KEY[LIFE_AREAS[a.key].relationship].color))} color="var(--color-r4)" label={`Score per area: ${barWords(d.areas.map((a) => LIFE_AREAS[a.key].name), d.areas.map((a) => a.score))}`} height={120} />
           </div>
           <p className="mt-sm m-0 text-caption text-ink-soft">
             {d.areas.filter((a) => Math.round(a.trend) !== 0).map((a) => `${LIFE_AREAS[a.key].name} ${Math.round(a.trend) > 0 ? 'up' : 'down'} ${Math.abs(Math.round(a.trend))}`).join(', ') || 'Same as last week so far.'}
@@ -71,9 +89,7 @@ export function Life() {
       )}
 
       {q.isError && (
-        <p role="alert" className="span-all mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          Could not load your dashboard. Try again in a moment.
-        </p>
+        <ErrorLine e="Could not load your dashboard. Try again in a moment." className="span-all mt-md" />
       )}
 
       {wb.data && (
@@ -119,11 +135,16 @@ export function Life() {
             move.mutate();
           }}
         >
-          <input type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-label="Minutes" className={`${FIELD_LINE} min-w-0 flex-1`} />
+          <input type="number" inputMode="numeric" required min={1} max={600} value={minutes} onChange={(e) => {
+            // A new number is a new log: the button reads Add minutes again.
+            move.reset();
+            setMinutes(e.target.value);
+          }} aria-label="Minutes" className={`${FIELD_LINE} min-w-0 flex-1`} />
           <Button type="submit" disabled={move.isPending}>
             {move.isSuccess ? 'Logged' : 'Add minutes'}
           </Button>
         </form>
+        <ErrorLine e={move.error} className="mt-xs" />
       </section>
     </Screen>
   );

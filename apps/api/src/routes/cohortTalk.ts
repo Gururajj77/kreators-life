@@ -65,6 +65,12 @@ async function roomFor(db: D1Database, user: UserRow, cohortId: string): Promise
   return enrolled ? { cohort, moderator: false } : null;
 }
 
+/** Whether someone may still read the cohort's discussion by the room's own rule, so a reply note never reaches a learner who left it. */
+async function stillInRoom(db: D1Database, userId: string, cohortId: string): Promise<boolean> {
+  const who = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
+  return Boolean(who && (await roomFor(db, who, cohortId)));
+}
+
 /** Whether a block keeps line `t` from ?1 (the reader). A private member counts as anonymous here, or blocking a suspect by name would say whose masked name it is. */
 const BLOCKED = `${hiddenByBlock('?1', 't.user_id', `(COALESCE((SELECT v.visibility FROM cohort_talk_prefs v WHERE v.cohort_id = t.cohort_id AND v.user_id = t.user_id), '${COHORT_TALK_DEFAULT_VISIBILITY}') != 'public')`)}`;
 // ?1 reader, ?2 cohort.
@@ -215,7 +221,7 @@ cohortTalk.post('/:id/talk', async (c) => {
     .run();
   // The one they answered hears about it, by the name the writer shows in this cohort, never their real one when they are private.
   const me = answered ? await meFor(db, user, room.cohort.id) : null;
-  if (answered && me && (await seenBy(db, user.id, me.handle === null || me.visibility !== 'public', [answered.user_id])).has(answered.user_id)) {
+  if (answered && me && (await seenBy(db, user.id, me.handle === null || me.visibility !== 'public', [answered.user_id])).has(answered.user_id) && (await stillInRoom(db, answered.user_id, room.cohort.id))) {
     await notify(db, answered.user_id, 'reply', `${me.label} replied to you in ${room.cohort.name}`, text.slice(0, 120), talkLink(room.cohort.id));
   }
   // A reply kept beside the line it answers names that line, so the answered row goes to present() with it.

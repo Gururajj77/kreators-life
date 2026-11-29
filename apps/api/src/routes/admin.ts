@@ -10,7 +10,7 @@ import { handleComment } from './growth';
 import { providerFor } from '../payments';
 import { toKyc, type KycRow } from './kyc';
 import { logEvent, sendEmail, track } from '../ops';
-import { DELETED_NAME, likeFit, liveUser, notify, pageOf, paged, httpUrl, parseModules, inBatches } from '../db';
+import { DATE_RE, DELETED_NAME, likeFit, liveUser, notify, noteStmt, objectBody, pageOf, paged, httpUrl, parseModules, inBatches } from '../db';
 import type { AdminFunnel, AdminKyc, AdminOrder, OrderEvent, OutboxEmail, WebhookEvent } from '@kreators/shared';
 import type { Context } from 'hono';
 import type { AppEnv, UserRow } from '../env';
@@ -25,6 +25,9 @@ import { adminAgency } from './adminAgency';
 import { adminConnect, teamCoachLink } from './adminConnect';
 import { adminInvites } from './invites';
 import { revokeIfCannotInvite } from '../invites';
+import { cancelEventSeats } from './party';
+import { routeTurn } from '../cronTick';
+import { ROUTE_TRIPS, tripsOf } from '../d1Batch';
 
 export const admin = new Hono<AppEnv>();
 
@@ -38,7 +41,7 @@ admin.use('*', async (c, next) => {
   if (c.get('adminKeyOk')) return next();
   if (user?.role === 'admin') return next();
   if (!c.env.ADMIN_KEY && !user) return c.json({ error: 'admin is not enabled on this deployment' }, 503);
-  return c.json({ error: 'forbidden' }, 403);
+  return c.json({ error: 'Wrong admin key, or this account is not an admin.' }, 403);
 });
 
 
@@ -48,6 +51,17 @@ async function authorFor(c: { get: (k: 'user') => UserRow | undefined; env: { DB
   if (actor) return actor;
   const first = await c.env.DB.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1").first<{ id: string }>();
   return first?.id ?? 'admin-key';
+}
+
+/**
+ * A date and time a script or the screen sent, stored as an ISO stamp: null when none was sent, undefined when it is not a date. The rows
+ * that hold one are compared as text with an ISO stamp (an override's end, a reward's close), so 'tomorrow' would never end.
+ */
+function stampOf(v: unknown): string | null | undefined {
+  const t = str(v, 40);
+  if (!t) return null;
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
 interface UserListRow extends UserRow {
@@ -88,7 +102,11 @@ function toAdminUser(r: UserListRow): AdminUser {
 
 admin.post('/users/:id/permissions', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<{ permissions?: unknown }>().catch(() => ({}) as { permissions?: unknown });
+  const body = await objectBody<{ permissions?: unknown }>(c);
+  // The whole list, every name a real one: a missing list or a typo would otherwise save fewer, and taking Life coach away ends every link.
+  // An empty list is still the way to clear them.
+  if (!Array.isArray(body.permissions) || body.permissions.some((p) => !(PERMISSIONS as readonly string[]).includes(String(p))))
+    return c.json({ error: `permissions is a list of: ${PERMISSIONS.join(', ')}` }, 400);
   const perms = Array.isArray(body.permissions) ? body.permissions.filter((p): p is Permission => (PERMISSIONS as readonly string[]).includes(String(p))) : [];
   const prev = await getUser(db, c.req.param('id'));
   if (!prev) return c.json({ error: 'not found' }, 404);
@@ -172,7 +190,7 @@ admin.post('/coaching/asks/:id/decline', async (c) => {
 // Link a coach and a student: ask the student (they say yes or no) or, when they agreed outside the app, link them now.
 admin.post('/coaching/links', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<{ coachId?: unknown; student?: unknown; mode?: unknown }>().catch(() => ({}) as Record<string, never>);
+  const body = await objectBody<{ coachId?: unknown; student?: unknown; mode?: unknown }>(c);
   const coachRow = typeof body.coachId === 'string' ? await getUser(db, body.coachId) : null;
   if (!coachRow || !can(coachRow, 'coach')) return c.json({ error: 'Pick a life coach.' }, 400);
   const who = typeof body.student === 'string' ? body.student.trim().toLowerCase() : '';
@@ -205,13 +223,14 @@ admin.delete('/coaching/links/:id', async (c) => {
 
 admin.post('/users/:id/role', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<{ role?: string }>().catch(() => ({}) as { role?: string });
+  const body = await objectBody<{ role?: string }>(c);
   if (!isRole(body.role)) return c.json({ error: 'role must be user, sub_admin or admin' }, 400);
   if (c.get('user')?.id === c.req.param('id')) return c.json({ error: 'you cannot change your own role' }, 400);
   const before = await getUser(db, c.req.param('id'));
+  if (!before) return c.json({ error: 'not found' }, 404);
   // A role that can no longer make codes takes back the unused ones (invites.ts), in the same batch.
   await db.batch([db.prepare('UPDATE users SET role = ? WHERE id = ?').bind(body.role, c.req.param('id')), revokeIfCannotInvite(db, c.req.param('id'), actorOf(c))]);
-  await audit(db, actorOf(c), 'user.role', 'user', c.req.param('id'), before?.role ?? '', body.role);
+  await audit(db, actorOf(c), 'user.role', 'user', c.req.param('id'), before.role, body.role);
   const fresh = await loadUser(db, c.req.param('id'));
   if (!fresh) return c.json({ error: 'not found' }, 404);
   return c.json({ user: toAdminUser(fresh) });
@@ -249,7 +268,7 @@ async function setFlag(c: Context<AppEnv>) {
   const key = c.req.param('key') ?? '';
   const m = MODULE_BY_KEY[key];
   if (!m) return c.json({ error: 'no such module' }, 404);
-  const body = await c.req.json<{ enabled?: boolean; minRole?: string; rollout?: number }>().catch(() => ({}) as { enabled?: boolean; minRole?: string; rollout?: number });
+  const body = await objectBody<{ enabled?: boolean; minRole?: string; rollout?: number }>(c);
   const prev = await db.prepare('SELECT * FROM module_settings WHERE key = ?').bind(key).first<SettingRow>();
   const enabled = typeof body.enabled === 'boolean' ? body.enabled : prev ? prev.enabled === 1 : true;
   const minRole = isRole(body.minRole) ? body.minRole : prev && isRole(prev.min_role) ? prev.min_role : m.minRole;
@@ -267,14 +286,15 @@ admin.post('/flags/:key/overrides', async (c) => {
   const db = c.env.DB;
   const key = c.req.param('key');
   if (!MODULE_BY_KEY[key]) return c.json({ error: 'no such module' }, 404);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const subjectType = oneOf(body.subjectType, ['user', 'role', 'organization'] as const, 'user');
   const subjectId = str(body.subjectId, 80);
   if (!subjectId) return c.json({ error: 'who is this for?' }, 400);
   // The core of the app cannot be switched off for anyone, so an override cannot try.
   if (MODULE_BY_KEY[key]?.locked && body.enabled === false) return c.json({ error: 'That part of the app is always on.' }, 400);
+  const expiresAt = stampOf(body.expiresAt);
+  if (expiresAt === undefined) return c.json({ error: 'a valid date and time' }, 400);
   const id = newId();
-  const expiresAt = str(body.expiresAt, 40) || null;
   await db
     .prepare('INSERT INTO flag_overrides (id, flag_key, subject_type, subject_id, enabled, expires_at, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id, key, subjectType, subjectId, body.enabled === false ? 0 : 1, expiresAt, str(body.reason, 200), actorOf(c), nowIso())
@@ -299,8 +319,12 @@ admin.delete('/flags/overrides/:id', async (c) => {
 admin.get('/flags/preview/:userId', async (c) => {
   const user = await getUser(c.env.DB, c.req.param('userId'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const r = await resolveAccess(c.env.DB, user);
-  return c.json({ name: nameOf(user), role: user.role, access: r.access });
+  // That person's own overrides beside the access, every one (not the Flags tab's page), so People's Reset and a tick find and remove an older row.
+  const [r, own] = await Promise.all([
+    resolveAccess(c.env.DB, user),
+    c.env.DB.prepare("SELECT * FROM flag_overrides WHERE subject_type = 'user' AND subject_id = ? ORDER BY created_at DESC LIMIT 200").bind(user.id).all<OverrideRow>(),
+  ]);
+  return c.json({ name: nameOf(user), role: user.role, access: r.access, overrides: own.results.map(toOverride) });
 });
 
 admin.get('/audit', async (c) => {
@@ -363,7 +387,7 @@ admin.post('/orders/:id/refund', async (c) => {
   const db = c.env.DB;
   const row = await db.prepare(`${ADMIN_ORDER_SELECT} WHERE o.id = ?`).bind(c.req.param('id')).first<AdminOrderRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ reason?: string }>().catch(() => ({}) as { reason?: string });
+  const body = await objectBody<{ reason?: string }>(c);
   const problem = await refundOrder(db, c.env, row, actorOf(c) ?? 'admin-key', str(body.reason, 300) || 'refunded by admin');
   if (problem) return c.json({ error: problem }, 400);
   await audit(db, actorOf(c), 'order.refund', 'order', row.id, row.status, 'refunded');
@@ -384,22 +408,31 @@ admin.post('/webhooks/:id/replay', async (c) => {
   const db = c.env.DB;
   const row = await db.prepare('SELECT * FROM webhook_events WHERE id = ?').bind(c.req.param('id')).first<{ id: string; provider: string; payload: string }>();
   if (!row) return c.json({ error: 'not found' }, 404);
+  // The cron empties a payload after its retention (cron.ts), and there is nothing left to run.
+  if (!row.payload) return c.json({ error: 'This event is too old to run again. Its payload was cleared.' }, 409);
   let outcome = '';
+  // The live webhook's rule (go.ts): an outcome that is not paid, failed, refunded, ignored or already is kept as the error, and so is a throw,
+  // so a replay that failed again never reads as cleanly processed.
+  let error: string | null = null;
   try {
     const json = JSON.parse(row.payload) as unknown;
-    if (row.provider === 'razorpay') outcome = await handlePaymentEvent(db, c.env, providerFor(c.env).parseWebhook(json));
-    else {
+    if (row.provider === 'razorpay') {
+      outcome = await handlePaymentEvent(db, c.env, providerFor(c.env).parseWebhook(json));
+      if (!['paid', 'failed', 'refunded'].includes(outcome) && !outcome.startsWith('ignored') && !outcome.startsWith('already')) error = outcome;
+    } else {
       const payload = json as { entry?: { changes?: { field?: string; value?: { id?: string; text?: string; media?: { id?: string }; from?: { id?: string; username?: string } } }[] }[] };
       let matched = 0;
       for (const entry of payload.entry ?? []) for (const ch of entry.changes ?? []) if (ch.field === 'comments' && ch.value?.id && ch.value.text) matched += (await handleComment(db, c.env, null, { id: ch.value.id, text: ch.value.text, mediaExternalId: ch.value.media?.id ?? null, fromId: ch.value.from?.id ?? 'unknown', fromHandle: ch.value.from?.username ?? '' })).matched;
       outcome = `${matched} matched`;
     }
   } catch (e) {
-    outcome = e instanceof Error ? e.message : 'failed';
+    error = outcome = e instanceof Error ? e.message : 'failed';
   }
-  await db.prepare('UPDATE webhook_events SET processed_at = ?, error = ? WHERE id = ?').bind(nowIso(), null, row.id).run();
+  const processedAt = nowIso();
+  const stored = error ? error.slice(0, 500) : null;
+  await db.prepare('UPDATE webhook_events SET processed_at = ?, error = ? WHERE id = ?').bind(processedAt, stored, row.id).run();
   await audit(db, actorOf(c), 'webhook.replay', 'webhook', row.id, '', outcome);
-  return c.json({ outcome });
+  return c.json({ outcome, error: stored, processedAt });
 });
 
 // ---- KYC queue
@@ -414,8 +447,10 @@ admin.get('/kyc', async (c) => {
 
 admin.post('/kyc/:userId', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<{ status?: string; note?: string }>().catch(() => ({}) as { status?: string; note?: string });
-  const status = oneOf(body.status, ['approved', 'rejected'] as const, 'rejected');
+  const body = await objectBody<{ status?: string; note?: string }>(c);
+  // Said plainly, never read as a no: a no sends the person a note and an email.
+  if (body.status !== 'approved' && body.status !== 'rejected') return c.json({ error: 'status must be approved or rejected' }, 400);
+  const status = body.status;
   const res = await db.prepare("UPDATE kyc_profiles SET status = ?, note = ?, decided_at = ?, decided_by = ? WHERE user_id = ? AND status = 'pending'").bind(status, str(body.note, 300), nowIso(), actorOf(c), c.req.param('userId')).run();
   if (res.meta.changes === 0) return c.json({ error: 'nothing pending for that person' }, 404);
   await logEvent(db, 'kyc', c.req.param('userId'), `kyc.${status}`);
@@ -440,49 +475,73 @@ admin.get('/outbox', async (c) => {
 admin.get('/funnels', async (c) => {
   const db = c.env.DB;
   const one = async (sql: string) => (await db.prepare(sql).first<{ n: number }>())?.n ?? 0;
+  // Every count started in the same turn, so batchedReads sends them as one round trip (one after another they were nineteen).
+  const n = await Promise.all(
+    [
+      `SELECT COUNT(*) AS n FROM users u WHERE u.onboarded_at IS NOT NULL AND ${liveUser()}`,
+      'SELECT COUNT(*) AS n FROM users WHERE email IS NOT NULL',
+      "SELECT COUNT(*) AS n FROM users WHERE handle IS NOT NULL AND handle NOT LIKE 'user!_%' ESCAPE '!'",
+      "SELECT COUNT(DISTINCT owner_id) AS n FROM products WHERE status = 'live'",
+      "SELECT COUNT(DISTINCT owner_id) AS n FROM orders WHERE status IN ('paid','test')",
+      "SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'checkout_started'",
+      "SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'payment_succeeded'",
+      "SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'payment_failed'",
+      "SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'refund_issued'",
+      'SELECT COUNT(DISTINCT owner_id) AS n FROM content_items',
+      'SELECT COUNT(*) AS n FROM tracked_links',
+      'SELECT COUNT(*) AS n FROM link_clicks',
+      "SELECT COUNT(*) AS n FROM orders WHERE source_link_id IS NOT NULL AND status IN ('paid','test')",
+      'SELECT COUNT(*) AS n FROM circle_signups',
+      'SELECT COUNT(*) AS n FROM circle_members',
+      'SELECT COUNT(DISTINCT user_id) AS n FROM circle_messages',
+      'SELECT COUNT(*) AS n FROM circle_members WHERE revealed = 1',
+      "SELECT COUNT(*) AS n FROM kyc_profiles WHERE status != 'none'",
+      "SELECT COUNT(*) AS n FROM kyc_profiles WHERE status = 'approved'",
+    ].map(one),
+  );
   const funnels: AdminFunnel[] = [
     {
       name: 'Signup to first sale',
       steps: [
-        { label: 'Finished the vibe check', count: await one(`SELECT COUNT(*) AS n FROM users u WHERE u.onboarded_at IS NOT NULL AND ${liveUser()}`) },
-        { label: 'Added an email', count: await one('SELECT COUNT(*) AS n FROM users WHERE email IS NOT NULL') },
-        { label: 'Published a page', count: await one("SELECT COUNT(*) AS n FROM users WHERE handle IS NOT NULL AND handle NOT LIKE 'user!_%' ESCAPE '!'") },
-        { label: 'Has a live product', count: await one("SELECT COUNT(DISTINCT owner_id) AS n FROM products WHERE status = 'live'") },
-        { label: 'Made a sale', count: await one("SELECT COUNT(DISTINCT owner_id) AS n FROM orders WHERE status IN ('paid','test')") },
+        { label: 'Finished the vibe check', count: n[0] ?? 0 },
+        { label: 'Added an email', count: n[1] ?? 0 },
+        { label: 'Published a page', count: n[2] ?? 0 },
+        { label: 'Has a live product', count: n[3] ?? 0 },
+        { label: 'Made a sale', count: n[4] ?? 0 },
       ],
     },
     {
       name: 'Checkout to paid',
       steps: [
-        { label: 'Checkout started', count: await one("SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'checkout_started'") },
-        { label: 'Paid', count: await one("SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'payment_succeeded'") },
-        { label: 'Failed', count: await one("SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'payment_failed'") },
-        { label: 'Refunded', count: await one("SELECT COUNT(*) AS n FROM analytics_events WHERE name = 'refund_issued'") },
+        { label: 'Checkout started', count: n[5] ?? 0 },
+        { label: 'Paid', count: n[6] ?? 0 },
+        { label: 'Failed', count: n[7] ?? 0 },
+        { label: 'Refunded', count: n[8] ?? 0 },
       ],
     },
     {
       name: 'Attribution',
       steps: [
-        { label: 'Creators with a post', count: await one('SELECT COUNT(DISTINCT owner_id) AS n FROM content_items') },
-        { label: 'Links created', count: await one('SELECT COUNT(*) AS n FROM tracked_links') },
-        { label: 'Clicks', count: await one('SELECT COUNT(*) AS n FROM link_clicks') },
-        { label: 'Attributed sales', count: await one("SELECT COUNT(*) AS n FROM orders WHERE source_link_id IS NOT NULL AND status IN ('paid','test')") },
+        { label: 'Creators with a post', count: n[9] ?? 0 },
+        { label: 'Links created', count: n[10] ?? 0 },
+        { label: 'Clicks', count: n[11] ?? 0 },
+        { label: 'Attributed sales', count: n[12] ?? 0 },
       ],
     },
     {
       name: 'Circles',
       steps: [
-        { label: 'Signed up', count: await one('SELECT COUNT(*) AS n FROM circle_signups') },
-        { label: 'Seated', count: await one('SELECT COUNT(*) AS n FROM circle_members') },
-        { label: 'Said something', count: await one('SELECT COUNT(DISTINCT user_id) AS n FROM circle_messages') },
-        { label: 'Revealed', count: await one('SELECT COUNT(*) AS n FROM circle_members WHERE revealed = 1') },
+        { label: 'Signed up', count: n[13] ?? 0 },
+        { label: 'Seated', count: n[14] ?? 0 },
+        { label: 'Said something', count: n[15] ?? 0 },
+        { label: 'Revealed', count: n[16] ?? 0 },
       ],
     },
     {
       name: 'Payout readiness',
       steps: [
-        { label: 'KYC submitted', count: await one("SELECT COUNT(*) AS n FROM kyc_profiles WHERE status != 'none'") },
-        { label: 'KYC approved', count: await one("SELECT COUNT(*) AS n FROM kyc_profiles WHERE status = 'approved'") },
+        { label: 'KYC submitted', count: n[17] ?? 0 },
+        { label: 'KYC approved', count: n[18] ?? 0 },
       ],
     },
   ];
@@ -495,29 +554,40 @@ admin.get('/listings', async (c) => {
   const ask = pageOf(c);
   const all = await listingsFor(c.env.DB, { q: c.req.query('q') ?? '', type: (LISTING_TYPES as readonly string[]).includes(type ?? '') ? (type as ListingType) : undefined, includeHidden: true, limit: ask.offset + ask.limit });
   const pg = paged(all.slice(ask.offset), ask);
-  return c.json({ page: pg.page, listings: pg.items });
+  // Which events on this page have guests (2026-11-29): Hide is refused for them, and a super admin's row offers Cancel event instead. One read.
+  const eventIds = pg.items.filter((l) => l.type === 'event').map((l) => l.id);
+  const seated = eventIds.length
+    ? await c.env.DB.prepare("SELECT j.value AS id FROM json_each(?1) j WHERE EXISTS (SELECT 1 FROM event_registrations r WHERE r.event_id = j.value AND r.status IN ('registered','attended','waitlisted'))").bind(JSON.stringify(eventIds)).all<{ id: string }>()
+    : { results: [] as { id: string }[] };
+  return c.json({ page: pg.page, listings: pg.items, eventsWithGuests: seated.results.map((r) => r.id), superAdmin: c.get('user')?.role === 'admin' });
 });
 
 admin.post('/listings', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-  const type = oneOf(body.type, LISTING_TYPES, 'reward');
+  const body = await objectBody<Record<string, unknown>>(c);
+  if (!(LISTING_TYPES as readonly string[]).includes(String(body.type))) return c.json({ error: `type must be one of: ${LISTING_TYPES.join(', ')}` }, 400);
+  const type = body.type as ListingType;
   const title = str(body.title, 140);
   if (!title) return c.json({ error: 'title required' }, 400);
   const author = await authorFor(c);
   const id = newId();
   const now = nowIso();
   const publish = body.publish !== false;
-  const endsAt = str(body.endsAt, 40) || new Date(Date.now() + 30 * 86_400_000).toISOString();
   if (type === 'reward') {
+    const startsAt = stampOf(body.startsAt);
+    const ends = stampOf(body.endsAt);
+    if (startsAt === undefined || ends === undefined) return c.json({ error: 'a valid date and time' }, 400);
+    const endsAt = ends ?? new Date(Date.now() + 30 * 86_400_000).toISOString();
     await db
       .prepare("INSERT INTO bounties (id, created_by, organization_id, title, brief, budget_points, reward_rule, eligibility, platform, starts_at, ends_at, status, version, created_at, brand_name, deliverable, rate_per_thousand, max_payout_points, min_views, featured) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, author, title, str(body.brief, 5000), num(body.budgetPoints, 0, 0) ?? 0, str(body.rewardRule, 1000), str(body.eligibility, 1000), str(body.platform, 60), str(body.startsAt, 40) || now, endsAt, publish ? 'open' : 'closed', now, str(body.brandName, 80), str(body.deliverable, 80, 'Short video') || 'Short video', num(body.ratePerThousand, 0, 0) ?? 0, num(body.maxPayoutPoints, 0, 0) ?? 0, num(body.minViews, 1000, 0) ?? 1000, body.featured === true ? 1 : 0)
+      .bind(id, author, title, str(body.brief, 5000), num(body.budgetPoints, 0, 0) ?? 0, str(body.rewardRule, 1000), str(body.eligibility, 1000), str(body.platform, 60), startsAt ?? now, endsAt, publish ? 'open' : 'closed', now, str(body.brandName, 80), str(body.deliverable, 80, 'Short video') || 'Short video', num(body.ratePerThousand, 0, 0) ?? 0, num(body.maxPayoutPoints, 0, 0) ?? 0, num(body.minViews, 1000, 0) ?? 1000, body.featured === true ? 1 : 0)
       .run();
   } else if (type === 'opportunity') {
+    const deadline = str(body.deadline, 10);
+    if (deadline && !DATE_RE.test(deadline)) return c.json({ error: 'a real day, like 2026-12-31' }, 400);
     await db
       .prepare('INSERT INTO opportunities (id, organization_id, created_by, title, description, opportunity_type, skills_required, location_mode, location_text, compensation_min, compensation_max, currency, deliverables, deadline, status, eligibility, created_at, published_at, featured) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, author, title, str(body.description, 5000), oneOf(body.opportunityType, OPPORTUNITY_TYPES, 'gig'), JSON.stringify(Array.isArray(body.skillsRequired) ? body.skillsRequired.filter((x): x is string => typeof x === 'string').slice(0, 10) : []), oneOf(body.locationMode, ['remote', 'on_site', 'hybrid'] as const, 'remote'), str(body.locationText, 120), num(body.compensationMin, null, 0), num(body.compensationMax, null, 0), str(body.currency, 3, 'INR').toUpperCase(), str(body.deliverables, 2000), str(body.deadline, 10) || null, publish ? 'published' : 'draft', str(body.eligibility, 1000), now, publish ? now : null, body.featured === true ? 1 : 0)
+      .bind(id, author, title, str(body.description, 5000), oneOf(body.opportunityType, OPPORTUNITY_TYPES, 'gig'), JSON.stringify(Array.isArray(body.skillsRequired) ? body.skillsRequired.filter((x): x is string => typeof x === 'string').slice(0, 10) : []), oneOf(body.locationMode, ['remote', 'on_site', 'hybrid'] as const, 'remote'), str(body.locationText, 120), num(body.compensationMin, null, 0), num(body.compensationMax, null, 0), str(body.currency, 3, 'INR').toUpperCase(), str(body.deliverables, 2000), deadline || null, publish ? 'published' : 'draft', str(body.eligibility, 1000), now, publish ? now : null, body.featured === true ? 1 : 0)
       .run();
   } else if (type === 'event') {
     const start = new Date(str(body.startsAt, 40) || Date.now() + 7 * 86_400_000);
@@ -554,19 +624,49 @@ admin.post('/listings', async (c) => {
   return c.json({ listing: listing ?? null }, 201);
 });
 
-// Publish, close or feature any listing.
+// Publish, close or feature any listing. Live reads the row's state first and moves only what that state allows, so one tap or a bulk
+// Publish never reopens a reward whose pool was paid out or a circle that already has its tables, and never brings a cancelled event back.
+// Hide never cancels an event: an event with guests is cancelled by its host from Party, which gives tickets back and tells them, and one
+// with none goes back to draft, so it can be published again. A row already off the public site is left as it is.
+const EVENT_SEATS = (event: string) => `EXISTS (SELECT 1 FROM event_registrations r WHERE r.event_id = ${event} AND r.status IN ('registered','attended','waitlisted'))`;
+// Hide is refused while an event has guests, ended or not (2026-11-29, the founder: "refuse hide except when super admin cancels it"). A super
+// admin cancels it instead (POST /listings/event/:id/cancel below), which gives tickets back and tells every guest; the key and anyone else get this.
+const EVENT_HAS_GUESTS = 'This event has guests, so it cannot be hidden. A super admin can cancel it instead: tickets come back and every guest is told.';
 admin.patch('/listings/:type/:id', async (c) => {
   const db = c.env.DB;
-  const type = oneOf(c.req.param('type'), LISTING_TYPES, 'reward');
+  const asked = c.req.param('type');
+  if (!(LISTING_TYPES as readonly string[]).includes(asked)) return c.json({ error: 'not found' }, 404);
+  const type = asked as ListingType;
   const id = c.req.param('id');
-  const body = await c.req.json<{ live?: boolean; featured?: boolean }>().catch(() => ({}) as { live?: boolean; featured?: boolean });
+  const body = await objectBody<{ live?: boolean; featured?: boolean }>(c);
   const stmts: D1PreparedStatement[] = [];
   const now = nowIso();
+  // The one statement whose 0 changes means the state moved under us (a guest signed up between the read and the write).
+  let hideEvent = -1;
   if (typeof body.live === 'boolean') {
     const live = body.live;
-    if (type === 'reward') stmts.push(db.prepare('UPDATE bounties SET status = ? WHERE id = ?').bind(live ? 'open' : 'closed', id));
+    if (type === 'reward') {
+      const b = await db.prepare('SELECT status FROM bounties WHERE id = ?').bind(id).first<{ status: string }>();
+      if (!b) return c.json({ error: 'not found' }, 404);
+      // Publish is refused; Hide is already true of it (it is off the site), so a bulk Hide that includes one goes on past it.
+      if (b.status === 'paid' && live) return c.json({ error: 'Its pool was paid out, so it stays as it ended.' }, 409);
+      if (b.status !== 'paid') stmts.push(db.prepare("UPDATE bounties SET status = ? WHERE id = ? AND status != 'paid'").bind(live ? 'open' : 'closed', id));
+    }
     if (type === 'opportunity') stmts.push(db.prepare("UPDATE opportunities SET status = ?, published_at = CASE WHEN ? THEN COALESCE(published_at, ?) ELSE published_at END WHERE id = ?").bind(live ? 'published' : 'closed', live ? 1 : 0, now, id));
-    if (type === 'event') stmts.push(db.prepare('UPDATE events SET status = ? WHERE id = ?').bind(live ? 'published' : 'cancelled', id));
+    if (type === 'event') {
+      const e = await db.prepare(`SELECT e.status, e.ends_at, ${EVENT_SEATS('e.id')} AS seats FROM events e WHERE e.id = ?`).bind(id).first<{ status: string; ends_at: string; seats: number }>();
+      if (!e) return c.json({ error: 'not found' }, 404);
+      if (live) {
+        // Party's own rule: a cancelled event stays as it is, its guests already told and refunded.
+        if (e.status === 'cancelled') return c.json({ error: 'A cancelled event stays as it is.' }, 409);
+        stmts.push(db.prepare("UPDATE events SET status = 'published' WHERE id = ? AND status != 'cancelled'").bind(id));
+      } else if (e.status === 'published' && e.seats) {
+        return c.json({ error: EVENT_HAS_GUESTS }, 409);
+      } else if (e.status === 'published' && !e.seats) {
+        // 'draft' is what the create above writes for an event not yet published.
+        hideEvent = stmts.push(db.prepare(`UPDATE events SET status = 'draft' WHERE id = ? AND status = 'published' AND NOT ${EVENT_SEATS('events.id')}`).bind(id)) - 1;
+      }
+    }
     if (type === 'program') {
       // A program's state is its visibility, and published only mirrors public (school.ts reads them together). Live writes both:
       // public, or back to draft. A private or archived program (the Admin guide is private) is changed from its School page,
@@ -579,17 +679,62 @@ admin.patch('/listings/:type/:id', async (c) => {
     }
     if (type === 'tool') stmts.push(db.prepare('UPDATE tools SET verified = ? WHERE id = ?').bind(live ? 1 : 0, id));
     if (type === 'campaign') stmts.push(db.prepare('UPDATE campaigns SET public = ? WHERE id = ?').bind(live ? 1 : 0, id));
-    if (type === 'circle') stmts.push(db.prepare('UPDATE circle_events SET status = ? WHERE id = ?').bind(live ? 'open' : 'cancelled', id));
+    if (type === 'circle') {
+      const e = await db.prepare('SELECT status, starts_at FROM circle_events WHERE id = ?').bind(id).first<{ status: string; starts_at: string }>();
+      if (!e) return c.json({ error: 'not found' }, 404);
+      if (live) {
+        // A matched circle was seated: opening it again would seat everyone a second time (matchEvent reads only 'open').
+        if (e.status === 'matched') return c.json({ error: 'This circle already has its tables, so it cannot be opened again.' }, 409);
+        if (e.status === 'done' || (e.status === 'cancelled' && e.starts_at <= now)) return c.json({ error: 'This circle is over. Make a new one.' }, 409);
+        stmts.push(db.prepare("UPDATE circle_events SET status = 'open' WHERE id = ? AND status = 'cancelled' AND starts_at > ?").bind(id, now));
+      } else stmts.push(db.prepare("UPDATE circle_events SET status = 'cancelled' WHERE id = ? AND status = 'open'").bind(id));
+    }
   }
   if (typeof body.featured === 'boolean' && type !== 'tool' && type !== 'campaign' && type !== 'circle') {
     const table = { reward: 'bounties', opportunity: 'opportunities', event: 'events', program: 'programs' }[type];
     stmts.push(db.prepare(`UPDATE ${table} SET featured = ? WHERE id = ?`).bind(body.featured ? 1 : 0, id));
   }
-  if (stmts.length) await db.batch(stmts);
-  await audit(db, actorOf(c), 'listing.update', type, id, '', body);
+  const done = stmts.length ? await db.batch(stmts) : [];
+  // Every change that landed is in the audit log, and nothing is written there for an id that is not a listing (Admin lists public
+  // events only, so a private one a script changed still gets its line).
+  const wrote = done.some((r) => (r.meta.changes ?? 0) > 0);
+  if (hideEvent >= 0 && !done[hideEvent]?.meta.changes) {
+    if (wrote) await audit(db, actorOf(c), 'listing.update', type, id, '', body);
+    return c.json({ error: EVENT_HAS_GUESTS }, 409);
+  }
   const [listing] = await listingsFor(db, { id, type, includeHidden: true, limit: 1 });
+  if (listing || wrote) await audit(db, actorOf(c), 'listing.update', type, id, '', body);
   if (!listing) return c.json({ error: 'not found' }, 404);
   return c.json({ listing });
+});
+
+/**
+ * A super admin cancels a Party event that has guests (2026-11-29, the founder: "refuse hide except when super admin cancels it, name it cancel
+ * and notify all guests when done"). Only a signed-in admin's own session, never the shared ADMIN_KEY. It is Party's own cancel: the status moves
+ * first, guarded, then `cancelEventSeats` gives each guest's ticket points back and tells them, twelve to a transaction, safe to run again; what one
+ * request cannot reach in its round trips the cron finishes (`finishCancelledEvents`), so `done` says whether every guest has been told yet. The
+ * host is told once, and the cancel is in the audit log. An event that is over or marked done is never cancelled: its guests came.
+ */
+admin.post('/listings/event/:id/cancel', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  if (user?.role !== 'admin') return c.json({ error: 'Only a super admin who is signed in can cancel an event. The admin key cannot.' }, 403);
+  const row = await db.prepare(`SELECT e.id, e.title, e.status, e.ends_at, e.host_user_id, ${EVENT_SEATS('e.id')} AS seats FROM events e WHERE e.id = ?`).bind(c.req.param('id')).first<{ id: string; title: string; status: string; ends_at: string; host_user_id: string; seats: number }>();
+  if (!row) return c.json({ error: 'not found' }, 404);
+  if (row.status === 'done' || (row.status !== 'cancelled' && row.ends_at < nowIso())) return c.json({ error: 'This event is over, so it stays as it ended. Its guests came.' }, 409);
+  if (row.status !== 'cancelled') {
+    const moved = await db.prepare("UPDATE events SET status = 'cancelled' WHERE id = ? AND status IN ('published','draft')").bind(row.id).run();
+    if (moved.meta.changes === 1) {
+      await audit(db, user.id, 'event.cancel', 'event', row.id, row.status, 'cancelled');
+      if (row.host_user_id !== user.id)
+        await noteStmt(db, { id: `cancelled-host-${row.id}`, userId: row.host_user_id, kind: 'party', title: `The team cancelled your event: ${row.title}`, body: 'Every guest gets back the points they paid for a ticket, and a note.', link: `/party/${row.id}`, at: nowIso() }, 'once').run();
+    }
+  }
+  // Every seat still open (a second tap, or a run that stopped, goes on from where it was).
+  const done = await cancelEventSeats(db, row, await routeTurn(db, () => tripsOf(db), ROUTE_TRIPS)());
+  // Seats still open after this request: none once every guest has their points back and their note.
+  const left = done ? 0 : ((await db.prepare("SELECT COUNT(*) AS n FROM event_registrations WHERE event_id = ? AND status IN ('registered','attended','waitlisted')").bind(row.id).first<{ n: number }>())?.n ?? 0);
+  return c.json({ ok: true, done: left === 0, left });
 });
 
 const USER_SELECT = `SELECT u.*, (SELECT GROUP_CONCAT(honor_key) FROM honors h WHERE h.user_id = u.id) AS honor_keys, (SELECT GROUP_CONCAT(badge_key) FROM badge_grants g WHERE g.user_id = u.id) AS granted_badges,
@@ -637,12 +782,15 @@ admin.post('/users/:id/pro', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ pro?: boolean }>().catch(() => ({}) as { pro?: boolean });
-  const pro = body.pro === true;
+  const body = await objectBody<{ pro?: unknown }>(c);
+  // A missing or mistyped switch never reads as off, which would end whatever plan the person has.
+  if (typeof body.pro !== 'boolean') return c.json({ error: 'pro must be true or false' }, 400);
+  const pro = body.pro;
   const before = await accountOf(db, user.id);
   if (!pro) await setPlan(db, user.id, 'none', 0, actorOf(c));
   else if (!isPaidPlan(before.plan)) await setPlan(db, user.id, 'pro', PLAN_DAYS, actorOf(c));
-  await audit(db, actorOf(c), 'user.pro', 'user', user.id, before.plan, pro);
+  // A plan already running is left as it is, so it leaves no line.
+  if (!pro || !isPaidPlan(before.plan)) await audit(db, actorOf(c), 'user.pro', 'user', user.id, before.plan, pro);
   const fresh = await loadUser(db, user.id);
   return c.json({ user: fresh ? toAdminUser(fresh) : null });
 });
@@ -653,7 +801,7 @@ admin.post('/users/:id/plan', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ plan?: unknown; days?: unknown }>().catch(() => ({}) as { plan?: unknown; days?: unknown });
+  const body = await objectBody<{ plan?: unknown; days?: unknown }>(c);
   if (body.plan !== 'none' && !isPaidPlan(body.plan)) return c.json({ error: 'plan must be none, pro, pro_max or ultra' }, 400);
   const days = Math.round(Number(body.days ?? PLAN_DAYS));
   if (!Number.isFinite(days) || days < 1 || days > 366) return c.json({ error: 'days must be from 1 to 366' }, 400);
@@ -669,7 +817,7 @@ admin.post('/users/:id/credits', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ credits?: unknown; note?: unknown }>().catch(() => ({}) as { credits?: unknown; note?: unknown });
+  const body = await objectBody<{ credits?: unknown; note?: unknown }>(c);
   const credits = Number(body.credits);
   if (!Number.isInteger(credits) || credits < 1 || credits > MAX_CREDIT_GRANT) return c.json({ error: `credits must be a whole number from 1 to ${MAX_CREDIT_GRANT}` }, 400);
   const note = str(body.note, 200) || 'Added by the team';
@@ -684,7 +832,7 @@ admin.post('/users/:id/honors', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ key?: string; note?: string }>().catch(() => ({}) as { key?: string; note?: string });
+  const body = await objectBody<{ key?: string; note?: string }>(c);
   const honor = body.key ? HONOR_BY_KEY[body.key] : undefined;
   if (!honor || honor.source !== 'admin') return c.json({ error: 'not an admin-given honor' }, 400);
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '';
@@ -699,8 +847,11 @@ admin.post('/users/:id/honors', async (c) => {
 
 admin.delete('/users/:id/honors/:key', async (c) => {
   const db = c.env.DB;
-  await db.prepare('DELETE FROM honors WHERE user_id = ? AND honor_key = ?').bind(c.req.param('id'), c.req.param('key')).run();
-  const fresh = await loadUser(db, c.req.param('id'));
+  const user = await getUser(db, c.req.param('id'));
+  if (!user) return c.json({ error: 'not found' }, 404);
+  const gone = await db.prepare('DELETE FROM honors WHERE user_id = ? AND honor_key = ?').bind(user.id, c.req.param('key')).run();
+  if (gone.meta.changes) await audit(db, actorOf(c), 'user.honor.revoke', 'user', user.id, c.req.param('key'), {});
+  const fresh = await loadUser(db, user.id);
   if (!fresh) return c.json({ error: 'not found' }, 404);
   return c.json({ user: toAdminUser(fresh) });
 });
@@ -709,17 +860,24 @@ admin.post('/users/:id/points', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ amount?: number; note?: string }>().catch(() => ({}) as { amount?: number; note?: string });
+  const body = await objectBody<{ amount?: number; note?: string }>(c);
   const amount = Math.trunc(Number(body.amount));
-  if (!Number.isFinite(amount) || amount === 0) return c.json({ error: 'amount must be a non-zero whole number' }, 400);
+  // A safe whole number, so a huge one is never bound as a float into the integer points column. The ceiling is the 1,000,000 of PRODUCT_POINTS_MAX.
+  if (!Number.isSafeInteger(amount) || amount === 0) return c.json({ error: 'amount must be a non-zero whole number' }, 400);
+  if (Math.abs(amount) > 1_000_000) return c.json({ error: 'at most 1000000 at a time' }, 400);
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : '';
-  await db.batch([
-    db.prepare('UPDATE users SET points = MAX(0, points + ?) WHERE id = ?').bind(amount, user.id),
+  // The history never says more than the person actually moved: taking away more than they have only takes what is there, as xp does below.
+  const moved = amount < 0 ? -Math.min(-amount, Math.max(0, user.points)) : amount;
+  if (moved === 0) return c.json({ error: 'They have no points to take.' }, 400);
+  // Guarded on the balance it read, and the ledger row lands only with the move, so the two always agree.
+  const res = await db.batch([
+    db.prepare('UPDATE users SET points = points + ?1 WHERE id = ?2 AND points + ?1 >= 0').bind(moved, user.id),
     db
-      .prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(user.id, amount, 'admin', note, nowIso()),
+      .prepare("INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, 'admin', ?, ? WHERE changes() = 1")
+      .bind(user.id, moved, note, nowIso()),
   ]);
-  await audit(db, actorOf(c), 'user.points', 'user', user.id, user.points, { amount, note });
+  if (!res[0]?.meta.changes) return c.json({ error: 'Their points changed just now. Look again and try once more.' }, 409);
+  await audit(db, actorOf(c), 'user.points', 'user', user.id, user.points, { amount: moved, note });
   const fresh = await loadUser(db, user.id);
   return c.json({ user: fresh ? toAdminUser(fresh) : null });
 });
@@ -729,7 +887,7 @@ admin.post('/users/:id/xp', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ amount?: number; note?: string }>().catch(() => ({}) as { amount?: number; note?: string });
+  const body = await objectBody<{ amount?: number; note?: string }>(c);
   const amount = Math.trunc(Number(body.amount));
   if (!Number.isFinite(amount) || amount === 0) return c.json({ error: 'amount must be a non-zero whole number' }, 400);
   if (Math.abs(amount) > 100_000) return c.json({ error: 'at most 100000 at a time' }, 400);
@@ -750,7 +908,7 @@ admin.post('/users/:id/badges', async (c) => {
   const db = c.env.DB;
   const user = await getUser(db, c.req.param('id'));
   if (!user) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ key?: string; note?: string }>().catch(() => ({}) as { key?: string; note?: string });
+  const body = await objectBody<{ key?: string; note?: string }>(c);
   const badge = BADGES.find((b) => b.key === body.key);
   if (!badge) return c.json({ error: 'not a badge' }, 400);
   if ((await badgesNow(db, user.id)).includes(badge.key)) return c.json({ error: 'they already have that badge' }, 409);
@@ -764,8 +922,8 @@ admin.post('/users/:id/badges', async (c) => {
 // Take back a badge that was given by hand. A badge the person earned themselves is not touched.
 admin.delete('/users/:id/badges/:key', async (c) => {
   const db = c.env.DB;
-  await db.prepare('DELETE FROM badge_grants WHERE user_id = ? AND badge_key = ?').bind(c.req.param('id'), c.req.param('key')).run();
-  await audit(db, actorOf(c), 'user.badge.revoke', 'user', c.req.param('id'), c.req.param('key'), {});
+  const gone = await db.prepare('DELETE FROM badge_grants WHERE user_id = ? AND badge_key = ?').bind(c.req.param('id'), c.req.param('key')).run();
+  if (gone.meta.changes) await audit(db, actorOf(c), 'user.badge.revoke', 'user', c.req.param('id'), c.req.param('key'), {});
   const fresh = await loadUser(db, c.req.param('id'));
   if (!fresh) return c.json({ error: 'not found' }, 404);
   return c.json({ user: toAdminUser(fresh) });
@@ -812,7 +970,7 @@ admin.put('/attendee-codes/:app/:id', async (c) => {
   const db = c.env.DB;
   const app = c.req.param('app');
   const id = c.req.param('id');
-  const body = await c.req.json<{ xp?: unknown; code?: unknown; fresh?: unknown }>().catch(() => ({}) as Record<string, never>);
+  const body = await objectBody<{ xp?: unknown; code?: unknown; fresh?: unknown }>(c);
   let before: unknown = '';
   let after: unknown = '';
   if (app === 'run') {
@@ -870,7 +1028,7 @@ admin.post('/redemptions/:id', async (c) => {
   const db = c.env.DB;
   const row = await db.prepare('SELECT * FROM redemptions WHERE id = ?').bind(c.req.param('id')).first<RedemptionRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
-  const body = await c.req.json<{ status?: string; note?: string }>().catch(() => ({}) as { status?: string; note?: string });
+  const body = await objectBody<{ status?: string; note?: string }>(c);
   if (body.status !== 'fulfilled' && body.status !== 'cancelled') return c.json({ error: 'status must be fulfilled or cancelled' }, 400);
   if (row.status !== 'reserved') return c.json({ error: `already ${row.status}` }, 400);
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : row.note;

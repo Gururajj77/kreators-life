@@ -67,13 +67,16 @@ export const PHONE_PICK_HINT = 'Pick your country, then type your number.';
 
 /**
  * Digits only, with a leading plus kept: "+91 98765-43210" becomes "+919876543210". India first: a bare Indian mobile (ten digits
- * starting 6 to 9, or eleven with a leading 0) gets +91; anything typed with a plus is kept as typed, so a number abroad is fine.
+ * starting 6 to 9, or eleven with a leading 0, or twelve with 91 in front) gets +91; anything typed with a plus, or with 00 in front, is
+ * kept with its own code, so a number abroad is fine.
  */
 export function normalizePhone(raw: string): string {
   const t = raw.trim();
   const digits = t.replace(/\D/g, '');
   if (t.startsWith('+')) return `+${digits}`;
-  const local = /^0[6-9]\d{9}$/.test(digits) ? digits.slice(1) : digits;
+  // 00 is the international prefix, read as the plus (as phoneFrom reads it); an Indian number typed with its 91 again gets the plus.
+  if (/^00\d{8,15}$/.test(digits)) return `+${digits.slice(2)}`;
+  const local = /^0[6-9]\d{9}$/.test(digits) ? digits.slice(1) : /^91[6-9]\d{9}$/.test(digits) ? digits.slice(2) : digits;
   if (/^[6-9]\d{9}$/.test(local)) return `+91${local}`;
   return digits;
 }
@@ -121,7 +124,8 @@ export function dialOf(iso: string): string {
 
 /**
  * The number a phone field sends: the picked country's code in front of what was typed. What is typed with its own plus (or 00) wins,
- * a 0 typed in front for calls at home is taken off, and an Indian number typed with its 91 again is not doubled. Empty stays empty.
+ * a 0 typed in front for calls at home is taken off, and an Indian number typed with its 91 again (or a US or Canadian one with its 1) is
+ * not doubled. Empty stays empty.
  */
 export function phoneFrom(iso: string, typed: string): string {
   const t = typed.trim();
@@ -133,6 +137,8 @@ export function phoneFrom(iso: string, typed: string): string {
   const dial = dialOf(iso);
   if (!KEEPS_ZERO.has(iso)) digits = digits.replace(/^0/, '');
   if (dial === '91' && /^91[6-9]\d{9}$/.test(digits)) digits = digits.slice(2);
+  // A US or Canadian number typed with its 1 again: an area code there never starts with 0 or 1, so the 1 is the code.
+  if (dial === '1' && /^1[2-9]\d{9}$/.test(digits)) digits = digits.slice(1);
   return `+${dial} ${digits}`;
 }
 
@@ -182,6 +188,9 @@ export const INDIAN_STATES = [
 export function pinCodeProblem(raw: string): string | null {
   return /^[1-9][0-9]{5}$/.test(raw.trim()) ? null : 'Enter a six-digit PIN code, like 560038.';
 }
+
+/** True for the username an account is given at sign-up, before the person picks their own. */
+export const isAutoHandle = (handle: string | null | undefined): boolean => !handle || /^user_[a-z0-9]{6,8}$/.test(handle);
 
 export function parsePublicSettings(raw: unknown): PublicSettings {
   const out = { ...DEFAULT_PUBLIC };

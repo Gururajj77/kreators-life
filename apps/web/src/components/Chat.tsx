@@ -10,6 +10,7 @@ import { Avatar } from './Avatar';
 import { Icon } from './Icon';
 import { MoodFace } from './MoodFace';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { FocusPill } from './FocusPill';
 import { StartOver } from './StartOver';
 import { ThemeToggle } from './ThemeToggle';
@@ -98,7 +99,10 @@ function Lines({ lines, voice }: { lines: ChatLine[]; voice?: ChatVoice }) {
         if (m.from === 'you') {
           return (
             <div key={m.id} data-msg className="mt-md flex justify-end">
-              <p className="m-0 max-w-[85%] whitespace-pre-wrap rounded-card bg-card px-md py-sm text-prose shadow-toy-soft">{m.text}</p>
+              <p className="m-0 max-w-[85%] whitespace-pre-wrap rounded-card bg-card px-md py-sm text-prose shadow-toy-soft">
+                <span className="sr-only">You: </span>
+                {m.text}
+              </p>
             </div>
           );
         }
@@ -106,7 +110,7 @@ function Lines({ lines, voice }: { lines: ChatLine[]; voice?: ChatVoice }) {
         const first = !prev || prev.from === 'you' || prev.host !== m.host;
         const own = !m.host && voice;
         return (
-          <div key={m.id} data-msg className={first ? 'mt-md' : 'mt-xs'}>
+          <div key={m.id} data-msg data-from="bot" className={first ? 'mt-md' : 'mt-xs'}>
             {first && (
               <p className="m-0 mb-xs flex items-center gap-xs text-caption text-ink-soft">
                 {own ? <Badge voice={voice} /> : <Avatar relationship={m.host ?? 'bumling'} size={24} decorative still />}
@@ -151,8 +155,12 @@ function Typing({ who, continued, status }: { who: Host | ChatVoice; continued: 
   );
 }
 
-/** The answer under the question slides in once, when it first shows. */
-function Answer({ children }: { children: ReactNode }) {
+/**
+ * The answer under the question slides in once, when it first shows. When the answer before it went while it held
+ * the keyboard's place (the chip or link just pressed), the new one takes that place, so the next Tab lands on the
+ * next choices; `held` belongs to the chat, so it never carries over to another one.
+ */
+function Answer({ children, held, label }: { children: ReactNode; held: RefObject<boolean>; label?: string }) {
   const reduce = useReducedMotion();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -160,8 +168,18 @@ function Answer({ children }: { children: ReactNode }) {
     if (reduce) gsap.set(box.current, { opacity: 1, y: 0 });
     else gsap.fromTo(box.current, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' });
   }, [reduce]);
+  // A layout effect's cleanup runs before React takes the box out, so it still sees the pressed control as focused.
+  useLayoutEffect(() => {
+    const el = box.current;
+    const at = document.activeElement;
+    if (el && held.current && (!at || at === document.body)) el.focus({ preventScroll: true });
+    held.current = false;
+    return () => {
+      held.current = Boolean(el && el.contains(document.activeElement));
+    };
+  }, [held]);
   return (
-    <div ref={box} data-answer aria-live="off" className="mt-sm">
+    <div ref={box} data-answer aria-live="off" tabIndex={-1} role="group" aria-label={label || 'Your answer'} className="mt-sm focus-visible:outline-none">
       {children}
     </div>
   );
@@ -179,6 +197,7 @@ export function ChatComposer({
   className = '',
   onStop,
   stopping = false,
+  tight = false,
 }: {
   placeholder: string;
   onSend: (text: string) => void;
@@ -187,6 +206,8 @@ export function ChatComposer({
   className?: string;
   onStop?: () => void;
   stopping?: boolean;
+  /** The whole-page chats: on a phone on its side (`short`) the box and its button step down to 44px and the box grows to 96px at most. */
+  tight?: boolean;
 }) {
   const [text, setText] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
@@ -194,7 +215,10 @@ export function ChatComposer({
     const el = box.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    // The box is border-box, so its height holds the two 2px borders that scrollHeight leaves out (2026-11-29): without them two lines ran
+    // 4px over and one line 2px, so a scrollbar that takes room (Windows, Linux) showed in the box and slid its first line up. One line is
+    // now 50px (12px above and below a 22px line), 44px under `tight` on a phone on its side.
+    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 160)}px`;
   }, [text]);
   const send = () => {
     const t = text.trim();
@@ -216,7 +240,8 @@ export function ChatComposer({
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
+          // An Enter that confirms an input method's word (Hindi, Japanese and the rest) never sends the line half-typed.
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault();
             send();
           }
@@ -227,14 +252,14 @@ export function ChatComposer({
         data-autofocus
         aria-label={placeholder}
         placeholder={placeholder}
-        className="min-h-[48px] flex-1 resize-none rounded-card border-2 border-line bg-card px-md py-sm text-body"
+        className={`min-h-[48px] flex-1 resize-none rounded-card border-2 border-line bg-card px-md py-sm text-body ${tight ? 'short:max-h-[96px] short:min-h-[44px] short:py-xs' : ''}`}
       />
       {onStop ? (
-        <button type="button" aria-label={stopping ? 'Stopping' : 'Stop'} data-tip={stopping ? 'Stopping' : 'Stop'} onClick={onStop} disabled={stopping} className="toy flex size-[48px] shrink-0 items-center justify-center rounded-pill bg-ink text-on-ink disabled:opacity-40">
+        <button type="button" aria-label={stopping ? 'Stopping' : 'Stop'} data-tip={stopping ? 'Stopping' : 'Stop'} onClick={onStop} disabled={stopping} className={`toy flex size-[48px] shrink-0 items-center justify-center rounded-pill bg-ink text-on-ink disabled:opacity-40 ${tight ? 'short:size-[44px]' : ''}`}>
           <Icon icon={Square} size={18} filled />
         </button>
       ) : (
-        <button type="submit" aria-label="Send" disabled={disabled || !text.trim()} className="toy flex size-[48px] shrink-0 items-center justify-center rounded-pill bg-ink text-on-ink disabled:opacity-40">
+        <button type="submit" aria-label="Send" disabled={disabled || !text.trim()} className={`toy flex size-[48px] shrink-0 items-center justify-center rounded-pill bg-ink text-on-ink disabled:opacity-40 ${tight ? 'short:size-[44px]' : ''}`}>
           <Icon icon={ArrowUp} size={20} />
         </button>
       )}
@@ -475,6 +500,8 @@ export function ChatTurns({
 }) {
   const turns = turnsOf(log);
   const lastLine = log[log.length - 1];
+  // Whether the answer that just went held the keyboard's place (see Answer).
+  const held = useRef(false);
   const continued = Boolean(typing && lastLine?.from === 'bot' && (typeof typing === 'string' ? lastLine.host === typing : !lastLine.host));
   // The transcript is a log (it reads as one, and screen readers hear each new line); the answer box inside it stays quiet.
   return (
@@ -485,12 +512,12 @@ export function ChatTurns({
           <section key={t[0]!.id} ref={last ? lastTurn : undefined} data-turn style={last ? { minHeight: room } : undefined} className="pt-xs pb-md">
             <Lines lines={t} voice={voice} />
             {last && typing && <Typing who={typing} continued={continued} status={typingStatus} />}
-            {last && notice && (
-              <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                {notice}
-              </p>
+            {last && notice && <ErrorLine e={notice} className="mt-sm" />}
+            {last && answer && !typing && (
+              <Answer key={answerKey} held={held} label={lastLine?.from === 'bot' ? lastLine.text : undefined}>
+                {answer}
+              </Answer>
             )}
-            {last && answer && !typing && <Answer key={answerKey}>{answer}</Answer>}
           </section>
         );
       })}
@@ -498,25 +525,72 @@ export function ChatTurns({
   );
 }
 
+/** A phone on its side: a window under 26rem tall, the `short` variant in app.css (its complement, written as StickyAction's ROOMY is). */
+const shortNow = () => typeof window.matchMedia === 'function' && !window.matchMedia('(min-height: 26rem)').matches;
+
 /**
  * Moves a chat along. A new turn (an answer, a question typed, or a step taken back) is lifted to the top of what
  * scrolls: the window under a sticky header, or a panel's own list when `scroller` is given. A chat that starts
  * over goes back to the top. The newest line fades in.
+ *
+ * A whole-page chat on a phone on its side (`foot` given, a window under 26rem tall, the `short` variant) has about 270px between its
+ * header and its typing box, so the person's own line at the top could push the question's choices to the window's foot (2026-11-29:
+ * 11px of them showed at 844x390). There the turn is lifted further once its answer shows (`settle`): far enough to show the whole
+ * answer, never past the guide's newest line sitting just under the header, so the question and the top of its choices are always in
+ * view. Every other size, and a panel's list, lifts exactly as before.
  */
-export function useChatMotion({ count, lines, lastTurn, root, scroller, head }: { count: number; lines: number; lastTurn: RefObject<HTMLElement | null>; root: RefObject<HTMLElement | null>; scroller?: RefObject<HTMLElement | null>; head?: RefObject<HTMLElement | null> }) {
+export function useChatMotion({
+  count,
+  lines,
+  lastTurn,
+  root,
+  scroller,
+  head,
+  foot,
+  settle,
+}: {
+  count: number;
+  lines: number;
+  lastTurn: RefObject<HTMLElement | null>;
+  root: RefObject<HTMLElement | null>;
+  scroller?: RefObject<HTMLElement | null>;
+  head?: RefObject<HTMLElement | null>;
+  /** A whole-page chat's typing box (its sticky footer), read only on a phone on its side. */
+  foot?: RefObject<HTMLElement | null>;
+  /** Changes when the last turn's answer shows (null while there is none), so the short lift can take it into account. */
+  settle?: string | null;
+}) {
   const reduce = useReducedMotion();
   const seen = useRef(0);
+  const settled = useRef(false);
+  const go = (box: HTMLElement | null, y: number, smooth: boolean) => {
+    if (smooth) gsap.to(box ?? window, { duration: 0.45, scrollTo: { y, autoKill: true }, ease: 'power2.out', overwrite: true });
+    else (box ?? window).scrollTo(0, y);
+  };
+  // Where the last turn goes: its top 8px under the header. On a phone on its side, once its answer shows, further up by as much as it
+  // takes to show the whole answer above the typing box, but never so far that the guide's newest line goes under the header. A line
+  // still fading in is read where it will rest (its GSAP y taken off).
+  const target = (el: HTMLElement, box: HTMLElement | null) => {
+    const base = box ? box.getBoundingClientRect().top - box.scrollTop : -window.scrollY;
+    const top = (head?.current?.offsetHeight ?? 0) + 8;
+    const lift = el.getBoundingClientRect().top - base - top;
+    if (box || !foot || !shortNow()) return Math.max(0, lift);
+    const answer = el.querySelector<HTMLElement>('[data-answer]');
+    const guide = [...el.querySelectorAll<HTMLElement>('[data-msg][data-from="bot"]')].pop();
+    if (!answer || !guide) return Math.max(0, lift);
+    const restsAt = (n: HTMLElement, edge: 'top' | 'bottom') => n.getBoundingClientRect()[edge] - (Number(gsap.getProperty(n, 'y')) || 0) - base;
+    const bottom = window.innerHeight - (foot.current?.offsetHeight ?? 0);
+    const whole = restsAt(answer, 'bottom') - bottom;
+    const cap = restsAt(guide, 'top') - top;
+    return Math.max(0, lift, Math.min(whole, cap));
+  };
   useEffect(() => {
     const el = lastTurn.current;
     const box = scroller?.current ?? null;
     const before = seen.current;
     seen.current = count;
-    const go = (y: number, smooth: boolean) => {
-      if (smooth) gsap.to(box ?? window, { duration: 0.45, scrollTo: { y, autoKill: true }, ease: 'power2.out', overwrite: true });
-      else (box ?? window).scrollTo(0, y);
-    };
     if (count <= 1) {
-      if (before > 1) go(0, false);
+      if (before > 1) go(box, 0, false);
       return;
     }
     if (!el) return;
@@ -524,14 +598,31 @@ export function useChatMotion({ count, lines, lastTurn, root, scroller, head }: 
     // room for the lift and the browser does not cut it short.
     let frame = window.requestAnimationFrame(() => {
       frame = window.requestAnimationFrame(() => {
-        const base = box ? box.getBoundingClientRect().top - box.scrollTop : -window.scrollY;
-        go(Math.max(0, el.getBoundingClientRect().top - base - (head?.current?.offsetHeight ?? 0) - 8), !reduce && before !== 0);
+        go(box, target(el, box), !reduce && before !== 0);
       });
     });
     return () => window.cancelAnimationFrame(frame);
     // The refs hold the same elements throughout; only a new turn moves the chat.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, reduce]);
+
+  // The short lift's second step: the answer showed after the turn began (the guide was typing), so lift again, only ever further down.
+  useEffect(() => {
+    if (!settle || !foot || scroller || !shortNow()) return;
+    const el = lastTurn.current;
+    if (!el) return;
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        const y = target(el, null);
+        const smooth = !reduce && settled.current;
+        settled.current = true;
+        if (y > window.scrollY + 1) go(null, y, smooth);
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // As above: the refs hold the same elements throughout; only the answer showing moves it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settle, reduce]);
 
   useEffect(() => {
     const all = root.current?.querySelectorAll<HTMLElement>('[data-msg]');
@@ -587,7 +678,9 @@ export function ChatScreen({
     if (foot.current) ro.observe(foot.current);
     return () => ro.disconnect();
   }, []);
-  useChatMotion({ count: countTurns(log), lines: log.length, lastTurn, root: body, head });
+  // The answer shows once the guide stops typing (ChatTurns draws it then); on a phone on its side that moves the lift once more.
+  const settle = answer && !typing ? `${log.length}:${String(answerKey ?? '')}` : null;
+  useChatMotion({ count: countTurns(log), lines: log.length, lastTurn, root: body, head, foot, settle });
 
   return (
     <div className="min-h-dvh">
@@ -595,18 +688,20 @@ export function ChatScreen({
           chat shows through the header or the typing box as it scrolls under them. */}
       <header ref={head} data-top-bar="" className="safe-top sticky top-0 z-20" style={{ background: SOLID }}>
         {/* Start over on the left, Close and the theme on the right. On a phone the title and the step take a second
-            line under the buttons, so they are never cut short; on a laptop they sit between them. */}
-        <div className="mx-auto grid w-full max-w-[760px] grid-cols-[1fr_auto] items-center gap-x-xs gap-y-xs px-md py-sm md:grid-cols-[1fr_auto_1fr]">
+            line under the buttons, so they are never cut short; on a laptop they sit between them. A phone on its side (`short`, under
+            26rem tall) has room across but not down, so there they share the buttons' one slim line too, the title taking what is left
+            (2026-11-29: the two lines and the typing box took 189 of 390px). */}
+        <div className="mx-auto grid w-full max-w-[760px] grid-cols-[1fr_auto] items-center gap-x-xs gap-y-xs px-md py-sm md:grid-cols-[1fr_auto_1fr] short:grid-cols-[auto_minmax(0,1fr)_auto] short:py-xs">
           {/* A running or paused focus clock (lib/focusSession.ts) shows beside Start over, so it is never out of sight in a chat. */}
           <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-xs">
             {onStartOver && log.length > 1 && <StartOver onConfirm={onStartOver} />}
             <FocusPill compact />
           </div>
-          <div className="col-span-2 col-start-1 row-start-2 min-w-0 text-left md:col-span-1 md:col-start-2 md:row-start-1">
-            <p className="m-0 truncate text-subhead font-semibold">{title}</p>
+          <div className="col-span-2 col-start-1 row-start-2 min-w-0 text-left md:col-span-1 md:col-start-2 md:row-start-1 short:col-span-1 short:col-start-2 short:row-start-1">
+            <h1 className="m-0 truncate text-subhead font-semibold">{title}</h1>
             {step && <p className="m-0 truncate text-caption text-ink-soft">{step}</p>}
           </div>
-          <div className="col-start-2 row-start-1 flex items-center justify-end gap-xs md:col-start-3">
+          <div className="col-start-2 row-start-1 flex items-center justify-end gap-xs md:col-start-3 short:col-start-3">
             <Link to={closeTo} className="toy toy-soft inline-flex min-h-[44px] min-w-[44px] shrink-0 justify-center items-center rounded-pill bg-card px-sm text-subhead font-semibold">
               Close
             </Link>
@@ -625,8 +720,8 @@ export function ChatScreen({
       </main>
 
       <footer ref={foot} className="sticky bottom-0 z-20">
-        <div className="h-md" style={{ background: 'linear-gradient(to top, var(--card-strong), transparent)' }} aria-hidden="true" />
-        <div className="safe-bottom" style={{ background: SOLID }}>{composer ? <ChatComposer {...composer} className="mx-auto max-w-[760px] px-md pb-sm" /> : <div className="h-sm" />}</div>
+        <div className="h-md short:h-xs" style={{ background: 'linear-gradient(to top, var(--card-strong), transparent)' }} aria-hidden="true" />
+        <div className="safe-bottom" style={{ background: SOLID }}>{composer ? <ChatComposer {...composer} tight className="mx-auto max-w-[760px] px-md pb-sm short:pb-xs" /> : <div className="h-sm short:h-xs" />}</div>
       </footer>
     </div>
   );

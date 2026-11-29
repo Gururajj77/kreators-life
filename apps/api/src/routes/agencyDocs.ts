@@ -34,8 +34,11 @@ import {
   cleanContractAnswers,
   parseOnboarding,
   withProfilePackages,
+  fillRetainerFee,
+  houseDoc,
   docFromProfile,
   INVOICE_STATUSES,
+  invoiceRoundFor,
   invoiceTotals,
   MAX_INVOICE_LINES,
   monthBounds,
@@ -45,7 +48,6 @@ import {
   type ContractAnswer,
   type ContractClientFacts,
   type ContractDoc,
-  type ContractSection,
   type ContractListItem,
   type ContractStatus,
   type InvoiceDoc,
@@ -58,6 +60,7 @@ import {
 } from '@kreators/shared';
 import type { AppEnv } from '../env';
 import { audit, objectBody, dayFromDevice, nameOf, newId, notify, nowIso, num, oneOf, pageOf, paged, randomCode, shiftDate, str } from '../db';
+import { closedLinkAnswer } from '../portalAccess';
 import { dateOrNull } from '../agencyUtil';
 import { createInvoice, INV_SELECT, nextNumberAfter, restoreInvoice, setInvoiceStatus, toInvoice, updateDraftInvoice, type InvRow } from './finance';
 import { logStmt, type LogActor } from '../lifecycle';
@@ -135,17 +138,6 @@ export function clientFacts(client: ClientBits, currency: string): ContractClien
 }
 
 
-/** A retainer agreement's fee table starts from the client's own retainer: its pieces a month and its monthly fee. Other tables stay as they are. */
-export function fillRetainerFee(sections: ContractSection[], client: ClientBits | null): ContractSection[] {
-  if (!client) return sections;
-  return sections.map((s) => {
-    if (s.kind !== 'packages' || s.id !== 'fees' || (s.packages ?? []).length !== 1) return s;
-    const p = s.packages![0]!;
-    if (p.name !== 'Monthly retainer') return s;
-    return { ...s, packages: [{ ...p, units: (client.pieces_per_month ?? 0) > 0 ? client.pieces_per_month! : p.units, feeCents: (client.retainer_cents ?? 0) > 0 ? client.retainer_cents! : p.feeCents }] };
-  });
-}
-
 /** A built-in invoice's lines, priced from what the client's record already says, so the first draft needs no typing. */
 export function starterItems(items: InvoiceItem[], key: string, client: ClientBits, month: string): InvoiceItem[] {
   const fee = client.retainer_cents ?? 0;
@@ -193,12 +185,22 @@ function houseInvoice(row: HouseRow, profile: BusinessProfile): { doc: InvoiceDo
   const logo = parseDocStyle(profile.docStyle).logo;
   return { doc: { ...doc, from: invoiceFromProfile(profile), bank: profile.bank, footer: doc.footer || profile.footer, style: { ...parseDocStyle(doc.style), logo, footer: parseDocStyle(profile.docStyle).footer } }, items: t.items };
 }
-/** A house agreement or document used by someone: the names are theirs, the logo and footer fall back to their own default look. */
+/**
+ * A house agreement or document used by someone: the names are theirs, the logo and footer fall back to their own default look. Without
+ * the admin's business its tables lose their prices here too (houseDoc), so a template saved before that rule never hands on the admin's.
+ */
 export function houseContract(row: HouseRow, profile: BusinessProfile): ContractDoc {
   const doc = templateDoc(row).contract!;
   if (row.include_business) return doc;
   const mine = parseDocStyle(profile.docStyle);
-  return { ...doc, style: { ...parseDocStyle(doc.style), logo: mine.logo, footer: mine.footer } };
+  return { ...doc, sections: houseDoc(doc, false).sections, style: { ...parseDocStyle(doc.style), logo: mine.logo, footer: mine.footer } };
+}
+/** A house template copied into someone's own templates: as stored, but an agreement's or document's tables without the admin's prices unless included. */
+function houseCopy(row: HouseRow): unknown {
+  const raw = JSON.parse(row.doc_json) as unknown;
+  if (row.include_business || row.kind === 'invoice') return raw;
+  const k = parseContractDoc(raw);
+  return k ? { ...k, sections: houseDoc(k, false).sections } : raw;
 }
 export async function ownTemplate(db: D1Database, userId: string, id: unknown, kind: DocTemplateKind): Promise<TemplateRow | null> {
   if (typeof id !== 'string' || !id) return null;
@@ -267,7 +269,7 @@ agencyDocs.post('/templates', async (c) => {
   if (fromHouse) kind = fromHouse.kind;
   const name = str(body.name, TEMPLATE_NAME_MAX) || (fromHouse ? str(fromHouse.name, TEMPLATE_NAME_MAX) : '');
   if (!name) return c.json({ error: 'give it a name' }, 400);
-  const snap = fromHouse ? { doc: JSON.parse(fromHouse.doc_json) as unknown, items: itemsIn(jsonOr<unknown>(fromHouse.items_json, [])) } : typeof body.fromId === 'string' ? await snapshotOf(db, user.id, kind, body.fromId) : null;
+  const snap = fromHouse ? { doc: houseCopy(fromHouse), items: itemsIn(jsonOr<unknown>(fromHouse.items_json, [])) } : typeof body.fromId === 'string' ? await snapshotOf(db, user.id, kind, body.fromId) : null;
   if (!snap) return c.json({ error: kind === 'invoice' ? 'pick one of your invoices' : kind === 'doc' ? 'pick one of your documents' : 'pick one of your agreements' }, 400);
   if ((await templateCount(db, user.id, kind)) >= MAX_TEMPLATES) return c.json({ error: `up to ${MAX_TEMPLATES} templates; remove one first` }, 400);
   const id = newId();
@@ -469,6 +471,11 @@ agencyDocs.patch('/invoices/:id', async (c) => {
   const parsed = parseInvoiceDoc(body.doc, prev.doc);
   // A team member never saw the bank (their answers carry a blank one), so the stored bank stays as it was.
   if (c.get('team')) parsed.bank = prev.doc.bank;
+  // The whole-rupee rule is the server's to set, never the browser's (2026-11-29): a rupee draft takes it as it is saved, and a sent
+  // invoice keeps exactly what it had, so a number the client already saw never moves by a rounding.
+  const round = invoiceRoundFor(row.currency, row.status === 'draft' ? 'draft' : 'sent', prev.doc.round);
+  delete parsed.round;
+  if (round) parsed.round = round;
   const doc = await ownLogo(db, user.id, parsed, parseDocStyle(prev.doc.style).logo);
   const items = 'items' in body ? itemsIn(body.items) : prev.items;
   if (items.length === 0) return c.json({ error: 'at least one line' }, 400);
@@ -487,8 +494,14 @@ agencyDocs.patch('/invoices/:id', async (c) => {
     dueDate: 'dueDate' in body ? dateOrNull(body.dueDate) : prev.dueDate,
     note: 'note' in body ? str(body.note, 500) : prev.note,
     doc,
+    // Only on the state it was read in: a draft's rounding never lands on an invoice sent from another tab a moment ago.
+    onlyStatus: row.status === 'draft' ? 'draft' : 'sent',
   });
-  if (!invoice) return c.json({ error: 'not found' }, 404);
+  if (!invoice) {
+    // Still there but no longer in the state it was read in (sent, paid or taken back meanwhile): the page reads it again.
+    const still = await db.prepare('SELECT 1 AS x FROM invoices WHERE id = ? AND user_id = ?').bind(row.id, user.id).first();
+    return still ? c.json({ error: 'changed' }, 409) : c.json({ error: 'not found' }, 404);
+  }
   const after = await db.prepare(`${INV_SELECT} WHERE i.id = ? AND i.user_id = ?`).bind(row.id, user.id).first<InvRow>();
   return c.json({ invoice, totals: invoiceTotals(invoice.items, invoice.doc), version: after ? invoiceVersion(after) : '' });
 });
@@ -980,7 +993,8 @@ async function sentContract(db: D1Database, token: string): Promise<(ContractRow
 
 contractsPublic.get('/:token', async (c) => {
   const row = await sentContract(c.env.DB, c.req.param('token'));
-  if (!row) return c.json({ error: 'no agreement at this link' }, 404);
+  // A link closed with its client (the client was deleted) says so (410), instead of a bare 404.
+  if (!row) return (await closedLinkAnswer(c, c.req.param('token'))) ?? c.json({ error: 'no agreement at this link' }, 404);
   const doc = docOf(row.doc_json);
   const comments = doc.show.comments
     ? await c.env.DB.prepare("SELECT id, author, body, created_at FROM agency_doc_comments WHERE doc_type = 'contract' AND doc_id = ? ORDER BY created_at LIMIT 100").bind(row.id).all<{ id: string; author: 'me' | 'client'; body: string; created_at: string }>()
@@ -1026,6 +1040,11 @@ contractsPublic.post('/:token/accept', async (c) => {
   if (!row) return c.json({ error: 'no agreement at this link' }, 404);
   if (row.status !== 'sent') return c.json({ error: 'this agreement is already signed' }, 400);
   const body = await objectBody(c);
+  // The revised mark of the words the client read. The owner may still change a sent agreement, so words changed since the page was
+  // drawn are never signed unseen (409, and the page reads them again). A body without the field (a tab of the older page) keeps the old rule.
+  const seen = 'seenRevisedAt' in body ? (typeof body.seenRevisedAt === 'string' ? body.seenRevisedAt : '') : null;
+  const changedSince = { error: 'This agreement was changed after you opened it. Read it again, then accept.' };
+  if (seen !== null && seen !== (row.revised_at ?? '')) return c.json(changedSince, 409);
   const name = str(body.name, 80);
   const title = str(body.title, 80);
   if (!name) return c.json({ error: 'type your full name' }, 400);
@@ -1035,10 +1054,10 @@ contractsPublic.post('/:token/accept', async (c) => {
   const answers: Record<string, ContractAnswer> = cleanContractAnswers(doc, body.answers);
   const now = nowIso();
   const res = await db
-    .prepare("UPDATE agency_contracts SET status = 'signed', signed_at = ?, acceptance_json = ?, answers_json = ?, updated_at = ? WHERE id = ? AND status = 'sent'")
-    .bind(now, JSON.stringify({ name, title, at: now }), JSON.stringify(answers), now, row.id)
+    .prepare(`UPDATE agency_contracts SET status = 'signed', signed_at = ?, acceptance_json = ?, answers_json = ?, updated_at = ? WHERE id = ? AND status = 'sent'${seen !== null ? " AND COALESCE(revised_at, '') = ?" : ''}`)
+    .bind(now, JSON.stringify({ name, title, at: now }), JSON.stringify(answers), now, row.id, ...(seen !== null ? [seen] : []))
     .run();
-  if (!res.meta.changes) return c.json({ error: 'this agreement is already signed' }, 400);
+  if (!res.meta.changes) return seen !== null ? c.json(changedSince, 409) : c.json({ error: 'this agreement is already signed' }, 400);
   await notify(db, row.user_id, 'agency', `${name} accepted ${row.title}`, '', row.client_id ? `/agency/${row.client_id}` : '/agency');
   return c.json({ ok: true });
 });

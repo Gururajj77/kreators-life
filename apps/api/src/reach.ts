@@ -35,9 +35,11 @@ function fromReach(raw: unknown): ResearchItem[] {
         const v = r[k] ?? it[k];
         if (typeof v === 'number') stats[k.replace('_count', '')] = v;
       }
+      // The folder draws this as a link, so only a web address is kept (http or https, no spaces); anything else is dropped.
+      const u = String(it.url ?? r.url ?? r.webpage_url ?? '').trim();
       return {
         title: clip(String(it.title ?? r.title ?? ''), 200),
-        url: String(it.url ?? r.url ?? r.webpage_url ?? ''),
+        url: /^https?:\/\/\S+$/i.test(u) ? u : '',
         author: clip(String(it.author ?? r.uploader ?? r.channel ?? r.username ?? ''), 80),
         publishedAt: String(it.published_at ?? r.upload_date ?? ''),
         text: clip(String(it.text ?? r.description ?? r.text ?? ''), 6000),
@@ -47,9 +49,18 @@ function fromReach(raw: unknown): ResearchItem[] {
     .filter((it) => it.title || it.text || it.url);
 }
 
+/** The bridge's codes, in plain words; looked up in an object with no prototype, so a code such as "constructor" finds nothing. */
+const BRIDGE_PLAIN: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
+  NEED_SETUP: 'Agent Reach is not set up on its machine yet.',
+  BAD_INPUT: 'Use plain words or a link. Some characters cannot be sent.',
+  UNAUTHORIZED: 'Agent Reach refused the key.',
+});
+
 /** Ask the bridge to run `agent-reach <channel> <action> ...`. */
 async function bridge(env: Env, channel: string, action: string, params: Record<string, string | number>): Promise<ReachResult> {
   if (!env.REACH_URL) return fail('Agent Reach is not connected. Set REACH_URL to the bridge.');
+  // The bridge hands each value to the command line: one that starts with a dash would be read as an option, not as words to look for.
+  if (Object.values(params).some((v) => typeof v === 'string' && v.trim().startsWith('-'))) return fail('Start with a word or a link, not a dash.', 'agent-reach');
   try {
     const res = await fetchT(
       `${env.REACH_URL.replace(/\/$/, '')}/run`,
@@ -62,8 +73,11 @@ async function bridge(env: Env, channel: string, action: string, params: Record<
     );
     const json = (await res.json().catch(() => ({}))) as { ok?: boolean; backend?: string | null; items?: unknown; error?: { code?: string; message?: string; hint?: string } | null };
     if (!res.ok || !json.ok) {
+      // The bridge's message is the command's stderr and its hint a path on that machine: logged, never kept or shown. Only a short code stays, so the owner still sees which kind of failure it was.
       const e = json.error ?? {};
-      return fail(`${e.code ?? `bridge ${res.status}`}${e.message ? `: ${e.message}` : ''}${e.hint ? ` (${e.hint})` : ''}`, 'agent-reach');
+      const code = typeof e.code === 'string' && /^[A-Z_]{2,30}$/.test(e.code) ? e.code : `bridge ${res.status}`;
+      console.error('agent-reach bridge error', code, String(e.message ?? '').slice(0, 400), String(e.hint ?? '').slice(0, 200));
+      return fail(BRIDGE_PLAIN[code] ?? `Agent Reach could not do that (${code}).`, 'agent-reach');
     }
     return { ok: true, backend: json.backend ? `agent-reach/${json.backend}` : 'agent-reach', items: fromReach(json.items), error: '' };
   } catch (e) {
@@ -183,6 +197,9 @@ async function channelsFor(env: Env, query: string, n: number): Promise<ReachRes
   return { ...r, items };
 }
 
+/** Whether readLink can try a link now: a public https address, and for YouTube the bridge or a key. One it cannot try costs nothing and tells nothing. */
+export const canReadLink = (env: Env, url: string): boolean => Boolean(publicHttpsUrl(url)) && (reachConnected(env) || Boolean(env.YOUTUBE_API_KEY) || detectPlatform(url) !== 'youtube');
+
 /** Read one link: the channel is picked from the address, Agent Reach first, the Worker's own readers after. */
 export async function readLink(env: Env, url: string): Promise<ReachResult> {
   // A link that is not a public https address goes nowhere, not to the bridge and not to a page reader.
@@ -225,9 +242,12 @@ export async function research(env: Env, kind: string, query: string, limit: num
       return reachConnected(env) ? bridge(env, 'twitter', 'search', { query, limit: n }) : fail('Searching X needs Agent Reach with an X login.');
     case 'reddit_search':
       return reachConnected(env) ? bridge(env, 'reddit', 'search', { query, limit: n }) : fail('Searching Reddit needs Agent Reach.');
-    case 'transcript':
-      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(query.trim()) && !publicHttpsUrl(query)) return fail('That link is not a public https address, so it was not read.');
-      return reachConnected(env) ? bridge(env, 'youtube', 'subtitle', { target: query, lang: 'en,en-orig,hi' }) : fail('Transcripts need Agent Reach.');
+    case 'transcript': {
+      // A public https link or a bare video id, nothing else: a link with no scheme (//10.0.0.1/x, localhost:8790) never reaches the bridge.
+      const t = query.trim();
+      if (!publicHttpsUrl(t) && !/^[A-Za-z0-9_][A-Za-z0-9_-]{5,19}$/.test(t)) return fail('That link is not a public https address, so it was not read.');
+      return reachConnected(env) ? bridge(env, 'youtube', 'subtitle', { target: t, lang: 'en,en-orig,hi' }) : fail('Transcripts need Agent Reach.');
+    }
     case 'profile': {
       if (!reachConnected(env)) return fail('Profiles need Agent Reach with a login for that platform.');
       const p = detectPlatform(query);

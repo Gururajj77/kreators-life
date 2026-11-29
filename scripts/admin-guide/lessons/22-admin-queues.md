@@ -23,6 +23,8 @@ Listings are what the public site shows on Explore and each feature page.
 3. Turn **Featured** on to lift it to the top.
 4. Tick several and use **Publish, Hide, Feature or Unfeature**.
 
+A Party event with guests cannot be hidden, since people hold seats. A super admin's row shows **Cancel event** instead. It asks first, gives back every ticket paid in points, and tells each guest and the host.
+
 Brands make their own campaigns public from Army, so there is no New campaign here.
 
 ## Redemptions
@@ -30,7 +32,7 @@ Brands make their own campaigns public from Army, so there is no New campaign he
 Riya spends points on a Kreators tee. Gear stays a reservation until a drop ships, and her points are held until then.
 
 1. Open **Redemptions**. The tab shows how many wait.
-2. When the tee ships, tick her row and tap **Mark fulfilled**.
+2. When the tee ships, tick her row and tap **Mark fulfilled**. A sheet asks first, since a fulfilled reward cannot be cancelled or refunded here.
 3. If it cannot ship, tap **Cancel and refund**. A sheet asks first, and her points go back.
 
 Card games are not here. They unlock at once when redeemed.
@@ -53,7 +55,7 @@ Riya wants payouts, so she fills **Payout details** on her Shop's Customers scre
 1. Open **KYC**. Only the last digits of her PAN and bank account are stored.
 2. Check that the bank account and PAN match her legal name.
 3. If she should hear why, type a line under **Note to them** first.
-4. Tap **Approve** or **Reject**.
+4. Tap **Approve**, or **Reject**, which asks first.
 
 She sees the note beside her payout details.
 
@@ -98,7 +100,9 @@ These are house templates every Agency user can copy. A super admin saves one fr
 
 ## The help queue
 
-Help requests sit on the **Help** screen, under **Open tickets**, for anyone with the Support permission. Each ticket has **Send reply**.
+Help requests sit on the **Help** screen, under **Open tickets**, for anyone with the Support permission. Each ticket has **Send reply**. A report about a Bond chat also shows the chat's recent lines under **For the team only**, deleted ones from the last thirty days among them.
+
+Help is open on the public site too, so a visitor can read its questions and words before they join.
 
 ## Community tools
 

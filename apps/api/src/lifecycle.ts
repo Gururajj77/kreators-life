@@ -121,8 +121,8 @@ export function closePasswordRequest(db: D1Database, userId: string, clientId: s
   return db.prepare('UPDATE agency_password_requests SET closed_at = ? WHERE client_id = ? AND user_id = ? AND link = ? AND closed_at IS NULL').bind(nowIso(), clientId, userId, link);
 }
 
-/** The retainer as the owner sees it. `made` is the months it has made so far (`YYYY-MM`). */
-export function toRetainer(r: RetainerRow, made: string[]): AgencyRetainer {
+/** The retainer as the owner sees it. `made` is the months it has made so far (`YYYY-MM`); `currency` is Agency's own, which the month's fee is rounded in. */
+export function toRetainer(r: RetainerRow, made: string[], currency: string): AgencyRetainer {
   const options = parseRetainerOptions(r.options_json);
   const chosen = r.months ?? null;
   const cycles = r.start_day && chosen ? retainerCycles(r.start_day, chosen) : [];
@@ -134,8 +134,8 @@ export function toRetainer(r: RetainerRow, made: string[]): AgencyRetainer {
     months: chosen,
     feeCents: r.fee_cents,
     discountBps: r.discount_bps,
-    monthlyCents: chosen ? retainerMonthlyCents(r.fee_cents, r.discount_bps) : null,
-    totalCents: chosen ? retainerTotalCents(r.fee_cents, chosen, r.discount_bps) : null,
+    monthlyCents: chosen ? retainerMonthlyCents(r.fee_cents, r.discount_bps, currency) : null,
+    totalCents: chosen ? retainerTotalCents(r.fee_cents, chosen, r.discount_bps, currency) : null,
     piecesPerMonth: r.pieces_per_month,
     revisionsPerPiece: r.revisions_per_piece,
     startDay: r.start_day,
@@ -187,7 +187,7 @@ function ticksOf(raw: string): Record<string, boolean> {
 
 /** The owner's view of a client's lifecycle: stage, days, checklist, password state, retainer and the log. */
 export async function lifecycleFor(db: D1Database, userId: string, row: LifeClient): Promise<ClientLifecycle> {
-  const [retainerRow, log, trial, ask] = await Promise.all([
+  const [retainerRow, log, trial, ask, settings] = await Promise.all([
     currentRetainer(db, userId, row.id),
     // A team member's line is named when read, so a deleted account leaves no name behind ("A former team member").
     db
@@ -197,6 +197,8 @@ export async function lifecycleFor(db: D1Database, userId: string, row: LifeClie
     db.prepare('SELECT id FROM agency_items WHERE client_id = ? AND user_id = ? AND trial = 1 ORDER BY created_at LIMIT 1').bind(row.id, userId).first<{ id: string }>(),
     // The client's open ask for a new password, with its reason: shown only here, on the owner's own client page.
     db.prepare("SELECT reason, created_at FROM agency_password_requests WHERE client_id = ? AND user_id = ? AND link = 'client' AND closed_at IS NULL LIMIT 1").bind(row.id, userId).first<{ reason: string; created_at: string }>(),
+    // Agency's currency, which a retainer's month is rounded in (a whole rupee in rupees); read with the rest, so no round trip of its own.
+    db.prepare('SELECT currency FROM agency_settings WHERE user_id = ?').bind(userId).first<{ currency: string }>(),
   ]);
   const made = retainerRow ? await monthsMade(db, retainerRow.id) : [];
   return {
@@ -206,7 +208,7 @@ export async function lifecycleFor(db: D1Database, userId: string, row: LifeClie
     ticks: ticksOf(row.ticks_json),
     revisionsPerPiece: row.revisions_per_piece,
     password: { set: Boolean(row.portal_pass_hash), setAt: row.portal_pass_set_at, lastOpenedDay: row.portal_last_opened_day, request: ask ? { at: ask.created_at, reason: ask.reason } : null },
-    retainer: retainerRow ? toRetainer(retainerRow, made) : null,
+    retainer: retainerRow ? toRetainer(retainerRow, made, settings?.currency ?? 'INR') : null,
     log: log.results.map((l) => ({ id: l.id, actor: l.actor, ...(l.actor === 'team' ? { actorName: l.actor_name || 'A former team member' } : {}), kind: l.kind, text: l.text, at: l.created_at })),
     trialItemId: trial?.id ?? null,
   };

@@ -1,4 +1,4 @@
-import { formatCount, type ChatMessage, type CompanionReply, type CompanionStatus } from '@kreators/shared';
+import { addDays, formatCount, type ChatMessage, type CompanionReply, type CompanionStatus } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatedIcon } from '../components/AnimatedIcon';
@@ -55,7 +55,9 @@ function BotLine({ m, fallback }: { m: ChatMessage; fallback?: Fallback }) {
 export function Companion() {
   const q = useCompanion();
   const qc = useQueryClient();
-  const streak = useMe().data?.user.streak ?? 0;
+  // The server's rule (streakNow): a streak whose last check-in is older than yesterday has lapsed and reads 0, as on Daily and Home.
+  const u = useMe().data?.user;
+  const streak = u?.lastCheckin && u.lastCheckin >= addDays(todayLocal(), -1) ? u.streak : 0;
   const endRef = useRef<HTMLDivElement>(null);
   const lastTurn = useRef<HTMLElement>(null);
   const status = q.data;

@@ -144,6 +144,14 @@ function oneLine(el: HTMLElement): boolean {
 }
 
 export function startRectText(): () => void {
+  // Riding here, since Root starts this once after the first paint and the entry has no room for an effect of its own: iOS stops
+  // zooming in on a small field's focus, by the viewport tag in Safari alone and a 16px focus rule in every other iOS window, where the
+  // tag would also stop a pinch (lib/iosFocusZoom.ts, its own chunk, only ever imported like this). A second start (StrictMode) leaves
+  // the page just as the first did.
+  void import('./iosFocusZoom').then(
+    (m) => m.stopFocusZoom(),
+    () => undefined,
+  );
   if (typeof window === 'undefined' || !range || !('ResizeObserver' in window)) return () => {};
   let done = new WeakMap<HTMLElement, string>();
   const kept = new WeakMap<HTMLElement, Kept>();

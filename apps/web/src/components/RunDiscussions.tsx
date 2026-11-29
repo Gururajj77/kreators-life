@@ -4,6 +4,7 @@ import gsap from 'gsap';
 import { useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, api, errorText } from '../lib/api';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { dateTime, eventTime, shortDate } from '../lib/date';
 import { useAuthed } from '../lib/queries';
 import { useSession } from '../lib/store';
@@ -112,9 +113,12 @@ function useTalkLines(runId: string) {
           setStatus('ready');
           break;
         }
+        // Merge into what is held now, not what was held before the wait: Load earlier may have added a block meanwhile. Nothing new
+        // and nothing taken down leaves the list as it is, so a quiet poll neither redraws it nor spends Load earlier's place.
         const gone = new Set(r.gone);
-        for (const l of r.lines) if (!cur.some((x) => x.seq === l.seq)) fresh.current.add(l.seq);
-        apply(mergeChannelLines(cur.filter((l) => !gone.has(l.seq)), r.lines));
+        const now = held.current;
+        for (const l of r.lines) if (!now.some((x) => x.seq === l.seq)) fresh.current.add(l.seq);
+        if (r.lines.length > 0 || now.some((l) => gone.has(l.seq))) apply(mergeChannelLines(now.filter((l) => !gone.has(l.seq)), r.lines));
         if (!r.more) break;
       }
     } catch (e) {
@@ -171,10 +175,14 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
   const lastSeen = useRef(0);
   const [unseen, setUnseen] = useState(0);
   const [reply, setReply] = useState<RunTalkLine | null>(null);
+  // Reply puts the cursor in the message box, right under "Replying to", instead of leaving it on the line's Reply.
+  const composerWrap = useRef<HTMLDivElement>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [anonymous, setAnonymous] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [quiet, setQuiet] = useState(true);
+  const earlierRow = useRef<HTMLDivElement>(null);
 
   // Reading the lines marks them read on the server: the list and the tab's dot follow.
   useEffect(() => {
@@ -223,7 +231,15 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
     stick.current = true;
     setUnseen(0);
     setReply(null);
+    setQuiet(true);
   }, [runId]);
+  // The log stays quiet while a whole page of lines lands in it (the first page on open, an earlier page from Load earlier), so a screen
+  // reader is not read the history; once the page is in, it speaks again and only lines that poll in after are read.
+  useEffect(() => {
+    if (!quiet || status !== 'ready' || loadingEarlier) return;
+    const t = window.setTimeout(() => setQuiet(false), 300);
+    return () => window.clearTimeout(t);
+  }, [quiet, status, loadingEarlier, lines]);
   useEffect(() => {
     const els = box.current?.querySelectorAll('[data-fresh]');
     if (els && els.length > 0) {
@@ -241,13 +257,16 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
     setUnseen(0);
   };
 
-  if (meta.isError || status === 'gone')
+  // A failed refetch keeps the discussion drawn (React Query keeps its data); a real refusal, or a first read with nothing, shows this.
+  if (queryGone(meta) || status === 'gone')
     return (
       <div className="mt-md">
         <Button variant="outline" size="sm" onClick={onBack}>
           All discussions
         </Button>
-        <p className="mt-md m-0 font-semibold">That discussion is not open to you. Only a run's runners and its host are in it.</p>
+        <p className="mt-md m-0 font-semibold">
+          {meta.isError && !refusedRead(meta.error) ? errorText(meta.error) : "That discussion is not open to you. Only a run's runners and its host are in it."}
+        </p>
       </div>
     );
 
@@ -273,18 +292,24 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
 
       <div className="relative mt-md">
         {earlier && (
-          <div className="mb-xs flex justify-center">
+          <div ref={earlierRow} className="mb-xs flex justify-center">
             <Button
               variant="outline"
               size="sm"
               disabled={loadingEarlier}
               onClick={async () => {
+                setQuiet(true);
                 setLoadingEarlier(true);
                 anchor.current = box.current?.scrollHeight ?? null;
                 try {
                   await loadEarlier();
                 } finally {
                   setLoadingEarlier(false);
+                  // The last earlier page takes this button with it: the keyboard's place goes back to the button, or to the log, never the page.
+                  window.requestAnimationFrame(() => {
+                    if (document.activeElement !== document.body) return;
+                    (earlierRow.current?.querySelector('button') ?? box.current)?.focus({ preventScroll: true });
+                  });
                 }
               }}
             >
@@ -295,7 +320,7 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
         <ol
           ref={box}
           role="log"
-          aria-live="polite"
+          aria-live={quiet ? 'off' : 'polite'}
           aria-relevant="additions"
           aria-label={`Lines about ${t?.title ?? 'this run'}`}
           tabIndex={0}
@@ -334,7 +359,10 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
                 canWrite={writable}
                 canTakeDown={l.mine || Boolean(t?.host)}
                 canMuteIt={false}
-                onReply={() => setReply(l)}
+                onReply={() => {
+                  setReply(l);
+                  composerWrap.current?.querySelector('textarea')?.focus();
+                }}
                 onTakeDown={() => (l.mine ? unsay.mutate(l.id) : setAsk({ title: 'Take this line down?', body: 'The line is removed for everyone in the discussion. This cannot be undone.', action: 'Yes, take it down', run: () => unsay.mutate(l.id) }))}
                 onReport={() => setAsk({ title: 'Tell the team about this line?', body: 'The team reads the line and decides what to do. The writer is not told who sent it.', action: 'Yes, tell the team', run: () => report.mutate(l.id) })}
                 onBlock={() => setAsk({ title: `Block ${l.name}?`, body: "You will not see each other's lines, and any friendship ends. You can undo it under Bond.", action: 'Yes, block', run: () => block.mutate(l.id) })}
@@ -359,7 +387,7 @@ function TalkView({ runId, onBack }: { runId: string; onBack: () => void }) {
       )}
       {t && !writable && <p className="mt-sm m-0 text-subhead text-ink-soft">This discussion is closed. You can still read it.</p>}
       {writable && (
-        <div className="mt-sm">
+        <div ref={composerWrap} className="mt-sm">
           {reply && (
             <p className="mb-xs m-0 flex items-center justify-between gap-xs rounded-tile bg-paper p-xs text-caption text-ink-soft">
               <span className="min-w-0 truncate">

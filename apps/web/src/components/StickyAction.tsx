@@ -29,7 +29,9 @@ export function watchKeyboard(onChange?: () => void) {
   const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   if (!vv) return () => {};
   const read = () => {
-    const up = matches(PHONE) && vv.height < document.documentElement.clientHeight - 120;
+    // A pinch zoom shrinks the visual viewport too, by its scale, so the height is read at the page's own scale (2026-11-29): a zoomed
+    // phone is never read as the keyboard (a held bar no longer lets go as two fingers zoom), and a keyboard opened while zoomed still is.
+    const up = matches(PHONE) && vv.height * vv.scale < document.documentElement.clientHeight - 120;
     if (up !== kbUp) {
       kbUp = up;
       document.documentElement.toggleAttribute('data-kb-up', up);

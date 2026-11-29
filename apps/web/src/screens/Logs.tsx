@@ -42,7 +42,10 @@ export function Logs() {
   const [live, setLive] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setQ(text.trim());
+      // Only words that really changed go back to page 1: the first run on opening keeps the page the address names.
+      const next = text.trim();
+      if (next === q) return;
+      setQ(next);
       pg.reset();
     }, 250);
     return () => window.clearTimeout(t);

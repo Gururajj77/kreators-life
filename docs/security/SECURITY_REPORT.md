@@ -4,6 +4,22 @@ Pre-launch pass against the owner's checklist (27 checks and 7 bonus checks). Sc
 
 **Updated 2026-11-07.** The tables are the 2026-11-01 pass, with the statuses and notes corrected against the code as it is now. Open items 2, 3, 4, 6, 8 and 9 are closed: see "Closed since the first pass", which says what proves each. Item 5, the second factor for staff, is still not built, and that is left out on purpose for now.
 
+**Updated 2026-11-29.** Row 21: the locked hono had an advisory (GHSA-h7mg-cq63-vhpq). It is now bumped to 4.13.23 (`~4.13.23` in `apps/api/package.json`, with the lockfile). Run `pnpm audit --prod` again on a machine with network, and date its result here.
+
+The same day's whole-site pass also changed what several rows rest on. docs/DECISIONS.md says each one (2026-11-29, security and limits). In short:
+
+- The module gate, the no-store rule and the log read the decoded path (`c.req.path`). A percent-encoded letter no longer slips past an app that is off.
+- Request bodies are capped: 1 MB on the doors with no session, 4 MB elsewhere (413). A JSON body that is not an object gets 400 (`objectBodyOnly`).
+- Row 18: new rate limits, and a 429 with Retry-After. Past 100 over a limit, a key writes no row and no log line. IPv6 is counted by its /64.
+- Row 08: no log line for a GET or HEAD with no session that got 404 or 403, except a try of the admin key. Workers invocation logs are off.
+- The token pages, and every `/api` answer but a picture, send `X-Robots-Tag: noindex`.
+- Row 20: an error's own words reach a person only when they were written for one.
+- The admin key typed on `/admin` is held in memory for the tab only.
+- The payout PAN hash is keyed with `CLICK_SALT`. Migration 0174 cleared the unsalted ones.
+- Marketing mail is refused while `CLICK_SALT` is unset.
+- Usernames that read as the team are kept for staff.
+- A link's host may not hold a backslash or an `@`.
+
 **A note on numbering.** The brief named some checks by number (04, 14, 20 headers; 13 CORS; 16 CSRF; 20 errors; 23 exposed files; 24 and 25 git secrets; 26 and 27 docs and tests; 07 XSS; 08 logs and alerts; 21 dependencies; 01, 05, 15, 17 sign-in and reset; B2 server-side request forgery) but I did not have the checklist's own titles. Where a number is not in that list, the row names the topic I audited under it and is marked "topic assumed". Please map any that differ.
 
 ## Summary
@@ -11,12 +27,12 @@ Pre-launch pass against the owner's checklist (27 checks and 7 bonus checks). Sc
 | | Count |
 |---|---|
 | Checks and bonus checks reviewed | 34 |
-| Passed as found | 16 |
-| Fixed and re-tested | 15 |
+| Passed as found | 15 |
+| Fixed and re-tested | 15, and 1 fixed with its audit still to re-run (row 21) |
 | Open, with a next step | 3 (and 3 open items below, some behind a Passed row) |
 | Not applicable | 0 |
 
-Automated evidence: `bash scripts/smoke/blueprint.sh --fresh --keep` passes **910 of 910** (was 875 before this work; 35 new checks in the section "Security: headers, origin, exposed files, errors, addresses, alerts"), run twice, once on a fresh and once on a reused database. `pnpm typecheck` clean, `pnpm --filter @kreators/shared test` 209 of 209, `bash scripts/scan.sh` clean, `pnpm audit --prod` no known vulnerabilities.
+Automated evidence: `bash scripts/smoke/blueprint.sh --fresh --keep` passes **910 of 910** (was 875 before this work; 35 new checks in the section "Security: headers, origin, exposed files, errors, addresses, alerts"), run twice, once on a fresh and once on a reused database. `pnpm typecheck` clean, `pnpm --filter @kreators/shared test` 209 of 209, `bash scripts/scan.sh` clean, `pnpm audit --prod` no known vulnerabilities (2026-11-01; one hono advisory since, fixed by the bump to 4.13.23 on 2026-11-29, row 21). The whole-site pass of 2026-11-29 ended with the smoke suite at 3,468 of 3,468 on a fresh database, 1,129 shared tests, typecheck and `scripts/scan.sh` clean.
 
 ## All checks
 
@@ -27,7 +43,7 @@ Automated evidence: `bash scripts/smoke/blueprint.sh --fresh --keep` passes **91
 | 03 | Every owner-scoped query filters by the session user (topic assumed) | Passed | smoke sections for every app test that a second account cannot read or change the first's data; sampled queries in routes | Not exhaustively re-read: 580 `DB` uses |
 | 04 | Security headers on the static site and app shell | Fixed & re-tested | smoke "the site home carries...", "a page of the app carries...", "the policy served for static files is the one written in code"; `curl -I /` | `apps/web/public/_headers` and the Worker's own pages (`headers.ts`) |
 | 05 | Password reset: one-time, short, hashed, link from config | Fixed & re-tested | `auth.ts`: 32 random bytes, SHA-256 stored, 30 minutes, one open per account; link now built from `PUBLIC_URL`; smoke auth sections | The link used the request's own origin when `PUBLIC_URL` is unset (local development only) |
-| 06 | Sessions: random tokens, limited devices, sign out everywhere on password change (topic assumed) | Passed | `newSession`, `MAX_DEVICES` 3, smoke "devices" checks; `/me/password` and `/auth/reset` delete other sessions | |
+| 06 | Sessions: random tokens, limited devices, sign out everywhere on password change (topic assumed) | Passed | `newSession`, `MAX_DEVICES` 4 (3 until 2026-11-29), smoke "devices" checks; `/me/password` and `/auth/reset` delete other sessions | |
 | 07 | Cross-site scripting | Passed | grep of `apps/web/src` for `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `dangerouslySetInnerHTML`: no hits; `scripts/scan.sh` fails on any raw HTML; `Inert.tsx` keeps addresses in user text as plain text; enforcing CSP blocks inline scripts and `javascript:` URLs | Link fields are checked on the server too (closed item 4) |
 | 08 | Logs and alerts | Fixed & re-tested | `alerts.ts` (new); smoke "below the levels no alert is made...", "after a role change the admins are told in the inbox..."; no secret in any log line (see findings) | Alerts run in the fifteen-minute cron only. They reach the inbox and, since 2026-11-07, each admin's email (closed item 9) |
 | 09 | Uploads checked by content and size (topic assumed) | Passed | CLAUDE.md and `routes/media.ts`: 1 MB, first bytes checked, served `nosniff`; smoke media section | |
@@ -42,14 +58,14 @@ Automated evidence: `bash scripts/smoke/blueprint.sh --fresh --keep` passes **91
 | 18 | Rate limits on expensive and abusable routes (topic assumed) | Passed | `limits.ts` `ROUTE_LIMITS`; smoke "Limits" | The `/api/admin` key has its own limit since 2026-11-07 (closed item 2) |
 | 19 | Input validation: SQL by prepared statements (topic assumed) | Passed | every query uses `.prepare().bind()`; the 257 template-string queries interpolate code constants; `ORDER BY` values come from fixed lists (`community.ts`, `growth.ts`, `leaderboard.ts`); All tables (2026-11-13) builds its SQL only from its own allowlist of tables and columns (`tableSql` in `packages/shared/src/dataTables.ts`), binds everything typed and looks a typed key up through `byKey` | Sampled, not proven line by line |
 | 20 | Error pages and API errors leak nothing | Fixed & re-tested | `index.ts` `onError`: plain line plus `requestId`, never `err.message` or a stack; malformed JSON gives 400 and the body is not logged; smoke "a body that is not JSON answers 4xx with no stack...", "an unknown API route answers 404 with one plain line" | The 500 body itself could not be forced in the smoke run; it is verified by reading the handler |
-| 21 | Dependencies | Passed | `pnpm audit --prod`: "No known vulnerabilities found" (2026-11-01); `pnpm-lock.yaml` is tracked | `.github/workflows/ci.yml` installs with `--frozen-lockfile` on every push since 2026-11-07 (closed item 8). `pnpm deploy` builds but does not install, so use `pnpm install --frozen-lockfile` wherever you install |
+| 21 | Dependencies | Fixed - audit to re-run | `pnpm audit --prod`: "No known vulnerabilities found" (2026-11-01); `pnpm-lock.yaml` is tracked. Since then the locked hono 4.13.13 had GHSA-h7mg-cq63-vhpq: an unmatched path with `%0A` (such as `/api/nothing%0A`) skipped the `app.use('*')` middleware and answered 404 with no `X-Request-Id`, security headers or `no-store`; no route or data was reached past it. Fixed in 4.13.16. 2026-11-29: `apps/api/package.json` holds `~4.13.23` (4.13.x only) and `pnpm-lock.yaml` resolves `hono@4.13.23`; commit the two together | Next step, on a machine with network: `pnpm install --frozen-lockfile`, then `pnpm audit --prod` again and its result and date here, in the summary line and in B1. `.github/workflows/ci.yml` installs with `--frozen-lockfile` on every push since 2026-11-07 (closed item 8). `pnpm deploy` builds but does not install, so use `pnpm install --frozen-lockfile` wherever you install |
 | 22 | Admin powers audited (topic assumed) | Passed | `audit()` rows for role, permission, delete, xp, badges; alert on role change; since 2026-11-13 a `tables.view` row (at most one per admin, member and table in half an hour) for each of a member's tables a super admin opens, and a `tables.csv` row for each download; the member and the table, never what is in it | The tables read needs an admin's own session, never the shared `ADMIN_KEY`, and never opens the journal, gratitude or a Body and mind table; smoke "All tables" |
 | 23 | No exposed files (`.env`, `.git`, backups, dumps, maps) | Fixed & re-tested | smoke "hidden, backup, dump, config and map files answer 404", "the files the site ships still answer 200", "wrangler sends every blocked pattern..."; `scripts/check-exposed.sh` reports "Nothing answered 200" locally | Before: the app shell answered 200 for all of them |
 | 24 | No secrets in git history | Passed | searched all 51 commits for 19 key patterns and every `.env*`, `.dev.vars*`, `*.pem`, `*.key` path: no real secret (see findings) | Hits were test values only |
 | 25 | Secrets cannot be committed again | Fixed & re-tested | `.gitignore` now covers `.env.*`, `.dev.vars.*`, `*.pem`, `*.key` (keeps the example files); `scripts/hooks/pre-commit` tested on a throwaway repo | The hook is not installed for you (one line in the runbook) |
 | 26 | Security documentation | Fixed & re-tested | `SECURITY_MAP.md`, `SECURITY_REPORT.md`, `SECURITY_RUNBOOK.md`, `SECRETS.md`, `RESTORE.md` | |
 | 27 | Security tests repeatable | Fixed & re-tested | smoke security section; `scripts/smoke/csp-browse.mjs`; `scripts/check-exposed.sh` | See "How to run" |
-| B1 | Supply chain: lockfile, audit, update alerts (topic assumed) | Open - enable Dependabot | audit clean today | Owner action below |
+| B1 | Supply chain: lockfile, audit, update alerts (topic assumed) | Open - enable Dependabot | audit clean on 2026-11-01; one hono advisory since, bumped to 4.13.23 on 2026-11-29 (row 21) | Owner action below |
 | B2 | Server-side request forgery | Fixed & re-tested | `safeurl.ts`; smoke "publicHttpsUrl refuses http, IP numbers, localhost, internal names, logins, odd ports and other schemes" (26 addresses) and "accepts https://example.com/a" | A public name that points at a private address is not caught (needs DNS); Workers cannot reach private networks anyway |
 | B3 | Uploads and user links (topic assumed) | Fixed & re-tested | `httpUrl` in `db.ts` on every link a person types for others to open; smoke "a product's link must be http or https" and the checks beside it | See closed item 4 |
 | B4 | Webhook and replay safety (topic assumed) | Passed | duplicate events are no-ops (`webhook_events`) | Timing-safe compare: closed item 3 |

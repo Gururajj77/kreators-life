@@ -40,9 +40,13 @@ export function useLandOnHash() {
     }
     let stop: (() => void) | null = null;
     let gone = false;
-    void import('./landOnHash').then((m) => {
-      if (!gone) stop = m.land(id, samePage && !wasFirst, wasFirst);
-    });
+    // A failed chunk only means no landing; it is not an error to report.
+    void import('./landOnHash').then(
+      (m) => {
+        if (!gone) stop = m.land(id, samePage && !wasFirst, wasFirst);
+      },
+      () => undefined,
+    );
     return () => {
       gone = true;
       stop?.();

@@ -21,6 +21,7 @@ import { IconTag } from '../components/FactTag';
 import { tie } from '../lib/text';
 import { Phrases } from '../components/Phrases';
 import { evenGrid, evenTile } from '../lib/bento';
+import { ErrorLine } from '../components/ErrorLine';
 
 
 /** A resource's tags are free text; a pillar key among them (parent_child, guru, self...) reads as that pillar's name, and
@@ -216,7 +217,7 @@ function ResourceSheet({ resource, onClose, onSaved }: { resource: Resource | 'n
       >
         <div className="grid grid-cols-3 gap-xs" role="group" aria-label="Kind">
           {(['article', 'exercise', 'video'] as const).map((k) => (
-            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 text-subhead font-medium ${kind === k ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+            <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 text-subhead font-medium ${kind === k ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
               <span className="inline-flex items-center justify-center gap-xs">
                 <AppIcon name={knowledgeKindIcon(k)} size={16} />
                 {k}
@@ -234,7 +235,7 @@ function ResourceSheet({ resource, onClose, onSaved }: { resource: Resource | 'n
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Body</span>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} className={FIELD} />
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} maxLength={20000} className={FIELD} />
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Link or video URL</span>
@@ -248,11 +249,7 @@ function ResourceSheet({ resource, onClose, onSaved }: { resource: Resource | 'n
           <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} className="size-[20px] accent-ink" />
           Published
         </label>
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not save.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />}
         <Button type="submit" size="lg" full disabled={save.isPending || !title.trim()}>
           {existing ? 'Save changes' : 'Publish'}
         </Button>

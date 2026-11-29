@@ -17,9 +17,10 @@ import { AppCover } from '../components/AppCover';
 import type { SheetStamp } from '../components/PrintSheet';
 import { Screen } from '../components/Screen';
 import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, errorText } from '../lib/api';
 import { useAgencyCan } from '../lib/agencyWorkspace';
 import { copyPlain } from '../lib/clipboard';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { fileTitle, printAs, useAutoPrint } from '../lib/printDoc';
 import { DocClientBar, DocHeader, PAPER_CAN_ID, PAPER_CLIENT_ID, PAPER_PASSWORD_ID, SaveLine, TemplateSheet, ThreadSheet, usePaperDoc, useSaid, waitingFrom, type PaperState } from './AgencyContract';
 
@@ -129,10 +130,12 @@ export function AgencyDoc() {
       </Screen>
     );
   }
-  if (q.isError || !d || !doc) {
+  // A refetch that fails keeps the document on screen (queryGone); only a real refusal, or a first read with nothing to show, swaps it out.
+  if (queryGone(q) || !d || !doc) {
+    const broke = q.isError && !refusedRead(q.error);
     return (
       <Screen columns={false}>
-        <AppCover back={{ to: '/agency?tab=agreements&agseg=other', label: 'Documents' }} title="Not found" lede={<span role="alert">That document is not here. It may have been removed.</span>} />
+        <AppCover back={{ to: '/agency?tab=agreements&agseg=other', label: 'Documents' }} title={broke ? 'Could not load this' : 'Not found'} lede={<span role="alert">{broke ? errorText(q.error) : 'That document is not here. It may have been removed.'}</span>} />
       </Screen>
     );
   }
@@ -254,7 +257,7 @@ export function AgencyDoc() {
         onSaved={setSaid}
       />
 
-      <ThreadSheet open={open === 'thread'} onClose={close} type="doc" id={id} comments={comments} reply={reply} setReply={setReply} onSend={() => send.mutate()} sending={send.isPending} fieldId="d-reply" />
+      <ThreadSheet open={open === 'thread'} onClose={() => { send.reset(); close(); }} type="doc" id={id} comments={comments} reply={reply} setReply={setReply} onSend={() => send.mutate()} sending={send.isPending} fieldId="d-reply" error={send.error} />
       <DocStyleSheet open={open === 'style'} onClose={close} value={parseDocStyle(doc.style)} onChange={(style) => edit((x) => ({ ...x, style }))} disabled={!editable} />
       <EmailCopySheet open={open === 'email'} onClose={close} route="docs" id={id} defaultTo={pick.find((cl) => cl.id === clientId)?.contactEmail ?? ''} context={emailCtx} noLinkYet={d.status === 'draft'} />
       <HouseTemplateSheet open={open === 'house'} onClose={close} kind="doc" fromId={id} defaultName={doc.title || meta.name} beforeSave={() => auto.flush()} />

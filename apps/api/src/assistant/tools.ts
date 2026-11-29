@@ -3,6 +3,7 @@ import {
   DELIVERABLE_KINDS,
   DELIVERABLE_STAGES,
   EXPENSE_CATEGORIES,
+  formatCount,
   INCOME_CATEGORIES,
   KIND_META,
   LIFE_AREA_ORDER,
@@ -48,8 +49,10 @@ import {
   type NodeKind,
   type Notification,
   type NotToDo,
+  type PartyEvent,
   type PeriodKind,
   type Product,
+  type Program,
   type RelationshipKey,
   type RemindersResponse,
   type ReviewsResponse,
@@ -1026,9 +1029,20 @@ export const TOOLS: readonly Tool[] = [
     run: async (a, io) => {
       const kind = str(a.kind) as LogKind;
       const extra = kind === 'sleep' && a.quality ? { quality: Number(a.quality) } : kind === 'mindful' ? { kind: 'chat' } : {};
-      const r = must(await io.call({ method: 'POST', path: `/wellbeing/${kind}`, body: { date: dayOf(a.day, io), value: Number(a.value), extra, note: str(a.note) } })) as { log: WellbeingLog; summary: WellbeingSummary };
+      const r = must(await io.call({ method: 'POST', path: `/wellbeing/${kind}`, body: { date: dayOf(a.day, io), value: Number(a.value), extra, note: str(a.note) } })) as { log: WellbeingLog; summary: WellbeingSummary; replaced?: boolean };
       const said: Record<LogKind, string> = { mood: 'Logged your mood', sleep: 'Logged your sleep', stress: 'Logged your stress', mindful: 'Logged mindful minutes', move: 'Logged time moving', eat: 'Logged how you ate' };
-      return { label: said[kind], undo: { method: 'DELETE', path: `/wellbeing/${kind}/${seg(r.log.id)}` }, data: { logged: kind, value: r.log.value, score: r.summary.score, scoreLabel: r.summary.label } };
+      // Mood, sleep and stress are one a day: a log over the day's earlier one replaced it (the route says so), and deleting the new one would
+      // leave the day empty, so that has no Undo, as log_eating holds its own back.
+      const swapped: Partial<Record<LogKind, string>> = { mood: 'Replaced your mood', sleep: 'Replaced your sleep', stress: 'Replaced your stress' };
+      const replaced = r.replaced === true ? (swapped[kind] ?? null) : null;
+      // The wellbeing score is made from mood, sleep, stress and mindful minutes, so only a model that keeps nothing hears it back, and a
+      // reply that may quote it counts as a private read (held back from a later model that may keep data).
+      return {
+        label: replaced ?? said[kind],
+        undo: replaced ? null : { method: 'DELETE', path: `/wellbeing/${kind}/${seg(r.log.id)}` },
+        data: { logged: kind, value: r.log.value, ...(io.private ? { score: r.summary.score, scoreLabel: r.summary.label } : {}) },
+        ...(io.private ? { reads: ['tool:get_wellbeing'] } : {}),
+      };
     },
   },
   {
@@ -1250,8 +1264,10 @@ export const TOOLS: readonly Tool[] = [
     run: async (a, io) => {
       const goalId = seg(a.goalId);
       const cents = centsArg(a.amount);
-      must(await io.call({ method: 'POST', path: `/finance/goals/${goalId}/add`, body: { cents } }));
-      return { label: `Added ${money(cents)} to a goal`, undo: { method: 'POST', path: `/finance/goals/${goalId}/add`, body: { cents: -cents } }, data: { added: money(cents) } };
+      // A goal is kept in the person's own currency, which the route says; with none said it reads as rupees, money()'s own default.
+      const r = must(await io.call({ method: 'POST', path: `/finance/goals/${goalId}/add`, body: { cents } })) as { currency?: string };
+      const amount = money(cents, r.currency);
+      return { label: `Added ${amount} to a goal`, undo: { method: 'POST', path: `/finance/goals/${goalId}/add`, body: { cents: -cents } }, data: { added: amount } };
     },
   },
 
@@ -1323,8 +1339,11 @@ export const TOOLS: readonly Tool[] = [
     params: { type: 'object', properties: { day: DAY, ml: { type: 'integer', minimum: 50, maximum: 2000 } } },
     run: async (a, io) => {
       const date = dayOf(a.day, io);
-      const r = must(await io.call({ method: 'POST', path: '/reminders/water', body: { day: date, ...(a.ml ? { ml: Number(a.ml) } : {}) } })) as { water: { ml: number; glasses: number } };
-      return { label: `Logged water, ${r.water.ml} ml today`, undo: { method: 'DELETE', path: `/reminders/water?day=${date}` }, data: { ml: r.water.ml, glasses: r.water.glasses } };
+      const r = must(await io.call({ method: 'POST', path: '/reminders/water', body: { day: date, ...(a.ml ? { ml: Number(a.ml) } : {}) } })) as { water: { ml: number; glasses: number }; id?: string };
+      // Undo takes back this amount by its own id, never the day's newest, which may be a glass the person tapped since. A route that does
+      // not say the id (an older Worker) keeps the old Undo.
+      const undo: Req = r.id ? { method: 'DELETE', path: `/reminders/water/${seg(r.id)}` } : { method: 'DELETE', path: `/reminders/water?day=${date}` };
+      return { label: `Logged water, ${r.water.ml} ml today`, undo, data: { ml: r.water.ml, glasses: r.water.glasses } };
     },
   },
 
@@ -1571,14 +1590,21 @@ export const TOOLS: readonly Tool[] = [
   },
 
   // ---- Party RSVP
+  // An RSVP and an enrolment can spend points, so each waits for Confirm, as the screens ask again first (ConfirmSpend); the card names the
+  // thing and its price, read fresh (2026-11-29).
   {
     name: 'rsvp_event',
-    risk: 'write',
+    risk: 'confirm',
     needs: ['party'],
     refresh: ['party', 'home'],
     title: 'RSVP to an event',
     description: 'RSVP to a Party event by its id (from the Party screen). Takes a seat, or a place on the waitlist when it is full; a ticket that costs points is paid from the balance.',
     params: { type: 'object', properties: { eventId: id('event') }, required: ['eventId'] },
+    describe: async (a, io) => {
+      const r = must(await io.call({ method: 'GET', path: `/party/events/${seg(a.eventId)}` })) as { event: PartyEvent };
+      const e = r.event;
+      return `RSVP to ${quote(e.title)}: ${e.pricePoints > 0 ? `the ticket takes ${formatCount(e.pricePoints)} points from your balance` : 'it is free'}`;
+    },
     run: async (a, io) => {
       const eventId = seg(a.eventId);
       const r = must(await io.call({ method: 'POST', path: `/party/events/${eventId}/rsvp`, body: {} })) as { status: string };
@@ -1589,12 +1615,23 @@ export const TOOLS: readonly Tool[] = [
   // ---- School enrolment
   {
     name: 'enrol_cohort',
-    risk: 'write',
+    risk: 'confirm',
     needs: ['school'],
     refresh: ['school'],
     title: 'Enrol in a cohort',
     description: 'Enrol in a School cohort by its id. A cohort priced in points spends them from the balance; a free one costs nothing.',
     params: { type: 'object', properties: { cohortId: id('cohort') }, required: ['cohortId'] },
+    describe: async (a, io) => {
+      // A cohort's own page is for the people in it, so its program and price are read from School's list (its first hundred programs).
+      const cohortId = seg(a.cohortId);
+      const r = must(await io.call({ method: 'GET', path: '/school?size=100' })) as { programs: Program[] };
+      const p = r.programs.find((x) => x.cohorts.some((k) => k.id === cohortId));
+      const k = p?.cohorts.find((x) => x.id === cohortId);
+      if (!p || !k) return 'Enrol in this School cohort. If its program is priced in points, they come from your balance';
+      // A program priced only in money is never a seat the assistant takes: it cannot pay, so no card is put up for it.
+      if (p.pricePoints <= 0 && p.priceCents > 0) throw new ToolError('This program is paid for with money, and the assistant cannot pay. They can join it from its page in School.');
+      return `Enrol in ${k.name && k.name !== p.name ? `${quote(k.name)} of ` : ''}${quote(p.name)}: ${p.pricePoints > 0 ? `it takes ${formatCount(p.pricePoints)} points from your balance` : 'no points are spent'}`;
+    },
     run: async (a, io) => {
       const cohortId = seg(a.cohortId);
       must(await io.call({ method: 'POST', path: `/school/cohorts/${cohortId}/enroll`, body: {} }));

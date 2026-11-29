@@ -17,6 +17,7 @@ import { longDate } from '../lib/date';
 import { lazyNamed } from '../lib/lazy';
 import { focusHeadingAfter } from '../lib/focusHeading';
 import { RED_YES } from '../lib/ui';
+import { ErrorLine } from './ErrorLine';
 
 const day = longDate;
 // The table switches download only when their fold is opened (the registry of every table is its own chunk).
@@ -158,9 +159,7 @@ export function MyCoachSection({ id = 'coach', title = 'Your life coach', inCoac
       </ul>
       <Pager page={q.data?.linksPage} prefix="coach" label="coaches" />
       {error && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {error instanceof Error ? error.message : 'That did not work. Check your connection and try again.'}
-        </p>
+        <ErrorLine e={error instanceof Error ? error.message : 'That did not work. Check your connection and try again.'} className="mt-sm" />
       )}
       <Nudge className="mt-xs" text={`Up to ${MAX_COACHES} coaches at once. Every change is logged ${inCoaching ? 'further down this page' : 'under Coaching'}.`} />
       <ConfirmDelete
@@ -177,11 +176,7 @@ export function MyCoachSection({ id = 'coach', title = 'Your life coach', inCoac
       <Sheet open={Boolean(ending)} onClose={() => setEnding(null)} title={`End coaching with ${ending?.coach.name ?? 'your coach'}?`}>
         <p className="m-0 text-callout">They stop seeing your progress at once and are told. Their notes and the change log stay with you.</p>
         {/* Said here too: the list's own error line sits under this sheet, out of sight. */}
-        {end.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead text-r1">
-            That did not work. Try again.
-          </p>
-        )}
+        {end.isError && <ErrorLine e="That did not work. Try again." className="mt-sm" />}
         <div className="mt-md flex flex-col gap-xs">
           <button type="button" disabled={end.isPending} onClick={() => ending && end.mutate(ending.id)} className={RED_YES}>
             Yes, end it

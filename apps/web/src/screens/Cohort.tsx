@@ -23,6 +23,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, Download, ImagePlus, Link2,
 import { MediaTile } from '../components/Media';
 import { api, errorText } from '../lib/api';
 import { useAuthed, useMe } from '../lib/queries';
+import { queryGone } from '../lib/queryGone';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { FIELD } from '../lib/ui';
 import { Fold } from '../components/Fold';
@@ -80,14 +81,15 @@ export function Cohort({ cohortId, back = { to: '/school', label: 'School' } }: 
   const me = useMe();
   // Learners are a page at a time (prefix `l`, ten by default); the rest of the cohort is whole.
   const lp = usePage('l', TEN_A_PAGE);
-  const q = useAuthed(['cohort', id, lp.query], () => api.cohort(id, lp.query));
+  const q = useAuthed(['cohort', id, lp.query], () => api.cohort(id, lp.query), true, (last) => last[1] === id);
   const [scheduling, setScheduling] = useState(false);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
   const [editingMedia, setEditingMedia] = useState(false);
   const attend = useMutation({ mutationFn: ({ sid, userId }: { sid: string; userId?: string }) => api.attend(sid, userId), onSuccess: () => q.refetch() });
   const complete = useMutation({ mutationFn: (eid: string) => api.completeEnrollment(eid), onSuccess: () => q.refetch() });
 
-  if (q.isError) {
+  // A refetch that fails keeps the page it drew (an open lesson editor stays); a real refusal, or a first read that failed, shows this.
+  if (queryGone(q)) {
     // Not in this cohort (or it is gone): a plain line and the one way forward, the programs on School, where enrolling shows the
     // price first. The page has no price or seats to show here, so it never enrols blind.
     return (
@@ -239,7 +241,7 @@ export function Cohort({ cohortId, back = { to: '/school', label: 'School' } }: 
                           {here ? (
                             <span className="text-subhead text-ink-soft">Present</span>
                           ) : (
-                            <Button variant="ghost" onClick={() => attend.mutate({ sid: s.id, userId: e.learnerId })} disabled={attend.isPending}>
+                            <Button variant="ghost" aria-label={`Mark present: ${e.learnerName}`} onClick={() => attend.mutate({ sid: s.id, userId: e.learnerId })} disabled={attend.isPending}>
                               Mark present
                             </Button>
                           )}
@@ -286,7 +288,7 @@ export function Cohort({ cohortId, back = { to: '/school', label: 'School' } }: 
                       <span className="whitespace-nowrap">Joined {fmtDate(e.enrolledAt)},</span> {PAYMENT_WORD[e.paymentStatus] ?? e.paymentStatus}
                     </span>
                     {d.manager && e.status === 'enrolled' && (
-                      <Button variant="outline" onClick={() => complete.mutate(e.id)} disabled={complete.isPending}>
+                      <Button variant="outline" aria-label={`Mark completed: ${e.learnerName}`} onClick={() => complete.mutate(e.id)} disabled={complete.isPending}>
                         Mark completed
                       </Button>
                     )}
@@ -1075,7 +1077,7 @@ function ScheduleSheet({ cohortId, open, onClose, onDone }: { cohortId: string; 
             <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} required className={FIELD} />
           </FieldLabel>
           <FieldLabel label="Minutes">
-            <input type="number" min={15} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={15} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
           </FieldLabel>
         </div>
         <FieldLabel label="Joining link">

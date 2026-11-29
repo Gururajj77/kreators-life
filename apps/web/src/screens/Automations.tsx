@@ -7,6 +7,8 @@ import { Icon } from '../components/Icon';
 import { Pager, usePage } from '../components/Pager';
 import { Button } from '../components/Button';
 import { ConfirmDelete, DELETE_BTN } from '../components/ConfirmDelete';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
@@ -14,6 +16,7 @@ import { Toggle } from '../components/Toggle';
 import { api, errorText } from '../lib/api';
 import { useAuthed, useStudio } from '../lib/queries';
 import { FIELD, chip } from '../lib/ui';
+import { sayStatus } from '../lib/sayStatus';
 
 
 const STEP_KINDS: { kind: FunnelStepKind; name: string }[] = [
@@ -64,6 +67,8 @@ export function Automations() {
             <Button onClick={() => setNewAuto(true)}>New automation</Button>
           </div>
         </div>
+        {autos.isPending && <SkeletonList className="mt-sm" count={2} lines={2} label="Loading automations" />}
+        <ErrorLine e={autos.isError ? autos.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {autos.data?.automations.map((a) => (
             <AutomationCard key={a.id} a={a} onChange={() => void autos.refetch()} />
@@ -97,6 +102,7 @@ export function Automations() {
             <Button variant="outline" onClick={() => setNewFunnel(true)}>New funnel</Button>
           </div>
         </div>
+        <ErrorLine e={funnels.isError ? funnels.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {funnels.data?.funnels.map((f) => (
             <FunnelCard key={f.id} f={f} onChange={() => void funnels.refetch()} />
@@ -116,6 +122,7 @@ export function Automations() {
             <Button variant="outline" onClick={() => setNewSeq(true)}>New message</Button>
           </div>
         </div>
+        <ErrorLine e={sequences.isError ? sequences.error : null} className="mt-sm" />
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {sequences.data?.sequences.map((s) => (
             <SequenceCard key={s.id} s={s} onChange={() => void sequences.refetch()} />
@@ -167,7 +174,15 @@ function AutomationCard({ a, onChange }: { a: DmAutomation; onChange: () => void
   const toggle = useMutation({ mutationFn: (active: boolean) => api.setAutomation(a.id, active), onSuccess: onChange });
   const remove = useMutation({ mutationFn: () => api.deleteAutomation(a.id), onSuccess: onChange });
   const [deleting, setDeleting] = useState(false);
-  const test = useMutation({ mutationFn: () => api.simulateComment(a.id, { comment }), onSuccess: onChange });
+  // What a test found, drawn under the form and said once (the line is not a live region).
+  const testLine = (matched: number) => (matched > 0 ? `Matched. A DM was ${a.active ? 'queued' : 'not sent because the automation is paused'}.` : 'No keyword in that comment.');
+  const test = useMutation({
+    mutationFn: () => api.simulateComment(a.id, { comment }),
+    onSuccess: (r) => {
+      sayStatus(testLine(r.matched));
+      onChange();
+    },
+  });
   return (
     <li className="rounded-tile bg-card p-sm shadow-toy-soft">
       <p className="m-0 text-card-title">Keywords: {a.keywords.join(', ')}</p>
@@ -212,12 +227,8 @@ function AutomationCard({ a, onChange }: { a: DmAutomation; onChange: () => void
           Test
         </Button>
       </form>
-      {test.isSuccess && <p className="mt-xs m-0 text-subhead font-semibold">{test.data.matched > 0 ? `Matched. A DM was ${a.active ? 'queued' : 'not sent because the automation is paused'}.` : 'No keyword in that comment.'}</p>}
-      {(toggle.isError || remove.isError || test.isError) && (
-        <p role="alert" className="mt-xs m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {errorText(toggle.error ?? remove.error ?? test.error, 'That did not work.')}
-        </p>
-      )}
+      {test.isSuccess && <p className="mt-xs m-0 text-subhead font-semibold">{testLine(test.data.matched)}</p>}
+      {(toggle.isError || remove.isError || test.isError) && <ErrorLine e={errorText(toggle.error ?? remove.error ?? test.error, 'That did not work.')} className="mt-xs" />}
       <button type="button" disabled={remove.isPending} onClick={() => setDeleting(true)} className={`mt-xs ${DELETE_BTN}`}>
         Remove
       </button>
@@ -232,7 +243,7 @@ function FunnelCard({ f, onChange }: { f: Funnel; onChange: () => void }) {
   return (
     <li className="rounded-tile bg-card p-sm shadow-toy-soft">
       <p className="m-0 text-headline">{f.name}</p>
-      <ol className="mt-sm flex list-none gap-xs overflow-x-auto p-0 m-0 pb-xs scrollbar-none">
+      <ol className="mt-sm flex list-none gap-xs overflow-x-auto p-0 m-0 pb-xs scrollbar-none" tabIndex={f.steps.length > 2 ? 0 : undefined} aria-label={f.steps.length > 2 ? 'Funnel steps, scroll sideways for more' : 'Funnel steps'}>
         {f.steps.map((s, i) => {
           const prev = i > 0 ? (f.steps[i - 1]?.count ?? 0) : null;
           const here = s.count ?? 0;
@@ -350,11 +361,7 @@ function NewAutomationSheet({ open, onClose, products, items, onDone }: { open: 
             ))}
           </select>
         </label>
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(create.error, 'Could not create it.')}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={errorText(create.error, 'Could not create it.')} />}
         <Button type="submit" size="lg" full disabled={create.isPending || !ready}>
           Create automation
         </Button>
@@ -440,11 +447,7 @@ function NewFunnelSheet({ open, onClose, options, onDone }: { open: boolean; onC
             Add a step
           </Button>
         )}
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(create.error, 'Could not create it.')}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={errorText(create.error, 'Could not create it.')} />}
         <Button type="submit" size="lg" full disabled={create.isPending || !ready}>
           Create funnel
         </Button>
@@ -489,7 +492,7 @@ function NewSequenceSheet({ open, onClose, products, onDone }: { open: boolean; 
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Days to wait</span>
-          <input type="number" min={0} max={365} value={delay} onChange={(e) => setDelay(e.target.value)} className={FIELD} />
+          <input type="number" inputMode="numeric" min={0} max={365} value={delay} onChange={(e) => setDelay(e.target.value)} className={FIELD} />
           <span className="mt-xs block text-caption text-ink-soft">
             Delivered to the buyer's Inbox {days} {days === 1 ? 'day' : 'days'} after purchase.
           </span>
@@ -502,11 +505,7 @@ function NewSequenceSheet({ open, onClose, products, onDone }: { open: boolean; 
           <span className="block text-subhead font-semibold">Message</span>
           <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={2000} required className={FIELD} />
         </label>
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {errorText(create.error, 'Could not create it.')}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={errorText(create.error, 'Could not create it.')} />}
         <Button type="submit" size="lg" full disabled={create.isPending || !title.trim() || !body.trim()}>
           Save message
         </Button>

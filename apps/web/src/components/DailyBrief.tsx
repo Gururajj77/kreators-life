@@ -177,7 +177,7 @@ export function DailyBrief({ date, hour }: { date: string; hour: number }) {
                 {g.items.map((i) => (
                   <li key={i.key}>
                     <Link to={i.to} className={`toy toy-soft flex items-center gap-sm rounded-tile p-sm ${i.done ? 'bg-paper text-ink-soft' : 'bg-paper'}`}>
-                      <span className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 ${i.done ? 'border-r4 bg-r4 text-on-fill' : 'border-line'}`} aria-hidden="true">
+                      <span className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill border-2 ${i.done ? 'border-r4 bg-r4 text-on-fill' : 'border-[color:var(--tick-empty)]'}`} aria-hidden="true">
                         {i.done ? <Icon icon={Check} size={14} strokeWidth={3} /> : ''}
                       </span>
                       <span className={`min-w-0 flex-1 text-body ${i.done ? 'line-through' : ''}`}>{i.label}</span>

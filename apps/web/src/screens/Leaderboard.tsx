@@ -1,4 +1,5 @@
 import { IDENTITY_STAGES, SETUP_GOAL_GROUPS, LEADERBOARD_POOL, LEADERBOARD_SCOPES, isLeaderboardScope, type LeaderboardBlock, type LeaderboardEntry, type LeaderboardOption, type LeaderboardScope, type LeaderboardSort, formatCount } from '@kreators/shared';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Link } from 'react-router';
 import { Button } from '../components/Button';
@@ -7,6 +8,7 @@ import { Screen } from '../components/Screen';
 import { Pager, usePage } from '../components/Pager';
 import { StatTile } from '../components/Charts';
 import { Section } from '../components/Section';
+import { SkeletonList } from '../components/Skeleton';
 import { Fold } from '../components/Fold';
 import { useLeaderboard, useAuthed, useMe, useRefreshAll } from '../lib/queries';
 import { useMutation } from '@tanstack/react-query';
@@ -147,6 +149,10 @@ export function Leaderboard() {
   const own = scope === 'city' && myCity ? choices.find((o) => o.value.toLowerCase() === myCity) : undefined;
   const value = scope === 'all' ? '' : valueRaw || own?.value || (choices.find((o) => o.count > 0) ?? choices[0])?.value || '';
   const q = useLeaderboard(by, scope, value, paging.query);
+  // How it works waits for the board's first load (and, on a board picked by its link, for the options that name it), as on Daily, so it is
+  // not pushed off the first screen when the board lands; after that it stays drawn, open or closed, while boards and pages change.
+  const [howReady, setHowReady] = useState(false);
+  if (!howReady && !(q.isPending && (q.fetchStatus !== 'idle' || (scope !== 'all' && !value && options.isPending)))) setHowReady(true);
   const sort = SORTS.find((s) => s.key === by) ?? SORTS[0]!;
   const pillarBoard = scope === 'pillar';
   const statFor = (e: LeaderboardEntry) => (by === 'xp' && pillarBoard ? `${formatCount(e.xp)} xp here` : sort.stat(e));
@@ -160,7 +166,7 @@ export function Leaderboard() {
   const daysLeft = q.data ? Math.max(0, Math.ceil((new Date(q.data.season.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
 
   return (
-    <Screen>
+    <Screen howTo={howReady}>
       <AppCover back={{ to: '/apps', label: 'Apps' }} title="Leaderboard" lede="See where you stand by goal, pillar, city and more.">
         <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-caption text-ink-soft">
           <li>Each month is a season, and its top three get the Season top three honor.</li>
@@ -186,9 +192,7 @@ export function Leaderboard() {
       </section>
 
       {q.isPending && q.fetchStatus !== 'idle' && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Counting the pillars
-        </p>
+        <SkeletonList className="mt-md" count={3} lines={2} label="Counting the pillars" />
       )}
       {q.isError && (
         <div className="mt-md flex flex-wrap-reverse items-center justify-between gap-sm rounded-card bg-card p-md shadow-toy-soft" role="alert">

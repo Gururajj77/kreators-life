@@ -1,4 +1,4 @@
-import { TERMS } from '@kreators/shared';
+import { TERMS } from '@kreators/shared/terms';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 

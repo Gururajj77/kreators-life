@@ -7,53 +7,32 @@ import { todayLocal } from '../lib/date';
 import { lazyNamed } from '../lib/lazy';
 import { useAuthed } from '../lib/queries';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { IconButton } from './IconButton';
-import { RulerPicker } from './RulerPicker';
 import { Sheet } from './Sheet';
 
 /** The plan itself, downloaded when the sheet first opens (or a pointer or the keyboard reaches the button). */
 const loadBody = () => import('./WeekPlanBody');
 const PlanBody = lazyNamed(loadBody, 'PlanBody');
+/** The hours ruler, drawn only inside the opened sheet, so its code (and the tick sound's) waits out of Daily's first download.
+    It is asked for with the body, on the same pointer, focus or tap. */
+const loadRuler = () => import('./RulerPicker');
+const RulerPicker = lazyNamed(loadRuler, 'RulerPicker');
+const loadSheet = () => {
+  void loadBody();
+  void loadRuler();
+};
 
-/** The words on this sheet, in short plain sentences. */
+/** The words on the button and the sheet's frame. The words of the plan itself live in WeekPlanBody.tsx, which downloads with it. */
 export const COPY = {
   button: 'Plan my week',
   title: 'Plan my week',
   lede: 'Seven days from today. Each task with no day gets a suggested day and block. Nothing changes until you keep them.',
   blocksLink: 'Time blocks and day templates',
   hours: 'Hours of planned work a day',
-  strength: 'Plan strength',
-  strengthLede: 'Days with something planned, days that are not overloaded, and tasks that say how long they take.',
-  now: 'Now',
-  with: 'With all of these',
-  week: 'The week',
-  suggestions: 'Suggested days',
-  keep: 'Keep what fits',
-  skip: 'Skip them all',
-  look: 'Worth a look',
-  lookLede: 'Tick one when you have dealt with it. Tap Fix to change the tasks here.',
-  handled: 'Dealt with',
-  fix: 'Fix',
-  hide: 'Hide',
-  chooseDay: 'Choose a day',
-  addOn: 'Add a task on',
-  own: 'Add your own',
-  ownLede: 'Pick a task you already have, then give it a day, a length and the rest.',
-  ownFold: 'Pick a task',
-  pick: 'Find a task',
-  pickPlaceholder: 'Type part of its name',
-  change: 'Change',
-  loadingTasks: 'Loading your tasks',
-  noTasks: 'No other open tasks',
-  loadingTask: 'Opening the task.',
-  addOwnButton: 'Add to the plan',
-  remove: 'Remove',
   empty: 'You have no open tasks to plan. Add a few, then come back.',
-  allPlaced: 'Every open task already has a day.',
-  over: 'Over',
   loading: 'Planning your week.',
   failed: 'The plan did not load. Try again in a moment.',
-  noneKept: 'Nothing to keep yet. Tick a suggestion or make a change.',
 } as const;
 
 const HOURS_KEY = 'kreators.planHours';
@@ -79,7 +58,7 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (openOn <= 0) return;
-    void loadBody();
+    loadSheet();
     setSaid('');
     setOpen(true);
   }, [openOn]);
@@ -106,21 +85,20 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
       <Button
         variant="outline"
         size="sm"
-        onPointerEnter={() => void loadBody()}
-        onFocus={() => void loadBody()}
+        onPointerEnter={loadSheet}
+        onFocus={loadSheet}
         onClick={() => {
-          void loadBody();
+          loadSheet();
           setSaid('');
           setOpen(true);
         }}
       >
         {COPY.button}
       </Button>
-      {said && (
-        <p role="status" className="m-0 basis-full text-right text-caption text-ink-soft">
-          {said}
-        </p>
-      )}
+      {/* Always in the tree, hidden from sight while empty, so a reader hears the words when they land. */}
+      <p role="status" className={said ? 'm-0 basis-full text-right text-caption text-ink-soft' : 'sr-only'}>
+        {said}
+      </p>
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
@@ -149,7 +127,10 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
             {/* The plan is asked for again only once the ruler settles, not at every tick it passes. One small gap under the words, so the
                 ruler's numbers never touch them (the founder, 2026-11-08). */}
             <div className="mt-sm">
-            <RulerPicker label={COPY.hours} tone="paper" accent="r2" min={1} max={12} step={1} labelEvery={2} majorStep={2} value={draftHours} onChange={setDraftHours} onCommit={setH} valueText={(v) => `${v} ${v === 1 ? 'hour' : 'hours'} a day`} />
+              {/* The ruler's own 72px box holds its place while its small chunk lands, so the card keeps its height. */}
+              <Suspense fallback={<div className="rp" aria-hidden="true" />}>
+                <RulerPicker label={COPY.hours} tone="paper" accent="r2" min={1} max={12} step={1} labelEvery={2} majorStep={2} value={draftHours} onChange={setDraftHours} onCommit={setH} valueText={(v) => `${v} ${v === 1 ? 'hour' : 'hours'} a day`} />
+              </Suspense>
             </div>
           </div>
           <div className="mt-md">
@@ -158,11 +139,7 @@ export function WeekPlanButton({ openOn = 0 }: { /** Opens the sheet each time t
                 {COPY.loading}
               </p>
             )}
-            {q.isError && (
-              <p role="alert" className="m-0 text-subhead">
-                {COPY.failed}
-              </p>
-            )}
+            <ErrorLine e={q.isError ? COPY.failed : null} />
             {plan && plan.suggestions.length === 0 && plan.days.every((d) => d.tasks === 0) && plan.noRoom.length === 0 ? (
               <p className="m-0 text-subhead text-ink-soft">{COPY.empty}</p>
             ) : (

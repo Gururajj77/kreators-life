@@ -1,4 +1,4 @@
-import { TERMS } from '@kreators/shared';
+import { TERMS } from '@kreators/shared/terms';
 import { HOW_TO } from '@kreators/shared/help';
 import gsap from 'gsap';
 import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react';

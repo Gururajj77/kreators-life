@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PAYMENTS_LIVE, PLAN_CURRENCY, PLANS, BOOKS, REWARDS, formatCount } from './index';
+import { PAYMENTS_LIVE, PLAN_CURRENCY, PLANS, BOOKS, BOOK_AUTHOR, REWARDS, formatCount } from './index';
 import {
   DEFAULT_SITE_URL,
   FEATURE_PAGE_SLUGS,
   INVITE_FAQ,
   SITE_FAQ,
+  SITE_NAV,
   SITE_PAGES,
   booksLd,
   breadcrumbLd,
@@ -16,11 +17,13 @@ import {
   metaForPath,
   organizationLd,
   siteFaq,
+  siteNavHtml,
   siteUrl,
   webAppLd,
   websiteLd,
 } from './siteMeta';
-import { SITE_FEATURES } from '../../../apps/web/src/site/content';
+import { FEATURE_TAGLINES, SITE_FEATURES } from '../../../apps/web/src/site/content';
+import { FEATURE_BODY } from '../../../apps/web/src/site/featureCopy';
 
 const O = 'https://kreators.app';
 
@@ -28,11 +31,11 @@ describe('site pages', () => {
   it('lists every stable public route once', () => {
     const paths = SITE_PAGES.map((p) => p.path);
     expect(new Set(paths).size).toBe(paths.length);
-    for (const p of ['/', '/features', '/7rp', '/explore', '/events', '/pricing', '/terms', '/privacy', '/refunds', '/contact', '/subprocessors', '/copyright', '/licences']) {
+    for (const p of ['/', '/features', '/7rp', '/explore', '/events', '/pricing', '/terms', '/privacy', '/refunds', '/contact', '/subprocessors', '/copyright', '/licences', '/help']) {
       expect(paths).toContain(p);
     }
     for (const slug of FEATURE_PAGE_SLUGS) expect(paths).toContain(`/features/${slug}`);
-    expect(paths.length).toBe(13 + FEATURE_PAGE_SLUGS.length);
+    expect(paths.length).toBe(14 + FEATURE_PAGE_SLUGS.length);
   });
 
   it('finds every page by its path, with or without a trailing slash, and nothing by a prototype key', () => {
@@ -64,6 +67,22 @@ describe('site pages', () => {
     expect([...FEATURE_PAGE_SLUGS].sort()).toEqual([...keys, 'books'].sort());
     expect(FEATURE_PAGE_SLUGS).not.toContain('observability');
     for (const m of SITE_FEATURES) expect(metaForPath(`/features/${m.key}`)?.h1).toBe(m.name);
+  });
+
+  it('keeps each app’s tagline and the rest of its story under the same keys', () => {
+    expect(Object.keys(FEATURE_BODY).sort()).toEqual(Object.keys(FEATURE_TAGLINES).sort());
+  });
+
+  it('links only to stable pages from the no-script footer list, each once', () => {
+    const paths = SITE_NAV.map((n) => n.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const n of SITE_NAV) {
+      expect(metaForPath(n.path), n.path).not.toBeNull();
+      expect(n.name.trim().length, n.path).toBeGreaterThan(0);
+    }
+    const html = siteNavHtml();
+    expect(html.startsWith('<nav')).toBe(true);
+    expect((html.match(/<a href=/g) ?? []).length).toBe(SITE_NAV.length);
   });
 
   it('names the app count from the list, never a number typed apart', () => {
@@ -156,10 +175,14 @@ describe('JSON-LD', () => {
     expect(list.itemListElement[0].url).toBe(`${O}/features/school`);
     const books = booksLd(O) as Record<string, unknown>[];
     expect(books).toHaveLength(BOOKS.length);
-    for (const b of books) {
+    const founder = (organizationLd(O, {}) as { founder: { '@id': string } }).founder;
+    expect(founder['@id']).toBe(`${O}/#founder`);
+    books.forEach((b, i) => {
       expect(String(b.image)).toMatch(/^https:\/\/kreators\.app\/books\//);
       expect(b).not.toHaveProperty('offers');
-    }
+      expect(String(b.description ?? '').trim()).not.toBe('');
+      if (BOOKS[i].author === BOOK_AUTHOR) expect((b.author as { '@id'?: string })['@id']).toBe(founder['@id']);
+    });
     expect(books[1].publisher).toEqual({ '@type': 'Organization', name: 'FyndFlow' });
     expect(books[2].publisher).toEqual({ '@type': 'Person', name: 'Shubham Aggarwal' });
     expect(books[0]).not.toHaveProperty('publisher');
@@ -197,8 +220,10 @@ describe('JSON-LD', () => {
 describe('words that follow the switches', () => {
   it('says "not on sale" only while payments are off, in the questions and on every page', () => {
     const words = JSON.stringify([SITE_FAQ, INVITE_FAQ, SITE_PAGES]);
-    if (PAYMENTS_LIVE) expect(words).not.toMatch(/not on sale/i);
-    else expect(SITE_FAQ[0].a).toMatch(/not on sale yet/);
+    if (PAYMENTS_LIVE) {
+      expect(words).not.toMatch(/not on sale/i);
+      expect(words).not.toMatch(/payments go live|test mode/i);
+    } else expect(SITE_FAQ[0].a).toMatch(/not on sale yet/);
   });
 
   it('names the books\' points from Rewards, never a typed figure', () => {

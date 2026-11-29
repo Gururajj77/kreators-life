@@ -12,12 +12,15 @@ import { ConfirmDelete } from '../components/ConfirmDelete';
 import { api, errorText } from '../lib/api';
 import { todayLocal, shortDate } from '../lib/date';
 import { useAuthed, useMe } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { FIELD } from '../lib/ui';
 import { Fold } from '../components/Fold';
 import { StatusTag } from '../components/StatusTag';
 import type { TagTone } from '@kreators/shared';
 import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
+import { RouteFallback } from '../components/RouteFallback';
 import { FactTag, IconTag } from '../components/FactTag';
 import { useSeedOnce } from '../lib/useSeed';
 import { RowCard } from '../components/RowCard';
@@ -107,6 +110,8 @@ export function Work() {
           </h2>
           {d?.canPost && <Button onClick={() => setPosting(true)}>Post one</Button>}
         </div>
+        {q.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Loading opportunities" />}
+        <ErrorLine e={q.isError ? q.error : null} className="mt-sm" />
         {d && d.opportunities.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">Nothing is open right now. Brands post paid work here, and you apply to what fits.</p>}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {d?.opportunities.map((o, i) => (
@@ -289,7 +294,7 @@ function PostSheet({ open, onClose, onPosted }: { open: boolean; onClose: () => 
           <legend className="text-subhead font-semibold">Type</legend>
           <div className="mt-xs flex flex-wrap gap-xs">
             {OPPORTUNITY_TYPES.map((t) => (
-              <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {typeName(t)}
               </button>
             ))}
@@ -299,7 +304,7 @@ function PostSheet({ open, onClose, onPosted }: { open: boolean; onClose: () => 
           <legend className="text-subhead font-semibold">Skills</legend>
           <div className="mt-xs flex flex-wrap gap-xs">
             {SKILLS.map((s) => (
-              <button key={s} type="button" aria-pressed={skills.includes(s)} onClick={() => toggleSkill(s)} className={`min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm text-subhead font-medium ${skills.includes(s) ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={s} type="button" aria-pressed={skills.includes(s)} onClick={() => toggleSkill(s)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad rounded-pill border-2 px-sm text-subhead font-medium ${skills.includes(s) ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {s}
               </button>
             ))}
@@ -310,7 +315,7 @@ function PostSheet({ open, onClose, onPosted }: { open: boolean; onClose: () => 
           {/* Three short equal choices across the full width in equal parts (as PeriodFilter). */}
           <div className="mt-xs grid grid-cols-3 gap-xs">
             {(['remote', 'on_site', 'hybrid'] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={locationMode === m} onClick={() => setLocationMode(m)} className={`min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${locationMode === m ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={m} type="button" aria-pressed={locationMode === m} onClick={() => setLocationMode(m)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${locationMode === m ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {typeName(m)}
               </button>
             ))}
@@ -320,11 +325,11 @@ function PostSheet({ open, onClose, onPosted }: { open: boolean; onClose: () => 
         <div className="grid grid-cols-3 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Pay from</span>
-            <input type="number" min={0} value={min} onChange={(e) => setMin(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={min} onChange={(e) => setMin(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">To</span>
-            <input type="number" min={0} value={max} onChange={(e) => setMax(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={max} onChange={(e) => setMax(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Currency</span>
@@ -367,7 +372,7 @@ function PostSheet({ open, onClose, onPosted }: { open: boolean; onClose: () => 
 export function Opportunity() {
   const { id = '' } = useParams();
   const pg = usePage();
-  const q = useAuthed(['opportunity', id, pg.query], () => api.opportunity(id, pg.query));
+  const q = useAuthed(['opportunity', id, pg.query], () => api.opportunity(id, pg.query), true, (last) => last[1] === id);
   const [coverNote, setCoverNote] = useState('');
   const [note, setNote] = useState('');
   const apply = useMutation({ mutationFn: () => api.apply(id, coverNote), onSuccess: () => q.refetch() });
@@ -380,15 +385,15 @@ export function Opportunity() {
   const [editingMedia, setEditingMedia] = useState(false);
   const mediaItem = useMediaMenuItem('opportunity', id, () => setEditingMedia(true));
 
-  if (q.isError) {
+  if (queryGone(q)) {
     return (
       <Screen>
-        <AppCover back={{ to: '/work', label: 'Work' }} title="Not open, or gone" lede={errorText(q.error, 'That opportunity is not open or does not exist.')} />
+        <AppCover back={{ to: '/work', label: 'Work' }} title={refusedRead(q.error) ? 'Not open, or gone' : 'Could not load this'} lede={errorText(q.error, 'That opportunity is not open or does not exist.')} />
       </Screen>
     );
   }
   const d = q.data;
-  if (!d) return null;
+  if (!d) return <RouteFallback />;
   const o = d.opportunity;
   const mine = o.myApplication;
   const closed = o.status !== 'published' || (o.deadline !== null && o.deadline < todayLocal());
@@ -520,6 +525,7 @@ export function Opportunity() {
                 <span className="block text-card-note text-ink-soft">Only Club members see it and can apply.</span>
               </span>
             </label>
+            <ErrorLine e={setClubFlag.error} className="mt-xs" />
             <ErrorLine e={setStatus.error} className="mt-xs" />
           </section>
           <section className="mt-lg" aria-labelledby="applicants-heading">

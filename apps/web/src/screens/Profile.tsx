@@ -88,6 +88,8 @@ function ProfileView({ user }: { user: User }) {
   const [area, setArea] = useState(user.area);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null | undefined>(undefined);
   const [locating, setLocating] = useState(false);
+  // Set when the browser has no location, the person said no, or it timed out, so the button never goes quiet on a failure.
+  const [locateFailed, setLocateFailed] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl);
   const [socials, setSocials] = useState<Socials>(user.socials);
   const [timezone, setTimezone] = useState(user.timezone || DEFAULT_ZONE);
@@ -136,7 +138,8 @@ function ProfileView({ user }: { user: User }) {
               <Button variant="outline" onClick={() => void copier.copy(link)}>
                 {copier.said === 'Copied' ? 'Copied' : 'Copy'}
               </Button>
-              {copier.said && copier.said !== 'Copied' && <p role="status" className="m-0 basis-full text-subhead text-ink-soft">{copier.said}</p>}
+              {/* Always mounted, so a failure's words land in a live region that is already there and are read out. A copy that worked is said by useCopy itself. */}
+              <p role="status" className={copier.said && copier.said !== 'Copied' ? 'm-0 basis-full text-subhead text-ink-soft' : 'sr-only'}>{copier.said && copier.said !== 'Copied' ? copier.said : ''}</p>
               <Link to={`/u/${user.handle}`} className="toy inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center rounded-pill bg-ink px-md font-semibold text-on-ink">
                 Open
               </Link>
@@ -158,7 +161,7 @@ function ProfileView({ user }: { user: User }) {
           <span className="block text-subhead font-semibold">Username</span>
           <div className="mt-xs flex items-center gap-xs">
             <span className="text-headline text-ink-soft">/u/</span>
-            <input id="username" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} maxLength={20} pattern="[a-z0-9_]{3,20}" placeholder="yourname" className="min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
+            <input id="username" value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} maxLength={20} pattern="[a-z0-9_]{3,20}" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" placeholder="yourname" className="min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
           </div>
           <span className="mt-xs block text-caption text-ink-soft">Yours alone, and it is your page address. Three to twenty characters: letters, numbers, underscore.</span>
         </label>
@@ -236,14 +239,21 @@ function ProfileView({ user }: { user: User }) {
               setCoords(null);
               return;
             }
-            if (!navigator.geolocation) return;
+            if (!navigator.geolocation) {
+              setLocateFailed(true);
+              return;
+            }
+            setLocateFailed(false);
             setLocating(true);
             navigator.geolocation.getCurrentPosition(
               (pos) => {
                 setCoords({ lat: Math.round(pos.coords.latitude * 1000) / 1000, lng: Math.round(pos.coords.longitude * 1000) / 1000 });
                 setLocating(false);
               },
-              () => setLocating(false),
+              () => {
+                setLocating(false);
+                setLocateFailed(true);
+              },
               { timeout: 8000 },
             );
           }}
@@ -251,6 +261,8 @@ function ProfileView({ user }: { user: User }) {
         >
           {locating ? 'Finding you' : coords ? 'Position ready to save; tap to clear' : coords === null ? 'Position will be removed on save' : user.hasLocation ? 'Position saved; tap to remove' : 'Use my position for nearby matching'}
         </button>
+        {/* The form's own gap sets it under the button, as the portfolio form's error line is set. */}
+        {locateFailed && <ErrorLine e="Could not get your position. Type your city instead." warning />}
         <label className="block">
           <span className="block text-subhead font-semibold">Location on your page</span>
           <input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={80} placeholder="City, country" className={FIELD} />

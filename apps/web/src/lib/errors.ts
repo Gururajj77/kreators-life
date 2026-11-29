@@ -4,5 +4,6 @@
  * without pulling each other in.
  */
 export function errorText(e: unknown, fallback = 'That did not work. Check your connection and try again.'): string {
-  return e instanceof Error && e.message ? e.message : fallback;
+  // A TypeError's words are the browser's ("Failed to fetch", "Load failed") or a slip in the code, never words for a person.
+  return e instanceof Error && e.message && !(e instanceof TypeError) ? e.message : fallback;
 }

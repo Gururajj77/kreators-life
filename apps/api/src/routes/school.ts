@@ -1,4 +1,5 @@
 import { quoteCode, redeem, release, type Quoted } from '../discounts';
+import { providerFor } from '../payments';
 import { Hono } from 'hono';
 import { ADMIN_GUIDE_COHORT, ADMIN_GUIDE_PROGRAM, formatCount, money, LESSON_BODY_MAX, LESSON_TITLE_MAX, MAX_PROGRAM_INVITES, isProgramVisibility, lessonBodyProblem, programTakesEnrolment, programVisibleTo, type Cohort, type CohortSession, type CourseAssignment, type Enrollment, type LearningItem, type Program, type ProgramInvite, type ProgramVisibility, type Submission } from '@kreators/shared';
 import { LESSON_RESOURCE_REPEAT, LESSON_RESOURCES_FULL, MAX_LESSON_RESOURCES, lessonResourceKindOf, lessonResourceLink, parseLessonResources, storedLessonResources } from '@kreators/shared/lessonResources';
@@ -203,15 +204,21 @@ school.patch('/programs/:id', async (c) => {
   if (asked && asked !== prev.vis && !a.manage) return c.json({ error: 'only the person who made this program, or an admin, changes its state' }, 403);
   if (prev.id === ADMIN_GUIDE_PROGRAM && asked === 'public' && prev.vis !== 'public') return c.json({ error: ADMIN_GUIDE_STAYS }, 400);
   if (body.name !== undefined && !str(body.name, 120)) return c.json({ error: 'Give the program a name.' }, 400);
+  // Its price decides what learners pay, so like its state only its creator or an admin changes it (a cohort's manager and Cohorts staff
+  // keep its lessons and words), and the change is audited below.
+  const pricePoints = num(body.pricePoints, prev.price_points, 0) ?? prev.price_points;
+  const priceCents = num(body.priceCents, prev.price_cents, 0) ?? prev.price_cents;
+  const priceChanged = pricePoints !== prev.price_points || priceCents !== prev.price_cents;
+  if (priceChanged && !a.manage) return c.json({ error: 'only the person who made this program, or an admin, changes its price' }, 403);
   const vis = asked ?? prev.vis;
   const name = str(body.name, 120, prev.name) || prev.name;
   const description = str(body.description, 5000, prev.description);
   await db.prepare('UPDATE programs SET name = ?, description = ?, price_points = ?, price_cents = ?, delivery_mode = ?, published = ?, visibility = ?, outcomes = ?, prerequisites = ? WHERE id = ?')
-    .bind(name, description, num(body.pricePoints, prev.price_points, 0) ?? prev.price_points, num(body.priceCents, prev.price_cents, 0) ?? prev.price_cents, oneOf(body.deliveryMode, ['online', 'in_person', 'hybrid'] as const, prev.delivery_mode), vis === 'public' ? 1 : 0, vis, str(body.outcomes, 2000, prev.outcomes), str(body.prerequisites, 1000, prev.prerequisites), prev.id)
+    .bind(name, description, pricePoints, priceCents, oneOf(body.deliveryMode, ['online', 'in_person', 'hybrid'] as const, prev.delivery_mode), vis === 'public' ? 1 : 0, vis, str(body.outcomes, 2000, prev.outcomes), str(body.prerequisites, 1000, prev.prerequisites), prev.id)
     .run();
   if (vis !== prev.vis) await audit(db, user.id, 'program.visibility', 'program', prev.id, prev.vis, vis);
-  // Its name and words, changed from the card on School: the old name and which parts changed, never the words themselves.
-  const changed = [name !== prev.name ? 'name' : '', description !== prev.description ? 'description' : ''].filter(Boolean);
+  // Its name, words and price, changed from the card on School: the old name and which parts changed, never the words themselves.
+  const changed = [name !== prev.name ? 'name' : '', description !== prev.description ? 'description' : '', priceChanged ? 'price' : ''].filter(Boolean);
   if (changed.length) await audit(db, user.id, 'program.edit', 'program', prev.id, prev.name, changed.join(', '));
   return c.json({ ok: true, visibility: vis, name, description });
 });
@@ -629,7 +636,8 @@ school.post('/programs/:id/cohorts', async (c) => {
   const name = str(body.name, 80);
   const startAt = str(body.startAt, 40);
   const endAt = str(body.endAt, 40);
-  if (!name || !startAt || !endAt) return c.json({ error: 'name, start and end' }, 400);
+  // A start and an end that are real times, the end not before the start, so a typed value never lands as junk (the values stay as sent).
+  if (!name || !startAt || !endAt || Number.isNaN(Date.parse(startAt)) || Number.isNaN(Date.parse(endAt)) || Date.parse(endAt) < Date.parse(startAt)) return c.json({ error: 'name, start and end' }, 400);
   const id = newId();
   await db.prepare("INSERT INTO cohorts (id, program_id, name, start_at, end_at, capacity, status, manager_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'upcoming', ?, ?)").bind(id, c.req.param('id'), name, startAt, endAt, num(body.capacity, 50, 1, 1000) ?? 50, user.id, nowIso()).run();
   return c.json({ ok: true, id }, 201);
@@ -782,6 +790,10 @@ school.post('/cohorts/:id/enroll', async (c) => {
   const body = await c.req.json<{ pay?: string; discountCode?: string }>().catch(() => ({}) as { pay?: string; discountCode?: string });
   // Test mode is for a program with a money price; a program priced in points always takes the points.
   const pay = body.pay === 'test' && prog.price_cents > 0 && prog.price_points === 0 ? 'test' : prog.price_points > 0 ? 'points' : 'free';
+  // A program priced only in money is never a free seat: School takes no money yet, so it is refused in plain words, as plans are (2026-11-29).
+  if (pay === 'free' && prog.price_cents > 0) return c.json({ error: 'This program is paid for with money, and payments are not open yet. Nothing was charged.', live: false }, 409);
+  // A test seat records nothing charged, so on a deploy whose provider is live it would be a free seat: refused in the same words.
+  if (pay === 'test' && providerFor(c.env).name === 'razorpay') return c.json({ error: 'This program is paid for with money, and payments are not open yet. Nothing was charged.', live: false }, 409);
   // A code from the team: the price is worked out here from the program's own price, for the way the person pays. The platform pays what it takes off.
   let discount: Extract<Quoted, { ok: true }> | null = null;
   let owe = pay === 'points' ? prog.price_points : 0;
@@ -984,6 +996,7 @@ school.post('/cohorts/:id/sessions', async (c) => {
   const startsAt = str(body.startsAt, 40);
   if (!title || !startsAt) return c.json({ error: 'title and a start time' }, 400);
   const start = new Date(startsAt);
+  if (Number.isNaN(start.getTime())) return c.json({ error: 'title and a start time' }, 400);
   await db.prepare('INSERT INTO cohort_sessions (id, cohort_id, title, starts_at, ends_at, online_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(newId(), c.req.param('id'), title, start.toISOString(), new Date(start.getTime() + (num(body.minutes, 60, 15, 600) ?? 60) * 60_000).toISOString(), httpUrl(body.onlineUrl, 500) || null, nowIso()).run();
   return c.json({ ok: true }, 201);
 });
@@ -1003,7 +1016,16 @@ school.post('/sessions/:id/attendance', async (c) => {
     const enrolled = await db.prepare("SELECT 1 FROM enrollments WHERE cohort_id = ? AND learner_user_id = ? AND status = 'enrolled'").bind(s.cohort_id, user.id).first();
     if (!enrolled) return c.json({ error: 'you are not in this cohort' }, 403);
   }
-  await db.prepare("INSERT OR IGNORE INTO attendance (session_id, user_id, status, checked_in_at) VALUES (?, ?, 'present', ?)").bind(s.id, target, nowIso()).run();
+  // Only someone in the cohort (enrolled or finished) is marked present: a manager's userId is checked inside the insert, so nobody else
+  // gets a session in their export and an id that is no account never reaches the foreign key.
+  const marked = await db
+    .prepare("INSERT OR IGNORE INTO attendance (session_id, user_id, status, checked_in_at) SELECT ?1, ?2, 'present', ?3 WHERE EXISTS (SELECT 1 FROM enrollments WHERE cohort_id = ?4 AND learner_user_id = ?2 AND status IN ('enrolled', 'completed'))")
+    .bind(s.id, target, nowIso(), s.cohort_id)
+    .run();
+  if (!marked.meta.changes) {
+    const already = await db.prepare('SELECT 1 FROM attendance WHERE session_id = ? AND user_id = ?').bind(s.id, target).first();
+    if (!already) return c.json({ error: target === user.id ? 'You are not in this cohort.' : 'They are not in this cohort.' }, 400);
+  }
   return c.json({ ok: true });
 });
 
@@ -1041,7 +1063,9 @@ school.post('/enrollments/:id/complete', async (c) => {
     db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE cohort_id = ? AND learner_user_id = ? AND status = 'approved'").bind(e.cohort_id, e.learner_user_id).first<{ n: number }>(),
   ]);
   if ((approved?.n ?? 0) < (total?.n ?? 0)) return c.json({ error: `${(total?.n ?? 0) - (approved?.n ?? 0)} assignments still need approval` }, 400);
-  await db.prepare("UPDATE enrollments SET status = 'completed', completed_at = ? WHERE id = ?").bind(nowIso(), e.id).run();
+  // Only a learner still enrolled completes, once: one who left stays out, and a second tap tells nobody again.
+  const done = await db.prepare("UPDATE enrollments SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'enrolled'").bind(nowIso(), e.id).run();
+  if (!done.meta.changes) return c.json({ error: 'They are not enrolled in this cohort now, so nothing changed.' }, 409);
   await audit(db, user.id, 'enrollment.complete', 'enrollment', e.id, '', e.learner_user_id);
   await notify(db, e.learner_user_id, 'school', 'You completed the program', 'Work has opportunities that fit what you just learned.', '/work');
   return c.json({ ok: true });

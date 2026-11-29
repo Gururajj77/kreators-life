@@ -1,4 +1,4 @@
-import { money, PRODUCT_KIND_META, PRODUCT_KINDS, productHasOwnCover, productStatusLabel, type Booking, type Order, type Product, type ProductKind, formatCount } from '@kreators/shared';
+import { money, PRODUCT_KIND_META, PRODUCT_KINDS, productHasOwnCover, productStatusLabel, type Booking, type Order, type Product, type ProductKind, type TagTone, formatCount } from '@kreators/shared';
 import { longDate, dateTime, dayLabel, weekday } from '../lib/date';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -22,18 +22,23 @@ import { IconButton } from '../components/IconButton';
 import { CloseButton } from '../components/CloseButton';
 import { Check } from 'lucide-react';
 import { useCopy } from '../lib/clipboard';
+import { sayStatus } from '../lib/sayStatus';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 import { RowCard } from '../components/RowCard';
 import { StatusTag } from '../components/StatusTag';
 import { FactTag, IconTag } from '../components/FactTag';
 import { Reveal } from '../components/fx/Reveal';
+import { lineWords } from '../lib/chartWords';
 
-const STATUS_PILL: Record<Order['status'], string> = {
-  paid: 'bg-r4 text-on-fill',
-  test: 'bg-paper text-ink-soft',
-  pending: 'bg-r3 text-ink-fixed',
-  refunded: 'bg-line text-ink',
-  failed: 'bg-r1 text-white',
-  expired: 'bg-line text-ink',
+// An order's state is a StatusTag like every other state (the tones Admin gives the same orders).
+const STATUS_TONE: Record<Order['status'], TagTone> = {
+  paid: 'good',
+  test: 'neutral',
+  pending: 'warn',
+  refunded: 'neutral',
+  failed: 'bad',
+  expired: 'neutral',
 };
 
 type ShopTab = 'home' | 'page' | 'bookings' | 'reviews' | 'audience' | 'content' | 'automations' | 'customers' | 'dm';
@@ -59,6 +64,8 @@ export function Studio({ tab = 'home' }: { tab?: ShopTab }) {
   const [creating, setCreating] = useState(false);
   const d = q.data;
   const handle = me.data?.user.handle ?? null;
+  // The orders chart is one picture to a screen reader, so its label carries the numbers too (a 0 is a day with none, not one counted).
+  const orderWords = d ? lineWords(d.analytics.days.map((x) => x.orders || null), undefined, 'days with orders') : '';
 
   return (
     <Screen>
@@ -67,17 +74,17 @@ export function Studio({ tab = 'home' }: { tab?: ShopTab }) {
         title="Shop"
         lede="Sell downloads, courses, memberships, sessions, events, payment links, bundles, locked posts and priority DMs. Points work today; money checkout is in test mode until a payment provider is connected."
       >
-        <TabRow pillClass={(on) => `inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`} label="Shop sections" items={SHOP_TABS} value={tab} onChange={(k) => nav(SHOP_TABS.find((t) => t.key === k)!.to)} />
+        <TabRow pillClass={(on) => `pick-pill inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 px-sm py-0 md:py-xs text-subhead font-medium ${on ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`} label="Shop sections" items={SHOP_TABS} value={tab} onChange={(k) => nav(SHOP_TABS.find((t) => t.key === k)!.to)} />
       </AppCover>
 
       {tab === 'home' && d && (
         <>
           <section className="span-all mt-md" aria-label="Numbers">
             <div className="grid grid-cols-2 gap-xs md:grid-cols-4">
-              <StatTile label="orders" value={d.analytics.orders} hint={`${d.analytics.attributed} via links, ${d.analytics.direct} from your page`} tone="var(--tint-purple)" to="/shop/content" />
-              <StatTile label="points earned" value={formatCount(d.analytics.pointsEarned)} hint={d.analytics.centsEarned > 0 ? `plus ${money(d.analytics.centsEarned)} in money orders` : d.analytics.affiliatePoints > 0 ? `${d.analytics.affiliatePoints} from referrals` : 'from sales'} tone="var(--tint-green)" to="/shop/customers" />
-              <StatTile label="page views" value={d.analytics.views} hint={`${d.analytics.clicks} link clicks`} to="/shop/page" />
-              <StatTile label="followers" value={d.analytics.followers} hint={`${d.analytics.leads} ${d.analytics.leads === 1 ? 'lead' : 'leads'}`} to="/shop/audience" />
+              <StatTile label="orders" value={formatCount(d.analytics.orders)} hint={`${formatCount(d.analytics.attributed)} via links, ${formatCount(d.analytics.direct)} from your page`} tone="var(--tint-purple)" to="/shop/content" />
+              <StatTile label="points earned" value={formatCount(d.analytics.pointsEarned)} hint={d.analytics.centsEarned > 0 ? `plus ${money(d.analytics.centsEarned)} in money orders` : d.analytics.affiliatePoints > 0 ? `${formatCount(d.analytics.affiliatePoints)} from referrals` : 'from sales'} tone="var(--tint-green)" to="/shop/customers" />
+              <StatTile label="page views" value={formatCount(d.analytics.views)} hint={`${formatCount(d.analytics.clicks)} link clicks`} to="/shop/page" />
+              <StatTile label="followers" value={formatCount(d.analytics.followers)} hint={`${formatCount(d.analytics.leads)} ${d.analytics.leads === 1 ? 'lead' : 'leads'}`} to="/shop/audience" />
             </div>
             <div className="mt-xs rounded-card bg-card p-md shadow-toy-soft">
               <div className="flex items-baseline justify-between gap-sm">
@@ -87,7 +94,7 @@ export function Studio({ tab = 'home' }: { tab?: ShopTab }) {
                 </Link>
               </div>
               <div className="mt-sm">
-                <AreaLine values={d.analytics.days.map((x) => x.orders)} max={Math.max(3, ...d.analytics.days.map((x) => x.orders))} labels={d.analytics.days.map((x) => weekday(x.date))} color="var(--color-r6)" height={160} empty="No orders in the last two weeks" label="Orders per day for the last fourteen days" />
+                <AreaLine values={d.analytics.days.map((x) => x.orders)} max={Math.max(3, ...d.analytics.days.map((x) => x.orders))} labels={d.analytics.days.map((x) => weekday(x.date))} color="var(--color-r6)" height={160} empty="No orders in the last two weeks" label={`Orders per day for the last fourteen days${orderWords ? `, ${orderWords}` : ''}`} />
               </div>
             </div>
             <div className="mt-xs flex items-center gap-md rounded-card bg-card p-md shadow-toy-soft">
@@ -231,11 +238,9 @@ function SalesSection() {
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={FIELD} />
         </label>
       </div>
-      {csvError && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {csvError}
-        </p>
-      )}
+      {csvError && <ErrorLine e={csvError} className="mt-sm" />}
+      {sales.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Loading sales" />}
+      <ErrorLine e={sales.isError ? sales.error : null} className="mt-sm" />
       {sales.data && orders.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">No orders match.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {orders.map((o) => (
@@ -244,10 +249,10 @@ function SalesSection() {
               <p className="m-0 min-w-0 text-card-title">
                 {o.buyerName} got {o.productTitle}
               </p>
-              <span className={`shrink-0 rounded-pill px-xs text-caption font-medium leading-[20px] ${STATUS_PILL[o.status]}`}>{o.status}</span>
+              <StatusTag tone={STATUS_TONE[o.status]}>{o.status}</StatusTag>
             </div>
             <p className="m-0 text-card-note text-ink-soft">
-              {longDate(o.createdAt)}. {o.points > 0 ? `${o.points} points` : `${money(o.cents, o.currency)}${o.provider === 'razorpay' ? '' : ', test'}`}
+              {longDate(o.createdAt)}. {o.points > 0 ? `${formatCount(o.points)} points` : `${money(o.cents, o.currency)}${o.provider === 'razorpay' ? '' : ', test'}`}
               {o.couponCode ? `, coupon ${o.couponCode}` : ''}
               {o.affiliateCode ? ', via affiliate' : ''}
               {o.sourceLabel ? `, from ${o.sourceLabel}` : ', profile direct'}
@@ -281,7 +286,7 @@ function NewProductSheet({ open, onClose, onCreated }: { open: boolean; onClose:
           <span className="block text-caption text-ink-soft">You can change the rest after.</span>
           <div className="mt-xs grid grid-cols-2 gap-xs">
             {PRODUCT_KINDS.map((k) => (
-              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`min-h-[56px] rounded-tile border-2 p-xs text-left text-subhead ${kind === k ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`pick-pill min-h-[56px] rounded-tile border-2 p-xs text-left text-subhead ${kind === k ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 <AppIcon name={PRODUCT_KIND_META[k].icon} size={16} className="mr-xs inline-block align-[-3px]" />
                 {PRODUCT_KIND_META[k].name}
                 <span className={`block text-caption ${kind === k ? 'text-on-ink/80' : 'text-ink-soft'}`}>{PRODUCT_KIND_META[k].blurb}</span>
@@ -294,14 +299,10 @@ function NewProductSheet({ open, onClose, onCreated }: { open: boolean; onClose:
         </FieldLabel>
         {kind !== 'link' && (
           <FieldLabel label="Price in points" hint="Zero makes it free. Money prices, pay what you want and the rest are on the next screen.">
-            <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className={FIELD} />
           </FieldLabel>
         )}
-        {create.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {create.error instanceof Error ? create.error.message : 'Could not create it.'}
-          </p>
-        )}
+        {create.isError && <ErrorLine e={create.error instanceof Error ? create.error.message : 'Could not create it.'} />}
         <Button type="submit" size="lg" full disabled={create.isPending || !title.trim()}>
           Create draft
         </Button>
@@ -336,18 +337,14 @@ function PageTab() {
           <span className="block text-subhead font-semibold">Page name</span>
           <div className="mt-xs flex items-center gap-xs">
             <span className="text-headline text-ink-soft">/u/</span>
-            <input value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} maxLength={20} pattern="[a-z0-9_]{3,20}" placeholder="yourname" className={`${FIELD_LINE} min-w-0 flex-1`} />
+            <input value={handle} onChange={(e) => setHandle(e.target.value.toLowerCase())} maxLength={20} pattern="[a-z0-9_]{3,20}" placeholder="yourname" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" className={`${FIELD_LINE} min-w-0 flex-1`} />
           </div>
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Bio</span>
           <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={200} rows={3} className={FIELD} />
         </label>
-        {save.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {save.error instanceof Error ? save.error.message : 'Could not save.'}
-          </p>
-        )}
+        {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />}
         <Button type="submit" full disabled={save.isPending}>
           Save page
         </Button>
@@ -357,7 +354,7 @@ function PageTab() {
           <p className="m-0 text-subhead font-semibold">Your link</p>
           <p className="m-0 break-all text-callout">{link}</p>
           <div className="mt-sm flex gap-xs">
-            <Button variant="outline" onClick={() => void copier.copy(link)}>
+            <Button variant="outline" onClick={() => void copier.copy(link).then((ok) => sayStatus(ok ? 'Copied.' : 'Could not copy. Select the text and copy it yourself.'))}>
               {copier.said === 'Copied' ? 'Copied' : 'Copy'}
             </Button>
             <Link to={`/u/${user?.handle}`} className="toy inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center rounded-pill bg-ink px-md font-semibold text-on-ink">
@@ -454,6 +451,7 @@ function BookingsTab() {
               <input type="time" value={end} onChange={(e) => setEnd(e.target.value)} className={FIELD} />
             </FieldLabel>
           </div>
+          <ErrorLine e={add.error} />
           <Button type="submit" full disabled={add.isPending}>
             Add
           </Button>
@@ -464,6 +462,8 @@ function BookingsTab() {
         <h2 id="bookings-heading" className="text-title2">
           Bookings
         </h2>
+        {q.isPending && <SkeletonList className="mt-xs" count={2} lines={2} label="Loading bookings" />}
+        <ErrorLine e={q.isError ? q.error : null} className="mt-xs" />
         {q.data && q.data.bookings.length === 0 && <p className="mt-xs m-0 text-subhead text-ink-soft">No bookings yet. They appear here once someone books a session you offer.</p>}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {q.data?.bookings.map((b) => (
@@ -538,7 +538,7 @@ function BookingsTab() {
                     />
                     <CloseButton onClick={() => setConfirming(null)} label="Back" />
                   </div>
-                  {set.isError && <p role="alert" className="mt-xs m-0 text-subhead text-r1">{errorText(set.error, 'That did not save. Try again.')}</p>}
+                  <ErrorLine e={set.isError ? errorText(set.error, 'That did not save. Try again.') : null} className="mt-xs" />
                 </form>
               )}
               {b.status === 'confirmed' && (
@@ -642,11 +642,7 @@ function OverridesSection() {
           </Button>
         </div>
       </div>
-      {set.isError && (
-        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {set.error instanceof Error ? set.error.message : 'Could not save that day.'}
-        </p>
-      )}
+      {set.isError && <ErrorLine e={set.error instanceof Error ? set.error.message : 'Could not save that day.'} className="mt-sm" />}
       <ConfirmDelete
         open={removing !== null}
         title="Remove this day's hours?"
@@ -672,6 +668,8 @@ function ReviewsTab() {
         Reviews
       </h2>
       <p className="mt-xs m-0 text-subhead text-ink-soft">Buyers leave these. Approved ones show on your page.</p>
+      {q.isPending && <SkeletonList className="mt-sm" count={2} lines={2} label="Loading reviews" />}
+      <ErrorLine e={q.isError ? q.error : null} className="mt-sm" />
       {q.data && q.data.testimonials.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">None yet.</p>}
       <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
         {q.data?.testimonials.map((t) => (
@@ -683,6 +681,7 @@ function ReviewsTab() {
             <Button variant={t.approved ? 'ghost' : 'primary'} className="mt-sm" onClick={() => approve.mutate({ id: t.id, approved: !t.approved })}>
               {t.approved ? 'Hide from page' : 'Approve'}
             </Button>
+            {approve.variables?.id === t.id && <ErrorLine e={approve.error} className="mt-xs" />}
           </li>
         ))}
       </ul>

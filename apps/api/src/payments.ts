@@ -1,6 +1,6 @@
 import type { PaymentsConfig } from '@kreators/shared';
 import type { Env } from './env';
-import { fetchT, isTimeout, TIMEOUT } from './http';
+import { fetchT, isTimeout, SaidError, TIMEOUT } from './http';
 
 /**
  * The payment provider sits behind this interface so Stripe or a creator's own keys can be added
@@ -52,11 +52,11 @@ export class RazorpayProvider implements PaymentProvider {
         headers: { 'Content-Type': 'application/json', Authorization: this.auth },
         body: JSON.stringify({ amount: input.amountCents, currency: input.currency, receipt: input.receipt.slice(0, 40), notes: input.notes ?? {} }),
       }, TIMEOUT.payments);
-      if (!res.ok) throw new Error(`Razorpay refused the order (${res.status})`);
+      if (!res.ok) throw new SaidError(`Razorpay refused the order (${res.status})`);
       const data = (await res.json()) as { id: string };
       return { providerOrderId: data.id };
     } catch (e) {
-      if (isTimeout(e)) throw new Error('The payment provider took too long to answer. Nothing was charged; try again in a moment.');
+      if (isTimeout(e)) throw new SaidError('The payment provider took too long to answer. Nothing was charged; try again in a moment.');
       throw e;
     }
   }
@@ -83,22 +83,28 @@ export class RazorpayProvider implements PaymentProvider {
         headers: { 'Content-Type': 'application/json', Authorization: this.auth },
         body: JSON.stringify({ amount: amountCents }),
       }, TIMEOUT.payments);
-      if (!res.ok) throw new Error(`Razorpay refused the refund (${res.status})`);
+      if (!res.ok) throw new SaidError(`Razorpay refused the refund (${res.status})`);
       const data = (await res.json()) as { id: string };
       return { refundId: data.id };
     } catch (e) {
-      if (isTimeout(e)) throw new Error('The payment provider took too long to answer. The refund may still have gone through: check the Razorpay dashboard before trying again.');
+      if (isTimeout(e)) throw new SaidError('The payment provider took too long to answer. The refund may still have gone through: check the Razorpay dashboard before trying again.');
       throw e;
     }
   }
 }
 
+/**
+ * Razorpay is live only when all three secrets are set. Without the webhook secret every webhook is refused, so no order could ever be
+ * marked paid: a deploy with only the two keys stays in test mode, which records the order and charges nothing, instead of taking money
+ * it can never confirm.
+ */
 export function providerFor(env: Env): PaymentProvider {
-  if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) return new RazorpayProvider(env.RAZORPAY_KEY_ID, env.RAZORPAY_KEY_SECRET, env.RAZORPAY_WEBHOOK_SECRET ?? '');
+  if (env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET) return new RazorpayProvider(env.RAZORPAY_KEY_ID, env.RAZORPAY_KEY_SECRET, env.RAZORPAY_WEBHOOK_SECRET);
   return new TestProvider();
 }
 
 export function paymentsConfig(env: Env): PaymentsConfig {
-  const live = Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+  // The same rule as providerFor, so the screens never offer Razorpay on a deploy that would not use it.
+  const live = providerFor(env).name === 'razorpay';
   return { mode: live ? 'razorpay' : 'test', keyId: live ? (env.RAZORPAY_KEY_ID ?? null) : null, currency: 'INR' };
 }

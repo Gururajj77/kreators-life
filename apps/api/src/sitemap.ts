@@ -1,3 +1,4 @@
+import { LEGAL_VERSION } from '@kreators/shared';
 import { SITE_PAGES } from '@kreators/shared/siteMeta';
 
 /**
@@ -14,6 +15,9 @@ export function xmlEscape(s: string): string {
 /** The stable public pages, in the site's own order. */
 export const SITEMAP_PATHS: readonly string[] = SITE_PAGES.map((p) => p.path);
 
+/** The pages whose last change is the policy version: a change to their words moves LEGAL_VERSION (the day it came in). */
+const VERSIONED_PATHS: ReadonlySet<string> = new Set(['/terms', '/privacy', '/subprocessors']);
+
 /** One live address in the sitemap: a path on the origin and, when known, the day it last changed (YYYY-MM-DD). */
 export interface SitemapEntry {
   path: string;
@@ -22,7 +26,7 @@ export interface SitemapEntry {
 
 /** The whole sitemap. `origin` has no trailing slash. */
 export function sitemapXml(origin: string, live: readonly SitemapEntry[]): string {
-  const entries: SitemapEntry[] = [...SITEMAP_PATHS.map((path) => ({ path })), ...live];
+  const entries: SitemapEntry[] = [...SITEMAP_PATHS.map((path) => ({ path, lastmod: VERSIONED_PATHS.has(path) ? LEGAL_VERSION : null })), ...live];
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const e of entries) {

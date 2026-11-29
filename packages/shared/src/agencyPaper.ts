@@ -1,6 +1,6 @@
 import { money } from './money.ts';
-import type { Invoice } from './money.ts';
-import { amountInWords, cleanText, defaultDocStyle, emptyBank, emptyParty, invoiceFootnote, invoiceQty, invoiceTotals, parseDocStyle } from './invoice.ts';
+import type { Invoice, InvoiceItem } from './money.ts';
+import { amountInWords, cleanText, defaultDocStyle, emptyBank, emptyParty, invoiceFootnote, invoiceLineCents, invoiceQty, invoiceTotals, invoiceUnitCents, parseDocStyle } from './invoice.ts';
 import type { DocStyle, InvoiceDoc, InvoiceParty, InvoiceTotals } from './invoice.ts';
 import { CONTRACT_TEMPLATE_BY_KEY, contractGapNote, docVars, fillContractText, invoiceTemplateDoc, packageRate, writeOnKeys } from './contract.ts';
 import type { ContractAnswer, ContractDoc, ContractSection, DocAudience, DocComment, DocTemplateKind } from './contract.ts';
@@ -309,7 +309,7 @@ export function invoiceAsText(inv: InvoiceTextSource, totals?: InvoiceTotals): s
   out.push(`Date: ${docDate(inv.issueDate)}`);
   if (inv.dueDate) out.push(`Payment due by: ${docDate(inv.dueDate)}`);
   out.push('', 'From:', ...party(d.from, inv.ownerName), '', 'Billed To:', ...party(d.to, inv.clientName), '', 'Items:');
-  inv.items.forEach((i, n) => out.push(`${n + 1}. ${i.description}: ${invoiceQty(i.quantity, d.qtyPad)} x ${money(i.unitCents, cur)} = ${money(i.quantity * i.unitCents, cur)}`));
+  inv.items.forEach((i, n) => out.push(`${n + 1}. ${i.description}: ${invoiceQty(i.quantity, d.qtyPad)} x ${money(invoiceUnitCents(i, d), cur)} = ${money(invoiceLineCents(i, d), cur)}`));
   out.push('', `Subtotal: ${money(t.subtotal, cur)}`);
   if (t.discount > 0) out.push(`${d.discountMode === 'percent' ? `Discount (${d.discountValue / 100}%)` : 'Discount'}: -${money(t.discount, cur)}`);
   if (d.gstBps > 0 || t.gst > 0) {
@@ -550,10 +550,57 @@ export function agencyDocStarter(kind: AgencyDocKind, retainer?: Partial<Retaine
   return kind === 'retainer_proposal' ? retainerProposalDoc(retainer) : STARTERS[kind]();
 }
 
-/** What a house template keeps of a document: everything but the names filled in and, unless the admin chose to include them, their own business details. */
+/**
+ * A price table without the admin's prices. The Trial agreement's table (id `packages`) is the admin's own packages, so it is emptied, and
+ * each user's own packages fill it when they start an agreement from it (`withProfilePackages`). Every other table is part of the paper's
+ * shape (a retainer's or a project's fee row, a proposal's months): its rows stay, each fee 0, so the client's own fee can fill it
+ * (`fillRetainerFee`, `fillProposalFee`) and the user's video packages never take its place.
+ */
+function withoutPrices(s: ContractSection): ContractSection {
+  if (s.kind !== 'packages') return s;
+  if (s.id === 'packages') return { ...s, packages: [], extra: undefined };
+  return { ...s, packages: (s.packages ?? []).map((p) => ({ ...p, feeCents: 0 })), ...(s.extra ? { extra: { ...s.extra, feeCents: 0 } } : {}) };
+}
+/**
+ * What a house template keeps of a document: everything but the names filled in and, unless the admin chose to include them, their own
+ * business details. Those include the prices in its tables (`withoutPrices`).
+ */
 export function houseDoc(doc: ContractDoc, includeBusiness: boolean): ContractDoc {
   const style = parseDocStyle(doc.style);
-  return { ...doc, vars: {}, style: includeBusiness ? style : { ...style, logo: '', footer: '' } };
+  if (includeBusiness) return { ...doc, vars: {}, style };
+  return { ...doc, vars: {}, style: { ...style, logo: '', footer: '' }, sections: doc.sections.map(withoutPrices) };
+}
+/** What a template's fee tables read from the client's record: their pieces a month and their monthly fee, in whole cents. */
+export interface ClientFee {
+  pieces_per_month?: number | null;
+  retainer_cents?: number | null;
+}
+/** A retainer agreement's fee table starts from the client's own retainer: its pieces a month and its monthly fee. Other tables stay as they are. */
+export function fillRetainerFee(sections: ContractSection[], client: ClientFee | null): ContractSection[] {
+  if (!client) return sections;
+  return sections.map((s) => {
+    if (s.kind !== 'packages' || s.id !== 'fees' || (s.packages ?? []).length !== 1) return s;
+    const p = s.packages![0]!;
+    if (p.name !== 'Monthly retainer') return s;
+    return { ...s, packages: [{ ...p, units: (client.pieces_per_month ?? 0) > 0 ? client.pieces_per_month! : p.units, feeCents: (client.retainer_cents ?? 0) > 0 ? client.retainer_cents! : p.feeCents }] };
+  });
+}
+/**
+ * A retainer proposal from a template whose months carry no fee (a house template without the admin's business) is priced from the
+ * client's monthly fee, a month's fee times the months, as a new proposal is. A table with any fee in it is the template's own and stays.
+ */
+export function fillProposalFee(sections: ContractSection[], client: ClientFee | null): ContractSection[] {
+  const fee = client?.retainer_cents ?? 0;
+  if (fee <= 0) return sections;
+  return sections.map((s) => {
+    const rows = s.packages ?? [];
+    if (s.kind !== 'packages' || s.id !== 'options' || !rows.length || rows.some((p) => p.feeCents > 0)) return s;
+    return { ...s, packages: rows.map((p) => ({ ...p, feeCents: Math.min(1_000_000_000_00, fee * p.units) })) };
+  });
+}
+/** A house invoice template's lines: their words and counts, and, unless the admin chose to include the business details, no prices of theirs. */
+export function houseItems(items: InvoiceItem[], includeBusiness: boolean): InvoiceItem[] {
+  return includeBusiness ? items : items.map((i) => ({ ...i, unitCents: 0 }));
 }
 export function houseInvoiceDoc(doc: InvoiceDoc, includeBusiness: boolean): InvoiceDoc {
   const style = parseDocStyle(doc.style);

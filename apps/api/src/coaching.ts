@@ -8,6 +8,7 @@ import {
   parseCoachShare,
   periodFor,
   reviewNameFor,
+  routineWeekWhole,
   type CoachLink,
   type CoachLogAction,
   type CoachLogEntry,
@@ -24,7 +25,7 @@ import {
 } from '@kreators/shared';
 import type { Context } from 'hono';
 import type { AppEnv, UserRow } from './env';
-import { adminIds, can, nameOf, newId, notify, notifyMany, nowIso, pageOf, paged, parseList, shiftDate, streakNow, taskGate, toNode, type NodeRow, type TaskGate, noteStmt } from './db';
+import { adminIds, can, nameOf, newId, notify, notifyMany, nowIso, pageOf, paged, parseList, shiftDate, startDay, streakNow, taskGate, toNode, type NodeRow, type TaskGate, noteStmt } from './db';
 import { toMove } from './fitness';
 import { toReview, type ReviewRow } from './routes/reviews';
 import { latest } from './routes/session';
@@ -251,13 +252,16 @@ export async function rosterRow(db: D1Database, r: LinkRow, on: AppsOn): Promise
     const lastWeek = periodFor('week', shiftDate(periodFor('week', date).start, -1));
     const [days, contract] = await Promise.all([
       db.prepare('SELECT day, done FROM routine_days WHERE user_id = ? AND day >= ? AND day <= ?').bind(r.student_id, lastWeek.start, date).all<{ day: string; done: number }>(),
-      db.prepare('SELECT min_days, signed_at FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1').bind(r.student_id).first<{ min_days: number; signed_at: string }>(),
+      db.prepare('SELECT min_days, signed_at, penalty FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1').bind(r.student_id).first<{ min_days: number; signed_at: string; penalty: string }>(),
     ]);
     const byDay = new Map(days.results.map((d) => [d.day, d.done === 1]));
     week = Array.from({ length: 7 }, (_, i) => shiftDate(date, i - 6)).map((d) => byDay.get(d) ?? null);
     contractDays = contract?.min_days ?? null;
-    // A red week: the contract was signed before last week ended, and last week kept fewer days than it asks for.
-    if (contract && contract.signed_at.slice(0, 10) <= lastWeek.end) {
+    // A red week: the contract covered last week whole (signed on or before its Monday, in the student's own zone: the weekly check's
+    // own rule, `routineWeekWhole`, so a week their note said did not count is never red here), and last week kept fewer days than it
+    // asks for. It is the student's own choice of what a short week costs ("The coach sees it", PENALTIES), so it shows only on a
+    // contract that picked it (2026-11-29, as lesson 20 always said); with another choice the week's dots still show.
+    if (contract && contract.penalty === 'roster' && routineWeekWhole(startDay(contract.signed_at, r.s_timezone), lastWeek.end)) {
       const kept = days.results.filter((d) => d.done === 1 && d.day >= lastWeek.start && d.day <= lastWeek.end).length;
       redWeek = kept < contract.min_days;
     }

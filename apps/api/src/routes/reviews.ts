@@ -51,6 +51,7 @@ import {
   zonedToUtc,
   builtInTemplates,
   type ReviewTemplatesResponse,
+  type ModuleAccess,
 } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
 import { DATE_RE, dayFromDevice, dayInZone, newId, nowIso, pageOf, paged, personDay, shiftDate, str } from '../db';
@@ -103,10 +104,18 @@ export interface NumbersContext {
   /** The one read of the person's day templates for a summary's two periods. */
   blocking?: Promise<Blocking>;
 }
-export async function numbersContext(db: D1Database, userId: string): Promise<NumbersContext> {
-  const user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
+/**
+ * What the request already holds for the signed-in person (the session's row, the module gate's access), so neither is read twice. Used only
+ * when it is that same person's: a coach's read of a student, and any other caller, reads them in numbersContext.
+ */
+export interface NumbersKnown {
+  user?: UserRow;
+  access?: Record<string, ModuleAccess>;
+}
+export async function numbersContext(db: D1Database, userId: string, known: NumbersKnown = {}): Promise<NumbersContext> {
+  const user = known.user?.id === userId ? known.user : await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
   const zone = user?.timezone || DEFAULT_ZONE;
-  const access = user ? (await resolveAccess(db, user)).access : {};
+  const access = known.access && known.user?.id === userId ? known.access : user ? (await resolveAccess(db, user)).access : {};
   return { zone, localToday: dayInZone(zone), createdAt: user?.created_at ?? null, timezone: user?.timezone ?? null, on: (k) => Boolean(access[k]?.on) };
 }
 
@@ -522,9 +531,9 @@ export async function layerFor(db: D1Database, userId: string, p: Period, ctx?: 
  * adds the walked layer of the person's pyramids (the Reviews screen and a saved snapshot ask for it); `supplements` adds the supplement
  * count, for Reviews' own read only (see numbersFor).
  */
-export async function summaryFor(db: D1Database, userId: string, p: Period, opts: { layer?: boolean; supplements?: boolean } = {}): Promise<ReviewSummary> {
+export async function summaryFor(db: D1Database, userId: string, p: Period, opts: { layer?: boolean; supplements?: boolean } & NumbersKnown = {}): Promise<ReviewSummary> {
   const previous = periodShift(p, -1);
-  const ctx = await numbersContext(db, userId);
+  const ctx = await numbersContext(db, userId, { user: opts.user, access: opts.access });
   // Both periods' kinds of day from one read: every date of the two, without slots.
   ctx.blocking = loadBlocking(db, userId, [...periodDays(previous), ...periodDays(p)], { slots: false });
   const { fromTs, toTs, localDay } = periodWindow(p, ctx.zone);
@@ -556,7 +565,7 @@ async function templatesFor(db: D1Database, userId: string, p: Period): Promise<
 // count: that is Reviews' own (GET /reviews).
 reviews.get('/summary', async (c) => {
   const kind = kindOf(c.req.query('kind')) ?? 'week';
-  return c.json(await summaryFor(c.env.DB, c.get('user').id, periodFor(kind, dateOf(c.req.query('date'))), { layer: c.req.query('layer') === '1' }));
+  return c.json(await summaryFor(c.env.DB, c.get('user').id, periodFor(kind, dateOf(c.req.query('date'))), { layer: c.req.query('layer') === '1', user: c.get('user'), access: c.get('gateAccess') }));
 });
 
 reviews.get('/', async (c) => {
@@ -571,7 +580,7 @@ reviews.get('/', async (c) => {
   type ListRow = Pick<ReviewRow, 'id' | 'kind' | 'period_start' | 'period_end' | 'rating' | 'highlight' | 'updated_at'>;
   const [summary, row, templates, recent, days] = await Promise.all([
     // Reviews' own read is the one place the supplement count is asked for (shown to the owner under The numbers).
-    summaryFor(db, user.id, period, { layer: true, supplements: true }),
+    summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') }),
     db.prepare('SELECT * FROM reviews WHERE user_id = ? AND kind = ? AND period_start = ?').bind(user.id, kind, period.start).first<ReviewRow>(),
     templatesFor(db, user.id, period),
     db.prepare("SELECT id, kind, period_start, period_end, rating, highlight, updated_at FROM reviews WHERE user_id = ? AND kind != 'day' ORDER BY period_start DESC, updated_at DESC LIMIT ? OFFSET ?").bind(user.id, rAsk.limit, rAsk.offset).all<ListRow>(),
@@ -583,7 +592,9 @@ reviews.get('/', async (c) => {
   const res: ReviewsResponse & { recentPage: Page; recentDaysPage: Page } = {
     period,
     summary,
-    review: row ? toReview(row) : null,
+    // A review whose own template was deleted (before the delete cleared it) answers no template, so the screen shows the questions it
+    // was written with, never the built-in ones over its answers.
+    review: row ? { ...toReview(row), templateId: row.template_id && templates.some((t) => t.id === row.template_id) ? row.template_id : null } : null,
     templates,
     recentPage: recentPg.page,
     recent: recentPg.items.map(item),
@@ -622,7 +633,9 @@ reviews.put('/', async (c) => {
   if (!template) return c.json({ error: 'no such template' }, 404);
   // Saved again from the same template, a review keeps the questions it was written with, so a template that changed since (the built-in
   // ones by layer, 2026-11-07) never moves an answer under another question. The screen shows those same saved questions.
-  const kept = saved && (saved.template_id ?? `builtin:${kind}`) === template.id ? strings(saved.prompts_json) : [];
+  // A saved template id that is no longer among the templates (deleted before the delete cleared it) reads as none, as GET answers it.
+  const savedId = saved?.template_id && templates.some((t) => t.id === saved.template_id) ? saved.template_id : null;
+  const kept = saved && (savedId ?? `builtin:${kind}`) === template.id ? strings(saved.prompts_json) : [];
   const prompts = kept.length > 0 ? kept : template.prompts;
   const templateName = kept.length > 0 && saved?.template_name ? saved.template_name : template.name;
   const given = Array.isArray(body.answers) ? body.answers : [];
@@ -631,7 +644,7 @@ reviews.put('/', async (c) => {
   const highlight = typeof body.highlight === 'string' ? body.highlight.trim().slice(0, REVIEW_HIGHLIGHT_MAX) : '';
   // The snapshot keeps the numbers and the walked layer's items as they are now, so a later change never rewrites the review. It is the
   // owner's, like the screen it was read from (a coach gets a saved review without its snapshot), so the supplement count rides in it.
-  const snapshot = await summaryFor(db, user.id, period, { layer: true, supplements: true });
+  const snapshot = await summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') });
   const now = nowIso();
   const id = newId();
   await db
@@ -696,9 +709,17 @@ reviews.patch('/templates/:id', async (c) => {
   return c.json({ template: toTemplate({ ...row, name, prompts_json: JSON.stringify(prompts), updated_at: now }) });
 });
 
+// Reviews written from it keep their name and questions (template_name, prompts_json) and lose only the id, in the same batch, so the
+// screen and a later save read them as written, never under the built-in questions.
 reviews.delete('/templates/:id', async (c) => {
-  const r = await c.env.DB.prepare('DELETE FROM review_templates WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id).run();
-  if (!r.meta.changes) return c.json({ error: 'not found' }, 404);
+  const db = c.env.DB;
+  const uid = c.get('user').id;
+  const id = c.req.param('id');
+  const [r] = await db.batch([
+    db.prepare('DELETE FROM review_templates WHERE id = ? AND user_id = ?').bind(id, uid),
+    db.prepare('UPDATE reviews SET template_id = NULL WHERE user_id = ? AND template_id = ?').bind(uid, id),
+  ]);
+  if (!r?.meta.changes) return c.json({ error: 'not found' }, 404);
   return c.json({ ok: true });
 });
 

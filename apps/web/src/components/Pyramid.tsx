@@ -89,7 +89,8 @@ export function Pyramid({ relationship, words = {}, autoplay = false, compact = 
       <Stack
         type={onSelect ? undefined : 'button'}
         onClick={onSelect ? undefined : () => setPlayed((n) => n + 1)}
-        aria-label={onSelect ? undefined : 'Tick a task and watch the glow run up the pyramid'}
+        // The name says each layer and its words, so a screen reader hears the pyramid itself, not only what a tap does.
+        aria-label={onSelect ? undefined : `${LAYERS.map((k) => `${KIND_META[k].label}: ${text(k).replace(/[.!?]+$/, '')}`).join('. ')}. Tap to see the glow run up again.`}
         className={`relative mx-auto flex w-full max-w-[420px] flex-col items-center gap-xs overflow-visible border-0 bg-transparent px-0 pt-xs pb-0 text-inherit ${onSelect ? '' : 'cursor-pointer'}`}
       >
         {LAYERS.map((k, i) => {
@@ -114,7 +115,8 @@ export function Pyramid({ relationship, words = {}, autoplay = false, compact = 
                   // The two strong fills at the point take the pillar's own text colour (white, or the dark ink on yellow);
                   // the paler layers above them take the dark ink, so every word reads.
                   color: strength >= 0.9 ? ON_FILL : 'var(--color-ink-fixed)',
-                  outline: on ? '3px solid var(--color-ink)' : 'none',
+                  // Unset when not picked, so the keyboard's :focus-visible ring still shows on the other layers.
+                  outline: on ? '3px solid var(--color-ink)' : undefined,
                   outlineOffset: 2,
                 } as CSSProperties
               }

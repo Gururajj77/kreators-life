@@ -40,7 +40,7 @@ import { useWide } from '../lib/useWide';
 import { prettyDate, todayLocal, weekday, eventTime } from '../lib/date';
 import { keepForApps, useAppPrefs, useFits, useGroupOrder, useHiddenApps, useModules } from '../lib/modules';
 import { useAuthed, useMe } from '../lib/queries';
-import { SkeletonList } from '../components/Skeleton';
+import { Skeleton, SkeletonList } from '../components/Skeleton';
 import { StatusTag } from '../components/StatusTag';
 import { IconTag } from '../components/FactTag';
 import { CardHead } from '../components/CardHead';
@@ -252,6 +252,7 @@ export function Home() {
               </Link>
               <Link to="/today" className="toy toy-soft inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs whitespace-nowrap rounded-pill bg-card px-sm text-subhead font-medium text-ink">
                 <Icon icon={Flame} size={16} />
+                <span className="sr-only">Streak: </span>
                 {d.today.streak} {d.today.streak === 1 ? 'day' : 'days'}
               </Link>
               {isOn('mood') && (
@@ -260,6 +261,13 @@ export function Home() {
                   {moodToday ? moodToday.name : 'Log your mood'}
                 </Link>
               )}
+            </div>
+          ) : q.isPending ? (
+            // The row's own height while /home answers, so the cover never grows under the search, water and focus (CLS).
+            <div className="fill-row flex flex-wrap items-center gap-xs" aria-hidden="true">
+              {Array.from({ length: isOn('mood') ? 3 : 2 }, (_, i) => (
+                <Skeleton key={i} className="h-[36px] md:h-[44px] w-[96px] rounded-pill" />
+              ))}
             </div>
           ) : undefined
         }
@@ -411,6 +419,7 @@ export function Home() {
                         <span className="block size-[12px] rounded-[4px] border-2 border-current" aria-hidden="true" />
                       )}
                       {String(text)}
+                      <span className="sr-only">{done ? ', done' : ', not done'}</span>
                     </li>
                   ))}
                 </ul>
@@ -422,7 +431,7 @@ export function Home() {
                   <Link to={d.nudge.path} className="toy inline-flex min-h-[40px] md:min-h-[48px] tap-pad min-w-0 flex-1 items-center justify-center rounded-pill bg-card px-md text-headline text-ink">
                     {d.nudge.action}
                   </Link>
-                  <Link to="/today" aria-label="Open Today" className="toy tap-pad flex min-h-[40px] w-[40px] md:min-h-[48px] md:w-[48px] shrink-0 items-center justify-center rounded-pill bg-white/25 text-on-fill">
+                  <Link to="/today" aria-label="Open Daily" className="toy tap-pad flex min-h-[40px] w-[40px] md:min-h-[48px] md:w-[48px] shrink-0 items-center justify-center rounded-pill bg-white/25 text-on-fill">
                     <Icon icon={ArrowUpRight} size={20} />
                   </Link>
                 </div>
@@ -657,7 +666,7 @@ export function Home() {
                       </div>
                       <HBars
                         stacked
-                        label="Xp by source over the last fourteen days"
+                        label={`Xp by source over the last fourteen days: ${rows.map((x) => `${SOURCE_META[x.source].label} ${formatCount(x.xp)}`).join(', ')}`}
                         rows={rows.map((x) => ({ key: x.source, label: SOURCE_META[x.source].label, value: x.xp / top, text: `${formatCount(x.xp)} · ${Math.round((x.xp / total) * 100)}%`, color: SOURCE_META[x.source].color }))}
                       />
                     </div>
@@ -774,7 +783,7 @@ export function Home() {
               {/* Its bars sit in the middle of the card when Emerging beside it is the taller half. */}
               <Link to="/tower" className="toy toy-soft flex flex-col justify-center rounded-card bg-card p-md text-ink">
                 <HBars
-                  label="Pillar levels"
+                  label={`Pillar levels: ${[...d.floors].reverse().map((f) => `${RELATIONSHIP_BY_KEY[f.relationship].name} ${f.built ? `level ${f.level}` : 'not set up'}`).join(', ')}`}
                   rows={[...d.floors].reverse().map((f) => {
                     const r = RELATIONSHIP_BY_KEY[f.relationship];
                     return {
@@ -804,7 +813,7 @@ export function Home() {
                   {/* Every tile carries a line under its label, so the three end level (2026-11-05); "and ₹0" when nothing sold for money,
                       which stays on one line in a narrow tile where "no money sales" broke short. */}
                   <KitTile tone="bg-paper" plain icon={Coins} value={formatCount(d.shop.pointsMonth)} label="points" hint={`and ${money(d.shop.centsMonth, d.shop.currency)}`} />
-                  <KitTile tone="bg-paper" plain icon={Users} value={String(d.shop.followers)} label="followers" hint={`${d.shop.views} page views`} />
+                  <KitTile tone="bg-paper" plain icon={Users} value={formatCount(d.shop.followers)} label="followers" hint={`${formatCount(d.shop.views)} page views`} />
                 </div>
                 <div className="mt-md">
                   <AreaLine values={d.shop.days.map((x) => x.orders)} max={Math.max(3, ...d.shop.days.map((x) => x.orders))} labels={d.shop.days.map((x) => weekday(x.date))} color="var(--color-r6)" height={140} empty="No orders in the last two weeks" label="Orders per day for the last fourteen days" />

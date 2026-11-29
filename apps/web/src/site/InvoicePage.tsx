@@ -1,19 +1,25 @@
 import { INVOICE_STATUS_NAME, INVOICE_STATUS_TONE, amountInWords, invoiceAsText, invoiceTotals, money } from '@kreators/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { DocActions } from '../components/DocActions';
 import { Inert } from '../components/Inert';
 import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
 import { InvoiceView, invoiceDate } from '../components/InvoiceView';
-import { CopyTextButton, LinkTrouble } from '../components/PortalLock';
+import { CopyTextButton, LinkTrouble, isLockedAnswer } from '../components/PortalLock';
 import { StatusTag } from '../components/StatusTag';
-import { todayLocal } from '../lib/date';
+import { inZone, todayLocal } from '../lib/date';
 import { publicApi, type PublicInvoice } from '../lib/api';
 import { fileTitle, useAutoPrint } from '../lib/printDoc';
+import { queryGone } from '../lib/queryGone';
+import { sayStatus } from '../lib/sayStatus';
+import { pageTitle, usePageMeta } from '../lib/usePageMeta';
 import { SiteLayout } from './SiteLayout';
 import { FIELD } from '../lib/ui';
+
+/** A paid or revised mark is an instant, so its day is read in the reader's zone (never cut to its UTC day), in the invoice's own dd/mm/yyyy shape. */
+const shownDay = (at: string) => inZone(at, { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 /**
  * The few things a client opens an invoice for, first: how much, by when, and whether it is paid. The due day and the total in words
@@ -28,14 +34,14 @@ function InvoiceSummary({ invoice: inv, canWrite }: { invoice: PublicInvoice['in
   return (
     <section className="no-print rounded-card bg-card p-md shadow-toy-soft" aria-labelledby="inv-sum">
       <div className="flex flex-wrap items-start justify-between gap-sm">
-        <h2 id="inv-sum" className="m-0 min-w-0 text-title2">{`${inv.doc.title || 'Invoice'} ${inv.number}`}</h2>
+        <h1 id="inv-sum" className="m-0 min-w-0 text-title2">{`${inv.doc.title || 'Invoice'} ${inv.number}`}</h1>
         <StatusTag tone={tone}>{word}</StatusTag>
       </div>
       <p className="mt-sm m-0 text-large-title type-figure leading-none tabular-nums">{money(pay, inv.currency)}</p>
       <p className="mt-xs m-0 text-subhead text-ink-soft">{t.tdsDeducted > 0 ? `${inv.status === 'paid' ? 'After TDS' : 'To pay after TDS'}, of ${money(t.total, inv.currency)} in all` : inv.status === 'paid' ? 'Total' : 'Total to pay'}</p>
       {inv.doc.show.words && <p className="mt-xs m-0 text-subhead text-ink-soft">{amountInWords(pay, inv.currency)}</p>}
       {inv.status === 'paid' ? (
-        <p className="mt-sm m-0 text-headline">{inv.paidAt ? `Paid on ${invoiceDate(inv.paidAt.slice(0, 10))}. Thank you.` : 'Paid. Thank you.'}</p>
+        <p className="mt-sm m-0 text-headline">{inv.paidAt ? `Paid on ${shownDay(inv.paidAt)}. Thank you.` : 'Paid. Thank you.'}</p>
       ) : overdue && inv.dueDate ? (
         <p className="mt-sm m-0 rounded-inner p-sm text-headline" style={{ background: 'var(--tint-orange)' }}>
           {`This was due on ${invoiceDate(inv.dueDate)}. If it is already on its way, thank you, and you can ignore this.${canWrite ? ' If something is holding it up, write below.' : ''}`}
@@ -56,34 +62,56 @@ export function InvoicePage() {
   const inv = d?.invoice;
   // "Download" on the client's page opens this with ?print=1: the print window opens once the invoice is here, if it may be downloaded.
   useAutoPrint(Boolean(inv && d?.canDownload), fileTitle(inv?.doc.title || 'Invoice', inv?.number));
+  // A real refusal (or a first read with nothing to show) puts the trouble card in the invoice's place; a failed refetch keeps it. A page
+  // that locked again keeps the invoice for the moment the gate takes to bring its lock screen back (never a "not found" in between).
+  const gone = queryGone(q) && !(inv && isLockedAnswer(q.error));
+  usePageMeta(null, inv && !gone ? { title: pageTitle(`${inv.doc.title || 'Invoice'} ${inv.number}`) } : undefined);
   const [text, setText] = useState('');
   const [done, setDone] = useState('');
+  // A failed note lands in the same line as a sent one, so it is said as an alert, not a polite status.
+  const [bad, setBad] = useState(false);
   const [asking, setAsking] = useState(false);
+  // Cancel and Send take the note box away with the button that was pressed, so "Ask for a change" takes the keyboard's place back.
+  const back = useRef(false);
+  // Only the mount right after the box closed takes focus (autoFocus runs in that commit, before this).
+  useEffect(() => {
+    if (!asking) back.current = false;
+  }, [asking]);
   const send = useMutation({
     mutationFn: () => publicApi.invoiceComment(token, text),
     onSuccess: async () => {
+      const line = 'Sent. The person who made this invoice has been told.';
+      back.current = true;
       setText('');
       setAsking(false);
-      setDone('Sent. The person who made this invoice has been told.');
+      setBad(false);
+      setDone(line);
+      sayStatus(line);
       await q.refetch();
     },
-    onError: (e: Error) => setDone(e.message),
+    // A page that locked again shows its lock screen in a moment (PortalDocGate), so the code word "locked" is not shown.
+    onError: (e: Error) => {
+      if (isLockedAnswer(e)) return;
+      setBad(true);
+      setDone(e.message);
+    },
   });
   return (
     <SiteLayout wide={false} minimal>
-      <div className="pt-lg">
+      <div className={`pt-lg ${q.isPending ? 'min-h-dvh' : ''}`}>
         {q.isPending && (
           <Busy label="Loading the invoice" className="grid gap-md">
             <Skeleton className="h-[48px] w-1/2" />
             <SkeletonCard lines={8} />
           </Busy>
         )}
-        {q.isError && <LinkTrouble error={q.error} what="invoice" onRetry={() => void q.refetch()} />}
-        {inv && d && (
+        {/* A refetch that fails keeps the invoice on screen; only a real refusal, or a first read with nothing to show, says so, in its place. */}
+        {gone && <LinkTrouble error={q.error} what="invoice" onRetry={() => void q.refetch()} />}
+        {inv && d && !gone && (
           <>
             <InvoiceSummary invoice={inv} canWrite={d.canComment} />
             <div className="no-print mt-sm mb-sm flex flex-wrap items-center gap-sm">
-              {inv.revisedAt && <StatusTag tone="warn">{`Revised ${invoiceDate(inv.revisedAt.slice(0, 10))}`}</StatusTag>}
+              {inv.revisedAt && <StatusTag tone="warn">{`Revised ${shownDay(inv.revisedAt)}`}</StatusTag>}
               <DocActions fileName={fileTitle(inv.doc.title || 'Invoice', inv.number)} canDownload={d.canDownload} />
               <CopyTextButton text={() => invoiceAsText(inv)} />
             </div>
@@ -110,14 +138,20 @@ export function InvoicePage() {
                 )}
                 {d.canComment && !asking && (
                   <div className="mt-sm flex flex-wrap items-center gap-sm">
-                    <Button low variant="outline" onClick={() => setAsking(true)} aria-expanded={false} aria-controls="inv-ask-text">
+                    <Button
+                      low
+                      variant="outline"
+                      autoFocus={back.current}
+                      onClick={() => {
+                        back.current = false;
+                        setAsking(true);
+                      }}
+                      aria-expanded={false}
+                    >
                       Ask for a change
                     </Button>
-                    {done && (
-                      <p role="status" className="m-0 text-subhead">
-                        {done}
-                      </p>
-                    )}
+                    {/* Said through the one live region when it lands (it comes in with the button, already holding its words). */}
+                    {done && <p role={bad ? 'alert' : undefined} className="m-0 text-subhead">{done}</p>}
                   </div>
                 )}
                 {d.canComment && asking && (
@@ -131,11 +165,18 @@ export function InvoicePage() {
                       <Button low className="flex-1" onClick={() => send.mutate()} disabled={!text.trim() || send.isPending}>
                         {send.isPending ? 'Sending' : 'Send'}
                       </Button>
-                      <Button low variant="ghost" onClick={() => setAsking(false)}>
+                      <Button
+                        low
+                        variant="ghost"
+                        onClick={() => {
+                          back.current = true;
+                          setAsking(false);
+                        }}
+                      >
                         Cancel
                       </Button>
                       {done && (
-                        <p role="status" className="m-0 text-subhead">
+                        <p role={bad ? 'alert' : 'status'} className="m-0 text-subhead">
                           {done}
                         </p>
                       )}

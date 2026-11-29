@@ -5,6 +5,9 @@ export const MODAL = '[role="dialog"][aria-modal="true"]';
 
 // A way in: the first visible control whose words or label match, in order. `min` and `max` hold a popup to the widths it exists at.
 // `frame` names a popup that is not a Sheet, `close` its Close, and `rails` how many buttons its rail should hold at least.
+// `phoneClose: 'header'` is a popup whose Close leaves the rail on a phone (the app's `md` step not met: under 48rem wide or 30rem tall)
+// for the panel's own header, the rail then hidden: drive-popups checks that one visible Close there instead of the rail, and on a laptop
+// counts only a Close that is drawn (the header's, hidden there, is not one that "stays inside the panel").
 export const CASES = [
   { key: 'week-plan', path: '/today', steps: [/^Plan my week$/], rails: 2 },
   { key: 'sign-out', path: '/you', steps: [/^Sign out$/] },
@@ -31,7 +34,8 @@ export const CASES = [
   // in Fitness's day sheet was the case until 2026-11-13, when small personal removes became a second tap with no popup.)
   { key: 'nested-confirm', path: '/realm/self', steps: [/^\d+Projects \d/, /Holds up:/, /^Remove this project$/], nested: true, optional: true },
   { key: 'bubble', path: '/today', steps: [/^Water \d/], min: 1024, frame: '[role="dialog"][aria-label="Water and reminders"]', close: 'Close water and reminders', rails: 4 },
-  { key: 'assistant', path: '/today', steps: [/^Open the assistant$/], frame: '[data-assistant-panel]', close: 'Close', rails: 1 },
+  // The assistant (2026-11-17): on a phone the panel fills the window and its Close sits in its own header; on a laptop it is in the rail.
+  { key: 'assistant', path: '/today', steps: [/^Open the assistant$/], frame: '[data-assistant-panel]', close: 'Close', rails: 1, phoneClose: 'header' },
   // Admin's sheets (2026-11-09): the account must be an admin (shots-all.mjs makes one).
   { key: 'admin-override', path: '/admin?tab=flags', steps: [/^Add override$/] },
   { key: 'admin-listing', path: '/admin?tab=listings', steps: [/^New event$/] },

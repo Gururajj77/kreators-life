@@ -11,6 +11,7 @@ import {
   invoiceTotals,
   money,
   parseDocStyle,
+  roundRupee,
   type Invoice,
   type InvoiceDoc,
   type InvoiceItem,
@@ -26,6 +27,7 @@ import { DocPasswordFold, revealIn } from '../components/AgencyLifecycle';
 import { Button } from '../components/Button';
 import { ConfirmSheet, DocLog, EmailCopySheet, type EmailContext } from '../components/DocActions';
 import { DocStyleSheet } from '../components/DocStyleSheet';
+import { ErrorLine, errorText } from '../components/ErrorLine';
 import { HouseTemplateSheet, useSuperAdmin } from '../components/HouseTemplateButton';
 import { Icon } from '../components/Icon';
 import { MoreMenu, type MoreMenuItem } from '../components/MoreMenu';
@@ -37,11 +39,13 @@ import { Screen } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { StatusTag } from '../components/StatusTag';
 import { Toggle } from '../components/Toggle';
-import { api } from '../lib/api';
+import { api, ApiError, request } from '../lib/api';
 import { copyPlain } from '../lib/clipboard';
 import { todayLocal } from '../lib/date';
 import { fileTitle, printAs, useAutoPrint } from '../lib/printDoc';
 import { useAuthed } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
+import { AUTOSAVE_WORDS } from '../lib/useAutosave';
 import { evenGrid, evenTile } from '../lib/bento';
 
 /** The invoice as the owner is changing it: what the PATCH sends. */
@@ -55,8 +59,14 @@ interface Draft {
 }
 const draftOf = (inv: Invoice): Draft => ({ doc: { ...inv.doc, style: parseDocStyle(inv.doc.style) }, items: inv.items.length ? inv.items : [{ description: '', quantity: 1, unitCents: 0 }], number: inv.number, issueDate: inv.issueDate, dueDate: inv.dueDate ?? '', note: inv.note });
 const itemsToSave = (d: Draft): InvoiceItem[] => d.items.filter((i) => i.description.trim()).map((i) => ({ ...i, description: i.description.trim() }));
+/** What the page sends when it saves the paper, with the version it last read (`ifVersion`), so a save never writes over another tab's. */
+const bodyOf = (d: Draft, list: InvoiceItem[], ifVersion?: string) => ({ items: list, doc: d.doc, dueDate: d.dueDate || null, issueDate: d.issueDate || null, note: d.note, number: d.number, ...(ifVersion ? { ifVersion } : {}) });
+/** GET and PATCH /agency/invoices/:id: the invoice and its version, which a save sends back as `ifVersion` (409 `changed` when it moved). */
+type InvoiceAnswer = { invoice: Invoice; version?: string };
 /** How long the page waits after the last keystroke before it saves. */
 const SAVE_AFTER_MS = 900;
+/** A save sent as the tab closes goes with keepalive, which browsers allow only for a small body; a bigger one goes as a plain request. */
+const KEEPALIVE_MAX = 60_000;
 // The five looks: the first takes the row over two pairs (lib/bento.ts).
 const DESIGN_COLS = { base: 1, md: 2 } as const;
 
@@ -79,7 +89,7 @@ export function AgencyInvoice() {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const q = useAuthed(['agency', 'invoice', id], () => api.agencyInvoice(id));
+  const q = useAuthed(['agency', 'invoice', id], () => api.agencyInvoice(id) as Promise<InvoiceAnswer>);
   const settings = useAuthed(['agency', 'settings'], () => api.agency());
   const inv = q.data?.invoice;
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -95,6 +105,9 @@ export function AgencyInvoice() {
   const [tplOpen, setTplOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const superAdmin = useSuperAdmin();
+  // The version of the invoice the draft was read at, sent with every save (`ifVersion`). It follows the draft, never a background refetch:
+  // a stale draft sent with a fresh version would write over the newer save.
+  const version = useRef('');
   // The draft follows the saved invoice when it is opened or its status changes; a save in between never resets what you are typing.
   const stamp = inv ? `${inv.id}:${inv.status}` : '';
   useEffect(() => {
@@ -103,6 +116,7 @@ export function AgencyInvoice() {
     setDraft(d);
     setSavedJson(JSON.stringify(d));
     setUndo(null);
+    version.current = q.data?.version ?? '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp]);
 
@@ -119,19 +133,61 @@ export function AgencyInvoice() {
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['agency'] });
   const saving = useRef<Promise<unknown> | null>(null);
+  // A saved answer goes into this invoice's own cache, so opening it again shows what was saved, not the copy first loaded.
+  // A cache write only (no state), so it is safe after the page has gone.
+  const keep = (r: InvoiceAnswer) => {
+    qc.setQueryData<InvoiceAnswer>(['agency', 'invoice', id], (old) => (old ? { ...old, invoice: r.invoice, ...(r.version ? { version: r.version } : {}) } : old));
+    if (r.version) version.current = r.version;
+    return r;
+  };
+  // Saves go one at a time, each with the version the one before left, so the page never meets its own earlier save as a conflict.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const inFlight = useRef(0);
   const save = useMutation({
     mutationFn: async (d: Draft) => {
       const list = itemsToSave(d);
       if (list.length === 0) throw new Error('Add at least one line with a description.');
-      await api.agencyInvoiceUpdate(id, { items: list, doc: d.doc, dueDate: d.dueDate || null, issueDate: d.issueDate || null, note: d.note, number: d.number });
-      return d;
+      inFlight.current += 1;
+      const run = chain.current
+        .catch(() => undefined)
+        .then(async () => keep((await api.agencyInvoiceUpdate(id, bodyOf(d, list, version.current || undefined))) as InvoiceAnswer))
+        .finally(() => {
+          inFlight.current -= 1;
+        });
+      chain.current = run;
+      const answer = await run;
+      return { d, round: answer.invoice.doc.round };
     },
-    onSuccess: (d, _v) => {
-      setSavedJson(JSON.stringify(d));
+    onSuccess: ({ d, round }, _v) => {
+      // The server sets the whole-rupee rule itself (2026-11-29): a rupee draft takes it on its first save, and the paper follows from then on.
+      // An amount off saved before the rule comes back whole too, as the server kept it, so its box reads what the paper adds up; one typed
+      // since the save is left to its box, which rounds it on leaving.
+      const ruled = (doc: InvoiceDoc, typed: number): InvoiceDoc => ({ ...doc, round, ...(round === 'rupee' && doc.discountMode === 'flat' && doc.discountValue === typed ? { discountValue: roundRupee(doc.discountValue) } : {}) });
+      const kept = round === d.doc.round ? d : { ...d, doc: ruled(d.doc, d.doc.discountValue) };
+      if (kept !== d) setDraft((cur) => (cur ? { ...cur, doc: ruled(cur.doc, d.doc.discountValue) } : cur));
+      setSavedJson(JSON.stringify(kept));
       setNote('Saved');
       void qc.invalidateQueries({ queryKey: ['agency', 'invoices'] });
     },
-    onError: (e: Error) => setNote(e.message),
+    onError: async (e: Error) => {
+      if (!(e instanceof ApiError && e.status === 409 && e.data.error === 'changed')) {
+        setNote(e.message);
+        return;
+      }
+      // Saved somewhere else since this page read it (another tab, a device, a teammate): read it again and start from there.
+      // A read that failed keeps what was typed (its data would be the old copy); the next change tries again.
+      const fresh = await q.refetch();
+      if (!fresh.isSuccess || !fresh.data) {
+        setNote(AUTOSAVE_WORDS.error);
+        return;
+      }
+      const d = draftOf(fresh.data.invoice);
+      setDraft(d);
+      setSavedJson(JSON.stringify(d));
+      setUndo(null);
+      version.current = fresh.data.version ?? '';
+      setNote(AUTOSAVE_WORDS.conflict);
+    },
   });
   const flush = useCallback(async () => {
     if (saving.current) await saving.current.catch(() => undefined);
@@ -151,19 +207,32 @@ export function AgencyInvoice() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [json, editable]);
   // Leaving the page (Back, another tab of the app, closing the tab) inside the wait still sends what was typed.
-  const leaveSave = useRef<() => void>(() => undefined);
-  leaveSave.current = () => {
+  // A closing tab may drop a plain request, so this one goes with keepalive while its body is small enough.
+  const leaveSave = useRef<(closing: boolean) => void>(() => undefined);
+  leaveSave.current = (closing) => {
     if (!draft || !editable || JSON.stringify(draft) === savedJson) return;
     const list = itemsToSave(draft);
     if (list.length === 0) return;
-    void api.agencyInvoiceUpdate(id, { items: list, doc: draft.doc, dueDate: draft.dueDate || null, issueDate: draft.issueDate || null, note: draft.note, number: draft.number }).catch(() => undefined);
+    const send = (ifVersion?: string) => {
+      const body = JSON.stringify(bodyOf(draft, list, ifVersion));
+      return request<InvoiceAnswer>(`/agency/invoices/${id}`, { method: 'PATCH', body, keepalive: new Blob([body]).size < KEEPALIVE_MAX }).then(keep);
+    };
+    // Nothing in flight: send now with the version. A save in flight: within the app (the page lives on) wait for it and send after it with
+    // the version it leaves; as the tab closes there is no waiting, so it goes now without one, as it always did.
+    if (inFlight.current === 0) void send(version.current || undefined).catch(() => undefined);
+    else if (closing) void send().catch(() => undefined);
+    else
+      chain.current = chain.current
+        .catch(() => undefined)
+        .then(() => send(version.current || undefined))
+        .catch(() => undefined);
   };
   useEffect(() => {
-    const leave = () => leaveSave.current();
+    const leave = () => leaveSave.current(true);
     window.addEventListener('pagehide', leave);
     return () => {
       window.removeEventListener('pagehide', leave);
-      leave();
+      leaveSave.current(false);
     };
   }, []);
 
@@ -237,10 +306,12 @@ export function AgencyInvoice() {
     return () => window.clearTimeout(t);
   }, [note]);
 
-  if (q.isError) {
+  // A refetch that fails keeps the invoice on the page; only a real refusal, or a first read with nothing to show, leaves it.
+  if (queryGone(q)) {
+    const out = refusedRead(q.error);
     return (
       <Screen>
-        <AppCover className="no-print" back={{ to: '/agency?tab=invoices', label: 'Invoices' }} title="No invoice here" lede={<span role="alert">It may have been removed. Go back to the list.</span>} />
+        <AppCover className="no-print" back={{ to: '/agency?tab=invoices', label: 'Invoices' }} title={out ? 'No invoice here' : 'Could not load this'} lede={<span role="alert">{out ? 'It may have been removed. Go back to the list.' : errorText(q.error)}</span>} />
       </Screen>
     );
   }
@@ -263,14 +334,15 @@ export function AgencyInvoice() {
   const emailCtx: EmailContext = {
     kind: 'invoice',
     clientId: inv.agencyClientId,
-    title: inv.doc.title,
-    number: inv.number,
+    // From the draft, so the note names the number, due day and title as they are on the page now.
+    title: draft.doc.title,
+    number: draft.number || inv.number,
     amount: money(totals.total, inv.currency),
-    dueBy: inv.dueDate ? invoiceDate(inv.dueDate) : '',
-    period: new Date(`${inv.issueDate.slice(0, 7)}-01T12:00:00`).toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }),
+    dueBy: draft.dueDate ? invoiceDate(draft.dueDate) : '',
+    period: new Date(`${(draft.issueDate || inv.issueDate).slice(0, 7)}-01T12:00:00`).toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' }),
     paid: inv.status === 'paid',
-    overdue: inv.status === 'sent' && Boolean(inv.dueDate) && (inv.dueDate ?? '') < todayLocal(),
-    advance: /advance/i.test(inv.doc.title),
+    overdue: inv.status === 'sent' && Boolean(draft.dueDate) && draft.dueDate < todayLocal(),
+    advance: /advance/i.test(draft.doc.title),
     ...retainerMonthOf(inv),
   };
   const clientComments = comments.data?.comments ?? [];
@@ -399,6 +471,7 @@ export function AgencyInvoice() {
             Send reply
           </Button>
         </div>
+        <ErrorLine e={sendReply.error} className="mt-xs" />
         <h3 className="mt-md mb-xs text-headline">Activity</h3>
         <DocLog type="invoice" id={inv.id} />
         <div className="mt-md pb-xl">
@@ -481,11 +554,7 @@ function DuplicateSheet({ open, onClose, inv }: { open: boolean; onClose: () => 
           {gap !== null && issue ? `Due by ${invoiceDate(addDays(issue, gap))}, the same ${gap} days after it.` : 'No due date on the original.'}
         </p>
         <Toggle on={bump} onChange={setBump} label="Move months in the lines on" hint="A line like “Retainer, 2026-09” becomes the new month." />
-        {err && (
-          <p role="alert" className="m-0 text-subhead">
-            {err}
-          </p>
-        )}
+        <ErrorLine e={err} />
         <Button onClick={() => make.mutate()} disabled={!issue || make.isPending}>
           {make.isPending ? 'Making the copy' : 'Make the copy'}
         </Button>

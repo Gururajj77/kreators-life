@@ -7,6 +7,7 @@ import type { Period, PeriodKind } from './periods.ts';
 import { INDIAN_STATES, normalizePhone, passwordProblem, phoneProblem, pinCodeProblem } from './account.ts';
 import { feeBps, money, typedCents } from './money.ts';
 import type { Invoice, INVOICE_STATUSES } from './money.ts';
+import { roundRupee } from './invoice.ts';
 import type { BusinessProfile, InvoiceParty } from './invoice.ts';
 import { MAX_CONTRACT_QUESTIONS } from './contract.ts';
 import type { ContractAnswer, ContractQuestion, ContractStatus } from './contract.ts';
@@ -379,7 +380,7 @@ export interface PortalView {
   month: { published: number; planned: number } | null;
   channels: { channel: string; published: number; open: number }[];
   hours: { usedMinutes: number; includedMinutes: number } | null;
-  invoices: { number: string; totalCents: number; currency: string; status: Invoice['status']; issueDate: string; /** Sent, not paid, and past its due day. The day itself stays on the invoice, behind its own switch. */ overdue: boolean; token: string }[];
+  invoices: { number: string; totalCents: number; currency: string; status: Invoice['status']; issueDate: string; /** Sent, not paid, and past its due day. The day itself stays on the invoice, behind its own switch. */ overdue: boolean; token: string; /** The invoice's own Download switch: off, the client page offers no Download for it (absent from an older answer reads on). */ download?: boolean }[];
   contracts: { title: string; status: ContractStatus; token: string }[];
   /** Other documents sent to them (a proposal, trial terms, a report), when that part is on. Drafts are never shown. */
   docs: { title: string; kind: AgencyDocKind; status: AgencyDocStatus; token: string }[];
@@ -944,13 +945,18 @@ export function parseRetainerOptions(raw: unknown): RetainerOption[] {
   }
   return out.sort((a, b) => a.months - b.months).slice(0, RETAINER_OPTIONS_MAX);
 }
-/** A month's fee after the discount, in whole cents: the discount is rounded to the nearest cent, half up. */
-export function retainerMonthlyCents(feeCents: number, discountBps: number): number {
+/**
+ * A month's fee after the discount, in whole cents: the discount is rounded to the nearest cent, half up. In rupees it is then a whole
+ * rupee, half a rupee up (`roundRupee`, 2026-11-29, the founder: "always round off to nearest rupee not paise"), since each month's
+ * invoice bills it under the whole-rupee rule: the price a client picks at the link is the one they are billed. `currency` is Agency's own.
+ */
+export function retainerMonthlyCents(feeCents: number, discountBps: number, currency: string): number {
   const bps = Math.min(RETAINER_DISCOUNT_MAX_BPS, Math.max(0, Math.round(discountBps)));
-  return feeCents - feeBps(feeCents, bps);
+  const month = feeCents - feeBps(feeCents, bps);
+  return currency === 'INR' ? roundRupee(month) : month;
 }
 /** What the whole retainer comes to over its months. */
-export const retainerTotalCents = (feeCents: number, months: number, discountBps: number): number => retainerMonthlyCents(feeCents, discountBps) * months;
+export const retainerTotalCents = (feeCents: number, months: number, discountBps: number, currency: string): number => retainerMonthlyCents(feeCents, discountBps, currency) * months;
 
 export interface RetainerCycle {
   /** 1 for the first month. */

@@ -1,8 +1,10 @@
 @import 'tailwindcss';
 
-/* The three faces are served from this site (public/fonts, SIL Open Font License 1.1, see LICENSE.txt there), so no third party sees a
-   visitor on page load. Each family is one variable file per subset: latin first for the common case, latin-ext for the rest. Inter's
-   currency signs (the rupee among them) sit in their own small file, so a page with a price does not pull the whole latin-ext file. */
+/* The three font files are served from this site (public/fonts, SIL Open Font License 1.1, see LICENSE.txt there), so no third party
+   sees a visitor on page load: Google Sans Flex as one variable file per subset, latin for the common case and latin-ext for the rest,
+   and Caveat for the guides' handwritten lines (its face sits beside GuideLine's rule, further down). Only the latin file is preloaded
+   (index.html). The rupee is in latin-ext, with every other sign of the currency block (U+20A0 to U+20C4) but the euro, so a page
+   with a price in rupees loads that file once its text is laid out, after the first paint. The dollar, pound and euro are in latin. */
 @font-face {
   font-family: 'Google Sans Flex';
   font-style: normal;
@@ -25,6 +27,9 @@
    and keeps the phone layout (bottom tabs, one column). Tablets and laptops pass both. */
 @custom-variant md (@media (width >= 48rem) and (height >= 30rem));
 @custom-variant lg (@media (width >= 64rem) and (height >= 30rem));
+/* A window under 26rem tall: a phone on its side (StickyAction's ROOMY is the same line). It keeps the phone layout; only what would take
+   half its height steps down here (2026-11-29: the whole-page chats' header goes to one slim line and their typing box is compact). */
+@custom-variant short (@media (height < 26rem));
 
 /* Even rows (evenGrid and evenTile in lib/bento.ts) build their class names from the count, so every one is listed here for Tailwind. */
 @source inline("{,sm:,md:,lg:,xl:,@lg:,@3xl:}grid-cols-{1,2,3,4,5,6,7,12,20,30}");
@@ -339,6 +344,12 @@
   --tick-edge-self: var(--color-r5);
   --tick-edge-guru: var(--color-r6);
   --tick-edge-divine: var(--color-r7);
+  /* An empty tick box or pick circle in no pillar's colour (2026-11-29, the founder: "fix best ui/ux practices"; WCAG 1.4.11): the hairline
+     (--line) read 1.24:1, so the empty edge is a quiet slate that holds 3:1 on every surface it sits on. Worked out from the tokens: 3.27:1
+     on the darkest place the wash reaches (a glow at full strength), 3.4:1 or better on a soft pillar tint, 4.8:1 on a strong card. Dark
+     mode and the water card (below) take a light slate: 3.6:1 or better on the dark tints and the night card, 6.3:1 on the page. A picked
+     box keeps its own fill. */
+  --tick-empty: #6b7187;
   /* Home's app tiles (AppTile): each pillar's own hue lifted to a bright tile that carries dark ink, 8:1 or better here and 6:1 or better in dark mode. */
   --app-tile-servant_leader: #feaeb9;
   --app-tile-friendship: #ffb182;
@@ -363,6 +374,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2f2f2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     --ink: #eef0f8;
     --ink-soft: #d6dbe9;
     --ink-mute: #c0c7db;
@@ -413,6 +425,7 @@
     --tick-edge-self: var(--deep-self);
     --tick-edge-guru: var(--deep-guru);
     --tick-edge-divine: var(--deep-divine);
+    --tick-empty: #8a90a6;
     --app-tile-servant_leader: #f091a1;
     --app-tile-friendship: #f49c68;
     --app-tile-parent_child: #e3c151;
@@ -474,6 +487,7 @@
   --tick-edge-self: var(--deep-self);
   --tick-edge-guru: var(--deep-guru);
   --tick-edge-divine: var(--deep-divine);
+  --tick-empty: #8a90a6;
   --app-tile-servant_leader: #f091a1;
   --app-tile-friendship: #f49c68;
   --app-tile-parent_child: #e3c151;
@@ -519,6 +533,13 @@
   select:disabled {
     opacity: 0.7;
   }
+  /* Tailwind 4's preflight gives a button the arrow, so a Button showed the arrow while a Link drawn as the same pill showed the hand
+     (2026-11-29). In this layer, so cursor-grab, cursor-not-allowed, cursor-help and the drag rules still win. Never a disabled one, and
+     never a sheet's dimmed backdrop (Sheet.tsx draws it as a full-screen button), which keeps the arrow. */
+  button:not(:disabled, [aria-disabled='true'], .sheet-scrim),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
   html {
     font-family: var(--font-body);
     color: var(--color-ink);
@@ -556,6 +577,28 @@
     overscroll-behavior-y: none;
     /* Full-bleed art (the hero's flowing lines) is as wide as the screen; clip, not hidden, so nothing scrolls sideways and sticky headers still stick. */
     overflow-x: clip;
+    /* viewport-fit=cover (index.html) lays the page out to the glass edge, so a notched iPhone on its side keeps its lines clear of
+       the notch here. Both insets are 0 upright, on Android, on a laptop and in print, so nothing moves there; fixed layers are placed
+       from the viewport and do not move with it. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  /* The root clips too (2026-11-29): while html stayed visible, body's clip was handed up to the viewport and clipped nothing, so on a
+     phone one too-wide word still widened the page and every fixed bar with it. clip makes no scroll container, so sticky still sticks.
+     Once html clips, the browser hands the viewport html's values instead of body's, so two things are kept as they were. While a sheet
+     or Mindfulness's cover holds the page (lib/scrollLock.ts writes overflow on body and marks html data-scroll-held), html steps back, so body's hold still reaches
+     the viewport: else the page scrolled under the sheet and body became a scroll box that let every sticky bar go. And body's
+     overscroll rule (no pull to refresh) is said here too, since Chrome reads it from the element whose overflow reaches the viewport.
+     The mark is an attribute, never :has(> body[style*=...]): that selector restyled the whole page on every inline style a script wrote. */
+  html:not([data-scroll-held]) {
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+  /* Where the scrollbar takes room (Windows, Linux, a Mac set to always show it), the held page keeps that room (2026-11-29), so nothing
+     shifts sideways as a sheet opens and back as it closes: scrollLock.ts marks `gutter` only when the page had such a scrollbar, so a
+     short page never gains an empty strip, and an overlay scrollbar (a phone, a Mac by default) is never marked. Only while held. */
+  html[data-scroll-held='gutter'] {
+    scrollbar-gutter: stable;
   }
   /* A surface that changes the weights (see "Weights on dark surfaces") sets its reading weight again, since a weight is inherited
      as a number, not as the token; in this layer, so a weight class on the same element still wins. */
@@ -628,8 +671,15 @@
      corners are the control's own. It is the system's focus blue (deep sky, lighter in dark mode), never ink: a dark ring
      beside a solid ink pill read as a second picked pill. */
   :focus-visible {
-    outline: 3px solid var(--deep-self);
+    outline: 3px solid var(--focus-ring, var(--deep-self));
     outline-offset: 3px;
+  }
+  /* An inline outline used as a picked mark (the pyramid's picked layer, Mood's picked face, the month calendar's today and picked day)
+     would beat the ring above; the keyboard's ring wins while it is there, and the mark comes back when focus leaves. A page opened on a
+     section keeps its quiet rule below. */
+  [style*='outline']:focus-visible:not([data-land-quiet]) {
+    outline: 3px solid var(--focus-ring, var(--deep-self)) !important;
+    outline-offset: 3px !important;
   }
   /* A mouse or a finger never draws the ring: only the keyboard does. A focused control that was clicked looks like any
      other until it is picked, so focus never passes for selection. */
@@ -639,7 +689,7 @@
   /* The phone field's country picker (components/PhoneField.tsx) is a real select laid unseen over its code, so the box it sits in
      wears the keyboard's ring for it. */
   .phone-country:has(select:focus-visible) {
-    outline: 3px solid var(--deep-self);
+    outline: 3px solid var(--focus-ring, var(--deep-self));
     outline-offset: 3px;
   }
   /* A page opened straight on a section (lib/landOnHash.ts): focus is there with no key pressed yet, so no ring until the keyboard moves it. */
@@ -675,12 +725,31 @@
   }
 }
 
+/* iPhone and iPad, outside Safari itself (the accessibility pass, 2026-11-29): iOS zooms the page in when a field whose text is under
+   16px takes focus, and does not zoom back. In Safari lib/iosFocusZoom.ts stops that with the viewport tag; in the app added to the Home
+   Screen and in every other WebKit view (an app's own browser, such as Instagram's, where a shared link opens) the same tag could also stop
+   a pinch, so there a small field's text grows to 16px only while it has focus: the Home Screen app by its media query, the others by
+   `data-ios-zoom-css`, which that file sets on <html>. Outside the layers, so it wins over the size utility; nothing changes at rest. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    :is(select, input, textarea):is(.text-subhead, .text-footnote, .text-caption, .text-caption2):focus,
+    .legal-root[data-size='small'] .legal-line-input:focus {
+      font-size: max(16px, var(--text-callout));
+    }
+  }
+  html[data-ios-zoom-css] :is(select, input, textarea):is(.text-subhead, .text-footnote, .text-caption, .text-caption2):focus,
+  html[data-ios-zoom-css] .legal-root[data-size='small'] .legal-line-input:focus {
+    font-size: max(16px, var(--text-callout));
+  }
+}
+
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
 /* Phones (and any screen too narrow or too short for the sidebar): the theme and menu buttons
-   float in the top-right 56px, so the first header of a screen starts below them. */
-@media (max-width: 767.98px), (max-height: 479.98px) {
+   float in the top-right 56px, so the first header of a screen starts below them. Every phone test here is the md test itself, in rem
+   (not 767.98px or 479.98px): the same at the default 16px, and a larger browser text size moves it with md, so it never stops short. */
+@media not all and (min-width: 48rem) and (min-height: 30rem) {
   .screen > header:first-child {
     padding-top: 64px;
   }
@@ -688,7 +757,7 @@
 
 /* Laptop layout: the header spans the page, sections flow into two columns. From the `lg` width: beside the open sidebar a tablet's column
    is 464px, so two halves of 216px cut a tracker's name under its chart and left words in stubs; there Home stays one column, like a phone. */
-@media (min-width: 64rem) and (min-height: 480px) {
+@media (min-width: 64rem) and (min-height: 30rem) {
   .screen-columns {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -801,8 +870,9 @@
 }
 
 /* Focus: while the pointer or the keyboard is inside the thing you are working on, the rest of the screen steps back, the way a
-   window is dimmed behind the one you use. Mouse and keyboard only; a touch screen keeps everything lit. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+   window is dimmed behind the one you use. Mouse and keyboard only; a touch screen keeps everything lit, and so does a system set to
+   more contrast or forced colours. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
   .focus-dimmable {
     transition: opacity 400ms var(--ease-open);
   }
@@ -813,7 +883,7 @@
 }
 
 /* games-games-design: the card table's PageHeader (the screen's first child, so phones keep its 64px offset) steps back with the rest. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
   .card-table-scope > header {
     transition: opacity 400ms var(--ease-open);
   }
@@ -1096,12 +1166,20 @@ body:has(.fx-condensed[data-on]) :is(.sticky-close-slot, .sticky-close-bar) {
   .prose-long :where(p, li) {
     text-wrap: pretty;
   }
+  /* A chat line (the person's bubble, the guide's line, a model's Markdown reply) breaks a word wider than its line, such as a
+     pasted link or a file path, so the conversation never scrolls sideways. `anywhere`, not `break-word`: the bubble is a flex
+     item and must be allowed to shrink below the long word's width. Ordinary lines wrap as before. */
+  [data-msg] .text-prose {
+    overflow-wrap: anywhere;
+  }
 }
 @layer components {
   .scroll-row {
     display: flex;
     gap: var(--spacing-xs);
     overflow-x: auto;
+    /* As .tab-scroll: a sideways trackpad swipe at the row's first or last card stays in the row, never the browser's Back. Up and down still reach the page. */
+    overscroll-behavior-x: contain;
     margin: calc(var(--spacing-md) * -1);
     padding: var(--spacing-md);
     scrollbar-width: none;
@@ -1521,6 +1599,11 @@ details[open] > summary {
     --card-note-gap: 0.125rem; /* 2px, the middle of the founder's 1 to 3px */
     margin-block-start: var(--card-note-gap);
   }
+  /* A tick row's card: one word wider than its line (a pasted address as a task title) breaks instead of running out over the priority
+     and the pencil (2026-11-29). break-word, not anywhere, so no min-content width changes and text that fits today is untouched. */
+  .check-row {
+    overflow-wrap: break-word;
+  }
 }
 /* Long reading: a measure of about sixty-five characters. */
 .type-measure {
@@ -1646,6 +1729,31 @@ nav {
   border-radius: inherit;
   pointer-events: none;
   background-image: var(--matte-grain), var(--matte-sheen);
+}
+
+/* The keyboard ring on a fill (2026-11-29, the accessibility pass): the ring is drawn 3px outside a control, so on the night slate, a
+   coloured fill, an ink band or the glass card it lands on the fill, where the focus blue read 1.1 to 2.4:1. A container that is a fill
+   hands its controls the fill's own foreground as --focus-ring (white, or the dark slate on orange and yellow, since --color-on-fill turns
+   there), and a light surface inside a fill hands the page's ring back. Containers only, every selector in :where() so the lines after
+   and an inline value win: a control that stands on the page keeps its ring, drawn on the page. Mood's band (a fill from a hex with its
+   own text colour) is left out here and sets its ring inline; the water pane and the music pane keep the rings they pin. */
+:where(.night-card, .mf-panel, .text-on-fill, .fx-fglass-host, .bg-r1, .bg-r2, .bg-r3, .bg-r4, .bg-r5, .bg-r6, .bg-r7, [style*='--fill-shade']:not(:has(> .mood-top))):where(:not(button, a, label, summary, [tabindex], [role='button'], [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], input, select, textarea, .check-box, .rounded-pill)) {
+  --focus-ring: var(--color-on-fill);
+}
+:where(.bg-ink):where(:not(button, a, label, summary, [tabindex], [role='button'], [role='tab'], [role='switch'], [role='checkbox'], [role='radio'], input, select, textarea, .check-box, .rounded-pill)) {
+  --focus-ring: var(--color-on-ink);
+}
+/* A Sheet's rail always stands over its scrim; the assistant's and the water bubble's rails stand over the page and keep its ring. */
+:where(.sheet-frame) > :where(.dialog-rail) {
+  --focus-ring: var(--color-on-fill);
+}
+:where(.bg-card, .bg-paper, .bg-card-strong):where(:not(button, a, label, [role='button'], [role='tab'], input, select, textarea, .rounded-pill)),
+:where(.mf-pop) {
+  --focus-ring: initial;
+}
+.water-night,
+.mf-pinned {
+  --focus-ring: var(--deep-self);
 }
 
 /* White is 2.5:1 on the orange fill, so on orange the foreground is the dark slate (5.8:1), the way yellow already is. Everything on it
@@ -1856,9 +1964,16 @@ nav .bg-card {
     inset: 0;
     padding-top: env(safe-area-inset-top);
     padding-bottom: var(--assistant-floor, env(safe-area-inset-bottom));
+    /* A notched iPhone on its side: the conversation keeps clear of the notch (0 everywhere else). */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     background: linear-gradient(var(--card-strong), var(--card-strong)), var(--page-base-a);
     pointer-events: auto;
-    touch-action: none;
+    /* Two fingers still zoom (2026-11-29, the founder: "apply both fixes using best practices"; WCAG 1.4.4): pinch-zoom lets a pinch and a
+       two-finger pan through and still holds a one-finger drag outside the conversation, so the page behind stays put as before. It was
+       `none`, which every ancestor's leave for a zoom needs, so nothing in the panel could be pinched larger. The conversation's own scroll
+       is its scroller's, as before. */
+    touch-action: pinch-zoom;
   }
   .assistant-frame > .dialog-rail {
     display: none;
@@ -1868,6 +1983,13 @@ nav .bg-card {
   }
   :root[data-assistant-open] nav[data-tabbar] {
     z-index: 45;
+  }
+  /* The page under the open panel (the screen, the skip link, the corner buttons, the setup bar) is covered, so a screen reader is kept
+     out of it too (the accessibility pass, 2026-11-29): hidden once the panel's 0.25s fade has it covered, back at once when it closes.
+     visibility keeps the page's layout and scroll. The tab bar is not in the list: it stays usable above the panel. */
+  :root[data-assistant-open] :is(#main, a[href='#main'], [data-under-assistant], section[aria-label='Finish setting up']) {
+    visibility: hidden;
+    transition: visibility 0s linear 0.25s;
   }
 }
 /* The water card's round buttons in a popup's rail: one column, each on the card's own slate since the card is no longer behind it, the open one
@@ -2348,6 +2470,17 @@ button[data-tag-filter]:focus-visible {
     background-image: none;
   }
 }
+/* More contrast asks for a control's edge to show (WCAG 1.4.11): a field, a select, an unpicked chip and an off switch draw their
+   edge in the muted ink (6.3:1 on the light card, 10.2:1 on the dark one) instead of the 14% line. --line itself stays, since it is
+   also a hover fill that words sit on. A picked chip is border-ink and is not touched. */
+@media (prefers-contrast: more) {
+  :is(input, select, textarea, button, a, label).border-line {
+    border-color: var(--color-ink-mute);
+  }
+  .fx-switch {
+    --separator: var(--color-ink-mute);
+  }
+}
 
 /* Inset grouped list: rows in one rounded card, hairlines between them, a press highlight on each. */
 .fx-inset {
@@ -2384,7 +2517,7 @@ button[data-tag-filter]:focus-visible {
 }
 .fx-row:focus-visible,
 .fx-row:has(input:focus-visible) {
-  outline: 2px solid var(--tint, var(--color-r6));
+  outline: 2px solid var(--focus-ring, var(--deep-self));
   outline-offset: -2px;
 }
 .fx-row:active {
@@ -2462,6 +2595,19 @@ button[data-tag-filter]:focus-visible {
   .fx-seg > button:not([aria-pressed='true']):not([aria-selected='true']):not(:disabled):hover {
     color: var(--label);
     background-color: color-mix(in oklab, var(--tint) 12%, transparent);
+  }
+}
+/* A form's own choice pills answer a mouse the same way (2026-11-29, the founder: "fix best ui/ux practices"): the pick-one and pick-some
+   pills a form draws by hand (`pick-pill`: `border-line bg-card` until picked, `border-ink bg-ink` once picked; Finance's categories,
+   Stress's and Journal's stressors, Work's, Army's, Win's, School's, the Shop's and the rest) take the pillar's tint at 12% over the
+   strong card under a mouse, as a segment and an outline button do. The look at rest, a picked pill and a touch are unchanged; a pill
+   drawn with `chip()` or `toy toy-soft` already has the toys' tint. */
+.pick-pill {
+  transition: background-color 120ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pick-pill.bg-card:not([aria-pressed='true'], [aria-current='true'], [aria-current='page'], :disabled):hover {
+    background-color: color-mix(in oklab, var(--tint) 12%, var(--card-strong));
   }
 }
 
@@ -2737,6 +2883,15 @@ ol.grid > li > .toy:only-child {
   --color-card: #ffffff;
   --color-card-strong: #ffffff;
   --color-line: #d7dae8;
+  /* The six aliases read --ink and --line where they are declared, so they are declared again here to follow the pinned values. */
+  --label: var(--ink);
+  --label-2: var(--ink-soft);
+  --label-3: var(--ink-mute);
+  --fill-1: color-mix(in oklab, var(--ink) 10%, transparent);
+  --fill-2: color-mix(in oklab, var(--ink) 6%, transparent);
+  --separator: var(--line);
+  /* A select on the paper (the invoice's GST, TDS and discount pickers) keeps the dark arrow on white whatever the theme. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2325293a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --tint-red: #fde8ee;
   --tint-orange: #fdeee0;
   --tint-yellow: #fbf3cf;
@@ -2869,8 +3024,8 @@ ol.grid > li > .toy:only-child {
    ========================================================================================================== */
 .paper-edit { outline: none; border-radius: 4px; transition: background-color 120ms var(--ease-open); white-space: pre-wrap; }
 .paper-edit:hover { background-color: rgba(37, 41, 58, 0.04); }
-.paper-edit:focus { background-color: rgba(43, 61, 122, 0.07); box-shadow: 0 0 0 2px rgba(43, 61, 122, 0.35); }
-.paper-edit[data-empty]::before { content: attr(data-placeholder); color: #8a8fa3; pointer-events: none; }
+.paper-edit:focus { background-color: rgba(43, 61, 122, 0.07); box-shadow: 0 0 0 2px rgba(43, 61, 122, 0.65); }
+.paper-edit[data-empty]::before { content: attr(data-placeholder); color: #6b7088; pointer-events: none; }
 .paper-edit[data-empty]:focus::before { content: none; }
 .paper-var .paper-edit { border-bottom: 1px dotted #6b7088; border-radius: 0; padding: 0 2px; }
 .paper-fallback { color: inherit; }
@@ -3105,8 +3260,17 @@ select.inv-edit { appearance: none; cursor: pointer; }
   --color-card: rgba(255, 255, 255, 0.075);
   --color-card-strong: rgba(15, 18, 30, 0.985);
   --color-line: rgba(255, 255, 255, 0.16);
+  /* The six aliases read --ink and --line where they are declared, so they are declared again here to follow the pinned values. */
+  --label: var(--ink);
+  --label-2: var(--ink-soft);
+  --label-3: var(--ink-mute);
+  --fill-1: color-mix(in oklab, var(--ink) 10%, transparent);
+  --fill-2: color-mix(in oklab, var(--ink) 6%, transparent);
+  --separator: var(--line);
   /* The keyboard ring and the tick box's ring in the water green (light enough to read on the slate), never the light theme's deep blue. */
   --deep-self: color-mix(in oklab, var(--color-r4) 55%, #ffffff);
+  /* An empty reminder box takes the dark theme's light slate on the night card in both themes: 3.9:1 or better on its slate. */
+  --tick-empty: #8a90a6;
   --edge: rgba(255, 255, 255, 0.12);
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2f2f2' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
@@ -3547,6 +3711,12 @@ select.inv-edit { appearance: none; cursor: pointer; }
 }
 .mf-opt[data-active] {
   background: var(--fill-2);
+}
+/* The list takes focus when it opens; for the keyboard the row the arrows are on also wears the ring, inset, since its tint alone
+   reads about 1.1:1 (a mouse opening the list never matches :focus-visible, so it sees no ring). */
+.mf-pop:focus-visible .mf-opt[data-active] {
+  outline: 2px solid var(--focus-ring, var(--deep-self));
+  outline-offset: -2px;
 }
 .mf-opt[aria-selected='true'] {
   font-weight: var(--font-weight-semibold);
@@ -4006,7 +4176,10 @@ html[data-smart-tips] :is(.mf-round, .app-eye, .rail-tip)::after {
   body:has(.print-doc):not(:has(.legal-root)) footer:not(.print-doc *) {
     display: none !important;
   }
-  html:has(.print-doc):not(:has(.legal-root)) {
+  /* The light values apply to every page printed without a legal sheet (2026-11-29), not only the client dashboard: with Dark picked,
+     Terms, Privacy, Help or a lesson printed the dark theme's pale ink on the white page. `html:root` (0,2,1) beats both dark blocks
+     (0,2,0); the tints, soft and deep colours and tick edges the dark theme changes come back too. A light print is unchanged. */
+  html:root:not(:has(.legal-root)) {
     color-scheme: light;
     --ink: #25293a;
     --ink-soft: #444a5f;
@@ -4032,6 +4205,28 @@ html[data-smart-tips] :is(.mf-round, .app-eye, .rail-tip)::after {
     --tint-sky: #dcebf8;
     --tint-indigo: #e1e4fa;
     --tint-purple: #ece8fb;
+    --soft-servant_leader: #fde8ee;
+    --soft-friendship: #fdeee0;
+    --soft-parent_child: #fbf3cf;
+    --soft-lover_partner: #e6f2e4;
+    --soft-self: #dcebf8;
+    --soft-guru: #e1e4fa;
+    --soft-earth: #ece3de;
+    --soft-divine: #dcd5f7;
+    --deep-servant_leader: #9f1239;
+    --deep-friendship: #c2410c;
+    --deep-parent_child: #96590a;
+    --deep-lover_partner: #4f6a3c;
+    --deep-self: #1f5f94;
+    --deep-guru: #323c9a;
+    --deep-earth: #4f3422;
+    --deep-divine: #2e1065;
+    --tick-edge-servant_leader: var(--color-r1);
+    --tick-edge-lover_partner: var(--color-r4);
+    --tick-edge-self: var(--color-r5);
+    --tick-edge-guru: var(--color-r6);
+    --tick-edge-divine: var(--color-r7);
+    --tick-empty: #6b7187;
   }
 
   /* ---- A page that holds a document sheet (.legal-root). */
@@ -5245,7 +5440,7 @@ html.kanban-drag.kanban-no * {
 }
 
 /* Mood's coloured top (A2-1): it is not a .screen header, so on phones it clears the floating logo and corner buttons the same way. */
-@media (max-width: 767.98px), (max-height: 479.98px) {
+@media not all and (min-width: 48rem) and (min-height: 30rem) {
   .mood-top.safe-top {
     padding-top: calc(64px + env(safe-area-inset-top));
   }
@@ -5357,10 +5552,20 @@ li.sort-lifted {
   padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
 }
 /* The phone rule that starts a screen's first header 64px down (above) would pad the inside of the card; move it outside instead. */
-@media (max-width: 767.98px), (max-height: 479.98px) {
+@media not all and (min-width: 48rem) and (min-height: 30rem) {
   .screen > header.app-cover:first-child {
     padding-top: var(--spacing-sm);
     margin-top: 64px;
+  }
+  /* The 64px as the screen's own padding where :has() is there to say a cover comes first (the speed pass, 2026-11-29): a top margin on
+     main's first child ran out through main to body, so body sat 64px down and the whole page jumped 64px when a cover screen replaced
+     the loading frame (0.076 of layout shift on about 62 routes). The cover lands on the same pixel; the margin above stays for a
+     browser without :has(). */
+  .screen:has(> header.app-cover:first-child) {
+    padding-top: calc(64px + env(safe-area-inset-top));
+  }
+  .screen:has(> header.app-cover:first-child) > header.app-cover:first-child {
+    margin-top: 0;
   }
 }
 .app-cover-top {
@@ -5418,7 +5623,7 @@ li.sort-lifted {
   width: 100%;
   height: 100%;
 }
-@media (min-width: 768px) and (min-height: 480px) {
+@media (min-width: 48rem) and (min-height: 30rem) {
   .app-cover {
     min-height: 200px;
     padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
@@ -5442,7 +5647,7 @@ li.sort-lifted {
    helper text on mobile", then "one toggle for ai chat access just next to coach button"): from the tablet up they are the cover's action,
    side by side left of the helper line with one short line under them; on a phone they take a line of their own, which the row's
    wrap-reverse puts under the helper, one switch under the other at the full width. */
-@media (max-width: 767.98px), (max-height: 479.98px) {
+@media not all and (min-width: 48rem) and (min-height: 30rem) {
   .app-cover-actions:has(> .cover-share-switches) {
     flex-basis: 100%;
   }
@@ -5457,7 +5662,7 @@ li.sort-lifted {
 /* On a phone the words of an app's header read from the left (the founder, 2026-11-08: "move all hero text inside apps to left
    alignment on mobile screens"): a cover's title and helper, and a plain header's title beside its back button and the lines under it.
    The laptop keeps them at the right. The cover's picture already fades out toward the left on a phone, so the words sit on less of it. */
-@media (max-width: 767.98px), (max-height: 479.98px) {
+@media not all and (min-width: 48rem) and (min-height: 30rem) {
   .app-cover-foot,
   .app-cover-lede,
   .app-cover-lede p {
@@ -5556,7 +5761,13 @@ li.sort-lifted {
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-side,
-  .nav-fold-icon {
+  .nav-fold-icon,
+  .nav-fold {
+    transition: none;
+  }
+  /* The setup chat's and the strategy session's progress line (Chat.tsx, `transition-[width]`, the one use) jumps to its new width:
+     a width that glides is motion the person asked not to see. Here, not in Chat.tsx, so the first download gains nothing. */
+  .transition-\[width\] {
     transition: none;
   }
 }
@@ -6467,6 +6678,13 @@ li.sort-lifted {
   --color-card: rgba(255, 255, 255, 0.075);
   --color-card-strong: rgba(15, 18, 30, 0.985);
   --color-line: rgba(255, 255, 255, 0.16);
+  /* The six aliases read --ink and --line where they are declared, so they are declared again here to follow the pinned values. */
+  --label: var(--ink);
+  --label-2: var(--ink-soft);
+  --label-3: var(--ink-mute);
+  --fill-1: color-mix(in oklab, var(--ink) 10%, transparent);
+  --fill-2: color-mix(in oklab, var(--ink) 6%, transparent);
+  --separator: var(--line);
   /* The keyboard ring in the panel's orange, light enough to keep 3:1 on the slate, never the light theme's deep blue. */
   --deep-self: color-mix(in oklab, var(--color-r2) 55%, #ffffff);
   --edge: rgba(255, 255, 255, 0.12);
@@ -6950,7 +7168,8 @@ body:has([data-assistant-panel]) .page-contents {
    While it fades out it takes no tap, so the tap goes to what it is stepping aside for. */
 .back-to-top {
   position: fixed;
-  right: calc(var(--spacing-md) + var(--spacing-sm));
+  /* + the right inset: a notched iPhone on its side keeps it clear of the notch (0 everywhere else), as the assistant's button. */
+  right: calc(var(--spacing-md) + var(--spacing-sm) + env(safe-area-inset-right));
   bottom: calc(var(--spacing-md) + var(--spacing-sm));
   z-index: 39;
   opacity: 0;
@@ -6965,7 +7184,7 @@ body:has([data-assistant-panel]) .page-contents {
   pointer-events: none;
 }
 :root:has(button[aria-label='Open the assistant']) .back-to-top {
-  right: calc(var(--spacing-md) + 60px + var(--spacing-xs));
+  right: calc(var(--spacing-md) + 60px + var(--spacing-xs) + env(safe-area-inset-right));
 }
 @media not all and (min-width: 48rem) and (min-height: 30rem) {
   .back-to-top {
@@ -7039,5 +7258,63 @@ body:has(section[aria-label='Finish setting up']) .back-to-top,
   }
   .btt-arc {
     stroke: ButtonText;
+  }
+}
+
+/* Windows contrast themes (forced colours, the accessibility pass of 2026-11-29): the browser drops fills, gradients and shadows and keeps
+   borders and outlines, so a state drawn only with a fill vanished. The switch gains an edge and a knob in the system's text colour
+   (Highlight when on, so its place and its colour both say on); anything picked, pressed, selected or current gains a Highlight outline
+   until the keyboard's own ring takes its place (a listbox option is left out, since its outline is the keyboard's position); the tick
+   keeps the system's text colour, not the fixed white or slate it was given. A shape rule for borderless controls goes before the picked
+   rule here. Nothing outside this mode changes. */
+@media (forced-colors: active) {
+  .fx-switch {
+    border: 1px solid ButtonText;
+  }
+  .fx-switch-knob {
+    forced-color-adjust: none;
+    background: ButtonText;
+    box-shadow: none;
+  }
+  .fx-switch[aria-checked='true'] {
+    border-color: Highlight;
+  }
+  .fx-switch[aria-checked='true'] .fx-switch-knob {
+    background: Highlight;
+  }
+  /* A borderless button or card (a primary or light Button, a toy tile) is only a fill and a shadow, so it keeps a thin edge here. */
+  .toy:not(:focus-visible) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  /* Data drawn only as fills keep their own colours, as the page outline's dashes do: Your year, the focus clock's bar and session
+     dots, the water week and glass, the time-block dots, bands and strips. */
+  .act-cell,
+  .mf-bar > span,
+  .water-day-fill,
+  .water-level,
+  .tb-dot,
+  .tb-band,
+  .tb-strip > span,
+  .mf-dots > span {
+    forced-color-adjust: none;
+  }
+  /* The place in a picker's list, in On this page and in Your year, and the region of a paper that holds the caret, were a tint or a
+     shadow only. */
+  .mf-opt[data-active],
+  .pc-row[data-pointed],
+  .act-cell[data-active] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .paper-edit:focus {
+    outline: 2px solid Highlight;
+  }
+  :is([aria-pressed='true'], [aria-selected='true'], [aria-current='page'], [role='checkbox'][aria-checked='true'], [role='radio'][aria-checked='true']):not([role='option'], :focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .check-box svg {
+    stroke: CanvasText;
   }
 }

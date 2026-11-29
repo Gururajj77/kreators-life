@@ -11,6 +11,7 @@ import { FactTag, IconTag } from '../components/FactTag';
 import { Hero, HeroBlobs, HeroNumber } from '../components/Hero';
 import { LockedButton } from '../components/LockedButton';
 import { ConfirmSpend } from '../components/ConfirmSpend';
+import { ErrorLine } from '../components/ErrorLine';
 import { BackLink } from '../components/PageHeader';
 import { Screen } from '../components/Screen';
 import { Busy, Skeleton } from '../components/Skeleton';
@@ -151,11 +152,7 @@ export function Cards() {
           </Button>
         </div>
       )}
-      {error && (
-        <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {error}
-        </p>
-      )}
+      {error && <ErrorLine e={error} className="mt-md" />}
 
       {data && (
         <>

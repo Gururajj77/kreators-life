@@ -66,7 +66,7 @@ import { Check } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { AccountForm } from '../components/AccountForm';
+import { AccountForm } from '../components/AccountFormFull';
 import { ProfileCard } from '../components/ProfileCard';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
@@ -306,18 +306,21 @@ function MapForm({ initial, initialAway, onSend }: { initial: Partial<Record<Rel
     }
   };
   const top = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
   const r = RELATIONSHIPS[at]!;
   const mine = picks[r.key] ?? [];
   const isAway = away.includes(r.key);
   const placed = isAway ? null : placementFromPicks(r.key, mine);
   const allDone = RELATIONSHIPS.every((x) => done(x.key));
-  const go = (i: number) => {
+  // `land` (Next and Back only) moves the keyboard's place to the new relationship's name, so the next Tab starts at its list.
+  const go = (i: number, land = false) => {
     setAt(i);
     setWords('');
     setSuggested(null);
     setReadBy(null);
     setAiNote('');
     top.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (land) requestAnimationFrame(() => nameRef.current?.focus({ preventScroll: true }));
   };
   const toggle = (v: number) => setPicks((p) => ({ ...p, [r.key]: mine.includes(v) ? mine.filter((x) => x !== v) : [...mine, v] }));
   const setAside = (on: boolean) => setAway((a) => (on ? [...a, r.key] : a.filter((k) => k !== r.key)));
@@ -364,7 +367,7 @@ function MapForm({ initial, initialAway, onSend }: { initial: Partial<Record<Rel
         <div className="flex items-center gap-sm">
           <Avatar relationship={r.key} size={40} decorative still />
           <span className="min-w-0 flex-1">
-            <span className="block text-card-title">{r.name}</span>
+            <span ref={nameRef} tabIndex={-1} className="block text-card-title">{r.name}</span>
             <span className="block text-card-note text-ink-soft">{coversLine(r)}</span>
           </span>
         </div>
@@ -395,15 +398,20 @@ function MapForm({ initial, initialAway, onSend }: { initial: Partial<Record<Rel
                         return (
                           <li key={l.value}>
                             <button type="button" role="checkbox" aria-checked={on} onClick={() => toggle(l.value)} className="fx-row">
-                              <span aria-hidden="true" className={`flex size-[24px] shrink-0 items-center justify-center rounded-[8px] border-2 ${on ? 'border-ink bg-ink text-on-ink' : 'border-line'}`}>
+                              <span aria-hidden="true" className={`flex size-[24px] shrink-0 items-center justify-center rounded-[8px] border-2 ${on ? 'border-ink bg-ink text-on-ink' : 'border-[color:var(--tick-empty)]'}`}>
                                 {on && <Icon icon={Check} size={16} strokeWidth={3} />}
                               </span>
-                              {/* The words at the left and the tags at the right. On a phone the tags stand one over the other in the row's
-                                  top right corner, level with the name (the founder, 2026-11-06); from `md` they sit side by side, centred on the row. */}
-                              <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-sm">
-                                <span className="col-start-1 row-start-1 block text-row-title">{l.name}</span>
-                                <span className="col-start-1 row-start-2 block text-card-note text-ink-soft">“{levelLineFor(r.key, l.value) ?? l.sounds}”</span>
-                                <LevelTags value={l.value} on={on} stack className="col-start-2 row-span-2 row-start-1 md:self-center" />
+                              {/* The words at the left and the tags at the right, laid out by the row's own width (an `@container`). In a
+                                  row under 24rem (a phone) the tags drop under the words at the right, side by side, so the name and the line
+                                  keep the whole width (2026-11-29: in the corner they held a 360px phone's line to about 104px). From 24rem they
+                                  stand one over the other in the top right corner, level with the name (the founder, 2026-11-06), and from
+                                  36rem side by side, centred on the row. */}
+                              <span className="@container block min-w-0 flex-1">
+                                <span className="grid grid-cols-1 items-start gap-x-sm @sm:grid-cols-[minmax(0,1fr)_auto]">
+                                  <span className="col-start-1 row-start-1 block text-row-title">{l.name}</span>
+                                  <span className="col-start-1 row-start-2 block text-card-note text-ink-soft">“{levelLineFor(r.key, l.value) ?? l.sounds}”</span>
+                                  <LevelTags value={l.value} on={on} stack className="col-start-1 row-start-3 mt-xs justify-self-end @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:mt-0 @xl:self-center" />
+                                </span>
                               </span>
                             </button>
                           </li>
@@ -480,9 +488,9 @@ function MapForm({ initial, initialAway, onSend }: { initial: Partial<Record<Rel
         )}
       </div>
       {last ? (
-        <ChatActions full skip={at > 0 ? 'Back' : undefined} onSkip={() => go(at - 1)} next="That is my map" ready={allDone} onNext={send} />
+        <ChatActions full skip={at > 0 ? 'Back' : undefined} onSkip={() => go(at - 1, true)} next="That is my map" ready={allDone} onNext={send} />
       ) : (
-        <ChatActions full skip={at > 0 ? 'Back' : undefined} onSkip={() => go(at - 1)} next={`Next: ${RELATIONSHIPS[following]!.name}`} ready={done(r.key)} onNext={() => go(following)} />
+        <ChatActions full skip={at > 0 ? 'Back' : undefined} onSkip={() => go(at - 1, true)} next={`Next: ${RELATIONSHIPS[following]!.name}`} ready={done(r.key)} onNext={() => go(following, true)} />
       )}
     </div>
   );
@@ -547,7 +555,7 @@ function WayForm({ onSend }: { onSend: Send }) {
         ))}
       </div>
       <div className="mt-xs flex gap-xs">
-        <input value={own} onChange={(e) => setOwn(e.target.value)} maxLength={120} placeholder="Or your own words" className="min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOwn(); } }} />
+        <input value={own} onChange={(e) => setOwn(e.target.value)} maxLength={120} placeholder="Or your own words" aria-label="A fear, in your own words" className="min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); addOwn(); } }} />
         <Button type="button" variant="outline" onClick={addOwn} disabled={!own.trim()}>
           Add
         </Button>
@@ -579,10 +587,10 @@ function WayForm({ onSend }: { onSend: Send }) {
       <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
         {ins.map((it, i) => (
           <li key={i} className="rounded-tile bg-card p-sm shadow-toy-soft">
-            <input value={it.text} onChange={(e) => setIns(ins.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} maxLength={120} placeholder="In a few words" className="w-full rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
+            <input value={it.text} onChange={(e) => setIns(ins.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} maxLength={120} placeholder="In a few words" aria-label={`Insecurity ${i + 1}, in a few words`} className="w-full rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
             {it.text.trim() && (
               <div className="grid gap-xs md:grid-cols-2">
-                <label className="block text-caption text-ink-soft">
+                <div className="block text-caption text-ink-soft">
                   How heavy does it feel?
                   <span className="mt-xs flex flex-wrap gap-xs" role="group" aria-label="How heavy it feels">
                     {INSECURITY_WEIGHTS.map((w) => (
@@ -591,7 +599,7 @@ function WayForm({ onSend }: { onSend: Send }) {
                       </button>
                     ))}
                   </span>
-                </label>
+                </div>
                 {pillarSelect(it.relationship, (k) => setIns(ins.map((x, j) => (j === i ? { ...x, relationship: k } : x))), 'Sits in')}
               </div>
             )}
@@ -611,9 +619,9 @@ function WayForm({ onSend }: { onSend: Send }) {
 /** Five stars to tap. Each star is two points out of ten, so the score rules work as before. */
 function Stars({ value, onChange, label, color }: { value: number; onChange: (stars: number) => void; label: string; color: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex items-center gap-[2px]">
+    <div role="group" aria-label={label} className="flex items-center gap-[2px]">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}: ${STAR_WORDS[n - 1]}`} onClick={() => onChange(n)} className="toy toy-flat flex size-[44px] items-center justify-center rounded-pill">
+        <button key={n} type="button" aria-pressed={value === n} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}: ${STAR_WORDS[n - 1]}`} onClick={() => onChange(n)} className="toy toy-flat flex size-[44px] items-center justify-center rounded-pill">
           <span style={{ color: n <= value ? color : 'var(--color-ink-mute)' }}>
             <AnimatedIcon name="star" size={28} active={n <= value} />
           </span>
@@ -698,7 +706,7 @@ function RoutineCard({ data }: { data: Data }) {
     <div>
       <div className="flex gap-xs">
         {(['general', 'exceptional'] as const).map((d) => (
-          <button key={d} type="button" className={chip(dayType === d)} onClick={() => setDayType(d)}>
+          <button key={d} type="button" aria-pressed={dayType === d} className={chip(dayType === d)} onClick={() => setDayType(d)}>
             {d === 'general' ? 'A normal day' : 'An exceptional day'}
           </button>
         ))}
@@ -789,7 +797,7 @@ function ContractForm({ initial, placeholder, onSend }: { initial: Data['contrac
   return (
     <div>
       <p className="m-0 text-subhead font-semibold">Days a week, at least</p>
-      <div className="mt-xs flex flex-wrap gap-xs">
+      <div className="mt-xs flex flex-wrap gap-xs" role="group" aria-label="Days a week, at least">
         {[3, 4, 5, 6, 7].map((n) => (
           <button key={n} type="button" aria-pressed={c.minDays === n} className={chip(c.minDays === n)} onClick={() => setC({ ...c, minDays: n })}>
             {n}
@@ -802,6 +810,7 @@ function ContractForm({ initial, placeholder, onSend }: { initial: Data['contrac
         <span className="mt-xs block text-caption text-ink-soft">A reminder lands in your inbox at this time on any day you have not checked in.</span>
       </label>
       <p className="mt-md m-0 text-subhead font-semibold">When a week falls short</p>
+      <p className="mt-xs m-0 text-caption text-ink-soft">A short week never moves your times. Pick what else it costs.</p>
       <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
         {PENALTIES.map((p) => (
           <li key={p.key}>
@@ -812,7 +821,7 @@ function ContractForm({ initial, placeholder, onSend }: { initial: Data['contrac
           </li>
         ))}
       </ul>
-      <p className="mt-md m-0 text-subhead text-ink-soft">Weekly review on Sunday night, a few minutes. Monthly review in thirty days. The app keeps both dates.</p>
+      <p className="mt-md m-0 text-subhead text-ink-soft">The app checks each week once your Sunday is over, Monday to Sunday. A monthly review comes in thirty days.</p>
       <label className="mt-xs block">
         <span className="block text-subhead font-semibold">Type your name to sign</span>
         <input value={c.signedName} onChange={(e) => setC({ ...c, signedName: e.target.value })} maxLength={80} placeholder={placeholder} className={FIELD} />
@@ -848,7 +857,7 @@ function PicksForm({ focus, result, own: ownWords = {}, onSend }: { focus: Relat
             ))}
             <option value="__own">Write my own</option>
           </select>
-          {isOwn && <input value={cur} onChange={(e) => setV({ ...v, [k]: { ...v[k], [f]: e.target.value } })} maxLength={120} placeholder="Your words" className={FIELD} />}
+          {isOwn && <input value={cur} onChange={(e) => setV({ ...v, [k]: { ...v[k], [f]: e.target.value } })} maxLength={120} placeholder="Your words" aria-label={`${f === 'valueGoal' ? KIND_META.value_goal.label : KIND_META.project.label}, in your own words`} className={FIELD} />}
         </label>
         {why && (
           <p id={whyId} className="mt-xs m-0 text-card-note text-ink-soft">
@@ -1035,7 +1044,7 @@ export function SessionChat() {
       })
       .catch((e) => {
         setNotice(errorText(e, 'That did not work.'));
-        say('bumling', ['That did not go through. The note below says why.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={rec.name ?? ''} onSend={send} /> } });
+        say('bumling', ['That did not go through. The note below says why.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={rec.name ?? ''} initial={rec} onSend={send} /> } });
       });
   };
 
@@ -1073,13 +1082,13 @@ export function SessionChat() {
   };
 
   const goRoutine = (data: Data) =>
-    say('bumling', ['Here is your routine. It is built from the day you described, not from a template.', { node: <RoutineCard data={data} /> }, 'The day has six blocks, and on Daily you tick each one as you do it. The morning also has its own short steps. A day counts toward your deal once every morning step is ticked.', 'For every week you keep it on five days, your wake-up time moves thirty minutes earlier, until it reaches half past six.'], { stage: { part: 'plan', sub: 'routine' }, ask: { kind: 'chips', chips: [{ label: 'Looks right', value: 'ok' }], more: 'An exceptional day is a day you do not control, like travel, a crisis or a late night. Its morning is only twenty minutes, so one bad day does not break your week.' } });
+    say('bumling', ['Here is your routine. It is built from the day you described, not from a template.', { node: <RoutineCard data={data} /> }, 'The day has six blocks, and on Daily you tick each one as you do it. The morning also has its own short steps. A day counts toward your deal once every morning step is ticked.', 'Each week you keep the routine on the days you promise, wake-up and lights-out move thirty minutes earlier, until half past six and half past eleven.'], { stage: { part: 'plan', sub: 'routine' }, ask: { kind: 'chips', chips: [{ label: 'Looks right', value: 'ok' }], more: 'An exceptional day is a day you do not control, like travel, a crisis or a late night. Its morning is only twenty minutes, so one bad day does not break your week.' } });
 
   const goPractices = (data: Data) =>
     say('divine', [`${hello('divine')} Now your morning practices: a mantra to repeat, a breathing exercise, a line to say, and something to read.`, 'Pick one of each on the card below. You can also use a mantra of your own, or none for now.'], { stage: { part: 'plan', sub: 'practices' }, ask: { kind: 'form', render: (send) => <PracticesForm focus={data.focus} onSend={send} />, more: 'Om Namah Shivaya suits the material path: work, money and the body. Hare Krishna suits the spiritual path: practice, surrender and meaning. Neither one is a test of belief, and words of your own work just as well.' } });
 
   const goContract = () =>
-    say('bumling', ['The last step of the plan is the contract. Signing it turns this plan into a promise to yourself.', 'Choose how many days a week you will keep the routine, when you want your daily check-in, and what happens if you miss. Then type your name to sign.'], { stage: { part: 'contract' }, ask: { kind: 'form', render: (send) => <ContractForm initial={chatRef.current.data.contract} placeholder={me.data?.user.displayName || 'Your name'} onSend={send} />, more: 'The contract is counted by the week. If you keep the routine on fewer days than you chose, the penalty you picked applies. A weekly check comes every Sunday, and a monthly review in thirty days.' } });
+    say('bumling', ['The last step of the plan is the contract. Signing it turns this plan into a promise to yourself.', 'Choose how many days a week you will keep the routine, when you want your daily check-in, and what happens if you miss. Then type your name to sign.'], { stage: { part: 'contract' }, ask: { kind: 'form', render: (send) => <ContractForm initial={chatRef.current.data.contract} placeholder={me.data?.user.displayName || 'Your name'} onSend={send} />, more: 'The contract is counted by the week, Monday to Sunday. A week you keep moves your times. A short week moves nothing and costs what you pick. The check runs once your Sunday is over, and a monthly review comes in thirty days.' } });
 
   const goPillars = (data: Data, lead: string[] = []) => {
     const first = data.focus[0];

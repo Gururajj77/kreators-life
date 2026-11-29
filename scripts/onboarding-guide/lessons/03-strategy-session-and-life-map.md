@@ -55,12 +55,14 @@ Bumling shows your map and suggests up to two relationships to work on first. Fl
 
 ## Part five: routine, practices and the contract
 
-- **Your routine:** six blocks for the day. They are the morning routine, food and water, work, people, learning and reflection, and lights out. You tick each block on Daily as you do it, and the morning has its own short steps too. Each block fits your real day: if work runs late, people and learning move to the time that is left, and nothing runs past lights out. Each week you keep your deal, wake-up moves thirty minutes earlier, toward 6:30.
+- **Your routine:** six blocks for the day. They are the morning routine, food and water, work, people, learning and reflection, and lights out. You tick each block on Daily as you do it, and the morning has its own short steps too. Each block fits your real day: if work runs late, people and learning move to the time that is left, and nothing runs past lights out. Each week you keep your deal, wake-up and lights-out move thirty minutes earlier, toward 6:30 and 11:30 at night.
 - **Practices:** Lumen offers a mantra, a breathing exercise, a line to say and something to read. You can use your own words, or none for now.
-- **The contract:** how many days a week you will keep the routine (five to start), a check-in time, and what a short week costs. You pick from three: the streak breaks, unlocks wait, or the coach sees it. You sign by typing your name, then tap **Sign it**.
+- **The contract:** how many days a week you will keep the routine (five to start), a check-in time, and what a short week costs. A short week never moves your times. On top of that, you pick from three: the streak breaks, only the times wait, or the coach sees it. You sign by typing your name, then tap **Sign it**.
 - **The live call:** a switch on the same card, **I would like a live call with a coach**. A person goes through your answers with you, for ₹10,000. Say yes and your ask goes to the team, who write to you to set a time. Nothing is charged yet, and saying no changes nothing. You can also ask later from the contract on your life map.
 
 On your check-in time, a reminder lands in your inbox on any day you have not checked in.
+
+Each week runs Monday to Sunday. Once your Sunday is over, the app checks it and tells you in your inbox. A kept week moves your times and adds a week to your routine streak. A short week moves nothing and costs what you picked. Your routine card on Daily shows this week's times and what happened.
 
 ## Part six: your pillars
 

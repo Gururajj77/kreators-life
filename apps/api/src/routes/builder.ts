@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { CourseDraft, QuizQuestion } from '@kreators/shared';
 import type { AppEnv } from '../env';
 import { newId, nowIso, str } from '../db';
+import { cleanQuiz } from '../quiz';
 
 /**
  * Draft a course from material the creator already has. With a Workers AI binding the model writes lessons and quizzes
@@ -111,7 +112,8 @@ builder.post('/products/:id/draft', async (c) => {
     const o = l as Record<string, unknown>;
     const title = str(o.title, 140);
     if (!title) continue;
-    const quiz = (Array.isArray(o.quiz) ? o.quiz : []).filter((q) => q && typeof q === 'object' && Array.isArray((q as QuizQuestion).options) && (q as QuizQuestion).options.length >= 2).slice(0, 20);
+    // The same cleaner the lesson routes use: a hand-made draft never stores an answer outside its options or an option that is not text.
+    const quiz = cleanQuiz(o.quiz);
     stmts.push(db.prepare('INSERT INTO lessons (id, product_id, title, body, video_url, sort_order, drip_days, created_at, quiz_json, pass_score) VALUES (?, ?, ?, ?, NULL, ?, 0, ?, ?, ?)').bind(newId(), product.id, title, str(o.body, 20_000), sort, nowIso(), JSON.stringify(quiz), quiz.length ? 60 : 0));
     sort += 1;
   }

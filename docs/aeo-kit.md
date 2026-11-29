@@ -5,7 +5,7 @@ One file with every piece needed for search engines and AI answer engines (ChatG
 ## 1. How to use this file
 
 1. Fill in the placeholders in the table below. Leave a business field out of any block when it is not set yet. Never make one up.
-2. Copy the four files in part 4 into `apps/web/public/`. Read the note on `sitemap.xml` first, since the Worker serves that path today.
+2. Copy nothing from part 4. `scripts/seo/build-static.mjs` writes robots.txt, llms.txt and llms-full.txt into `apps/web/dist` at build time, and the Worker writes `/sitemap.xml`; never put one of these files in `apps/web/public/`. Part 4's blocks are kept as a record of where the files started.
 3. Add the JSON-LD blocks in part 5 and the head tags in part 6, the way part 8 describes.
 4. Run the checks at the end of part 8. Then ask the engines the questions in part 7 once a month and keep a log.
 5. When an app, a price, the FAQ or the invite switch changes, follow part 10.
@@ -30,28 +30,31 @@ The rule for every business field: an empty one is shown on the site as "not set
 
 ---
 
-## Status (2026-11-12)
+## Status (2026-11-12, brought up to date 2026-11-29)
 
-What is built, in the repo, not yet deployed (2026-11-13: All tables joined as the 43rd app, with its own page `/features/tables`, its head, its line in the lists and the robots line for its app path `/tables`; the fair questions and the coaching and journal heads now say a life coach sees a table only when the person switches it on):
+What is built, in the repo, not yet deployed (2026-11-29: the Worker also writes the heads of `/u/<handle>` and `/p/<id>`, which `GO_PATHS` in `apps/api/src/index.ts` and `run_worker_first` in `apps/api/wrangler.jsonc` now name; every no-script copy ends with the footer's links (`SITE_NAV`); the policy pages, `/pricing`, `/subprocessors` and `/7rp` carry their whole words, from `apps/web/src/site/policyText.ts` and the data the pages draw; a feature page carries its How it works, which the page now shows in a closed fold; each stable page also has a plain-text copy at `<path>.md`, which llms.txt links to and which names its HTML page as canonical in a `Link` header the build writes into `dist/_headers` (one rule a copy, under Cloudflare's 100; the build stops past it), so an engine lists the page, not the text file; the pages whose address is their key answer `X-Robots-Tag: noindex`; llms-full.txt has the question bank from `packages/shared/src/siteQuestions.ts` and the three policies in full, and since the third pass each app's address, the relationships it serves, its How it goes and How it works, the glossary (`termGroups()`), the earning guide (`earningGuide()`), the books' back covers, the events opening and the About paragraph (`SITE_ANSWER.about`, also in the Worker's home summary), with its counts, ages, areas, choices and companies read from shared; a feature page's "More in this group" and its copy both come from `siblingsOf` in `apps/web/src/site/siblings.ts`. 2026-11-13: All tables joined as the 43rd app, with its own page `/features/tables`, its head, its line in the lists and the robots line for its app path `/tables`; the fair questions and the coaching and journal heads now say a life coach sees a table only when the person switches it on. 2026-11-29, round 3: Help is public at `/help` (`site/PublicHelp.tsx`, a `SITE_PAGES` entry, no longer in robots.txt), its FAQPage marking the app's own questions only and its answers reading their counts from the code; 7RP is said in full (the `/7rp` head and lede, `TERMS['7RP']`, the About paragraph and llms.txt); the Organization block carries a `slogan` and four `knowsAbout` words; llms.txt's key facts add the 7RP line and how the name is written and who builds it; the question bank has six more questions (the app stores, 7RP, a habit tracker, link in bio, GST invoices, a Pomodoro timer); and `/.well-known/*` runs the Worker first, so a store's asset-link file is served as JSON once the build has its values and any other address is a real 404):
 
 | Part | Built | Where |
 |---|---|---|
 | One source of words | Every public page's title, description, opening and H1; the canonical answer; `SITE_FAQ`, `INVITE_FAQ`, `siteFaq`; the JSON-LD builders; `siteUrl`, `escapeHtml`, `jsonForHtml`. Words that depend on a switch (`PAYMENTS_LIVE`, a book's points in `REWARDS`) are built from it. | `packages/shared/src/siteMeta.ts` (`@kreators/shared/siteMeta`, chunk `shared-site-meta`), tested in `siteMeta.test.ts` |
-| Part 4: robots.txt, llms.txt, llms-full.txt | Generated into `apps/web/dist` at build time from the same data, with the origin from `SITE_URL` (else https://kreators.app). The two robots groups as written; training crawlers allowed. | `scripts/seo/build-static.mjs`, run by `apps/web/package.json`'s build |
-| Part 4: sitemap | One urlset on `PUBLIC_URL`: the stable pages, each upcoming public event with `lastmod`, and live members' switched-on pages with a live product. One D1 round trip. Not the sitemap index of option A. | `apps/api/src/routes/go.ts`, `apps/api/src/sitemap.ts` |
+| Part 4: robots.txt, llms.txt, llms-full.txt | Generated into `apps/web/dist` at build time from the same data, with the origin from `SITE_URL` (else https://kreators.app). The two robots groups as part 4 now shows them: training crawlers allowed, with the one-line opt-out in group 1's comment, and `/api/public/certificates/` closed beside `/c/` (it names the holder). llms.txt links each page's `.md` copy where there is one. | `scripts/seo/build-static.mjs`, run by `apps/web/package.json`'s build |
+| Part 4: sitemap | One urlset on `PUBLIC_URL`: the stable pages (`/terms`, `/privacy` and `/subprocessors` with `LEGAL_VERSION` as `lastmod`), each upcoming public event with `lastmod`, and live members' switched-on pages with a live product. One D1 round trip, kept ten minutes at the edge (`SITEMAP_SECONDS`, the same `cached()` the event heads use) with `Last-Modified` saying when it was read; a failed read is never kept and answers 503 with Retry-After, as the event pages do. Not the sitemap index of option A. | `apps/api/src/routes/go.ts`, `apps/api/src/sitemap.ts` |
 | Part 5: JSON-LD | `/`: Organization (business fields only from the Worker variables, left out when empty), WebSite, WebApplication, FAQPage. `/features`: ItemList and BreadcrumbList. A feature page: BreadcrumbList. `/features/books`: the three books. `/pricing`: WebApplication with a names-only Organization. `/events`: BreadcrumbList and ItemList. `/events/:id`: Event (left out for an event in person with no place typed) and BreadcrumbList. Other pages: none. | `build-static.mjs`, `go.ts` |
-| Part 6: head tags | 55 stable pages as HTML at build time (title, description, absolute og tags, canonical, JSON-LD, a `<noscript>` of the page's words). The Worker writes the head of `/`, `/events` and `/events/:id` (a minute in the edge cache; a 503 with Retry-After over the shell when D1 fails; noindex off the production host). The client sets the title, description and a canonical on the production origin (`__SITE_URL__`) as people browse, and puts the shell's words back when a site page leaves. | `build-static.mjs`, `go.ts`, `apps/web/src/lib/usePageMeta.ts`, `apps/web/vite.config.ts` |
-| Part 8: client and smoke | Manifest description fixed, the service worker's fallback denylist widened, FocusRounds keeps a page's new title, `/u/<handle>` names its own canonical and title. Smoke section "Search and answer engines". | `vite.config.ts`, `FocusRounds.tsx`, `screens/Public.tsx`, `scripts/smoke/smoke.mjs` |
+| Part 6: head tags | 56 stable pages as HTML at build time (title, description, absolute og tags, canonical, JSON-LD, a `<noscript>` of the page's words), each with a plain-text copy at `<path>.md` (and `/index.md` for the home; 57 copies in all, `/help` the newest) that names its page as canonical in a `Link` header in `dist/_headers`. The token pages (`/a/`, `/i/`, `/k/`, `/d/`, `/t/`, `/unsubscribe/`, `/join/`, `/coach/join/`) answer `X-Robots-Tag: noindex` (`apps/web/public/_headers`, and `TOKEN_PAGE` in `apps/api/src/headers.ts` for an answer the Worker hands on), and so does every `/api` answer but an uploaded picture under `/api/public/media/`. The app shell itself names no `og:url` (2026-11-29: it is served at every app address, so it must not say `/`), and each built page writes its own absolute `og:url` beside its canonical; the build stops if the shell carries one. The Worker writes the head of `/`, `/events`, `/events/:id`, `/u/<handle>` and `/p/<id>` (one D1 round trip, a minute in the edge cache; a page switched off, a draft or private product and a deleted member read as "Not open here" with noindex, and a missing, private or Club-only event does too with a 404; a 503 with Retry-After over the shell when D1 fails; noindex off the production host). The client sets the title, description and a canonical on the production origin (`__SITE_URL__`) as people browse, and puts the shell's words back when a site page leaves. | `build-static.mjs`, `go.ts`, `apps/web/src/lib/usePageMeta.ts`, `apps/web/vite.config.ts` |
+| Part 8: client and smoke | Manifest description fixed, the service worker's fallback denylist widened, FocusRounds keeps a page's new title, `/u/<handle>` and a live product's `/p/<id>` name their own canonical and title (a product's with no query, so `/go`'s `?src=` and `?click=` fold into one address), and `lib/useNoIndex.ts` adds noindex while a public page is switched off or answered 404. Smoke section "Search and answer engines". | `vite.config.ts`, `FocusRounds.tsx`, `screens/Public.tsx`, `screens/ProductPage.tsx`, `lib/useNoIndex.ts`, `scripts/smoke/smoke.mjs` |
 
 Pending:
 
-- **Deploy**, then the part 8 checklist against the live domain (curl as GPTBot, ClaudeBot and PerplexityBot; the Rich Results Test and validator.schema.org; Search Console and Bing Webmaster Tools). Step 3 of that checklist describes option A; the sitemap here is one urlset, so check that `/sitemap.xml` lists every URL instead.
+- **Deploy**, then the part 8 checklist against the live domain (curl as GPTBot, ClaudeBot and PerplexityBot; the Rich Results Test and validator.schema.org; Search Console and Bing Webmaster Tools). Step 3 of that checklist now checks the one urlset that was built.
 - **`PUBLIC_URL`** confirmed in the Cloudflare dashboard, and `SITE_URL` set in the build when the domain is not https://kreators.app.
 - **The workers.dev copy** (the founder's deploy choice): the Worker's pages there say noindex, but the static pages do not reach the Worker, so they rely on their canonical. Set `"workers_dev": false` in `apps/api/wrangler.jsonc` once the custom domain serves the site.
 - **Business details** (`BUSINESS_*` Worker variables): until set, the Organization block carries names and addresses only.
 - **The invite question on `/`'s FAQPage**: the home shows it while Invite only is on, but the Worker's FAQPage, written without a D1 read, never carries it; llms-full.txt says joining "may be" by invite.
-- **Unknown URLs** still answer 200 with the shell (soft 404), as before.
-- **Part 7**: asking the engines the question bank once a month and keeping the log, after the deploy.
+- **Unknown URLs** still answer 200 with the shell (a soft 404), but since 2026-11-29 the app draws a not-found page there (`site/NotFound.tsx`: a search, Go to Home and Help) that adds a robots noindex meta and names no canonical, so an engine that renders the page drops it. A real 404 status would need the Worker in front of every page (docs/DECISIONS.md, 2026-11-29); `/.well-known/*` already answers a real 404.
+- **`sameAs`**: the founder names the official profiles (kreators.app's own, BrandingBum's, his own) before any are added to the Organization block; none is invented.
+- **FAQ rich results**: Google limited them to government and health sites in August 2023 (its own post) and, by secondary reports, retired them in 2026; the FAQPage blocks stay for answer engines, not for a Google snippet.
+- **Part 7**: asking the engines the question bank once a month and keeping the log, after the deploy. The bank itself is now code (`siteQuestions.ts`, built from the plans, the live call, the payments switch and the counts), written into llms-full.txt only, since no page shows it; this part's text is the older wording it started from.
+- **The token pages in robots.txt**: they answer `X-Robots-Tag: noindex` now, but a crawler never reads a header on a path robots.txt closes. Once a check on the live site shows the header arrives, the eight token paths can leave robots.txt, so a crawler reads the noindex and drops any address it found elsewhere.
 
 ## 2. What is in place, and what is missing
 
@@ -114,19 +117,22 @@ Use these words, unchanged, wherever a short definition is needed.
 
 ## 4. Copy-paste files
 
+These blocks are a record of where the files started, not files to paste. Today robots.txt, llms.txt and llms-full.txt are generated into `apps/web/dist` by `scripts/seo/build-static.mjs` from the same data the site reads, and `/sitemap.xml` is one urlset the Worker writes (`apps/api/src/routes/go.ts`, `apps/api/src/sitemap.ts`). Never put any of them in `apps/web/public/`. To change what they say, change the data or the generator, then read the built files in `apps/web/dist`.
+
 ### `apps/web/public/robots.txt`
 
-Replace `{{SITE_URL}}` before you commit; robots.txt is served as is. A crawler obeys only the one group that names it, so each group repeats the same `Disallow` lines.
+As `build-static.mjs` writes it today (2026-11-29), with `{{SITE_URL}}` where the build puts the origin (`SITE_URL`, else https://kreators.app). A crawler obeys only the one group that names it, so each group repeats the same `Disallow` lines.
 
 ```text
 # robots.txt for kreators.app
-# Replace {{SITE_URL}} with the production origin before committing.
+# Written by scripts/seo/build-static.mjs at build time (docs/aeo-kit.md, part 4).
 # A crawler follows only the group that names it, else the * group,
 # so each group repeats the same Disallow lines.
 
 # Group 1: model training crawlers and training tokens.
 # Allowed as written. This is the founder's choice:
 # to opt out of training, change "Allow: /" to "Disallow: /" here.
+# A crawler not named here follows group 2.
 User-agent: GPTBot
 User-agent: ClaudeBot
 User-agent: Google-Extended
@@ -140,6 +146,7 @@ Disallow: /api/public/contracts/
 Disallow: /api/public/invoices/
 Disallow: /api/public/team-link/
 Disallow: /api/public/calendar/
+Disallow: /api/public/certificates/
 Disallow: /api/public/coach-join/
 Disallow: /api/public/invite/
 Disallow: /api/public/unsubscribe/
@@ -236,6 +243,7 @@ Disallow: /api/public/contracts/
 Disallow: /api/public/invoices/
 Disallow: /api/public/team-link/
 Disallow: /api/public/calendar/
+Disallow: /api/public/certificates/
 Disallow: /api/public/coach-join/
 Disallow: /api/public/invite/
 Disallow: /api/public/unsubscribe/
@@ -321,7 +329,8 @@ Notes:
 - `Disallow: /book$` closes the signed-in book page only; the covers under `/books/` stay open. `Disallow: /resources$` closes only the old redirect, so the lesson files under `/resources/` stay open.
 - `Allow: /api/public/` lets a crawler fetch what the public pages render from (a page's words, Explore, events and uploaded pictures under `/api/public/media/`). Google and Bing take the longest matching rule, so the token APIs listed after it stay closed.
 - `Disallow: /*?add=` keeps a friend-code QR link (`/u/<handle>?add=<code>`) out, since the code is a live key.
-- `/c/` holds certificate pages. Delete that line if you want certificates found.
+- `/c/` holds certificate pages, and `/api/public/certificates/` the data they draw from (it names the holder). Delete both lines if you want certificates found.
+- The token pages (`/a/`, `/i/`, `/k/`, `/d/`, `/t/`, `/unsubscribe/`, `/join/`, `/coach/join/`) also answer `X-Robots-Tag: noindex` since 2026-11-29; see Pending in the Status section.
 - A `Disallow` stops crawling, not indexing. A disallowed URL that is linked from elsewhere can still be listed by its address alone, and a crawler never sees a noindex on it. That is acceptable here, because these paths serve the same empty app shell and their data needs a session or a token. If a URL must never be listed, take it out of robots.txt and send `X-Robots-Tag: noindex` for it instead.
 
 ### `apps/web/public/sitemap.xml`
@@ -603,7 +612,7 @@ The Life app scores each one from what you already log. Only you see them.
 
 - Shop: Sell what you make. Downloads, courses, memberships, sessions, events, payment links, bundles, locked posts and paid questions. Coupons, affiliates and refunds included. The Shop takes 5% of each sale, nothing up front.
 - Public page: One page for everything you are. Bio, skills, portfolio, links and everything you sell, at your own address.
-- Content: Find the posts that sell. Every post gets a tracked link, and the dashboard shows clicks, sales and revenue per piece.
+- Content: Find the posts that sell. Keep a folder per brand: feed it links, see what is working, then write ideas, hooks, a script and a calendar. Every post gets a tracked link that shows its clicks, sales and revenue.
 - Audience: Know the people who want more. Followers, leads, broadcasts, and an affiliate link that pays twenty percent.
 - Auto-DM: Comment a word, get the link. Sends a tracked link to anyone who comments the word on your post.
 - Finance: See your money clearly. Money in, money out, by category and by month. Brands and the leaderboard never see it.
@@ -617,7 +626,7 @@ The Life app scores each one from what you already log. Only you see them.
 ### Essentials
 
 - Home: Your numbers, your day, and a door into everything. Opens with a short brief: three signals and three next steps, worked out by plain rules, not an AI.
-- Daily: Three small boxes. One better day. Check in, do one small act, tick one task. Every tick pays xp, and the check-in pays points. Tasks have a do date, an optional due date, a priority from P0 to P3, repeats and reminders. Plan my week gives a day to each task that has none.
+- Daily: Three small boxes. One better day. Check in, do one small act, tick one task. Every tick pays xp, and the check-in pays points. Tasks have a do date, an optional due date, a priority from P0 to P3, repeats and reminders. Plan my week suggests a day for each task that has none.
 - Pillars: Seven pillars, one life. Each relationship is a pyramid you build in a short session.
 - Leaderboard: Climb on effort, not followers. Opt in to rank on xp, streaks and badges. Never follower counts, and never your journal or your wellbeing.
 - All tables: All your data, in tables. Your tasks, moods, money, badges and more, each as a table to sort, filter, search, copy and download as a CSV file. Edit a row or remove it by the same rules as its own screen, and only you can. A life coach sees a table only if you switch it on for them.
@@ -628,7 +637,8 @@ The Life app scores each one from what you already log. Only you see them.
 
 - Play: free. The daily game, your seven pillars and every app you switch on, Agency included.
 - Sell: 5% of each sale in the Shop, with nothing up front. Refer a creator and earn 20% of their referred sales.
-- Assistant: typing to it needs a plan. Pro ₹1,499, Pro Max ₹12,499, Ultra ₹49,999, each for 30 days. Tapping its ready-made choices stays free. Plans do not renew by themselves. Plans are not on sale yet.
+- Assistant: typing to it needs a plan. Pro ₹1,499 for 10,000 credits, Pro Max ₹12,499 for 1,00,000, Ultra ₹49,999 for 4,00,000, each for 30 days. Tapping its ready-made choices stays free. Plans do not renew by themselves. Plans are not on sale yet.
+- Top-ups: top-up credits stay until you use them: 8,000 credits for ₹899, 20,000 for ₹2,299 or 40,000 for ₹4,499. Top-ups are not on sale yet.
 - Live call: an optional live call with a coach costs ₹10,000. It is not on sale yet.
 - Brands: campaigns and content-reward pools are priced per brief.
 - Agency: we take nothing from the invoices you make.
@@ -1129,7 +1139,7 @@ Built by the Worker from one `PublicEvent` row (`GET /api/public/events/:id` fie
 | `maximumAttendeeCapacity`, `remainingAttendeeCapacity` | `capacity`, `seatsLeft` | Integers; leave out when unknown |
 | `offers`, `isAccessibleForFree` | `pricePoints` | Only when `pricePoints` is 0: price "0", INR, and `InStock` while `seatsLeft` is null (no limit) or greater than 0, else `SoldOut`. A ticket in points is not money, so a points event gets no `offers`. |
 
-No `performer`, no ratings. A private or missing event gets no block and `<meta name="robots" content="noindex">`.
+No `performer`, no ratings. A private or missing event gets no block, `<meta name="robots" content="noindex">` and a 404 status.
 
 In person, free:
 
@@ -1197,11 +1207,11 @@ Online, ticket in points (so no `offers`):
 |---|---|---|---|
 | `/` | Grow your work without losing your life \| kreators.app | kreators.app is a daily game for the seven relationships that make a life, with a creator's tools built in. One small act a day. Free to start, free to stay. | Grow your work without losing your life |
 | `/features` | Features: 43 apps, each one a switch \| kreators.app | Every app in kreators.app by group: courses, gigs, campaigns, clients, a shop, money, wellbeing and people. Each one is a switch. Keep only the apps you use. | Everything a creator needs, one switch at a time |
-| `/7rp` | The seven relationships \| kreators.app | Servitude, friends, family, love, yourself, teachers and faith: the seven relationships of kreators.app. Each is a pillar with a guide and its own apps. | Seven relationships, one life. |
+| `/7rp` | The seven relationships of a life (7RP) \| kreators.app | Servitude, friends, family, love, yourself, teachers and faith: the seven relationships of kreators.app. Each is a pillar with a guide and its own apps. | Seven relationships, one life. |
 | `/events` | Events: meetups and workshops \| kreators.app | Meetups, workshops and days you can join on kreators.app. Pick an event to see when and where it is, then save your seat. Tickets are free or paid in points. | Events |
 | `/explore` | Explore rewards, gigs and events \| kreators.app | Search content rewards, opportunities, events, programs, tools, campaigns and circles on kreators.app. Sign in to join, apply or submit, then come back. | Explore |
 | `/pricing` | Pricing: free to start, free to stay \| kreators.app | kreators.app is free to start and free to stay. The Shop takes 5% of a sale. Typing to the assistant needs a plan from ₹1,499 for 30 days, not on sale yet. | Pricing |
-| `/features/books` | Three books, three courses \| kreators.app | Three books by Shubham Aggarwal, founder of kreators.app: The Relationship Method and two Dictionaries of Mistakes, each with its own course in School. | Three books, three courses |
+| `/features/books` | The Relationship Method and two more books \| kreators.app | Three books by Shubham Aggarwal, founder of kreators.app: The Relationship Method and two Dictionaries of Mistakes, each with its own course in School. | Three books, three courses |
 | `/terms` | Terms of use \| kreators.app | The terms of use for kreators.app in plain words: who can join (18 or over), what points are, what we take from a sale, and how the assistant's plans work. | Terms of use |
 | `/privacy` | Privacy \| kreators.app | How kreators.app handles your data: what we keep and why, who sees what, how long it is kept, and your rights under India's DPDP Act and in the EU and UK. | Privacy |
 | `/refunds` | Refunds \| kreators.app | How refunds work on kreators.app: money goes back the way you paid, by UPI, card or bank through Razorpay, usually in five to seven working days. | Refunds and cancellations |
@@ -1214,49 +1224,49 @@ Online, ticket in points (so no `offers`):
 
 | Slug | Title | Meta description |
 |---|---|---|
-| school | School: learn with a cohort \| kreators.app | School on kreators.app: programs with lessons, assignments and a mentor who reads your work. You finish when your work meets the bar, not when a timer ends. |
-| work | Work: opportunities for your skills \| kreators.app | Work on kreators.app: gigs, campaigns, roles and collabs from brands and the team. Apply once with your portfolio attached, then follow every step. |
-| army | Army: brand campaigns, run properly \| kreators.app | Army on kreators.app runs a brand's campaign from brief to approved work, with every version and its feedback in one thread and usage rights written first. |
-| win | Win: get paid for real views \| kreators.app | Win on kreators.app: content rewards where a brand funds a pool and pays per thousand verified views. No follower count needed. A reviewer checks first. |
-| agency | Agency: run clients like a studio \| kreators.app | Agency on kreators.app is for a content agency or a freelance creator. Each client gets a page of work to do, with invoices that work out GST and TDS, and agreements. |
-| life | Life: five areas, one picture \| kreators.app | Life on kreators.app scores five areas of life, physical, financial, mental, emotional and spiritual, from what you already log. Only you see the scores. |
-| journal | Journal: write it down \| kreators.app | Journal on kreators.app: entries with an emotion and a stress level, plus gratitude prompts. Brands, staff and the leaderboard never see it. |
-| reviews | Reviews: look back, a day to a year \| kreators.app | Reviews on kreators.app: pick a day, week, month, quarter, half year or year and see every app's numbers next to the period before. Then answer a few questions. |
-| mindful | Mindfulness: breathe and focus \| kreators.app | Mindfulness on kreators.app: a breathing timer and focus sessions with breaks, background sounds made in your browser, and a rating of how focused you were. |
-| fitness | Fitness: move, eat, see the week \| kreators.app | Fitness on kreators.app: log a run, a walk or a workout, and tick your meals once a day. No calories, no sizes, and your weight is never saved. |
+| school | School: cohort courses with a mentor \| kreators.app | School on kreators.app: cohort courses with lessons, assignments and a mentor who reads your work. You finish when your work meets the bar, not when a timer ends. |
+| work | Work: gigs, roles and brand collabs \| kreators.app | Work on kreators.app: gigs, campaigns, roles and collabs from brands and the team. Apply once with your portfolio attached, then follow every step. |
+| army | Army: brand campaigns for creators \| kreators.app | Army on kreators.app runs a brand campaign with creators, from brief and shortlist to approved work. Every version sits in one thread, with usage rights written first. |
+| win | Win: earn points per verified view \| kreators.app | Win on kreators.app: content rewards for creators. A brand funds a pool and pays points per 1,000 verified views. No follower count needed. A reviewer checks. |
+| agency | Agency: client pages and GST invoices \| kreators.app | Agency on kreators.app is for a content agency or a freelance creator. Each client gets a page of work to do, with invoices that work out GST and TDS, and agreements. |
+| life | Life: score five areas of your life \| kreators.app | Life on kreators.app scores five areas of life, physical, financial, mental, emotional and spiritual, from what you already log. Only you see the scores. |
+| journal | Journal: a private journal with prompts \| kreators.app | Journal on kreators.app: a private journal with an emotion and a stress level on each entry, three gratitude lines a day, and prompts for when you are stuck. |
+| reviews | Reviews: daily, weekly and yearly reviews \| kreators.app | Reviews on kreators.app: pick a day, week, month, quarter, half year or year and see every app's numbers next to the period before. Then answer a few questions. |
+| mindful | Mindfulness: Pomodoro and breathing timer \| kreators.app | Mindfulness on kreators.app: a Pomodoro focus timer with breaks, a breathing timer with Box and 4-7-8 patterns, and background sounds like rain and lo-fi. |
+| fitness | Fitness: log workouts, meals and protein \| kreators.app | Fitness on kreators.app: log a run, a walk or a workout, tick your meals once a day and add up protein. No calories, no sizes, and your weight is never saved. |
 | wellbeing | Wellbeing: one score, four signals \| kreators.app | Wellbeing on kreators.app rolls mood, sleep, stress and mindful minutes into one score you watch week by week. Only you see it, unless you share it. |
-| mood | Mood: how are you, really? \| kreators.app | Mood on kreators.app: pick a face for how you really are and see the week. Two taps a day show a pattern over time, and only you see it unless you share. |
-| sleep | Sleep: hours and quality \| kreators.app | Sleep on kreators.app: log last night's hours and quality in a few seconds, then see how your sleep lines up with everything else you log in the app. |
-| stress | Stress: the level and the cause \| kreators.app | Stress on kreators.app: set the level and name the cause. Patterns show up faster than you expect, and only you see them unless you share with a coach. |
+| mood | Mood: a two-tap daily mood tracker \| kreators.app | Mood on kreators.app is a simple mood tracker: pick a face for how you really are, then see the week and the month. Only you see it, unless you choose to share. |
+| sleep | Sleep: track your hours and quality \| kreators.app | Sleep on kreators.app is a simple sleep log: enter last night's hours and quality in a few seconds, then see how sleep lines up with everything else you log. |
+| stress | Stress: track the level and the cause \| kreators.app | Stress on kreators.app is a simple stress tracker: pick a level from one to five and name the cause, then see what comes up most. Only you see it, unless you share. |
 | coaching | Coaching: a life coach for you \| kreators.app | Coaching on kreators.app: work with a life coach the team chose. They see only what you switch on for them, and every step is in a log you both read. |
 | companion | Companion: a chat that knows you \| kreators.app | Companion on kreators.app: a chat that knows how your week is going, reflects and asks questions back. It is not a therapist and never pretends to be one. |
-| discover | Discover: find your strengths \| kreators.app | Discover on kreators.app: a quiz that finds your top three strengths across the seven relationships, five traits and your reasoning. It is not an IQ test. |
+| discover | Discover: strengths and personality quiz \| kreators.app | Discover on kreators.app: a quiz that finds your top three strengths across the seven relationships, five traits and your reasoning. It is not an IQ test. |
 | community | Community: ask and share \| kreators.app | Community on kreators.app: a kind room to ask and share, with a room for each topic and guides who keep it calm. Post under your name or a made-up one. |
-| run | Kreators Run: run with people \| kreators.app | Kreators Run: run clubs anyone can start. The host shows a start code at the line, you enter it, and your run is logged once. Minutes count to your score. |
+| run | Kreators Run: join or start a run club \| kreators.app | Kreators Run on kreators.app: join a run club or start one. The host shows a start code at the line, you enter it, and your run is logged once. |
 | club | Club: a curated circle \| kreators.app | Club on kreators.app: apply once. Approved members get club-only events, a first look at opportunities, a named manager and an honor on their profile. |
-| party | Party: meet people at events \| kreators.app | Party on kreators.app: meetups anyone can host, plus workshops and parties from the team. RSVP, join a waitlist, check in at the door and meet people. |
+| party | Party: meetups, workshops and events \| kreators.app | Party on kreators.app: meetups anyone can host, plus workshops and parties from the team. RSVP, join a waitlist, check in at the door and meet people. |
 | bond | Bond: introductions, with consent \| kreators.app | Bond on kreators.app: introductions with consent. Met someone at an event? Ask to be introduced, and contact details move only after they say yes. |
 | circles | Circles: five strangers, one table \| kreators.app | Circles on kreators.app: every week in your city, a table of people nearby whose interests fit yours. Everyone has an alias, and a chat opens the day before. |
 | cards | Games: card games to play \| kreators.app | Games on kreators.app: nine card games for dating, family, friends and teams, work, and your hidden self. Unlock a game once with points, then play on screen. |
-| shop | Shop: sell what you make \| kreators.app | Shop on kreators.app: sell downloads, courses, memberships, sessions, events and more, with coupons, affiliates and refunds. We take 5% of each sale. |
-| profile | Public page: one page for you \| kreators.app | Public page on kreators.app: your bio, skills, portfolio, links and everything you sell on one public page at your own address. Share one link everywhere. |
-| content | Content: find the posts that sell \| kreators.app | Content on kreators.app gives every post a tracked link and shows clicks, sales and revenue for each piece, so you can make more of what sells. |
+| shop | Shop: sell digital products and courses \| kreators.app | Shop on kreators.app: sell digital downloads, courses, memberships, sessions, events and more, with coupons, affiliates and refunds. We take 5% of each sale. |
+| profile | Public page: your link-in-bio page \| kreators.app | Public page on kreators.app is a free link-in-bio page: your bio, skills, portfolio, link blocks and everything you sell at one address. Share one link. |
+| content | Content: research, scripts and tracked links \| kreators.app | Content on kreators.app keeps a folder per brand: feed it links, see what is working, then write ideas, hooks, a script and a calendar. Tracked links show what sold. |
 | audience | Audience: know who wants more \| kreators.app | Audience on kreators.app: see who follows you, collect leads from your page, send a broadcast and share an affiliate link that pays twenty percent. |
 | automations | Auto-DM: comment a word, get the link \| kreators.app | Auto-DM on kreators.app sends a tracked link to anyone who comments your keyword, and funnels show where people drop off between the post and the sale. |
-| finance | Finance: see your money clearly \| kreators.app | Finance on kreators.app: money in and out by category and by month, with dues, repeats, budgets and goals, and what the platform paid you. Never shown to brands. |
+| finance | Finance: income, expenses and budgets \| kreators.app | Finance on kreators.app: money in and out by category and by month, with dues, repeats, budgets and goals, and what the platform paid you. Never shown to brands. |
 | fund | Fund: backing for a project \| kreators.app | Fund on kreators.app: apply for a grant or backing for a project, then follow each stage: submitted, review, diligence, and a decision with a reason. |
 | tv | TV: pitch a series \| kreators.app | TV on kreators.app: pitch a series with a budget, then follow it from review to diligence to release, with every decision logged where you can see it. |
 | knowledge | Knowledge: articles with sources \| kreators.app | Knowledge on kreators.app: articles and things to try on the seven relationships. The team writes them and always names where each idea came from. |
-| tools | Tools: tools creators use \| kreators.app | Tools on kreators.app: a directory of tools for capture, editing, audio, design, scheduling and analytics, verified by the team. Suggest one we missed. |
+| tools | Tools: a directory of creator tools \| kreators.app | Tools on kreators.app: a directory of tools for capture, editing, audio, design, scheduling and analytics, verified by the team. Suggest one we missed. |
 | store | Store: creator gear, new and used \| kreators.app | Store on kreators.app: new gear picked by the team through partner links, and pre-owned gear from other creators, with offers and a chat built in. |
 | library | My purchases: all in one place \| kreators.app | My purchases on kreators.app: the courses, downloads, memberships, tickets, sessions, certificates and paid answers you own, all kept in one place. |
 | home | Home: your numbers and your day \| kreators.app | Home on kreators.app opens with a short brief: three signals and three next steps, worked out by plain rules, not AI. Then your numbers, water and reminders. |
-| today | Daily: three small boxes \| kreators.app | Daily on kreators.app: check in, do one small act, tick one task. Tasks have do dates, priorities and repeats, and Plan my week suggests a day for each task that has none. |
+| today | Daily: a daily planner for tasks and habits \| kreators.app | Daily on kreators.app: a daily planner for tasks and habits. Check in, do one small act, tick one task. Plan my week suggests a day for each task that has none. |
 | tower | Pillars: seven pillars, one life \| kreators.app | Pillars on kreators.app: each of the seven relationships is a pillar, and each pillar is a pyramid from a foundation down to today's task. Tick it to grow. |
 | leaderboard | Leaderboard: climb on effort \| kreators.app | Leaderboard on kreators.app: opt in to climb on xp, streaks and badges. Never on follower counts, and never on your journal or your wellbeing. |
 | tables | All tables: your data as tables \| kreators.app | All tables on kreators.app shows your own lists, from tasks and moods to money and clients, as tables you can sort, search, edit, copy and download as CSV files. |
 | help | Help: answers and the team \| kreators.app | Help on kreators.app: common questions answered, and a support ticket when you need a person. The reply comes to your own inbox inside the app. |
-| assistant | Assistant: say it, it is done \| kreators.app | Bumling, the kreators.app assistant, logs a mood, adds a task or ticks a box when you tap. Typing to it needs a plan. Undo anything with one tap. |
+| assistant | Assistant: Bumling, your AI assistant \| kreators.app | Bumling, the kreators.app AI assistant, logs a mood, adds a task or ticks a box when you tap. Typing to it needs a plan. Undo anything with one tap. |
 
 ### Answer-first openings
 
@@ -1269,14 +1279,33 @@ Put one of these as the first paragraph of the page's `<noscript>` summary (part
 - **`/pricing`** kreators.app is free to start and free to stay: the daily game, your seven pillars and every app you switch on, Agency included. Three things cost money. The Shop takes 5% of each sale. Typing to the assistant needs a plan from ₹1,499 for 30 days. That plan and an optional ₹10,000 live call are not on sale yet.
 - **`/features/books`** Shubham Aggarwal, the founder of kreators.app, wrote three books: The Relationship Method, Dictionary of Mistakes for Creators and Dictionary of Mistakes for 20s. The Relationship Method is where the seven relationships come from. Each book has a course in School, and each lesson marks what comes from the book. The books are not sold for money on the site yet; each can be reserved for 2,000 points in Rewards.
 - **`/privacy`** kreators.app keeps your journal and wellbeing away from brands, staff, the leaderboard and Club selection. We never use what you write to train AI models, and we do not sell your data. In India, the Digital Personal Data Protection Act 2023 gives you rights, and our Grievance Officer answers complaints first.
-- **`/features/agency`** Agency is the kreators.app app for a content agency or a freelance creator. Each client gets a dashboard of deliverables moving from idea to published, your time, invoices with GST and TDS worked out, and agreements from templates. A client's page never shows your fees or private notes. We take nothing from what you invoice.
+- **`/features/agency`** Agency is the kreators.app app for a content agency or a freelance creator. Each client gets a dashboard of deliverables moving from idea to published, your time, invoices with GST and TDS worked out, and agreements from templates. You can share a client page, a client portal behind a password you set, where the client approves work or sends it back if you allow it. A client's page never shows your fee for each piece or your private notes. We take nothing from what you invoice.
 - **`/features/win`** Win is how kreators.app pays for content: a brand funds a pool and sets a rate per thousand verified views. You pick a reward, post your video and submit the public link. Once the views are checked and a reviewer confirms, points land in your balance. No follower count is needed.
 - **`/features/discover`** Discover is a self-discovery quiz in kreators.app. It finds your top three strengths across the seven relationships, reads five personality traits and your reasoning, and suggests one small thing to try. It is not an IQ test or a diagnosis. Add-ons include a free MBTI-style type check (not the official MBTI), love languages, and Human design for reflection, not science. Only you see it.
-- **`/features/today`** Daily is the kreators.app tab for the day's three moves: check in, do one small act and tick one task. Every tick pays xp, and the check-in pays points. A task can have a do date, a due date, a priority from P0 to P3 and a repeat. Plan my week gives each undated task a day.
+- **`/features/today`** Daily is the kreators.app tab for the day's three moves: check in, do one small act and tick one task. Every tick pays xp, and the check-in pays points. A task can have a do date, a due date, a priority from P0 to P3 and a repeat, which makes it a habit. Plan my week suggests a day for each task that has none, and nothing changes until you keep it.
 - **`/features/tower`** In kreators.app each of the seven relationships is a pillar, and each pillar is a pyramid with six layers: a foundation, a guiding principle, a value goal, a goal outcome, a project and tasks at the tip. A short session builds them for you. Tick a task and the whole pyramid grows.
 - **`/features/assistant`** Bumling is the kreators.app assistant, in the corner of every screen. Tapping its ready-made choices is free: log a mood, add a task, tick a box. Typing to it needs a plan from ₹1,499 for 30 days, not on sale yet. It does the job in the app, lists what changed and asks before removing anything.
 
-For every other app page, the opening is the app's tagline followed by its pitch from `FEATURES` in `content.ts`.
+- **`/explore`** Explore is the open list of what you can join on kreators.app: content rewards, opportunities, events, programs, tools, campaigns and circles. Search by brand, title, skill or place, with no account. Sign in to join, apply or submit.
+- **`/features/profile`** Public page is the kreators.app link-in-bio page, at your own address. Stack link blocks in any order: links, headers, text, pictures, YouTube videos and carousels. Add your bio, skills, portfolio and what you sell. Each part has its own switch, and taps on your links are counted for you alone. It is free, like every app.
+- **`/features/mindful`** Mindfulness is the kreators.app app for focus and breath. Its Pomodoro timer runs focus sessions with breaks: the classic is 25 minutes of focus and a 5 minute break, four times, then a long break. It also has a plain timer, a stopwatch and a breathing timer with patterns like Box and 4-7-8. Sounds such as rain and lo-fi are made in your browser. It is free.
+- **`/features/shop`** Shop is the kreators.app store for creators. Sell downloads, courses with drip and quizzes, memberships, sessions with booking, events with replays, bundles, locked posts and paid questions. Each product has its own link and sits on your public page. We take 5% of each sale, with nothing up front. Points work today, and money checkout is in test mode until payments are switched on.
+- **`/features/mood`** Mood is the mood tracker in kreators.app. Once a day you pick a face for how you are, and say why if you like. The month shows as a grid of faces, so patterns are easy to spot. Only you see it, unless you share it. It is free, and it feeds your wellbeing score.
+- **`/features/sleep`** Sleep is the sleep log in kreators.app. Enter last night's hours and rate the quality, in a few seconds. Seven to eight hours is the aim. You see a line for thirty days and bars for the week. Only you see it, unless you share it. It is free, and it feeds your wellbeing score.
+- **`/features/stress`** Stress is the stress tracker in kreators.app. Pick a level from one to five and name what is behind it. What comes up most shows as the biggest circle, so you know the cause to look at first. Only you see it, unless you share it. It is free, and it feeds your wellbeing score.
+- **`/features/journal`** Journal is the private journal in kreators.app. Write an entry with a feeling and a stress level. Add three lines of gratitude a day, each under its own prompt. Stuck? Prompt me gives you a question from sixteen categories, with why it helps. Brands, staff and the leaderboard never see it, and a life coach only if you switch it on. It is free.
+- **`/features/fitness`** Fitness is the movement and food log in kreators.app. Log a run, a walk, a ride, a swim, yoga, the gym or a sport in a few taps. Once a day, tick your meals and add up protein by what you ate. There are no calories and no sizes, and your weight is never saved. Only you see it, unless you share it. It is free.
+- **`/features/life`** Life is the life dashboard in kreators.app. It scores five areas of life from what you already log: physical, financial, mental, emotional and spiritual. Each part opens the screen where you act on it, and a part with nothing logged does not count against you. Only you see the scores. It is free.
+- **`/features/reviews`** Reviews is the look-back app in kreators.app. Pick a day, a week, a month, a quarter, half a year or a year. You see the numbers from the apps you use next to the period before, then answer a few questions and keep one line. It is a look back, not therapy, and it is free.
+- **`/features/school`** School is where you learn in kreators.app: cohort courses with lessons, assignments and a mentor who reads your work. You finish once a mentor has approved each assignment and the cohort's manager marks you done, never when a timer runs out. The first course, Onboarding into kreators.app, is free and always open. More programs sit under it, the founder's three books among them.
+- **`/features/run`** Kreators Run is the run club app in kreators.app. Join a club, or start one with a name, a city and a pace. At the start line the host shows a code. Enter it and your run is logged once, with xp and points. You can also log a run or a walk on your own. It is free.
+- **`/features/finance`** Finance is the money tracker in kreators.app. Log what came in and what went out, by category and by month, in rupees unless you change it. Track dues, entries that repeat each month, budgets and goals. Brands and the leaderboard never see it. It is free, and it is not financial or tax advice. Client invoices are made in Agency.
+- **`/features/army`** Army is how kreators.app runs a brand campaign with creators. A brand writes a brief and a budget. The team scopes it and shortlists creators who fit. Versions, feedback and approvals sit in one thread, and usage rights are written down before anyone shoots.
+- **`/features/work`** Work is the kreators.app board of gigs, roles, campaigns and collabs from brands and the team. Each one shows who it is for, what it pays and when it closes. Apply once with a short note, and your portfolio comes with it. Then follow each step in one place: submitted, shortlisted, selected or declined, completed.
+- **`/features/coaching`** Coaching is how you work with a life coach in kreators.app. A life coach is someone the team chose, with the Life coach badge. Nothing is shared until you say yes. Then you pick what your coach sees, part by part, and can switch any part off or end it at any time. Your coach leaves notes and tasks, and every step is in a change log you both read.
+- **`/features/tables`** All tables is the kreators.app page that shows your own data as tables, grouped like the Apps page, from Daily, Journal and Money to your Shop, Agency, events and chats. Sort by any column, filter, search, and pick 10, 25, 50 or 100 rows a page. Copy the rows you tick or download them as a CSV file, and edit or remove your own rows by the app's own rules. A life coach sees a table only if you switch it on for them, and never one with other people's details.
+
+The other twenty app pages (wellbeing, companion, community, club, party, bond, circles, cards, content, audience, automations, fund, tv, knowledge, tools, store, library, home, leaderboard, help) have no opening of their own yet: their static page and `.md` copy lead with the head description from part 6, then the app's tagline and pitch, from `FEATURE_TAGLINES` in `content.ts` and `FEATURE_BODY` in `featureCopy.ts`.
 
 ---
 
@@ -1405,9 +1434,9 @@ A brand writes a brief, approves a shortlist of creators and reviews every versi
 
 | File | Change |
 |---|---|
-| `apps/web/public/robots.txt` | New. Part 4. |
-| `apps/web/public/llms.txt`, `llms-full.txt` | New. Part 4. Better: generate both at build time from `content.ts` and `BOOKS` so they never drift. |
-| `apps/web/public/sitemap-pages.xml` | New, if you take option A in part 4. |
+| `apps/web/public/robots.txt` | Not built this way: `build-static.mjs` writes it into `dist` (Status). |
+| `apps/web/public/llms.txt`, `llms-full.txt` | Not built this way: both are generated at build time into `dist` from the shared data, so they never drift (Status). |
+| `apps/web/public/sitemap-pages.xml` | Not built: the sitemap is one urlset from the Worker. |
 | `apps/api/src/routes/go.ts` | Make `/sitemap.xml` correct (or a sitemap index). Add `go.get('/sitemap-events.xml', …)` for option A. Add head tags and JSON-LD to `/`. Add `/events` and `/events/:id`. |
 | `apps/api/src/sitemap.ts` | Use the same app list as `content.ts` (drop `observability`, add `books`). |
 | `apps/api/src/routes/eventsPublic.ts` | Export `SELECT`, `Row` and `toPublic` so `go.ts` reuses them. |
@@ -1426,7 +1455,7 @@ A brand writes a brief, approves a shortlist of creators and reviews every versi
 Workers Free allows 100,000 requests a day, and static files do not count. Past the limit, Worker-first paths fail with error 1027 while static files still load. So:
 
 - **Stable pages** (`/features`, every `/features/<slug>`, `/7rp`, `/explore`, `/pricing` and the policy pages): write real HTML files at build time. They stay free, uncounted and up past the daily limit. **Do not add `/features/*` to `run_worker_first`.**
-- **The Worker** handles only `/` (it already rewrites that page) and `/events`, `/events/:id`, where the words come from the database.
+- **The Worker** handles only `/` (it already rewrites that page) and `/events`, `/events/:id`, where the words come from the database (since 2026-11-29 also `/u/<handle>` and `/p/<id>`, so a shared creator link previews with its own words; see Status).
 
 ### Build-time pages
 
@@ -1499,7 +1528,7 @@ Rules for the Worker side:
 - **Business fields** come from `businessFrom(c.env)` (the same reader as `/api/public/business`). Leave out every empty one; never invent one.
 - **D1:** read the event row directly with the exported `SELECT` (one read, plus its media in the same turn through `batchedReads`). Do not call `/api/public/events/:id` through `app.fetch`: that runs the per-address rate limit, which writes a `rate_limits` row on every bot hit. Stay far under 45 round trips; this is one or two.
 - **Cache the data, not the HTML.** Keep the event row in `caches.default` under a made-up key such as `https://cache.internal/seo/event/<id>` for about 300 seconds. Cached HTML would hold hashed `/assets/` links that break on the next deploy.
-- **Missing or private event:** serve the shell with `noindex` and no JSON-LD, as "Not open here" does on the page.
+- **Missing or private event:** serve the shell with `noindex`, no JSON-LD and a 404 status, as "Not open here" does on the page (the shell still loads and draws it).
 - **Headers:** keep `withPageHeaders` on every page answer.
 - **Second host:** on any host that is not `PUBLIC_URL`'s (such as `workers.dev`), send `X-Robots-Tag: noindex`, or set `"workers_dev": false`. That is a deploy choice for the founder.
 
@@ -1509,7 +1538,7 @@ Rules for the Worker side:
 - App pages from the same rule as `SITE_FEATURES` (drop `observability`, add `books`), plus `/features`, `/7rp`, `/events`, `/subprocessors`, `/copyright`, `/licences`.
 - Each upcoming public event as `/events/<id>`, with `lastmod`.
 - `/u/<handle>` only for live accounts whose page is switched on: `AND ${liveUser('u')} AND COALESCE(json_extract(u.public_json,'$.pagePublic'), 1) != 0`. Today it lists pages their owners switched off.
-- Keep it to one batched read.
+- Keep it to one batched read, kept ten minutes at the edge (`SITEMAP_SECONDS`), so a crawler asking again and again reads D1 once a data centre. A new event or a page switched on or off shows within those ten minutes; the answer's `Last-Modified` says when its list was read.
 
 ### Client side, for people
 
@@ -1522,16 +1551,16 @@ Rules for the Worker side:
 
 - `/robots.txt` and `/llms.txt` answer `text/plain`, not HTML.
 - The sitemap holds `/features/books` and no `/features/observability`.
-- The sitemap leaves out a handle whose `pagePublic` is false.
+- The sitemap leaves out a handle whose `pagePublic` is false (unless its `Last-Modified` is from before the switch: the kept copy turns within ten minutes).
 - `/events/<id>` HTML holds `application/ld+json`, and the JSON parses, tested with an event titled `</script><b>x`.
-- An unknown event answers with `noindex`.
+- An unknown event answers 404 with `noindex`.
 - Then run `node scripts/smoke/csp-browse.mjs` and `pnpm perf:budget`.
 
 ### Checklist to verify after deploy
 
 1. `curl -sI -A GPTBot {{SITE_URL}}/robots.txt` shows `content-type: text/plain`. Repeat for `/llms.txt` and `/llms-full.txt`.
 2. `curl -s -A GPTBot {{SITE_URL}}/features/agency | grep -E '<title>|canonical|ld\+json'` shows the Agency title, the canonical and a JSON-LD block. Repeat with `-A ClaudeBot` and `-A PerplexityBot`.
-3. `curl -s {{SITE_URL}}/sitemap.xml` is a `<sitemapindex>` naming `sitemap-pages.xml` and `sitemap-events.xml` (option A). `curl -s {{SITE_URL}}/sitemap-pages.xml` lists every URL in part 4. `curl -sI {{SITE_URL}}/sitemap-events.xml` answers `application/xml`, not HTML. Neither lists a token route.
+3. `curl -s {{SITE_URL}}/sitemap.xml` is one `<urlset>` (no sitemap index was built) that lists every stable page, each upcoming public event and each switched-on public page with a live product, every address on `{{SITE_URL}}`, and no token route. `curl -sI {{SITE_URL}}/sitemap.xml` answers `application/xml`, not HTML.
 4. Paste `/`, `/features`, `/features/books` and one `/events/<id>` into Google's Rich Results Test and into validator.schema.org. Fix every error except the missing `aggregateRating`/`review` on WebApplication; warnings about optional fields can wait.
 5. Submit the sitemap in Google Search Console and Bing Webmaster Tools. Check the coverage report a week later.
 6. Once a month, ask ChatGPT, Claude, Perplexity, Gemini and Copilot ten questions from part 7. Log each answer in a sheet: date, engine, question, the answer in short, whether it is true, what it cited. Fix the page that the wrong answers came from.

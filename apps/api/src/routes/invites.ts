@@ -104,10 +104,13 @@ invitesPublic.post('/waitlist', async (c) => {
   if (!EMAIL_RE.test(email)) return c.json({ error: 'that email does not look right' }, 400);
   if (!name) return c.json({ error: 'say your name' }, 400);
   const done = { ok: true, message: WAITLIST_DONE } as const;
-  const account = await db.prepare('SELECT 1 AS x FROM users WHERE email = ?').bind(email).first();
-  if (account) return c.json(done, 201);
   const now = nowIso();
-  const res = await db.prepare("INSERT OR IGNORE INTO waitlist (id, email, name, note, status, created_at) VALUES (?, ?, ?, ?, 'waiting', ?)").bind(newId(), email, name, note, now).run();
+  // One write whatever the address (2026-11-29): an email with an account, one already listed and a new one each cost this one statement,
+  // so the time of the answer says nothing either. The account check is inside it (the unique email index on users serves it).
+  const res = await db
+    .prepare("INSERT OR IGNORE INTO waitlist (id, email, name, note, status, created_at) SELECT ?1, ?2, ?3, ?4, 'waiting', ?5 WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = ?2)")
+    .bind(newId(), email, name, note, now)
+    .run();
   if (!res.meta.changes) return c.json(done, 201);
   // After the answer (the safety review, 2026-11-10), so a new address answers as fast as one already listed or with an account and the
   // time says nothing about anyone. The mail never repeats the typed name: anyone can type any address, so the words are only ours.

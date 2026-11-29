@@ -28,6 +28,9 @@ export interface LogLine {
   message?: string;
 }
 
+/** The words under /inbox that are routes, not a note's id (/inbox/read-all, /inbox/archive-read, /inbox/archived). */
+const INBOX_WORDS = new Set(['read-all', 'archive-read', 'archived']);
+
 /** `/api/community/3f2a.../reply` becomes `/community/:id/reply`. */
 export function cleanPath(path: string): string {
   const parts = path.replace(/^\/api/, '').split('/');
@@ -35,10 +38,14 @@ export function cleanPath(path: string): string {
   // A page of the app that holds one (/a/<token>, /k/, /i/, /d/) is named the same way.
   // A life coach's invite link (/public/coach-join/<token>, /me/coach/join/<token>, the page /coach/join/<token>) is the same, and so is a team link (/public/team-link/<token>, the page /t/<token>).
   // An invite code to join (/public/invite/<code>, the page /join/<code>) is a live key too (2026-11-10).
+  // So is a private calendar link (/public/calendar/<token>.ics, the whole segment with its .ics): a switched-off feed's 404 polls would log it (2026-11-29).
   const invite = parts[1] === 'public' && (parts[2] === 'coach-join' || parts[2] === 'invite') ? 3 : parts[1] === 'me' && parts[2] === 'coach' && parts[3] === 'join' ? 4 : parts[1] === 'coach' && parts[2] === 'join' ? 3 : parts[1] === 'join' ? 2 : -1;
-  const at = invite > 0 ? invite : parts[1] === 'public' && (parts[2] === 'agency' || parts[2] === 'contracts' || parts[2] === 'invoices' || parts[2] === 'team-link') ? (parts[2] === 'agency' && parts[3] === 'doc' ? 4 : 3) : ['a', 'k', 'i', 'd', 't'].includes(parts[1] ?? '') ? 2 : -1;
+  const at = invite > 0 ? invite : parts[1] === 'public' && (parts[2] === 'agency' || parts[2] === 'contracts' || parts[2] === 'invoices' || parts[2] === 'team-link' || parts[2] === 'calendar') ? (parts[2] === 'agency' && parts[3] === 'doc' ? 4 : 3) : ['a', 'k', 'i', 'd', 't'].includes(parts[1] ?? '') ? 2 : -1;
+  // A note's id says what it is about (`supp-<user>-morning-<day>`, `focus-<user>-<day>`, `task-<id>-<day>`), so under /inbox it is always `:id`;
+  // and a segment holding a UUID anywhere is an id, not only one that starts with it.
+  const note = parts[1] === 'inbox' && parts[2] && !INBOX_WORDS.has(parts[2]) ? 2 : -1;
   return parts
-    .map((seg, i) => (i === at && seg ? ':token' : /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^\d{5,}$/.test(seg) ? ':id' : seg))
+    .map((seg, i) => (i === at && seg ? ':token' : i === note || /[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^\d{5,}$/.test(seg) ? ':id' : seg))
     .join('/')
     .slice(0, 160);
 }
@@ -58,22 +65,34 @@ export async function writeLog(db: D1Database, line: LogLine): Promise<void> {
 /**
  * Wraps every API call. A change (anything but a read), a refusal, a failure: a line. A plain read that worked: nothing, so the log stays
  * readable, unless it took SLOW_READ_MS or more (then a warning with its time). Sign-in failures count (they show who is trying), a missing session does not (it is every signed-out visitor).
+ * Nor do a sign-out, a read with no session that found nothing or was refused (404, 403), or a refusal more than LOG_OVER past its limit (2026-11-29).
  */
 export const logger = (): MiddlewareHandler<AppEnv> => async (c, next) => {
   const started = Date.now();
   await next();
   const method = c.req.method;
   if (method === 'OPTIONS') return;
-  const clean = cleanPath(new URL(c.req.url).pathname);
+  // The path the router matched (decoded), so /api/%6Aournal is the journal's private area like /api/journal.
+  const clean = cleanPath(c.req.path);
   if (clean === '/health' || clean.startsWith('/internal/logs') || clean === '/public/client-error' || clean === '/public/vitals') return;
+  // A refusal far past its limit (`logSkip`, set by `rateLimit` in ops.ts) leaves no line: the first LOG_OVER refusals of that key did.
+  if (c.get('logSkip')) return;
   const status = c.res.status;
   const area = areaOf(clean);
   const user = c.get('user') as { id: string; display_name: string } | undefined;
+  // Signing out needs no session and names nobody, and a read with no session that found nothing or was refused (404 or 403: a typed address,
+  // a crawler on a dead public link) is not a change or a refusal of anyone: neither is a line, so a visitor without an account cannot spend
+  // the day's writes through the log (2026-11-29). The alerts count failed sign-ins, 429s and server errors, which still write.
+  // A sign-out that broke (5xx) still writes its error line, so the alert for server errors counts it. A try of the shared admin key on
+  // /admin is never skipped: its door (adminKeyDoor in ops.ts) holds each address to a few guesses, and Logs is where wrong ones show.
+  const keyTry = area === 'admin' && Boolean(c.req.header('X-Admin-Key'));
+  if ((method === 'POST' && clean === '/auth/signout' && status < 500) || (!user && !keyTry && (status === 404 || status === 403) && (method === 'GET' || method === 'HEAD'))) return;
   const note = (c.get('logNote') as string | undefined) ?? '';
   const took = Date.now() - started;
   let level: LogLevel = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
   let message = note;
-  if (level === 'info' && method === 'GET') {
+  // Hono answers a HEAD with the GET route, so a HEAD is a read too (a link checker, an uptime probe).
+  if (level === 'info' && (method === 'GET' || method === 'HEAD')) {
     // A read that worked is not a line, unless it was slow.
     if (took < SLOW_READ_MS) return;
     level = 'warn';

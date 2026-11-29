@@ -12,6 +12,7 @@ import { AnimatedIcon } from './AnimatedIcon';
 import { Button } from './Button';
 import { Field } from './InvoiceView';
 import { Sheet } from './Sheet';
+import { ErrorLine } from './ErrorLine';
 
 /** The one print button a document has, "Download". A PDF is the browser's own print and save (the hint says so), so Download and Print are one action. */
 export function PrintButton({ onPrint, size = 'md', variant = 'outline', full = false }: { onPrint: () => void; size?: 'sm' | 'md'; variant?: 'outline' | 'primary'; full?: boolean }) {
@@ -148,7 +149,7 @@ function useEmailFacts(ctx: EmailContext, paperId: string) {
   const live = retainer && (retainer.status === 'offered' || retainer.status === 'chosen' || retainer.status === 'active') ? retainer : null;
   const longest = live ? [...live.options].sort((a, b) => b.months - a.months)[0] : undefined;
   const longerMonths = live ? (live.months ?? longest?.months ?? null) : null;
-  const longerFee = live ? (live.monthlyCents ?? retainerMonthlyCents(live.feeCents, longest?.discountBps ?? 0)) : (client?.retainerCents ?? 0);
+  const longerFee = live ? (live.monthlyCents ?? retainerMonthlyCents(live.feeCents, longest?.discountBps ?? 0, currency)) : (client?.retainerCents ?? 0);
   const facts = emailVarsFor({
     kind: ctx.kind,
     client: client ? { name: client.name, contactName: client.contactName, legalName: client.billing.line, month: client.month } : null,
@@ -230,7 +231,7 @@ function AddOnce({ gap, clientId, settings }: { gap: EmailGap; clientId?: string
         {save.isPending ? 'Saving' : gap.where === 'client' ? 'Save to the client' : 'Save to your profile'}
       </Button>
       <p className="m-0 w-full text-caption text-ink-soft">{gap.where === 'client' ? 'Saved on the client. Every note after this fills it in.' : 'Saved on your profile. Every note after this fills it in.'}</p>
-      {err && <p role="alert" className="m-0 w-full text-subhead text-r1">{err}</p>}
+      <ErrorLine e={err ? err : null} className="w-full" />
     </form>
   );
 }
@@ -477,12 +478,15 @@ export function EmailCopySheet({ open, onClose, route, id, defaultTo, context, n
   const qc = useQueryClient();
   const [to, setTo] = useState(defaultTo);
   const [msg, setMsg] = useState('');
+  // A refusal lands in the same line as a sent note, so it is said as an alert, not a polite status.
+  const [bad, setBad] = useState(false);
   const [note, setNote] = useState({ subject: '', body: '' });
   const onNote = useCallback((n: { subject: string; body: string }) => setNote(n), []);
   useEffect(() => {
     if (open) {
       setTo(defaultTo);
       setMsg('');
+      setBad(false);
     }
     // The address starts from the client's each time the sheet opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -490,12 +494,20 @@ export function EmailCopySheet({ open, onClose, route, id, defaultTo, context, n
   const send = useMutation({
     mutationFn: () => api.agencyEmailCopy(route, id, { to: to.trim() || undefined, message: note.body, subject: note.subject }),
     onSuccess: async (r) => {
+      setBad(false);
       setMsg(r.note);
       await qc.invalidateQueries({ queryKey: ['agency', 'doc-log'] });
     },
-    onError: (e) => setMsg(e instanceof ApiError ? e.message : 'That did not go. Try again.'),
+    onError: (e) => {
+      setBad(true);
+      setMsg(e instanceof ApiError ? e.message : 'That did not go. Try again.');
+    },
   });
-  const copyNote = async () => setMsg((await copyPlain(`Subject: ${note.subject}\n\n${note.body}`)) ? 'Copied the subject and the email. Paste them into your own email.' : 'Copying did not work here. Select the text and copy it by hand.');
+  const copyNote = async () => {
+    const ok = await copyPlain(`Subject: ${note.subject}\n\n${note.body}`);
+    setBad(!ok);
+    setMsg(ok ? 'Copied the subject and the email. Paste them into your own email.' : 'Copying did not work here. Select the text and copy it by hand.');
+  };
   return (
     <Sheet open={open} onClose={onClose} title="Email a copy">
       <div className="grid gap-sm pb-xl">
@@ -507,7 +519,7 @@ export function EmailCopySheet({ open, onClose, route, id, defaultTo, context, n
         </div>
         {open && <EmailNote ctx={context} paperId={id} onChange={onNote} />}
         {msg && (
-          <p role="status" className="m-0 text-subhead">
+          <p role={bad ? 'alert' : 'status'} className="m-0 text-subhead">
             {msg}
           </p>
         )}

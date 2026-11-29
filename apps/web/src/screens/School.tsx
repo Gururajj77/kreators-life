@@ -50,7 +50,7 @@ const cohortWhen = (k: { startAt: string; endAt: string }) => {
 const saysOpen = (k: { name: string; startAt: string; endAt: string }) => cohortAlwaysOpen(k.startAt, k.endAt) && /open all year|always open/i.test(k.name);
 /** A cohort with room for everyone (Onboarding's) says nothing about seats. */
 const OPEN_TO_ALL_SEATS = 100_000;
-const priceText = (p: Program) => (p.pricePoints > 0 ? `${p.pricePoints} points` : p.priceCents > 0 ? money(p.priceCents, p.currency) : 'Free');
+const priceText = (p: Program) => (p.pricePoints > 0 ? `${formatCount(p.pricePoints)} points` : p.priceCents > 0 ? money(p.priceCents, p.currency) : 'Free');
 /** A row of a few equal choices spans the full width in equal parts (the founder, 2026-11-06); `grid!` beats the capsule's inline-flex. */
 const SEG_FULL = 'grid! w-full grid-flow-col auto-cols-fr [&>button]:px-xs!';
 
@@ -454,6 +454,9 @@ function ProgramInvites({ program: p, open, onOpenChange }: { program: Program; 
             }}
             maxLength={200}
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             className={`${FIELD_LINE} min-w-0 flex-1`}
           />
           <IconButton
@@ -589,7 +592,7 @@ function StaffSheet({ program, tool, onClose, onDone }: { program: Program; tool
               <textarea value={rubric} onChange={(e) => setRubric(e.target.value)} rows={3} maxLength={2000} className={FIELD} />
             </FieldLabel>
             <FieldLabel label="Days to hand it in">
-              <input type="number" min={1} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={1} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} className={FIELD} />
             </FieldLabel>
           </>
         )}
@@ -604,7 +607,7 @@ function StaffSheet({ program, tool, onClose, onDone }: { program: Program; tool
               </FieldLabel>
             </div>
             <FieldLabel label="Seats">
-              <input type="number" min={1} max={1000} value={capacity} onChange={(e) => setCapacity(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={1} max={1000} value={capacity} onChange={(e) => setCapacity(e.target.value)} className={FIELD} />
             </FieldLabel>
             <p className="m-0 text-subhead text-ink-soft">You become its manager: you schedule sessions, give feedback and mark completion.</p>
           </>
@@ -651,14 +654,14 @@ function NewProgramSheet({ open, onClose, onCreated }: { open: boolean; onClose:
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} maxLength={5000} className={FIELD} />
         </FieldLabel>
         <FieldLabel label="Price in points" hint="Zero makes it free.">
-          <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className={FIELD} />
+          <input type="number" inputMode="numeric" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className={FIELD} />
         </FieldLabel>
         <fieldset className="m-0 border-0 p-0">
           <legend className="text-subhead font-semibold">How it runs</legend>
           <span className="block text-caption text-ink-soft">Where its cohorts meet.</span>
           <div className="mt-xs grid grid-cols-3 gap-xs">
             {(['online', 'in_person', 'hybrid'] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-xs text-subhead font-medium ${mode === m ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-xs text-subhead font-medium ${mode === m ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {modeName(m)}
               </button>
             ))}

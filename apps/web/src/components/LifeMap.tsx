@@ -14,7 +14,7 @@ export function MapLadder({ placements = [], compact = false }: { placements?: P
   const levels = [...MAP_LEVELS].reverse();
   const bands = [...MAP_BANDS].reverse();
   return (
-    <div className="flex flex-col gap-xs" role="img" aria-label={placements.length ? 'Your seven on the map' : 'The map, Shame at the bottom, Oneness on top'}>
+    <div className="flex flex-col gap-xs" role="group" aria-label={placements.length ? 'Your seven on the map' : 'The map, Shame at the bottom, Oneness on top'}>
       {bands.map((b) => (
         <section key={b} className="rounded-tile bg-card p-sm shadow-toy-soft">
           <p className="m-0 flex items-baseline justify-between gap-sm text-eyebrow uppercase text-ink-soft">
@@ -42,11 +42,13 @@ export function MapLadder({ placements = [], compact = false }: { placements?: P
                         {floors.map((k) => (
                           <span key={`f-${k}`} className="opacity-40" title={`${RELATIONSHIP_BY_KEY[k].name} drops here`}>
                             <Avatar relationship={k} size={22} decorative still />
+                            <span className="sr-only">{RELATIONSHIP_BY_KEY[k].name} drops here</span>
                           </span>
                         ))}
                         {cores.map((k) => (
                           <span key={`c-${k}`} title={`${RELATIONSHIP_BY_KEY[k].name} lives here`}>
                             <Avatar relationship={k} size={26} decorative still />
+                            <span className="sr-only">{RELATIONSHIP_BY_KEY[k].name} lives here</span>
                           </span>
                         ))}
                       </span>
@@ -172,8 +174,10 @@ export function LevelTags({ value, on = false, stack = false, className = '' }: 
   const tag = 'tag inline-flex shrink-0 items-center gap-xs rounded-pill px-sm text-caption font-medium leading-[24px] text-ink';
   const dot = (c: string) => <span aria-hidden="true" className="inline-block size-[8px] shrink-0 rounded-pill" style={{ background: c }} />;
   return (
-    // `stack` puts the two tags one over the other on a phone (the top right corner of a narrow row), side by side from `md`.
-    <span className={`${stack ? 'flex flex-col items-end gap-xs md:flex-row md:flex-wrap md:items-center md:justify-end' : 'flex flex-wrap items-center justify-end gap-xs'} ${className}`}>
+    // `stack` lays the two tags out by the row they sit in (an `@container` round the row's words, as the map card's levels have):
+    // side by side under a row narrower than 24rem (a phone, where the caller drops them under the words at the right, 2026-11-29),
+    // one over the other in the row's top right corner from 24rem, and side by side again from 36rem, where the words keep 60% beside them.
+    <span className={`${stack ? 'flex flex-wrap items-center justify-end gap-xs @sm:flex-col @sm:flex-nowrap @sm:items-end @xl:flex-row @xl:flex-wrap @xl:items-center' : 'flex flex-wrap items-center justify-end gap-xs'} ${className}`}>
       {/* Each tag holds its widest value's width (the numbers 20 to 540, the dimensions), so on a list of levels the dots and words line
           up in two columns whatever the row says. */}
       <span className={`${tag} type-figure min-w-[64px]`} style={{ background: wash(scaleColor(value)) }} title={`Level ${value} on the map of consciousness`}>

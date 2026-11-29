@@ -39,14 +39,16 @@ export function ConsentPopup() {
   const local = useConsent();
   const me = useMe();
   const { pathname } = useLocation();
-  const legal = useQuery({ queryKey: ['legal'], queryFn: api.legal, enabled: Boolean(token) });
+  const legal = useQuery({ queryKey: ['legal'], queryFn: api.legal, enabled: Boolean(token), staleTime: 10 * 60_000 });
   const save = useMutation({
     mutationFn: async (choices: ConsentChoices) => {
-      local.keep(choices);
+      // Only a visitor's own answer is marked own, so only that one is ever handed to an account (an account's answer kept here is not).
+      local.keep(choices, !token);
       if (token) return api.saveConsent(choices, 'popup');
       return null;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['legal'] }),
+    // Returned, so the save stays pending until the account's answer is read back and the card never flashes up in between.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['legal'] }),
   });
   const accept = useMutation({ mutationFn: api.acceptTerms, onSuccess: () => void qc.invalidateQueries({ queryKey: ['legal'] }) });
   const [draft, setDraft] = useState<ConsentChoices>({ ...NO_CONSENT });
@@ -55,18 +57,19 @@ export function ConsentPopup() {
   const gpc = globalPrivacyControl();
 
   // A signed-in person's answer lives on the account: take it onto this device, or, if they answered as a visitor first, give it to the account.
+  // Only an answer given here while nobody was signed in (`own`) is given: an earlier account's answer copied here is never the next one's.
   useEffect(() => {
     if (!token || !legal.data) return;
     if (legal.data.decided) {
       const same = JSON.stringify(legal.data.consent) === JSON.stringify(local.choices);
-      if (!local.decided || !same) local.keep(legal.data.consent);
-    } else if (local.decided && !save.isPending) {
+      if (!local.decided || !same || local.own) local.keep(legal.data.consent);
+    } else if (local.decided && local.own && !save.isPending) {
       save.mutate(local.choices);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, legal.data?.decided, legal.data?.consent]);
 
-  const decided = token ? (legal.data ? legal.data.decided || local.decided : true) : local.decided;
+  const decided = token ? (legal.data ? legal.data.decided || save.isPending || (local.decided && local.own) : true) : local.decided;
   // Only an account with an email gets the terms notice: a device account has not made a person's account yet.
   const needsTerms = Boolean(token && me.data?.user?.email && legal.data?.needsAcceptance);
   const inChat = CHAT_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -115,6 +118,35 @@ export function ConsentPopup() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) gsap.set(el, { opacity: 1, clearProps: 'transform,translate' });
     else gsap.fromTo(el, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.4, ease: 'expo.out', clearProps: 'transform,translate' });
   }, [showCard, step, inFlow, ready]);
+
+  // While the card asks it floats over the foot of the page, so the keyboard's next stop is kept clear of it (WCAG 2.4.11): the page's
+  // scroll padding grows to the card's height and offset, never less than the page's own rule gives, plus a held bar's lift. Measured
+  // from offsetHeight and the computed bottom, since GSAP and `.lift-over-sticky` move the card with transforms. An inline style on
+  // purpose: a rule on :root would lose to the held bar's rule exactly while a bar is held. Gone once the card is answered.
+  useEffect(() => {
+    const el = root.current;
+    if (!ready || !showCard || inFlow || choosing || !el) return;
+    const html = document.documentElement;
+    const fit = () => {
+      html.style.removeProperty('scroll-padding-bottom');
+      const base = parseFloat(getComputedStyle(html).scrollPaddingBottom) || 0;
+      const card = Math.round(el.offsetHeight + (parseFloat(getComputedStyle(el).bottom) || 0));
+      html.style.scrollPaddingBottom = `max(${base}px, calc(${card}px + var(--sticky-action-h, 0px) + var(--spacing-xs)))`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    // A bar held or let go changes the page's own rule, so the floor is read again.
+    const mo = new MutationObserver(fit);
+    mo.observe(html, { attributes: true, attributeFilter: ['data-sticky-held'] });
+    window.addEventListener('resize', fit);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('resize', fit);
+      html.style.removeProperty('scroll-padding-bottom');
+    };
+  }, [ready, showCard, inFlow, choosing, step]);
 
   // The footer's "Privacy choices" button.
   useEffect(() => {

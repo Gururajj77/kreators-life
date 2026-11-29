@@ -45,7 +45,7 @@ function splitFacts(facts: ListingFact[], by: string, max = 3): { kind: string |
  * link (the title's link stretched over it), so there is one thing to tap; with `showFeature` the app's icon is its own small link to
  * that app's feature page, laid over the card.
  */
-export function ListingCard({ listing, showFeature = true, maxFacts = 3, className = '' }: { listing: Listing; showFeature?: boolean; /** How many facts the foot shows; the events page shows four (price, when, where, seats left). */ maxFacts?: number; /** Its span in an even grid (lib/bento.ts). */ className?: string }) {
+export function ListingCard({ listing, showFeature = true, maxFacts = 3, className = '', as = 'h3' }: { listing: Listing; showFeature?: boolean; /** How many facts the foot shows; the events page shows four (price, when, where, seats left). */ maxFacts?: number; /** Its span in an even grid (lib/bento.ts). */ className?: string; /** The title's heading level: h2 right under a page's h1 (Explore, Events), h3 under a section's h2 (a feature page). text-card-title sets the look either way. */ as?: 'h2' | 'h3' }) {
   const token = useSession((s) => s.token);
   const meta = LISTING_TYPE_META[listing.type];
   const module = MODULE_BY_KEY[meta.moduleKey];
@@ -56,6 +56,7 @@ export function ListingCard({ listing, showFeature = true, maxFacts = 3, classNa
   const verb = open ? meta.verb : `Sign in to ${meta.verb.toLowerCase()}`;
   const hasCover = Boolean(listing.media?.some((m) => m.url));
   const { kind, shown } = splitFacts(listing.facts, listing.by, maxFacts);
+  const Title = as;
 
   const tileLook = 'flex size-[44px] shrink-0 items-center justify-center rounded-pill text-ink';
   const tileStyle = { background: accent ? `var(--soft-${accent})` : 'var(--color-line)' };
@@ -117,12 +118,12 @@ export function ListingCard({ listing, showFeature = true, maxFacts = 3, classNa
             </>
           )}
         </p>
-        <h3 className="m-0 text-card-title text-balance">
+        <Title className="m-0 text-card-title text-balance [overflow-wrap:anywhere]">
           {/* The one link: its ::after covers the whole card, so a tap anywhere opens the listing. */}
           <Link to={to} aria-label={`${listing.title}: ${verb}`} className="listing-go text-ink no-underline after:absolute after:inset-0 after:rounded-card after:content-[''] focus-visible:outline-none">
             {tie(listing.title)}
           </Link>
-        </h3>
+        </Title>
         {listing.by && <p className="mb-0 text-card-note text-ink-soft">{listing.by}</p>}
       </CardHead>
       {listing.blurb && <p className="mt-sm m-0 text-card-note text-ink-soft">{cardBlurb(listing.blurb)}</p>}

@@ -74,6 +74,7 @@ Water pays no xp. It is there to help you keep one simple goal. The app does not
 If you did the strategy session, **Your routine** sits right under Show up. It starts folded, with today's count of morning steps beside it. Tap it to open it.
 
 - The dots show this week, and the line says how many days you kept against your deal.
+- Open, it starts with this week's times to wake up and for lights out. Under them are how last week went and your routine streak.
 - Pick **Normal day** or **Exceptional day**, for days that do not follow the usual shape.
 - Tick each morning step as you do it. Each one shows its minutes.
 - Every other block, like work, people and lights out, is a tick row too, with its times. Tick it when you have done it.
@@ -87,7 +88,7 @@ Willpower comes and goes. Repeats, reminders and streaks carry you on the days i
 
 ## What emerges and what develops
 
-Over weeks, streaks build, and Habits starts to show which tasks lift your days. Wake-up moves a little earlier each week you keep the deal. What develops is a calmer default: you keep promises to yourself without having to think about it.
+Over weeks, streaks build, and Habits starts to show which tasks lift your days. Each week you keep the deal, wake-up and lights out move thirty minutes earlier, until they reach their goal. A short week leaves them where they are. What develops is a calmer default: you keep promises to yourself without having to think about it.
 
 > **Result:** your good tasks repeat by themselves, the things you avoid have streaks, and reminders reach you at the right time.
 

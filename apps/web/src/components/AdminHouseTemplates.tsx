@@ -150,19 +150,22 @@ function HouseTemplatePaper({ adminKey, id, onBack }: { adminKey: string; id: st
       return null;
     }
   }, [adminKey, id]);
-  const auto = useAutosave<Paper>({
-    value: paper,
-    save: async (p, version) => {
+  // Both callbacks keep one identity across renders, as GratitudeCard's do: useAutosave saves at once whenever they change, so inline ones
+  // sent an audited PATCH on nearly every key instead of one 800 ms after the last.
+  const save = useCallback(
+    async (p: Paper, version: string) => {
       const r = await adminApi.houseTemplateUpdate(adminKey, id, { body: (p.contract ?? p.invoice)!, ...(p.invoice ? { items: p.items } : {}), ifUpdatedAt: version });
       setMeta((m) => (m ? { ...m, updatedAt: r.updatedAt } : m));
       return r.updatedAt;
     },
-    restore: setPaper,
-    onConflict: () => {
-      void read().then((r) => r && auto.reset(r.p, r.at));
-    },
-    enabled: Boolean(meta),
-  });
+    [adminKey, id],
+  );
+  const resetRef = useRef<(p: Paper, at: string) => void>(() => {});
+  const onConflict = useCallback(() => {
+    void read().then((r) => r && resetRef.current(r.p, r.at));
+  }, [read]);
+  const auto = useAutosave<Paper>({ value: paper, save, restore: setPaper, onConflict, enabled: Boolean(meta) });
+  resetRef.current = auto.reset;
   useEffect(() => {
     void read().then((r) => r && auto.reset(r.p, r.at));
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -18,6 +18,9 @@ export interface Context {
   runs: { kind: string; query: string; items: ResearchItem[] }[];
 }
 
+/** A writer failure in our own plain words, safe to show the person. Anything else the route answers with a plain line of its own, never the provider's text. */
+export class WriterError extends Error {}
+
 const n = (v: number | undefined) => (typeof v === 'number' && v > 0 ? formatCount(v) : '');
 
 /** Everything the writer may lean on, bounded so a long run never blows the request up. */
@@ -95,16 +98,22 @@ async function withClaude(env: Env, kind: PieceKind, brief: string, ctx: Context
       } catch {
         // already finished
       }
-      throw new Error('The writer took too long. Try again, or make the brief shorter.');
+      throw new WriterError('The writer took too long. Try again, or make the brief shorter.');
     }
-    throw e;
+    // The SDK's message is the provider's own error body (a key, a rate limit, a request id): logged for the Worker's log, never shown.
+    const status = e instanceof Claude.APIError ? e.status : undefined;
+    console.error('strategist writer failed', status ?? '', e instanceof Error ? `${e.name}: ${e.message.slice(0, 300)}` : '');
+    throw new WriterError(e instanceof Claude.RateLimitError || status === 529 ? 'The writer is busy. Try again in a minute.' : 'The writer did not answer. Try again.');
   }
-  if (message.stop_reason === 'refusal') throw new Error('The writer declined this one. Change the brief and try again.');
-  return message.content
+  if (message.stop_reason === 'refusal') throw new WriterError('The writer declined this one. Change the brief and try again.');
+  const text = message.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
     .map((b) => b.text)
     .join('\n')
     .trim();
+  // Cut at max_tokens (thinking shares that room): the piece says so at its foot instead of being saved as if whole.
+  if (message.stop_reason === 'max_tokens' && text) return `${text}\n\n> The writer ran out of room here. Ask for the rest as a new piece.`;
+  return text;
 }
 
 async function withWorkersAi(ai: Ai, kind: PieceKind, brief: string, ctx: Context): Promise<string> {

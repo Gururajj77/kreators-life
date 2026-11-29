@@ -67,6 +67,8 @@ export function Coaching() {
         <CoachingHero hub={h} />
       </header>
       {hub.isPending && <SkeletonList className="mt-md" count={3} lines={2} label="Loading Coaching" />}
+      {/* Only a read with nothing to show says it failed; a failed background read keeps the last good page. */}
+      <ErrorLine e={hub.isError && !h ? hub.error : null} className="mt-md" />
       {h?.coach && <CoachSide hub={h} sections={sections} onChange={() => void hub.refetch()} />}
       {h && !h.coach && <ShowOnThisPage page="hub" isCoach={false} sections={sections} className="mt-md" />}
       {h && (
@@ -354,7 +356,7 @@ function AddStudent({ hub, onChange, boxRef }: { hub: CoachHub; onChange: () => 
 function StepRow({ done, title, action }: { done: boolean; title: string; action?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-      <span className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill ${done ? 'bg-r4 text-on-fill' : 'border-2 border-line'}`} aria-hidden="true">
+      <span className={`flex size-[24px] shrink-0 items-center justify-center rounded-pill ${done ? 'bg-r4 text-on-fill' : 'border-2 border-[color:var(--tick-empty)]'}`} aria-hidden="true">
         {done && <Icon icon={Check} size={14} />}
       </span>
       <span className={`min-w-0 flex-1 text-subhead font-semibold ${done ? 'text-ink-soft line-through' : ''}`}>

@@ -23,7 +23,7 @@ import {
   type StoreStage,
 } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { blockedEither, isStaff, nameOf, newId, notify, nowIso, num, oneOf, str, pageOf, paged, TEN_A_PAGE } from '../db';
+import { blockedByName, blockedEither, isStaff, nameOf, newId, notify, nowIso, num, oneOf, str, pageOf, paged, TEN_A_PAGE, NOT_OPEN_NOW, openToOthersById } from '../db';
 import { trustForMany } from '../rewards';
 import { haveFor } from '../unlocks';
 import { isUnlockBadgeKey, unlockFor } from '@kreators/shared';
@@ -121,10 +121,25 @@ market.get('/', async (c) => {
   // Your own listings and offers pile up as things sell: each is a page at a time (prefixes `ml` and `mo`, ten by default).
   const askMine = pageOf(c, 'ml', TEN_A_PAGE);
   const askOffers = pageOf(c, 'mo', TEN_A_PAGE);
+  // The Store's three filters (category, stage, budget) cut the pages on the server, so a page holds only what matches and the pager walks
+  // the matches; each is read only when it is a known value, else it is off. The stage reads as the screen's own check does: an item for
+  // any stage fits every stage. Listings have no stage. `featured` is built from these rows, so it follows the filters too.
+  const qCat = c.req.query('cat') ?? '';
+  const cat = (STORE_CATEGORIES as readonly string[]).includes(qCat) ? qCat : '';
+  const qStage = c.req.query('stage') ?? '';
+  const stage = (STORE_STAGES as readonly string[]).includes(qStage) ? qStage : '';
+  const qBudget = c.req.query('budget') ?? '';
+  const budget = qBudget ? (num(qBudget, null, 0) ?? -1) : -1;
   const [items, kits, listings, mineListings, mineOffers] = await Promise.all([
-    db.prepare(`${ITEM_SELECT} WHERE i.status = 'live' ORDER BY CASE WHEN i.featured_until > ? THEN 0 ELSE 1 END, i.created_at DESC LIMIT ? OFFSET ?`).bind(now, askItems.limit, askItems.offset).all<ItemRow>(),
+    db
+      .prepare(`${ITEM_SELECT} WHERE i.status = 'live' AND (? = '' OR i.category = ?) AND (? = '' OR i.stage = 'any' OR i.stage = ?) AND (? < 0 OR i.price_cents <= ?) ORDER BY CASE WHEN i.featured_until > ? THEN 0 ELSE 1 END, i.created_at DESC LIMIT ? OFFSET ?`)
+      .bind(cat, cat, stage, stage, budget, budget, now, askItems.limit, askItems.offset)
+      .all<ItemRow>(),
     db.prepare("SELECT * FROM store_kits WHERE status = 'live' ORDER BY CASE WHEN featured_until > ? THEN 0 ELSE 1 END, budget_cents ASC LIMIT 50").bind(now).all<KitRow>(),
-    db.prepare(`${LISTING_SELECT} WHERE l.status IN ('live', 'agreed') OR (l.status = 'sold' AND l.updated_at >= ?) ORDER BY CASE WHEN l.featured_until > ? THEN 0 ELSE 1 END, CASE l.status WHEN 'live' THEN 0 WHEN 'agreed' THEN 1 ELSE 2 END, l.created_at DESC LIMIT ? OFFSET ?`).bind(new Date(Date.now() - 14 * 86_400_000).toISOString(), now, askListings.limit, askListings.offset).all<ListingRow>(),
+    db
+      .prepare(`${LISTING_SELECT} WHERE (l.status IN ('live', 'agreed') OR (l.status = 'sold' AND l.updated_at >= ?)) AND (? = '' OR l.category = ?) AND (? < 0 OR l.price_cents <= ?) ORDER BY CASE WHEN l.featured_until > ? THEN 0 ELSE 1 END, CASE l.status WHEN 'live' THEN 0 WHEN 'agreed' THEN 1 ELSE 2 END, l.created_at DESC LIMIT ? OFFSET ?`)
+      .bind(new Date(Date.now() - 14 * 86_400_000).toISOString(), cat, cat, budget, budget, now, askListings.limit, askListings.offset)
+      .all<ListingRow>(),
     db.prepare(`${LISTING_SELECT} WHERE l.seller_id = ? ORDER BY l.created_at DESC, l.id LIMIT ? OFFSET ?`).bind(user.id, askMine.limit, askMine.offset).all<ListingRow>(),
     db.prepare(`${OFFER_SELECT} WHERE o.buyer_id = ? ORDER BY o.created_at DESC, o.id LIMIT ? OFFSET ?`).bind(user.id, askOffers.limit, askOffers.offset).all<OfferRow>(),
   ]);
@@ -283,8 +298,9 @@ market.get('/listings/:id', async (c) => {
   const mine = row.seller_id === user.id;
   const [offers, messages, threads] = await Promise.all([
     mine ? db.prepare(`${OFFER_SELECT} WHERE o.listing_id = ? ORDER BY o.created_at DESC`).bind(row.id).all<OfferRow>() : db.prepare(`${OFFER_SELECT} WHERE o.listing_id = ? AND o.buyer_id = ? ORDER BY o.created_at DESC`).bind(row.id, user.id).all<OfferRow>(),
-    mine ? null : db.prepare('SELECT m.*, u.display_name AS sender_name FROM preowned_messages m JOIN users u ON u.id = m.sender_id WHERE m.listing_id = ? AND m.buyer_id = ? ORDER BY m.created_at ASC LIMIT 200').bind(row.id, user.id).all<MessageRow>(),
-    mine ? db.prepare('SELECT m.buyer_id, u.display_name AS buyer_name, COUNT(*) AS n, MAX(m.created_at) AS last FROM preowned_messages m JOIN users u ON u.id = m.buyer_id WHERE m.listing_id = ? GROUP BY m.buyer_id ORDER BY last DESC').bind(row.id).all<{ buyer_id: string; buyer_name: string; n: number; last: string }>() : null,
+    // A block closes a chat both ways (as threadFor says), so neither side reads a thread across one here either.
+    mine ? null : db.prepare(`SELECT m.*, u.display_name AS sender_name FROM preowned_messages m JOIN users u ON u.id = m.sender_id WHERE m.listing_id = ?1 AND m.buyer_id = ?2 AND NOT ${blockedByName('?2', '?3')} ORDER BY m.created_at ASC LIMIT 200`).bind(row.id, user.id, row.seller_id).all<MessageRow>(),
+    mine ? db.prepare(`SELECT m.buyer_id, u.display_name AS buyer_name, COUNT(*) AS n, MAX(m.created_at) AS last FROM preowned_messages m JOIN users u ON u.id = m.buyer_id WHERE m.listing_id = ?1 AND NOT ${blockedByName('?2', 'm.buyer_id')} GROUP BY m.buyer_id ORDER BY last DESC`).bind(row.id, user.id).all<{ buyer_id: string; buyer_name: string; n: number; last: string }>() : null,
   ]);
   const res: ListingDetail = {
     listing: toListing(row, user.id, await trustForMany(db, [row.seller_id])),
@@ -303,9 +319,12 @@ market.patch('/listings/:id', async (c) => {
   if (!row) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const status = body.status === undefined ? row.status : oneOf(body.status, LISTING_STATUSES, row.status);
-  if (status === 'sold' || status === 'agreed') return c.json({ error: 'mark it sold with the sold price' }, 400);
-  await db
-    .prepare('UPDATE preowned_listings SET title = ?, category = ?, description = ?, condition = ?, price_cents = ?, original_cents = ?, purchase_year = ?, includes = ?, images_json = ?, is_kit = ?, city = ?, status = ?, updated_at = ? WHERE id = ?')
+  // A sold or agreed listing is never moved from here (its accepted offer would stay accepted), and nothing is moved to sold or agreed here.
+  if (row.status === 'sold' || row.status === 'agreed' || status === 'sold' || status === 'agreed') return c.json({ error: 'mark it sold with the sold price' }, 400);
+  // Putting one back up counts against the cap of open listings, as listing a new one does, inside the write.
+  const backUp = status === 'live' && row.status !== 'live';
+  const res = await db
+    .prepare(`UPDATE preowned_listings SET title = ?, category = ?, description = ?, condition = ?, price_cents = ?, original_cents = ?, purchase_year = ?, includes = ?, images_json = ?, is_kit = ?, city = ?, status = ?, updated_at = ? WHERE id = ?${backUp ? " AND (SELECT COUNT(*) FROM preowned_listings WHERE seller_id = ? AND status IN ('live', 'agreed')) < ?" : ''}`)
     .bind(
       str(body.title, 120, row.title) || row.title,
       oneOf(body.category, STORE_CATEGORIES, row.category as (typeof STORE_CATEGORIES)[number]),
@@ -321,8 +340,10 @@ market.patch('/listings/:id', async (c) => {
       status,
       nowIso(),
       row.id,
+      ...(backUp ? [user.id, MAX_OPEN_LISTINGS] : []),
     )
     .run();
+  if (backUp && !res.meta.changes) return c.json({ error: `${MAX_OPEN_LISTINGS} listings at once is plenty. Mark some sold first.` }, 400);
   const fresh = await listingFor(db, row.id);
   return c.json({ listing: fresh ? toListing(fresh, user.id) : null });
 });
@@ -358,9 +379,12 @@ market.post('/listings/:id/offers', async (c) => {
   const row = await db.prepare('SELECT * FROM preowned_listings WHERE id = ?').bind(c.req.param('id')).first<ListingRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
   if (row.seller_id === user.id) return c.json({ error: 'That one is yours.' }, 400);
-  // A block reads like nobody: an offer never reaches the inbox of a seller who blocked this person, or who was blocked by them.
-  if (await blockedEither(db, user.id, row.seller_id)) return c.json({ error: 'not found' }, 404);
+  // A block reads like nobody: an offer never reaches the inbox of a seller who blocked this person, or who was blocked by them. The seller's
+  // account is asked beside it (one trip): one not open to others (closed after a year unused, or a device one) takes no new offer.
+  const [blocked, sellerOpen] = await Promise.all([blockedEither(db, user.id, row.seller_id), openToOthersById(db, row.seller_id)]);
+  if (blocked) return c.json({ error: 'not found' }, 404);
   if (row.status !== 'live') return c.json({ error: 'This one is no longer open to offers.' }, 400);
+  if (!sellerOpen) return c.json({ error: NOT_OPEN_NOW.buy }, 409);
   const body = await c.req.json<{ cents?: unknown; note?: unknown }>().catch(() => ({}) as { cents?: unknown; note?: unknown });
   const cents = num(body.cents, null, 1);
   if (cents === null) return c.json({ error: 'say how much' }, 400);
@@ -442,6 +466,14 @@ market.post('/listings/:id/messages', async (c) => {
   const body = await c.req.json<{ body?: unknown; buyerId?: string }>().catch(() => ({}) as { body?: unknown; buyerId?: string });
   const t = await threadFor(c, user, c.req.param('id'), body.buyerId);
   if (!t) return c.json({ error: 'not found' }, 404);
+  // A seller only answers: they write to a buyer who wrote to this listing or made an offer on it, never to any member by id (and their inbox).
+  if (user.id === t.listing.seller_id) {
+    const asked = await db
+      .prepare('SELECT 1 AS ok WHERE EXISTS (SELECT 1 FROM preowned_messages WHERE listing_id = ?1 AND buyer_id = ?2 AND sender_id = ?2) OR EXISTS (SELECT 1 FROM preowned_offers WHERE listing_id = ?1 AND buyer_id = ?2)')
+      .bind(t.listing.id, t.buyerId)
+      .first();
+    if (!asked) return c.json({ error: 'not found' }, 404);
+  }
   const text = str(body.body, 1000);
   if (!text) return c.json({ error: 'say something' }, 400);
   const id = newId();
@@ -478,14 +510,27 @@ market.post('/feature', async (c) => {
     return c.json({ featuredUntil: until, paid: 0 });
   }
   if (type !== 'listing') return c.json({ error: 'Only your own listing can be featured.' }, 403);
-  const row = await db.prepare("SELECT id FROM preowned_listings WHERE id = ? AND seller_id = ? AND status = 'live'").bind(id, user.id).first();
+  const liveRow = () => db.prepare("SELECT id, featured_until FROM preowned_listings WHERE id = ? AND seller_id = ? AND status = 'live'").bind(id, user.id).first<{ id: string; featured_until: string | null }>();
+  const row = await liveRow();
   if (!row) return c.json({ error: 'not found' }, 404);
+  // A week already running is not bought again: a second tap, a second tab or a retry pays nothing.
+  const already = 'It is already featured.';
+  if (row.featured_until && row.featured_until > now) return c.json({ error: already }, 409);
   if (user.points < FEATURE_FEE_POINTS) return c.json({ error: `A featured week costs ${FEATURE_FEE_POINTS} points. You have ${user.points}.` }, 400);
-  const paid = await db.prepare('UPDATE users SET points = points - ? WHERE id = ? AND points >= ?').bind(FEATURE_FEE_POINTS, user.id, FEATURE_FEE_POINTS).run();
-  if (!paid.meta.changes) return c.json({ error: 'Not enough points.' }, 400);
-  await db.batch([
-    db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(user.id, -FEATURE_FEE_POINTS, 'feature', id, now),
-    db.prepare('UPDATE preowned_listings SET featured_until = ?, updated_at = ? WHERE id = ?').bind(until, now, id),
+  // The points, the ledger line and the week are one batch, and the points leave only while the listing is live and not featured,
+  // so two requests at once pay once.
+  const [paid] = await db.batch([
+    db
+      .prepare("UPDATE users SET points = points - ?1 WHERE id = ?2 AND points >= ?1 AND EXISTS (SELECT 1 FROM preowned_listings l WHERE l.id = ?3 AND l.seller_id = ?2 AND l.status = 'live' AND (l.featured_until IS NULL OR l.featured_until <= ?4))")
+      .bind(FEATURE_FEE_POINTS, user.id, id, now),
+    db.prepare("INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, 'feature', ?, ? WHERE changes() = 1").bind(user.id, -FEATURE_FEE_POINTS, id, now),
+    db.prepare('UPDATE preowned_listings SET featured_until = ?, updated_at = ? WHERE id = ? AND changes() = 1').bind(until, now, id),
   ]);
+  if (paid?.meta.changes !== 1) {
+    const now2 = await liveRow();
+    if (!now2) return c.json({ error: 'not found' }, 404);
+    if (now2.featured_until && now2.featured_until > nowIso()) return c.json({ error: already }, 409);
+    return c.json({ error: 'Not enough points.' }, 400);
+  }
   return c.json({ featuredUntil: until, paid: FEATURE_FEE_POINTS });
 });

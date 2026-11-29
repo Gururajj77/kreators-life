@@ -48,7 +48,7 @@ import { Fold } from '../components/Fold';
 import { EmergenceSlot } from '../components/EmergenceSlot';
 import { Pager, usePage } from '../components/Pager';
 import { SkeletonList } from '../components/Skeleton';
-import { DONE_PAGE_SIZE, DONE_PAGE_SIZES, HIDDEN_ALWAYS, matchesTaskTags, parseLifeArea, parseTaskTags, taskHiddenOn, taskTagOn, taskTagsKey, toggleTaskTag, type Node as TaskNode } from '@kreators/shared';
+import { DONE_PAGE_SIZE, DONE_PAGE_SIZES, formatCount, HIDDEN_ALWAYS, matchesTaskTags, parseLifeArea, parseTaskTags, taskHiddenOn, taskTagOn, taskTagsKey, toggleTaskTag, type Node as TaskNode } from '@kreators/shared';
 import { TagChips } from '../components/TagChips';
 import { TagFilterHint } from '../components/TagFilterHint';
 import { TagFilterContext, tagChips, tagSentence, type TagFilter } from '../lib/taskTagFilter';
@@ -217,61 +217,62 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
 
   return (
     <>
-      {/* A calm wash instead of a flat block: the pillar's colour with a soft light at the top left, deepening toward the bottom. */}
-      <div className="relative overflow-hidden rounded-b-card" style={{ background: `radial-gradient(70% 55% at 12% 0%, rgba(255, 255, 255, 0.22), transparent 70%), linear-gradient(165deg, ${fillVar(rel)}, color-mix(in oklab, ${fillVar(rel)} 62%, var(--fill-shade)))`, color: ON_FILL }}>
-        <HeroBlobs kind={PILLAR_FLOWER[relationship]} />
-        {/* The same column as Screen below it (its widths and the sidebar's --nav-w), so the title, the guide's line and the tasks share
-            one left edge, the sidebar open or folded. */}
-        <div className="safe-top relative mx-auto w-full max-w-[480px] px-md pb-lg pt-md md:ml-[var(--nav-w)] md:w-auto md:max-w-[1040px] md:px-lg lg:mx-auto lg:max-w-[calc(1040px+var(--spacing-lg))] lg:pl-[calc(var(--nav-w)+var(--spacing-lg))]">
-          {/* On a phone the brand and the corner buttons float over the top 56px, so the way back starts below them. */}
-          <div className="pt-xl md:pt-0">
-            <BackLink to="/tower" inherit>
-              Pillars
-            </BackLink>
+      <Screen
+        lead={
+          // A calm wash instead of a flat block: the pillar's colour with a soft light at the top left, deepening toward the bottom. It is
+          // Screen's lead, so it sits inside main after the skip link, and the pillar's title is in main.
+          <div className="relative overflow-hidden rounded-b-card" style={{ background: `radial-gradient(70% 55% at 12% 0%, rgba(255, 255, 255, 0.22), transparent 70%), linear-gradient(165deg, ${fillVar(rel)}, color-mix(in oklab, ${fillVar(rel)} 62%, var(--fill-shade)))`, color: ON_FILL }}>
+            <HeroBlobs kind={PILLAR_FLOWER[relationship]} />
+            {/* The same column as Screen below it (its widths and the sidebar's --nav-w), so the title, the guide's line and the tasks share
+                one left edge, the sidebar open or folded. */}
+            <div className="safe-top relative mx-auto w-full max-w-[30rem] px-md pb-lg pt-md md:ml-[var(--nav-w)] md:w-auto md:max-w-[1040px] md:px-lg lg:mx-auto lg:max-w-[calc(1040px+var(--spacing-lg))] lg:pl-[calc(var(--nav-w)+var(--spacing-lg))]">
+              {/* On a phone the brand and the corner buttons float over the top 56px, so the way back starts below them. */}
+              <div className="pt-xl md:pt-0">
+                <BackLink to="/tower" inherit>
+                  Pillars
+                </BackLink>
+              </div>
+              <p className="mt-sm m-0 text-subhead font-semibold">
+                Pillar {rel.floor} of 7, {rel.character}, your {rel.role}
+              </p>
+              <h1 className="text-large-title">{rel.name}</h1>
+              <div className="mt-md">
+                <EvolutionReveal
+                  now={<Avatar relationship={relationship} size={88} mood={built ? 'happy' : 'sleepy'} stage={evo.stage.stage} decorative />}
+                  nowName={evo.stage.name}
+                  next={evo.next ? <Avatar relationship={relationship} size={88} stage={evo.next.stage} still decorative /> : null}
+                  nextName={evo.next?.name ?? null}
+                  charge={evo.charge}
+                  preparing={evo.preparing}
+                  readyInDays={evo.readyInDays}
+                />
+              </div>
+              <p className="mt-sm m-0 text-center text-subhead font-semibold">
+                Level {lp.level}, {formatCount(state?.xp ?? 0)} xp.{' '}
+                {evo.preparing && evo.next
+                  ? `${evo.next.name} evolves in ${evo.readyInDays} ${evo.readyInDays === 1 ? 'day' : 'days'}.`
+                  : evo.next
+                    ? `${formatCount(evo.xpToNext)} xp until ${evo.next.name}.`
+                    : 'Final form.'}
+              </p>
+              <p className="mt-md m-0 rounded-card rounded-tl-[8px] bg-card p-md text-callout text-ink">{rel.greeting}</p>
+              {placement && (
+                <p className="mt-sm m-0 text-subhead font-semibold">
+                  {placementLine(placement)}{' '}
+                  <Link to="/tower#life-map" className="underline underline-offset-4">
+                    See the map
+                  </Link>
+                </p>
+              )}
+            </div>
           </div>
-          <p className="mt-sm m-0 text-subhead font-semibold">
-            Pillar {rel.floor} of 7, {rel.character}, your {rel.role}
-          </p>
-          <h1 className="text-large-title">{rel.name}</h1>
-          <div className="mt-md">
-            <EvolutionReveal
-              now={<Avatar relationship={relationship} size={88} mood={built ? 'happy' : 'sleepy'} stage={evo.stage.stage} decorative />}
-              nowName={evo.stage.name}
-              next={evo.next ? <Avatar relationship={relationship} size={88} stage={evo.next.stage} still decorative /> : null}
-              nextName={evo.next?.name ?? null}
-              charge={evo.charge}
-              preparing={evo.preparing}
-              readyInDays={evo.readyInDays}
-            />
-          </div>
-          <p className="mt-sm m-0 text-center text-subhead font-semibold">
-            Level {lp.level}, {state?.xp ?? 0} xp.{' '}
-            {evo.preparing && evo.next
-              ? `${evo.next.name} evolves in ${evo.readyInDays} ${evo.readyInDays === 1 ? 'day' : 'days'}.`
-              : evo.next
-                ? `${evo.xpToNext} xp until ${evo.next.name}.`
-                : 'Final form.'}
-          </p>
-          <p className="mt-md m-0 rounded-card rounded-tl-[8px] bg-card p-md text-callout text-ink">{rel.greeting}</p>
-          {placement && (
-            <p className="mt-sm m-0 text-subhead font-semibold">
-              {placementLine(placement)}{' '}
-              <Link to="/tower#life-map" className="underline underline-offset-4">
-                See the map
-              </Link>
-            </p>
-          )}
-        </div>
-      </div>
+        }
+      >
+        {notice && <ErrorLine e={notice} className="mt-md" />}
 
-      <Screen>
-        {notice && (
-          <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {notice}
-          </p>
-        )}
+        {nodesQ.isError && !nodesQ.data && <ErrorLine e="Could not load this pillar. Try again in a moment." className="mt-md" />}
 
-        {!nodesQ.isPending && !built && (
+        {nodesQ.data && !built && (
           <section className="mt-lg" aria-labelledby="build-heading">
             <h2 id="build-heading" className="text-title2">
               Set up this pillar
@@ -361,11 +362,10 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
               ) : (
                 <p className="mt-sm m-0 text-subhead text-ink-soft">Tasks need a project. Open the pyramid below to add one.</p>
               )}
-              {added && (
-                <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
-                  {added}
-                </p>
-              )}
+              {/* Always in the tree, hidden from sight while empty, so a reader hears the words when they land. */}
+              <p role="status" className={added ? 'mt-xs m-0 text-subhead text-ink-soft' : 'sr-only'}>
+                {added}
+              </p>
               {/* Hidden (2026-11-13): the last fold of Tasks to do, closed, its count beside it, shown only while a task is hidden today. Each
                   is the ordinary row (a tick pays and counts, the edit sheet one tap away) with Daily's own foot: its state and Unhide. */}
               {hiddenTasks.length > 0 && (
@@ -478,7 +478,7 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
                                           </span>
                                         )}
                                       </span>
-                                      <StatusTag tone="warn">{`${n.xp} xp`}</StatusTag>
+                                      <StatusTag tone="warn">{`${formatCount(n.xp)} xp`}</StatusTag>
                                     </button>
                                   </li>
                                 );
@@ -593,11 +593,7 @@ function AddSheet({ kind, relationship, nodes, onClose }: { kind: NodeKind | nul
               </select>
             </label>
           )}
-          {create.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {create.error instanceof Error ? create.error.message : 'Could not add it. Try again.'}
-            </p>
-          )}
+          {create.isError && <ErrorLine e={create.error instanceof Error ? create.error.message : 'Could not add it. Try again.'} />}
           <Button type="submit" size="lg" full disabled={create.isPending || !title.trim()}>
             Add {meta.label.toLowerCase()}
           </Button>
@@ -633,6 +629,9 @@ function EditSheet({ node, focusDue = false, onClose }: { node: Node | null; foc
     setParentId(node?.parentId ?? '');
     setAsking(false);
     taskAsk.disarm();
+    // Another layer or task opened in the sheet starts with no error from the last one.
+    save.reset();
+    remove.reset();
   }, [node]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
@@ -701,8 +700,9 @@ function EditSheet({ node, focusDue = false, onClose }: { node: Node | null; foc
             </>
           )}
           <p className="m-0 text-subhead text-ink-soft">
-            {node.xp} xp earned here. {node.kind === 'task' ? 'Changing the title makes it a new task, so the ten-minute wait starts again.' : 'Removing it also removes everything it holds up.'}
+            {formatCount(node.xp)} xp earned here. {node.kind === 'task' ? 'Changing the title makes it a new task, so the ten-minute wait starts again.' : 'Removing it also removes everything it holds up.'}
           </p>
+          <ErrorLine e={save.error} />
           <Button type="submit" size="lg" full disabled={save.isPending || !title.trim() || (node.kind === 'task' && planProblem(plan) !== null)}>
             Save changes
           </Button>

@@ -1117,16 +1117,21 @@ describe('All tables: Agency and Business metrics (2026-11-14)', () => {
     // The SQL itself, run by SQLite, against retainerMonthlyCents on the numbers its own test uses and more (a cap past 50%, a negative one).
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(':memory:');
-    const run = db.prepare(`SELECT ${RETAINER_MONTH_SQL} AS m FROM (SELECT ? AS fee_cents, ? AS discount_bps) t`);
-    for (const [fee, bps] of [[2500000, 1000], [100000, 0], [100000, 500], [33333, 500], [5, 1000], [100000, -300], [100000, 90000], [33333, 275], [0, 1000], [999999, 4999]] as const) {
-      // As stored (INTEGER columns), and as a real number, which the CAST keeps whole.
-      for (const got of [run.get(BigInt(fee), BigInt(bps)), run.get(fee, bps)] as { m: number }[]) {
-        expect(Number(got.m), `${fee} at ${bps}`).toBe(retainerMonthlyCents(fee, bps));
-        expect(Number.isInteger(Number(got.m))).toBe(true);
+    // Agency's currency comes from the settings join (`s`); no settings row reads as rupees, as AGENCY_CURRENCY says.
+    const run = db.prepare(`SELECT ${RETAINER_MONTH_SQL} AS m FROM (SELECT ? AS fee_cents, ? AS discount_bps) t, (SELECT ? AS currency) s`);
+    for (const [fee, bps] of [[2500000, 1000], [100000, 0], [100000, 500], [33333, 500], [5, 1000], [100000, -300], [100000, 90000], [33333, 275], [0, 1000], [999999, 4999], [3333300, 1000], [3333350, 0], [3333349, 0], [50, 0], [49, 0]] as const) {
+      for (const cur of ['INR', 'USD', null] as const) {
+        // As stored (INTEGER columns), and as a real number, which the CAST keeps whole. In rupees a whole rupee (2026-11-29).
+        for (const got of [run.get(BigInt(fee), BigInt(bps), cur), run.get(fee, bps, cur)] as { m: number }[]) {
+          expect(Number(got.m), `${fee} at ${bps} in ${cur}`).toBe(retainerMonthlyCents(fee, bps, cur ?? 'INR'));
+          expect(Number.isInteger(Number(got.m))).toBe(true);
+        }
       }
     }
-    // The reviewer's case: ₹25,000 at 10% off reads ₹22,500 a month.
-    expect(Number((run.get(2500000n, 1000n) as { m: number }).m)).toBe(2250000);
+    // The reviewer's case: ₹25,000 at 10% off reads ₹22,500 a month; ₹33,333 at 10% off is ₹30,000 in rupees and $29,999.70 in dollars.
+    expect(Number((run.get(2500000n, 1000n, 'INR') as { m: number }).m)).toBe(2250000);
+    expect(Number((run.get(3333300n, 1000n, 'INR') as { m: number }).m)).toBe(3000000);
+    expect(Number((run.get(3333300n, 1000n, 'USD') as { m: number }).m)).toBe(2999970);
     db.close();
   });
 

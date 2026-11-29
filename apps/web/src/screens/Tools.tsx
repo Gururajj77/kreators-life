@@ -35,7 +35,7 @@ function ToolRow({ t, reviewer, onChange }: { t: Tool; reviewer: boolean; onChan
       {/* The name and the "…" on one row, centred on each other; Verified or Waiting for review is a tag with the others at the foot
           (the founder, 2026-11-06, School's program card). */}
       <div className="flex items-center justify-between gap-xs">
-        <p className="m-0 min-w-0 flex-1 text-balance text-card-title">{t.name}</p>
+        <p className="m-0 min-w-0 flex-1 text-balance text-card-title [overflow-wrap:anywhere]">{t.name}</p>
         {(reviewer || mediaItem) && (
           <MoreMenu
             label={`Review actions for ${t.name}`}
@@ -54,7 +54,7 @@ function ToolRow({ t, reviewer, onChange }: { t: Tool; reviewer: boolean; onChan
           />
         )}
       </div>
-      {t.description && <span className="mt-xs block text-card-note text-ink-soft">{t.description}</span>}
+      {t.description && <span className="mt-xs block text-card-note text-ink-soft [overflow-wrap:anywhere]">{t.description}</span>}
       {!t.unlock.ok && (
         <div className="mt-sm">
           <LockedButton unlock={t.unlock} />
@@ -75,8 +75,9 @@ function ToolRow({ t, reviewer, onChange }: { t: Tool; reviewer: boolean; onChan
         </span>
         <span className="flex shrink-0 items-center gap-xs">
           {!t.unlock.ok ? null : t.affiliate && t.verified ? (
-            // The same outline look as Open, so the page keeps one solid button, Suggest a tool.
-            <a href={`/out/tool/${t.id}`} target="_blank" rel="noreferrer" className="toy toy-ink inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 border-ink bg-card px-sm text-subhead font-semibold">
+            // The same outline look as Open, so the page keeps one solid button, Suggest a tool. A locked tool's /out sends to /tools (that
+            // door has no session), so one this person unlocked links straight to the address the API gave them, uncounted.
+            <a href={t.minPoints > 0 || t.minXp > 0 || t.badge ? t.url : `/out/tool/${t.id}`} target="_blank" rel="noreferrer" className="toy toy-ink inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill border-2 border-ink bg-card px-sm text-subhead font-semibold">
               Get it
             </a>
           ) : (
@@ -246,11 +247,11 @@ function SuggestSheet({ open, onClose, onDone, categories, reviewer }: { open: b
           <div className="grid grid-cols-2 gap-xs">
             <label className="block">
               <span className="block text-subhead font-semibold">Xp of at least</span>
-              <input type="number" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={minXp} onChange={(e) => setMinXp(e.target.value)} className={FIELD} />
             </label>
             <label className="block">
               <span className="block text-subhead font-semibold">Points of at least</span>
-              <input type="number" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
+              <input type="number" inputMode="numeric" min={0} value={minPoints} onChange={(e) => setMinPoints(e.target.value)} className={FIELD} />
             </label>
             {/* The third field takes the whole second row, so the row is filled (the form rules, 2026-11-06). */}
             <label className="col-span-2 block">

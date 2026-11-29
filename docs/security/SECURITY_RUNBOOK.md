@@ -7,7 +7,7 @@ For the person on call (today that is the founder). Plain steps, in order.
 - **The app's own log**: sign in as an admin, open Admin, then Logs (`/internal/logs`). One line per change, refusal, server error, cron run and browser error: area, cleaned path (ids replaced), status, time taken, who. Never a body, never journal or wellbeing lines. Kept thirty days. Only a super admin (role `admin`) can read it. Dev Tools (`/internal/observability`) has the counts.
 - **Live Worker output**: `pnpm cf:logs` (a live tail of `console.error` lines). A 500 answer carries a `requestId`; the same id is in the log line, in brackets, and in the tail.
 - **The audit trail**: role, permission, deletion and payout changes are rows in `audit_logs` (Admin shows them).
-- **Cloudflare**: dashboard, Workers, kreators-life, Metrics and Logs; D1 for the database; Security Events if the zone is behind Cloudflare's firewall.
+- **Cloudflare**: dashboard, Workers, kreators-life, Metrics and Logs (Logs holds console lines, cron lines and errors with their `requestId`, never a line per request: `invocation_logs` is off in wrangler.jsonc, since an address can hold a link key or typed words); D1 for the database; Security Events if the zone is behind Cloudflare's firewall.
 
 ## Find one person's activity
 
@@ -32,7 +32,7 @@ Locked out of `/api/admin` with the key (it answers 429)? Ten wrong keys from yo
 ## First three actions when one fires
 
 1. **Look before touching.** Open Logs for the window. Is it one address, one area, one repeated message? Write the time you started.
-2. **Contain.** Sign-in guessing: the limits are already on; if one account is the target, tell the owner of that email to change the password (that signs out every other device). Server errors after a deploy: roll back with `wrangler rollback` from `apps/api` (or redeploy the last good commit). A role you did not give: remove it in Admin, People (audited), change the password of that admin account, and check the audit trail for what they did.
+2. **Contain.** Sign-in guessing: the limits are already on; if one account is the target, tell the owner of that email to change the password (that signs out every other device). Server errors after a deploy: roll back with `wrangler rollback` from `apps/api` (or redeploy the last good commit). Open tabs and the installed app follow by themselves: the service worker never keeps the app shell under a script's name, and a screen that fails to load waits for the live version's service worker before it reloads (vite.config.ts, `lib/lazy.ts`), so nobody needs to clear site data. A role you did not give: remove it in Admin, People (audited), change the password of that admin account, and check the audit trail for what they did.
 3. **Tell and record.** Note what happened, what you did and when, in a private doc. If personal data may have left, you may owe people and a regulator a notice (India: DPDP; EU/UK: 72 hours). Ask a lawyer.
 
 ## Emergency card (suspected leak or break-in)

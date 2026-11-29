@@ -4,6 +4,7 @@ import { useNow } from '../lib/useNow';
 import { Button } from './Button';
 import { useCelebrate } from './Celebration';
 import { Nudge } from './Nudge';
+import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { Check } from 'lucide-react';
 import { FIELD_SOLID } from '../lib/ui';
@@ -28,11 +29,7 @@ const clock = (iso: string) => `${weekday(iso)}, ${clockTime(iso)}`;
 
 function Problem({ text }: { text: string | null }) {
   if (!text) return null;
-  return (
-    <p role="alert" className="m-0 mt-xs rounded-tile bg-r1/15 p-sm text-subhead">
-      {text}
-    </p>
-  );
+  return <ErrorLine e={text} className="mt-xs" />;
 }
 
 /** What is wrong with the two create fields, if anything: the form waits until it is fixed. Empty xp means no code. */

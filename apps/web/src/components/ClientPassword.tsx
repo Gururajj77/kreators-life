@@ -17,6 +17,7 @@ import { StatusTag } from './StatusTag';
 import { CardHead } from './CardHead';
 import { ToggleChevron } from './ToggleMark';
 import { RED_YES } from '../lib/ui';
+import { ErrorLine } from './ErrorLine';
 
 /**
  * The password on a client's link, in one module (2026-11-04, wave 11). The password is the owner's: only they set, change, generate or
@@ -120,7 +121,7 @@ export function PasswordField({
         className="mt-xs min-h-[48px] w-full rounded-tile border-2 border-line bg-paper px-sm font-mono text-body"
       />
       <div className="mt-xs flex flex-wrap items-center gap-xs">
-        <Button type="button" variant="outline" size="sm" onClick={() => setShow((s) => !s)} aria-pressed={show} aria-controls={fid}>
+        <Button type="button" variant="outline" size="sm" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'} aria-controls={fid}>
           <AnimatedIcon name="visibility" size={18} active={show} />
           {show ? 'Hide' : 'Show'}
         </Button>
@@ -138,9 +139,10 @@ export function PasswordField({
         <Button type="button" variant="outline" size="sm" onClick={() => void copy(value)} disabled={!value}>
           Copy
         </Button>
+        {/* useCopy says "Copied" itself, so here it is only seen; a failure is still read out. */}
         {said && (
           <span role="status" className="text-subhead">
-            {said}
+            <span aria-hidden={said === 'Copied' || undefined}>{said}</span>
           </span>
         )}
       </div>
@@ -169,7 +171,8 @@ export function ShownOnce({ password, note = COPY.shownOnce }: { password: strin
         onFocus={(e) => e.currentTarget.select()}
         className="mt-xs min-h-[44px] w-full rounded-tile border-2 border-line bg-card px-sm font-mono text-body"
       />
-      <div className="mt-xs">
+      {/* The button turning to "Copied" is not read by the card's live region: useCopy says it already. */}
+      <div className="mt-xs" aria-live="off">
         <Button size="sm" variant="outline" onClick={() => void copy(password)}>
           {said === 'Copied' ? 'Copied' : 'Copy'}
         </Button>
@@ -388,9 +391,7 @@ export function ClientPassword({
           </p>
         )}
         {err && (
-          <p role="alert" className="mt-xs m-0 text-subhead">
-            {failed(err)}
-          </p>
+          <ErrorLine e={failed(err)} className="mt-xs" />
         )}
       </section>
 
@@ -400,9 +401,7 @@ export function ClientPassword({
           <Sheet open={removing} onClose={() => setRemoving(false)} title="Remove the password?">
             <p className="m-0 text-callout">{words.removeAsk}</p>
             {remove.isError && (
-              <p role="alert" className="mt-xs m-0 text-subhead">
-                {failed(remove.error)}
-              </p>
+              <ErrorLine e={failed(remove.error)} className="mt-xs" />
             )}
             <div className="mt-md flex flex-wrap gap-xs pb-xl">
               <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} className={RED_YES}>
@@ -455,9 +454,7 @@ function SetPassword({ fieldId, clientId, clientName, onSaved, onCancel, solid =
       <PasswordField id={fieldId} value={pw} onChange={setPw} clientName={clientName} required />
       <p className="mt-sm m-0 text-subhead text-ink-soft">{link === 'team' ? 'Saving ends every open session on the team link.' : 'Saving ends every open session on their link.'}</p>
       {save.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {failed(save.error)}
-        </p>
+        <ErrorLine e={failed(save.error)} className="mt-xs" />
       )}
       <div className="mt-sm flex flex-wrap gap-xs">
         <Button type="submit" size="sm" variant={solid ? 'primary' : 'outline'} className="flex-1" disabled={save.isPending || !pw || Boolean(problem)}>

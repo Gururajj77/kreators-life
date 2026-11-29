@@ -6,7 +6,8 @@
  * What goes: a brand's ask where either is an active owner and the other the one asked (and its note); a friend suggestion the team made
  * for the two (and both its notes); an Agency team invite between owner and member (and its note); a private program's invite between its
  * maker and the person, and a private course's between its owner and the person, while not yet taken up (the break-it check of wave 27:
- * the person could still enrol in, or buy, the blocker's private place). Each team row that pointed at one is ended with it, so Connect
+ * the person could still enrol in, or buy, the blocker's private place); and an introduction either asked of the other, still waiting (a
+ * yes would send each one's email to the other). Each team row that pointed at one is ended with it, so Connect
  * people reads it as ended. Statements for the caller's batch, in this order; no imports, no round trip of their own.
  */
 export function blockAsksStmts(db: D1Database, a: string, b: string, now: string): D1PreparedStatement[] {
@@ -53,5 +54,9 @@ export function blockAsksStmts(db: D1Database, a: string, b: string, now: string
       .prepare(`UPDATE team_connections SET ended_at = ?3 WHERE kind = 'product' AND ended_at IS NULL AND first_user_id IN (?1, ?2) AND (ref_id, first_user_id) IN (${courses})`)
       .bind(a, b, now),
     db.prepare(`DELETE FROM product_invites AS i WHERE i.user_id IN (?1, ?2) AND (${courseInvite('?1', '?2')} OR ${courseInvite('?2', '?1')})`).bind(a, b),
+    // An introduction still waiting, asked either way (an answered one stays; idx_introductions_requester and _recipient serve it).
+    db
+      .prepare("DELETE FROM introductions WHERE status = 'proposed' AND ((requester_user_id = ?1 AND recipient_user_id = ?2) OR (requester_user_id = ?2 AND recipient_user_id = ?1))")
+      .bind(a, b),
   ];
 }

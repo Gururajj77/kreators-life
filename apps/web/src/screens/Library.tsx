@@ -1,6 +1,6 @@
 import { PRODUCT_KIND_META, productHasOwnCover, type Booking, type Lesson, type Order } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { AppIcon } from '../components/AppIcon';
 import { Button } from '../components/Button';
@@ -18,6 +18,9 @@ import { Icon } from '../components/Icon';
 import { Play, Star } from 'lucide-react';
 import { FIELD, FIELD_LINE } from '../lib/ui';
 import { StatusTag } from '../components/StatusTag';
+import { ErrorLine } from '../components/ErrorLine';
+import { sayStatus } from '../lib/sayStatus';
+import { focusHeading } from '../lib/focusHeading';
 
 const clock = clockTime;
 const day = longDate;
@@ -212,11 +215,7 @@ function RescheduleSheet({ booking, onClose, onDone }: { booking: Booking | null
               </Button>
             ))}
           </div>
-          {move.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {errorText(move.error, 'Could not move it.')}
-            </p>
-          )}
+          {move.isError && <ErrorLine e={errorText(move.error, 'Could not move it.')} />}
         </div>
       )}
     </Sheet>
@@ -234,11 +233,24 @@ function Owned({ id }: { id: string }) {
   const [date, setDate] = useState(todayLocal());
   const [intake, setIntake] = useState<string[]>([]);
   const slots = useAuthed(['slots', id, date], () => api.slots(id, date), q.data?.product.kind === 'session');
-  const book = useMutation({ mutationFn: (startsAt: string) => api.book(id, { startsAt, intake }), onSuccess: () => refresh() });
+  const book = useMutation({
+    mutationFn: (startsAt: string) => api.book(id, { startsAt, intake }),
+    onSuccess: () => {
+      sayStatus('Requested. You will hear back in your inbox.');
+      return refresh();
+    },
+  });
   const claim = useMutation({ mutationFn: () => api.claimCertificate(id), onSuccess: () => q.refetch() });
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState('');
-  const review = useMutation({ mutationFn: () => api.review(id, { rating, body: reviewText }) });
+  const review = useMutation({
+    mutationFn: () => api.review(id, { rating, body: reviewText }),
+    // The form leaves with its Send button, so the thanks is said and the keyboard's place moves to the section's heading.
+    onSuccess: () => {
+      sayStatus(`Thanks. ${q.data?.product.ownerName ?? 'The creator'} will see it.`);
+      focusHeading('review-heading', { preventScroll: true });
+    },
+  });
   const p = q.data?.product;
   const lessons = q.data?.lessons ?? [];
   const finished = lessons.filter((l) => l.completedAt).length;
@@ -386,6 +398,7 @@ function Owned({ id }: { id: string }) {
                       strike
                       color="var(--color-r4)"
                       deep="var(--deep-lover_partner)"
+                      edge="var(--tick-edge-lover_partner)"
                       text="var(--color-on-fill)"
                       aside={
                         l.unlocked && l.videoUrl ? (
@@ -400,6 +413,7 @@ function Owned({ id }: { id: string }) {
                   </li>
                 ))}
               </ol>
+              <ErrorLine e={done.error} className="mt-xs" />
               {p.certificate && (
                 <div className="mt-md rounded-card bg-card p-md shadow-toy-soft">
                   <h3 className="text-card-title">Certificate</h3>
@@ -413,11 +427,7 @@ function Owned({ id }: { id: string }) {
                   ) : (
                     <>
                       <p className="mt-xs m-0 text-card-note text-ink-soft">{allDone ? 'Every lesson is done. Claim it.' : 'Finish every lesson and pass every gated quiz, then claim it here.'}</p>
-                      {claim.isError && (
-                        <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                          {errorText(claim.error, 'Not yet.')}
-                        </p>
-                      )}
+                      {claim.isError && <ErrorLine e={errorText(claim.error, 'Not yet.')} className="mt-sm" />}
                       <Button className="mt-sm" onClick={() => claim.mutate()} disabled={claim.isPending}>
                         Claim certificate
                       </Button>
@@ -456,11 +466,7 @@ function Owned({ id }: { id: string }) {
                 ))}
               </div>
               {book.isSuccess && <p className="mt-sm m-0 text-subhead">Requested. You will hear back in your inbox.</p>}
-              {book.isError && (
-                <p role="alert" className="mt-sm m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-                  {errorText(book.error, 'Could not book.')}
-                </p>
-              )}
+              {book.isError && <ErrorLine e={errorText(book.error, 'Could not book.')} className="mt-sm" />}
             </section>
           )}
 
@@ -480,13 +486,13 @@ function Owned({ id }: { id: string }) {
               >
                 <div className="flex gap-xs" role="group" aria-label="Rating">
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <button key={n} type="button" aria-pressed={rating === n} onClick={() => setRating(n)} className={`flex size-[44px] items-center justify-center rounded-pill ${n <= rating ? 'bg-r3 text-ink-fixed' : 'bg-paper'}`} aria-label={`${n} stars`}>
+                    <button key={n} type="button" aria-pressed={rating === n} onClick={() => setRating(n)} className={`flex size-[44px] items-center justify-center rounded-pill ${n <= rating ? 'bg-r3 text-ink-fixed' : 'bg-paper'}`} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`}>
                       <Icon icon={Star} size={20} filled={n <= rating} />
                     </button>
                   ))}
                 </div>
                 <textarea value={reviewText} onChange={(e) => setReviewText(e.target.value)} rows={3} maxLength={600} aria-label="Your review" placeholder="A few honest words" className={FIELD_LINE} />
-                {review.isError && <p className="m-0 text-subhead">{errorText(review.error, 'Could not send.')}</p>}
+                {review.isError && <ErrorLine e={errorText(review.error, 'Could not send.')} />}
                 <Button type="submit" full disabled={review.isPending || !reviewText.trim()}>
                   Send review
                 </Button>
@@ -505,6 +511,11 @@ function Quiz({ lesson, onDone }: { lesson: Lesson; onDone: () => void }) {
   const submit = useMutation({ mutationFn: () => api.quiz(lesson.id, answers), onSuccess: onDone });
   const result = submit.data;
   const filled = lesson.quiz.every((_, i) => (answers[i] ?? -1) >= 0);
+  // Check my answers is replaced by the result and the choices lock, so the result takes the keyboard's place and is read out.
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (result) line.current?.focus();
+  }, [result]);
   return (
     <div className="mt-xs rounded-tile bg-paper p-sm">
       {/* The quiz line on the left and its button at the bottom right of the same block (the founder, 2026-11-06, like "Schedule a
@@ -551,13 +562,9 @@ function Quiz({ lesson, onDone }: { lesson: Lesson; onDone: () => void }) {
               </div>
             </fieldset>
           ))}
-          {submit.isError && (
-            <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-              {errorText(submit.error, 'Could not check that.')}
-            </p>
-          )}
+          {submit.isError && <ErrorLine e={errorText(submit.error, 'Could not check that.')} />}
           {result ? (
-            <p className="m-0 text-headline">
+            <p ref={line} tabIndex={-1} className="m-0 text-headline">
               {result.right} of {result.total} right, {result.score}%. {result.passed ? 'Passed.' : 'Not passed yet.'}
             </p>
           ) : (

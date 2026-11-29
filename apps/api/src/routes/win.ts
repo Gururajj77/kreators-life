@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { bountyPayout, detectPlatform, type Bounty, type BountySubmission, type SocialMetric } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { audit, can, liveUser, nameOf, newId, notify, notifyMany, nowIso, num, oneOf, str, pageOf, paged, TEN_A_PAGE } from '../db';
+import { audit, blockedByName, can, liveUser, nameOf, newId, notify, notifyMany, nowIso, num, oneOf, str, pageOf, paged, TEN_A_PAGE } from '../db';
 import { fetchMetrics } from '../social';
 
 /** Win: content rewards. A brand funds a pool; creators post videos; verified views turn into points. */
@@ -80,8 +80,13 @@ win.get('/:id', async (c) => {
   const [mine, all, board] = await Promise.all([
     db.prepare(`${S_SELECT} WHERE s.bounty_id = ? AND s.user_id = ?`).bind(b.id, user.id).first<SRow>(),
     staff ? db.prepare(`${S_SELECT} WHERE s.bounty_id = ? AND ${liveUser('u')} ORDER BY s.latest_views DESC LIMIT ? OFFSET ?`).bind(b.id, ask.limit, ask.offset).all<SRow>() : Promise.resolve({ results: [] as SRow[] }),
-    // The leaderboard of this reward shows names and views only, never payouts.
-    db.prepare(`SELECT u.display_name, s.latest_views, s.status FROM bounty_submissions s JOIN users u ON u.id = s.user_id WHERE s.bounty_id = ? AND s.status != 'rejected' AND ${liveUser('u')} ORDER BY s.latest_views DESC LIMIT 10`).bind(b.id).all<{ display_name: string; latest_views: number; status: string }>(),
+    // The leaderboard of this reward shows names and views only, never payouts, and nobody a block by name stands between, either way.
+    db
+      .prepare(
+        `SELECT u.display_name, s.latest_views, s.status FROM bounty_submissions s JOIN users u ON u.id = s.user_id WHERE s.bounty_id = ?1 AND s.status != 'rejected' AND ${liveUser('u')} AND NOT ${blockedByName('?2', 's.user_id')} ORDER BY s.latest_views DESC LIMIT 10`,
+      )
+      .bind(b.id, user.id)
+      .all<{ display_name: string; latest_views: number; status: string }>(),
   ]);
   const [metrics, allMetrics] = await Promise.all([metricsFor(db, mine ? [mine.id] : []), staff ? metricsFor(db, all.results.map((s) => s.id)) : Promise.resolve([])]);
   const pg = paged(all.results, ask);
@@ -167,10 +172,12 @@ win.post('/:id/submit', async (c) => {
   // A paid post is paid for good: sending it again would reset it to submitted and pay it twice.
   const before = await db.prepare('SELECT status FROM bounty_submissions WHERE bounty_id = ? AND user_id = ?').bind(b.id, user.id).first<{ status: string }>();
   if (before?.status === 'paid') return c.json({ error: 'this post was already paid' }, 400);
-  await db
-    .prepare("INSERT INTO bounty_submissions (id, bounty_id, user_id, url, platform, status, latest_views, latest_engagement, evidence_views, evidence_note, payout_points, reviewer_id, dispute_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitted', 0, 0, NULL, '', 0, NULL, '', ?, ?) ON CONFLICT(bounty_id, user_id) DO UPDATE SET url = excluded.url, platform = excluded.platform, status = 'submitted', updated_at = excluded.updated_at")
+  // The upsert holds the same rule itself, so a send landing just after a payout never puts a paid entry back to submitted.
+  const sent = await db
+    .prepare("INSERT INTO bounty_submissions (id, bounty_id, user_id, url, platform, status, latest_views, latest_engagement, evidence_views, evidence_note, payout_points, reviewer_id, dispute_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitted', 0, 0, NULL, '', 0, NULL, '', ?, ?) ON CONFLICT(bounty_id, user_id) DO UPDATE SET url = excluded.url, platform = excluded.platform, status = 'submitted', updated_at = excluded.updated_at WHERE bounty_submissions.status != 'paid'")
     .bind(newId(), b.id, user.id, url, platform, now, now)
     .run();
+  if (sent.meta.changes === 0) return c.json({ error: 'this post was already paid' }, 400);
   const s = await db.prepare(`${S_SELECT} WHERE s.bounty_id = ? AND s.user_id = ?`).bind(b.id, user.id).first<SRow>();
   // Try to read the numbers right away where the platform allows it.
   if (s) await recordAuto(db, c.env, s);
@@ -226,6 +233,8 @@ win.post('/submissions/:id/review', async (c) => {
   const user = c.get('user');
   const s = await db.prepare(`${S_SELECT} WHERE s.id = ?`).bind(c.req.param('id')).first<SRow>();
   if (!s) return c.json({ error: 'not found' }, 404);
+  // Someone else verifies and pays your own entry, as School refuses reviewing your own hand-in.
+  if (s.user_id === user.id) return c.json({ error: 'Someone else reviews your own entry.' }, 403);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const status = oneOf(body.status, ['verified', 'rejected', 'paid'] as const, 'verified');
   if (status === 'paid') {
@@ -239,9 +248,21 @@ win.post('/submissions/:id/review', async (c) => {
     const left = b.budget_points > 0 ? b.budget_points - b.paid_points : Number.MAX_SAFE_INTEGER;
     if (points > left) return c.json({ error: `only ${Math.max(0, left)} points are left in this pool` }, 400);
     const now = nowIso();
-    // The status moves first and only from verified, so two finance taps at once pay once.
-    const moved = await db.prepare("UPDATE bounty_submissions SET status = 'paid', payout_points = ?, reviewer_id = ?, updated_at = ? WHERE id = ? AND status = 'verified'").bind(points, user.id, now, s.id).run();
-    if (moved.meta.changes !== 1) return c.json({ error: 'verify it first' }, 400);
+    // The status moves first and only from verified, so two finance taps at once pay once. The pool is checked again inside the same
+    // statement, from what is paid at that moment, so two payouts on two entries of one reward at once never take it past its budget.
+    const moved = await db
+      .prepare(`UPDATE bounty_submissions SET status = 'paid', payout_points = ?1, reviewer_id = ?2, updated_at = ?3 WHERE id = ?4 AND status = 'verified'
+        AND (?5 <= 0 OR (SELECT COALESCE(SUM(p.payout_points), 0) FROM bounty_submissions p WHERE p.bounty_id = ?6 AND p.status = 'paid') + ?1 <= ?5)`)
+      .bind(points, user.id, now, s.id, b.budget_points, s.bounty_id)
+      .run();
+    if (moved.meta.changes !== 1) {
+      const after = await db
+        .prepare("SELECT status, (SELECT COALESCE(SUM(p.payout_points), 0) FROM bounty_submissions p WHERE p.bounty_id = ?1 AND p.status = 'paid') AS paid FROM bounty_submissions WHERE id = ?2")
+        .bind(s.bounty_id, s.id)
+        .first<{ status: string; paid: number }>();
+      if (after?.status === 'verified') return c.json({ error: `only ${Math.max(0, b.budget_points - after.paid)} points are left in this pool` }, 400);
+      return c.json({ error: 'verify it first' }, 400);
+    }
     await db.batch([
       db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(points, s.user_id),
       db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(s.user_id, points, 'bounty', s.id, now),
@@ -252,11 +273,14 @@ win.post('/submissions/:id/review', async (c) => {
     return c.json({ ok: true, points });
   }
   if (!can(user, 'review')) return c.json({ error: 'reviewers verify submissions' }, 403);
+  // A paid entry is paid for good: setting it back to verified would queue it to be paid again, and to rejected would reopen the pool.
+  if (s.status === 'paid') return c.json({ error: 'This entry was already paid.' }, 409);
   const evidenceViews = num(body.evidenceViews, s.evidence_views ?? s.latest_views, 0);
   const payout = status === 'verified' ? (num(body.payoutPoints, null, 0) ?? bountyPayout(evidenceViews ?? 0, rule(s))) : 0;
-  await db.prepare('UPDATE bounty_submissions SET status = ?, evidence_views = ?, evidence_note = ?, payout_points = ?, reviewer_id = ?, updated_at = ? WHERE id = ?')
+  const reviewed = await db.prepare("UPDATE bounty_submissions SET status = ?, evidence_views = ?, evidence_note = ?, payout_points = ?, reviewer_id = ?, updated_at = ? WHERE id = ? AND status != 'paid'")
     .bind(status, evidenceViews, str(body.evidenceNote, 1000, s.evidence_note), payout, user.id, nowIso(), s.id)
     .run();
+  if (reviewed.meta.changes !== 1) return c.json({ error: 'This entry was already paid.' }, 409);
   if (evidenceViews !== null && evidenceViews !== s.latest_views) await record(db, s.id, { views: evidenceViews, likes: 0, comments: 0, shares: 0 }, 'staff', 'confirmed during review', user.id);
   await audit(db, user.id, 'bounty.review', 'bounty_submission', s.id, s.status, status);
   await notify(db, s.user_id, 'win', `${s.bounty_title}: ${status}`, status === 'verified' ? `${payout} points queued for payout` : str(body.evidenceNote, 160), '/win#mine-heading');

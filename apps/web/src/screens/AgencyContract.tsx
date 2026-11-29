@@ -29,6 +29,8 @@ import { fileTitle, printAs, useAutoPrint } from '../lib/printDoc';
 import { tie } from '../lib/text';
 import { FIELD } from '../lib/ui';
 import { useAutosave } from '../lib/useAutosave';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 
 /** Where a document page's password fold sits, so More's Password item can open it and move focus there. */
 export const PAPER_PASSWORD_ID = 'paper-password';
@@ -229,9 +231,7 @@ export function TemplateSheet({ open, onClose, defaultName, kind, fromId, before
         </p>
       )}
       {save.error && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {save.error instanceof ApiError ? save.error.message : 'That did not work. Try again.'}
-        </p>
+        <ErrorLine e={save.error instanceof ApiError ? save.error.message : 'That did not work. Try again.'} className="mt-sm" />
       )}
       <div className="mt-md flex flex-wrap gap-xs pb-xl">
         {same && (
@@ -251,7 +251,7 @@ export function TemplateSheet({ open, onClose, defaultName, kind, fromId, before
 }
 
 /** The client's comments, your replies and what was done with the paper (emailed, accepted), in one sheet. */
-export function ThreadSheet({ open, onClose, type, id, comments, reply, setReply, onSend, sending, fieldId }: { open: boolean; onClose: () => void; type: 'contract' | 'doc'; id: string; comments: readonly DocComment[]; reply: string; setReply: (v: string) => void; onSend: () => void; sending: boolean; fieldId: string }) {
+export function ThreadSheet({ open, onClose, type, id, comments, reply, setReply, onSend, sending, fieldId, error }: { open: boolean; onClose: () => void; type: 'contract' | 'doc'; id: string; comments: readonly DocComment[]; reply: string; setReply: (v: string) => void; onSend: () => void; sending: boolean; fieldId: string; error?: unknown }) {
   return (
     <Sheet open={open} onClose={onClose} title="Comments and activity">
       {comments.length === 0 && <p className="m-0 text-subhead text-ink-soft">No comments yet. When the client asks for a change at their link, it shows here.</p>}
@@ -278,6 +278,8 @@ export function ThreadSheet({ open, onClose, type, id, comments, reply, setReply
           Reply
         </label>
         <textarea id={fieldId} value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={600} className={FIELD} />
+        {/* A reply that was refused or did not reach the server says why, in place (nothing at rest). */}
+        <ErrorLine e={error} className="mt-xs" />
         <div className="mt-xs">
           <Button type="submit" size="sm" full disabled={sending || !reply.trim()}>
             {sending ? 'Sending' : 'Add reply'}
@@ -409,10 +411,12 @@ export function AgencyContract() {
       </Screen>
     );
   }
-  if (q.isError || !c || !doc) {
+  // A refetch that fails keeps the agreement on screen (queryGone); only a real refusal, or a first read with nothing to show, swaps it out.
+  if (queryGone(q) || !c || !doc) {
+    const broke = q.isError && !refusedRead(q.error);
     return (
       <Screen columns={false}>
-        <AppCover back={{ to: '/agency?tab=agreements', label: 'Agency' }} title="Not found" lede={<span role="alert">That agreement is not here. It may have been removed.</span>} />
+        <AppCover back={{ to: '/agency?tab=agreements', label: 'Agency' }} title={broke ? 'Could not load this' : 'Not found'} lede={<span role="alert">{broke ? errorText(q.error) : 'That agreement is not here. It may have been removed.'}</span>} />
       </Screen>
     );
   }
@@ -547,7 +551,7 @@ export function AgencyContract() {
         onSaved={setSaid}
       />
 
-      <ThreadSheet open={open === 'thread'} onClose={close} type="contract" id={id} comments={comments} reply={reply} setReply={setReply} onSend={() => send.mutate()} sending={send.isPending} fieldId="c-reply" />
+      <ThreadSheet open={open === 'thread'} onClose={() => { send.reset(); close(); }} type="contract" id={id} comments={comments} reply={reply} setReply={setReply} onSend={() => send.mutate()} sending={send.isPending} fieldId="c-reply" error={send.error} />
       <DocStyleSheet open={open === 'style'} onClose={close} value={parseDocStyle(doc.style)} onChange={(style) => edit((d) => ({ ...d, style }))} disabled={!editable} />
       <EmailCopySheet open={open === 'email'} onClose={close} route="contracts" id={id} defaultTo={pick.find((cl) => cl.id === clientId)?.contactEmail ?? ''} context={emailCtx} noLinkYet={c.status === 'draft' || c.status === 'void'} />
       <HouseTemplateSheet open={open === 'house'} onClose={close} kind="contract" fromId={id} defaultName={doc.title || 'Agreement'} beforeSave={() => auto.flush()} />

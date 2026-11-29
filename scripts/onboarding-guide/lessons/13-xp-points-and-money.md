@@ -63,7 +63,7 @@ Honors are different. They come from time in the app, like One week in and One y
 
 ## The Leaderboard is your choice
 
-The Leaderboard is on for everyone, but you are not on it until you say so.
+The Leaderboard is on for everyone, but you are not on it until you say so. Your account needs an email to be on it.
 
 1. On the **Profile** tab, tick **Show me on the leaderboard**.
 2. Tap **Save profile**, or use **Show me on the boards** on the Leaderboard itself.

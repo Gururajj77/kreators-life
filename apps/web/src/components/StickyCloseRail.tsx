@@ -1,5 +1,6 @@
 import { ChevronUp } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { keepsWords } from '../lib/keepsWords';
 import { CloseButton } from './CloseButton';
 import { STICKY_CLOSE_CHANGED, STICKY_CLOSE_MARK, bottomChrome, boxesAbove, scrollPanel, topBars, type StickyCloseProps } from './StickyClose';
 
@@ -14,20 +15,9 @@ import { STICKY_CLOSE_CHANGED, STICKY_CLOSE_MARK, bottomChrome, boxesAbove, scro
  *  Escape and so owns the key over every close inside it (`data-owns-escape`: Apps' Select, whose Escape leaves Select and hands focus to
  *  Done, never to a group's toggle; 2026-11-14). */
 const POPUP = '[role="listbox"], [role="menu"], [role="dialog"], [aria-modal="true"], [aria-haspopup][aria-expanded="true"], [role="combobox"][aria-expanded="true"], [data-owns-escape]';
-/** A field that takes typed words: a text area, an editable region, or an input that is not a box, a choice, a button, a slider, a colour,
- *  a file or a picker of a day or a time (those come filled in). */
-const TYPED =
-  'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"], input[type="number"]';
-const holdsWords = (el: Element) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : (el.textContent ?? '')).trim() !== '';
-/** Escape never throws typed words away (2026-11-14): closing unmounts what the toggle opened, a half-written "Add a task" with it. So it
- *  closes nothing from a field that holds words (the key is the field's: a search may clear itself on it), nor from anywhere in a form in
- *  the root one of whose fields does (Escape on a form's button would lose the title too). The close itself still closes, in one tap. */
-function keepsWords(t: Element, root: HTMLElement): boolean {
-  const field = t.closest(TYPED);
-  if (field && holdsWords(field)) return true;
-  const form = t.closest('form');
-  return Boolean(form && root.contains(form) && [...form.querySelectorAll(TYPED)].some(holdsWords));
-}
+// Escape never throws typed words away (2026-11-14): closing unmounts what the toggle opened, a half-written "Add a task" with it. So it
+// closes nothing from a field that holds words, nor from anywhere in a form in the root one of whose fields does (`keepsWords`, one rule
+// with a panel beside the page, lib/keepsWords.ts since 2026-11-29). The close itself still closes, in one tap.
 /** How close a nested close may come to the one round it before it tucks away: the 8px a stuck pair keeps (52px a level, 44px a button). */
 const TUCK_GAP = 8;
 /** The room the close needs at the root's right to stand outside it: a gap, the 44px button, a gap. */

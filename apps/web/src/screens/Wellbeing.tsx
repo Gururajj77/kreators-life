@@ -1,14 +1,16 @@
-import { MODULE_BY_KEY, MOODS, STRESS_LEVELS, type LogKind } from '@kreators/shared';
+import { addDays, MODULE_BY_KEY, MOODS, STRESS_LEVELS, type LogKind } from '@kreators/shared';
 import { AppIcon } from '../components/AppIcon';
 import { Link, useNavigate } from 'react-router';
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { PeriodPanel } from '../components/PeriodPanel';
-import { Donut, EmojiRow, Gauge, Legend, Sparkline } from '../components/Charts';
+import { Donut, Gauge, Legend, Sparkline } from '../components/Charts';
+import { EmojiRow } from '../components/ChartsMore';
 import { Hero } from '../components/Hero';
 import { MoodFace } from '../components/MoodFace';
 import { BackLink } from '../components/PageHeader';
 import { Screen } from '../components/Screen';
+import { Busy, Skeleton } from '../components/Skeleton';
 import { useMe, useRefreshAll, useWellbeing } from '../lib/queries';
 import { useModules } from '../lib/modules';
 import { api } from '../lib/api';
@@ -20,7 +22,7 @@ import { ArrowUpRight, EyeOff } from 'lucide-react';
 import { CardHead } from '../components/CardHead';
 import { Icon } from '../components/Icon';
 import '../components/fx/spotlight';
-import { weekday } from '../lib/date';
+import { todayLocal, weekday } from '../lib/date';
 
 /** The four trackers; each wears its app's own icon from the registry. */
 const ROWS: { kind: LogKind; name: string; path: string; color: string; pillar: 'parent_child' | 'guru' | 'friendship' | 'lover_partner'; tint: string; max: number; format: (v: number | null) => string }[] = [
@@ -37,7 +39,9 @@ export function Wellbeing() {
   const q = useWellbeing();
   const me = useMe();
   const d = q.data;
-  const streak = me.data?.user.streak ?? 0;
+  // The server's rule (streakNow): a lapsed streak reads 0, so the donut's parts add up to the score above it.
+  const u = me.data?.user;
+  const streak = u?.lastCheckin && u.lastCheckin >= addDays(todayLocal(), -1) ? u.streak : 0;
   const navigate = useNavigate();
   const refresh = useRefreshAll();
   const { modules } = useModules();
@@ -94,6 +98,13 @@ export function Wellbeing() {
         <BackLink to="/apps">Apps</BackLink>
         <h1 className="text-large-title">Wellbeing</h1>
         <p className="mt-xs m-0 text-subhead text-ink-soft">One score from your mood, sleep, stress, mindful minutes and streak. Tap a row to log today.</p>
+        {/* While the score loads, blocks of the hero's and the What makes it card's heights hold their places, so nothing under them jumps
+            when it lands (the hero is 289px stacked on a phone and 184px side by side from sm). */}
+        {q.isPending && (
+          <Busy label="Loading your wellbeing score" className="mt-md">
+            <Skeleton className="h-[289px] w-full rounded-card sm:h-[184px]" />
+          </Busy>
+        )}
         {d && (
           <Hero color="var(--color-r4)" deep="var(--deep-lover_partner)" className="mt-md" character="lover_partner" mood={d.score >= 60 ? 'excited' : d.score >= 40 ? 'happy' : 'sleepy'}>
             <p className="m-0 text-eyebrow uppercase opacity-90">Wellbeing score</p>
@@ -112,6 +123,7 @@ export function Wellbeing() {
       </header>
       {/* What makes the score sits right under it, and the rows the lede points at follow; By period and Emerging come after the numbers
           (the spacing pass, 2026-11-07: they had stood between the score and its own breakdown). */}
+      {q.isPending && <Skeleton className="mt-md h-[188px] w-full rounded-card" />}
       {d && (
         <>
 

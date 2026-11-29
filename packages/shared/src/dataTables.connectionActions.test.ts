@@ -318,7 +318,8 @@ describe('All tables: Edit and Delete in the Connection apps (2026-11-14)', () =
     expect(bond).toContain("UPDATE introductions SET status = ?, consent_at = ? WHERE id = ? AND status = 'proposed'");
     expect(bond).toContain("DELETE FROM introductions WHERE id = ? AND requester_user_id = ? AND status = 'proposed'");
     expect(bond).toContain("UPDATE friendships SET status = ?, answered_at = ? WHERE id = ? AND status = 'pending'");
-    expect(bond).toContain('DELETE FROM bond_messages WHERE id = ? AND chat_id = ? AND user_id = ?');
+    // A deleted line leaves the chat for both sides, its words kept hidden thirty days for a report (2026-11-29), guarded so two taps delete it once.
+    expect(bond).toContain('UPDATE bond_messages SET deleted_at = ? WHERE id = ? AND chat_id = ? AND user_id = ? AND deleted_at IS NULL');
     const club = route('club');
     expect(club).toContain("UPDATE memberships SET note = ? WHERE user_id = ? AND status = 'applied'");
     expect(club).toContain("DELETE FROM memberships WHERE user_id = ? AND status = 'applied'");

@@ -85,11 +85,18 @@ function entryOf(r: Row, viewerId: string): LeaderboardEntry {
   };
 }
 
+/**
+ * A streak as it stands now: one that lapsed reads 0, as `streakNow` reads it everywhere else (only a check-in moves the stored number). Two
+ * days, not one, by SQLite's own clock, since each person's day is in their own zone: a live streak is never zeroed, a lapsed one may show
+ * for one more day.
+ */
+const STREAK_NOW_SQL = "CASE WHEN u.last_checkin >= date('now', '-2 days') THEN u.streak ELSE 0 END AS streak";
+
 /** The numbers behind a board entry for these people. ?2 is the board's value. Visits every task each one has, so only for who is shown. */
 async function statRows(db: D1Database, sc: ReturnType<typeof scopeSql>, scope: LeaderboardScope, value: string, start: string, ids: readonly string[]): Promise<Row[]> {
   const rows = await db
     .prepare(
-      `SELECT u.id, u.display_name, ${sc.xp} AS xp, u.streak, u.best_streak, u.is_pro, u.created_at,
+      `SELECT u.id, u.display_name, ${sc.xp} AS xp, ${STREAK_NOW_SQL}, u.best_streak, u.is_pro, u.created_at,
         (SELECT COUNT(*) FROM nodes n WHERE n.user_id = u.id AND n.kind = 'task' AND n.status = 'done') AS tasks_done,
         (SELECT COUNT(*) FROM nodes n WHERE n.user_id = u.id AND n.kind = 'project' AND n.status = 'done') AS projects_cleared,
         (SELECT COUNT(DISTINCT relationship) FROM nodes n WHERE n.user_id = u.id AND n.kind = 'pillar' AND n.status != 'archived') AS rels_with_pillars,
@@ -111,7 +118,8 @@ const BOARD_KEEP_MS = 3 * 3_600_000;
 /** The two sorts that visit every task and xp line of everyone in the pool. */
 const POOL_KEEP_MS = 6 * 3_600_000;
 
-async function keptAnswer<T>(db: D1Database, key: string, keepMs: number, work: () => Promise<T>): Promise<T> {
+/** `keep` says whether an answer is worth keeping: an empty pool (an unknown city, tag, goal or level) writes nothing, so a typed value leaves no row. */
+async function keptAnswer<T>(db: D1Database, key: string, keepMs: number, work: () => Promise<T>, keep?: (value: T) => boolean): Promise<T> {
   const row = await db.prepare('SELECT json, at FROM board_cache WHERE key = ?').bind(key).first<{ json: string; at: string }>();
   if (row && Date.now() - Date.parse(row.at) < keepMs) {
     try {
@@ -121,29 +129,30 @@ async function keptAnswer<T>(db: D1Database, key: string, keepMs: number, work: 
     }
   }
   const value = await work();
+  if (keep && !keep(value)) return value;
   await db.prepare('INSERT INTO board_cache (key, json, at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json, at = excluded.at').bind(key, JSON.stringify(value), new Date().toISOString()).run();
   return value;
 }
 
-const cachedPool = (db: D1Database, key: string, work: () => Promise<LeaderboardEntry[]>) => keptAnswer(db, key, POOL_KEEP_MS, work);
+const cachedPool = (db: D1Database, key: string, work: () => Promise<LeaderboardEntry[]>) => keptAnswer(db, key, POOL_KEEP_MS, work, (v) => v.length > 0);
 
-/** A kept pool as this viewer may see it: nobody blocked either way, and nobody who has since left the board. */
+/** A kept pool as this viewer may see it: nobody blocked either way, nobody who has since left the board, and each name as it is now (the kept pool holds none). */
 async function stillOnTheBoard(db: D1Database, entries: readonly LeaderboardEntry[], viewerId: string): Promise<LeaderboardEntry[]> {
   const ids = entries.map((e) => e.userId);
-  const live = new Set<string>();
+  const live = new Map<string, string>();
   const parts: string[][] = [];
   for (let i = 0; i < ids.length; i += 90) parts.push(ids.slice(i, i + 90));
   const [, blockedRows] = await Promise.all([
     Promise.all(
       parts.map(async (part) => {
-        const rows = await db.prepare(`SELECT id FROM users WHERE id IN (${part.map(() => '?').join(', ')}) AND leaderboard_opt_in = 1 AND onboarded_at IS NOT NULL AND display_name != 'Deleted member'`).bind(...part).all<{ id: string }>();
-        for (const r of rows.results) live.add(r.id);
+        const rows = await db.prepare(`SELECT id, display_name FROM users WHERE id IN (${part.map(() => '?').join(', ')}) AND leaderboard_opt_in = 1 AND onboarded_at IS NOT NULL AND display_name != 'Deleted member'`).bind(...part).all<{ id: string; display_name: string }>();
+        for (const r of rows.results) live.set(r.id, r.display_name);
       }),
     ),
     db.prepare('SELECT blocker_id, blocked_id FROM blocks WHERE by_name = 1 AND (blocker_id = ?1 OR blocked_id = ?1)').bind(viewerId).all<{ blocker_id: string; blocked_id: string }>(),
   ]);
   const blocked = new Set(blockedRows.results.map((r) => (r.blocker_id === viewerId ? r.blocked_id : r.blocker_id)));
-  return entries.filter((e) => live.has(e.userId) && !blocked.has(e.userId));
+  return entries.filter((e) => live.has(e.userId) && !blocked.has(e.userId)).map((e) => ({ ...e, name: nameOf({ display_name: live.get(e.userId) ?? '' }) }));
 }
 
 interface Overview {
@@ -239,11 +248,19 @@ leaderboard.get('/', async (c) => {
   const [closed, entries] = await Promise.all([
     // The last three closed seasons and their top three: independent of the board above, so read together.
     db
-      .prepare('SELECT r.season, r.place, r.xp, r.user_id, u.display_name FROM season_results r JOIN users u ON u.id = r.user_id WHERE r.season IN (SELECT season FROM seasons ORDER BY season DESC LIMIT 3) ORDER BY r.season DESC, r.place ASC')
+      .prepare(
+        `SELECT r.season, r.place, r.xp, r.user_id, u.display_name FROM season_results r JOIN users u ON u.id = r.user_id
+         WHERE r.season IN (SELECT season FROM seasons ORDER BY season DESC LIMIT 3) AND (r.user_id = ?1 OR (u.leaderboard_opt_in = 1 AND NOT ${blockedByName('?1', 'r.user_id')}))
+         ORDER BY r.season DESC, r.place ASC`,
+      )
+      .bind(user.id)
       .all<{ season: string; place: number; xp: number; user_id: string; display_name: string }>(),
     (async (): Promise<LeaderboardEntry[]> => {
       if (by === 'season' || by === 'badges') {
-        const kept = await cachedPool(db, `pool:${scope}:${value}:${by}`, async () => {
+        // A city is matched without regard to case (`LOWER`, ASCII only), so its key folds the same way and "Mumbai" and "mumbai" share one
+        // kept pool; the other scopes match exactly, so their keys keep the value as typed.
+        const keyValue = scope === 'city' ? value.replace(/[A-Z]/g, (ch) => ch.toLowerCase()) : value;
+        const kept = await cachedPool(db, `pool:${scope}:${keyValue}:${by}`, async () => {
           const rows = await db
             .prepare(`SELECT u.id FROM users u ${sc.join} WHERE u.leaderboard_opt_in = 1 AND u.onboarded_at IS NOT NULL AND u.display_name != 'Deleted member' ${sc.where} ORDER BY ${by === 'season' ? `(SELECT COALESCE(SUM(x.amount), 0) FROM xp_events x WHERE x.user_id = u.id AND x.created_at >= ?1 ${scope === 'pillar' ? 'AND x.relationship = ?2' : ''}) DESC,` : ''} ${sc.xp} DESC, u.created_at ASC LIMIT ${LEADERBOARD_POOL}`)
             .bind(start, value)
@@ -251,14 +268,15 @@ leaderboard.get('/', async (c) => {
           const stats = await statsOf(rows.results.map((r) => r.id));
           return rows.results.flatMap((r) => {
             const row = stats.get(r.id);
-            return row ? [entryOf(row, '')] : [];
+            // No name is kept (board_cache holds ids and numbers): stillOnTheBoard reads each one fresh.
+            return row ? [{ ...entryOf(row, ''), name: '' }] : [];
           });
         });
         return (await stillOnTheBoard(db, kept, user.id)).map((e) => ({ ...e, isMe: e.userId === user.id }));
       }
       const pool = await db
         .prepare(
-          `SELECT u.id, u.display_name, ${sc.xp} AS xp, u.streak, u.best_streak, u.is_pro, u.created_at FROM users u ${sc.join}
+          `SELECT u.id, u.display_name, ${sc.xp} AS xp, ${STREAK_NOW_SQL}, u.best_streak, u.is_pro, u.created_at FROM users u ${sc.join}
            WHERE u.leaderboard_opt_in = 1 AND u.onboarded_at IS NOT NULL AND u.display_name != 'Deleted member' ${sc.where} ${NOT_BLOCKED}
            ORDER BY ${sc.xp} DESC, u.created_at ASC LIMIT ${LEADERBOARD_POOL}`,
         )

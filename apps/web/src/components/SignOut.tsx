@@ -25,14 +25,20 @@ export function SignOut({ compact = false, iconOnly = false, className = '' }: {
   const nav = useNavigate();
   const setToken = useSession((s) => s.setToken);
   const [asking, setAsking] = useState(false);
+  const deviceOnly = Boolean(me.data && !me.data.user.email);
+  const leave = () => {
+    setToken(null);
+    nav('/start', { replace: true });
+  };
   const signout = useMutation({
     mutationFn: api.signout,
-    onSuccess: () => {
-      setToken(null);
-      nav('/start', { replace: true });
+    onSuccess: leave,
+    // Offline, a server error or a spent daily limit still signs out this device for an account with an email, since they can sign back in;
+    // nobody holds the session's token after, and the device limit or a password change clears it. A device-only account keeps it and the line.
+    onError: () => {
+      if (me.data?.user.email) leave();
     },
   });
-  const deviceOnly = Boolean(me.data && !me.data.user.email);
   return (
     <>
       <button

@@ -177,9 +177,13 @@ export function BuildMap() {
         <nav aria-label="Sections of the build map" className="mt-sm flex flex-col items-center gap-xs">
           {tower.map(({ s, all }) => {
             const p = percentOf(all);
+            const relKey = RELATIONSHIPS[s.floor - 1]!.key;
+            // The progress layer goes away from the words' colour: darker under white words (a lighter one left them about 3.3:1), lighter
+            // under the dark ink orange and yellow carry, where a darker one would take orange under 4.5:1.
+            const darkInk = relKey === 'friendship' || relKey === 'parent_child';
             return (
-              <a key={s.id} href={`#build-${s.id}`} className={`toy relative flex min-h-[44px] items-center justify-between gap-sm overflow-hidden rounded-pill px-md text-subhead font-medium ${RELATIONSHIPS[s.floor - 1]!.key === 'parent_child' ? 'text-on-yellow' : 'text-on-fill'}`} style={{ width: `${46 + (7 - s.floor) * 8}%`, background: colorOf(s.floor) }}>
-                <span className="absolute inset-y-0 left-0 bg-white/25" style={{ width: `${p}%` }} aria-hidden="true" />
+              <a key={s.id} href={`#build-${s.id}`} className={`toy relative flex min-h-[44px] items-center justify-between gap-sm overflow-hidden rounded-pill px-md text-subhead font-medium ${relKey === 'parent_child' ? 'text-on-yellow' : 'text-on-fill'}`} style={{ width: `${46 + (7 - s.floor) * 8}%`, background: colorOf(s.floor) }}>
+                <span className={`absolute inset-y-0 left-0 ${darkInk ? 'bg-white/25' : 'bg-ink-fixed/20'}`} style={{ width: `${p}%` }} aria-hidden="true" />
                 <span className="relative">{s.short}</span>
                 <span className="relative">{p}%</span>
               </a>

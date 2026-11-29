@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { Pager, usePage } from '../components/Pager';
 import { Screen } from '../components/Screen';
 import { Section } from '../components/Section';
+import { SkeletonList } from '../components/Skeleton';
 import { api } from '../lib/api';
 import { prettyDate, shortDay } from '../lib/date';
 import { useAuthed } from '../lib/queries';
@@ -78,13 +79,12 @@ export function Plans() {
   const used30 = d ? d.usage.reduce((sum, u) => sum + u.credits, 0) : 0;
 
   return (
-    <Screen>
+    // How it works waits for the credits, as on Daily, so it is not pushed off the first screen when they land.
+    <Screen howTo={!q.isPending}>
       <PageHeader back={{ to: '/you', label: 'Profile' }} title="Plans and credits" lede="Typing to the assistant runs on credits. Its flows stay free for everyone." />
 
       {q.isPending && (
-        <p className="mt-md text-subhead text-ink-soft" role="status">
-          Adding up your credits
-        </p>
+        <SkeletonList className="mt-md" count={3} lines={2} label="Adding up your credits" />
       )}
       {q.isError && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft flex flex-wrap-reverse items-center justify-between gap-sm" role="alert">
@@ -198,11 +198,10 @@ export function Plans() {
                       </Button>
                     )}
                     {!mine && <DiscountField className="mt-xs" area="plan" itemId={p.key} value={applied[id]?.code ?? ''} check={applied[id] ?? null} onChange={(_c, check) => setApplied((a2) => ({ ...a2, [id]: check }))} />}
-                    {said[id] && (
-                      <p role="status" className="mt-xs m-0 text-caption text-ink-soft">
-                        {said[id]}
-                      </p>
-                    )}
+                    {/* Always in the tree, hidden from sight while empty, so a reader hears the answer when it lands. */}
+                    <p role="status" className={said[id] ? 'mt-xs m-0 text-caption text-ink-soft' : 'sr-only'}>
+                      {said[id]}
+                    </p>
                   </li>
                 );
               })}
@@ -224,11 +223,10 @@ export function Plans() {
                       Top up
                     </Button>
                     <DiscountField className="mt-xs" area="topup" itemId={t.key} value={applied[id]?.code ?? ''} check={applied[id] ?? null} onChange={(_c, check) => setApplied((a2) => ({ ...a2, [id]: check }))} />
-                    {said[id] && (
-                      <p role="status" className="mt-xs m-0 text-caption text-ink-soft">
-                        {said[id]}
-                      </p>
-                    )}
+                    {/* Always in the tree, hidden from sight while empty, so a reader hears the answer when it lands. */}
+                    <p role="status" className={said[id] ? 'mt-xs m-0 text-caption text-ink-soft' : 'sr-only'}>
+                      {said[id]}
+                    </p>
                   </li>
                 );
               })}

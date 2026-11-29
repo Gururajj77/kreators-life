@@ -1,6 +1,6 @@
 import { PageHeader } from '../components/PageHeader';
 import { formatCount, isRealDay, KIND_META, MOODS, PERIOD_KINDS, PERIOD_META, periodFor, periodLabel, reviewPeriodNow, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REVIEW_ANSWER_MAX, type PaceStatus, type Period, type PeriodKind, type ReviewFlagged, type NodeKind, type ReviewLayer, type ReviewLayerItem, type ReviewLayerKind, type ReviewListItem, type ReviewsResponse, type Page, type TagTone } from '@kreators/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { BusinessMetrics } from '../components/BusinessMetrics';
@@ -23,13 +23,16 @@ import { Fold } from '../components/Fold';
 import { api } from '../lib/api';
 import { prettyDate, todayLocal, inZone, weekday } from '../lib/date';
 import { focusHeading } from '../lib/focusHeading';
-import { useAuthed, useMe } from '../lib/queries';
+import { sayStatus } from '../lib/sayStatus';
+import { useMe } from '../lib/queries';
+import { useSession } from '../lib/store';
 import { useKept } from '../lib/kept';
 import { keepForApps, useModules } from '../lib/modules';
 import { useParamState, writeParams } from '../lib/useParamState';
 import { FIELD } from '../lib/ui';
 import { FactTag } from '../components/FactTag';
 import { EmergenceSlot, KindsSlot } from '../components/EmergenceSlot';
+import { ErrorLine } from '../components/ErrorLine';
 
 /**
  * The numbers' parts, in reading order: the day and its tasks, the trackers, money, the rest. A tile that belongs to an app shows only while that app is on (`keepForApps`, the
@@ -78,7 +81,15 @@ export function Reviews() {
   // on its query string.
   const rp = usePage('r');
   const rdp = usePage('rd');
-  const q = useAuthed(['reviews', period.kind, period.start, rp.query, rdp.query], () => api.reviews(period.kind, `${period.start}&${rp.query}&${rdp.query}`));
+  // A page turn under Past reviews keeps the last answer on screen (placeholderData), so the page never collapses, nobody is thrown up it,
+  // and answers typed into a saved review are not re-seeded; a new period still shows its own loading, so `mismatch` never reads a placeholder.
+  const token = useSession((st) => st.token);
+  const q = useQuery({
+    queryKey: ['reviews', period.kind, period.start, rp.query, rdp.query],
+    queryFn: () => api.reviews(period.kind, `${period.start}&${rp.query}&${rdp.query}`),
+    enabled: Boolean(token),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === period.kind && prevQuery?.queryKey[2] === period.start ? prev : undefined),
+  });
   const d = q.data as (ReviewsResponse & { recentPage?: Page; recentDaysPage?: Page }) | undefined;
   const invalidate = () => qc.invalidateQueries({ queryKey: ['reviews'] });
 
@@ -134,6 +145,7 @@ export function Reviews() {
     keep({ answers: next });
     // The review moves to that question's step, without taking focus from the list the person is working through.
     setStep(String(at + 1));
+    sayStatus(`Added to question ${at + 1}.`);
   };
   const bringItem = (it: ReviewLayerItem) => {
     if (prompts.length === 0 || !layer) return;
@@ -157,6 +169,7 @@ export function Reviews() {
     mutationFn: () => api.saveReview({ kind: period.kind, date: period.start, templateId: template && !template.builtIn ? template.id : null, answers, rating, highlight }),
     onSuccess: () => {
       setDraft(null);
+      sayStatus('Review saved.');
       return invalidate();
     },
   });
@@ -221,14 +234,10 @@ export function Reviews() {
       </div>
 
       {q.isError && (
-        <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          Could not load this period. Try again in a moment.
-        </p>
+        <ErrorLine e="Could not load this period. Try again in a moment." className="mt-md" />
       )}
       {mismatch && (
-        <p role="alert" className="mt-md m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {`This ${meta.short.toLowerCase()} did not load, so the numbers below are for ${d ? periodLabel(d.period) : 'another period'}. Reload the page. If it stays, the app needs an update.`}
-        </p>
+        <ErrorLine e={`This ${meta.short.toLowerCase()} did not load, so the numbers below are for ${d ? periodLabel(d.period) : 'another period'}. Reload the page. If it stays, the app needs an update.`} className="mt-md" />
       )}
 
       <ReviewCalendar today={today} onOpenPeriod={openReview} />
@@ -358,7 +367,7 @@ export function Reviews() {
                                       )}
                                     </span>
                                   </span>
-                                  <Button variant="outline" size="sm" className="ml-auto" disabled={added || prompts.length === 0} onClick={() => bringItem(it)}>
+                                  <Button variant="outline" size="sm" className="ml-auto" disabled={added || prompts.length === 0} onClick={() => bringItem(it)} aria-label={added ? `Added: ${it.title}` : `Add to my answer: ${it.title}`}>
                                     {added ? 'Added' : 'Add to my answer'}
                                   </Button>
                                 </li>
@@ -398,7 +407,7 @@ export function Reviews() {
                           </span>
                         </span>
                       </span>
-                      <Button variant="outline" size="sm" className="ml-auto" disabled={added || prompts.length === 0} onClick={() => bring(f)}>
+                      <Button variant="outline" size="sm" className="ml-auto" disabled={added || prompts.length === 0} onClick={() => bring(f)} aria-label={added ? `Added: ${f.title}` : `Add to my answer: ${f.title}`}>
                         {added ? 'Added' : 'Add to my answer'}
                       </Button>
                     </li>

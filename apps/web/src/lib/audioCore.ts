@@ -1,4 +1,4 @@
-import { FOCUS_DEFAULTS, parseFocusSettings } from '@kreators/shared';
+import { FOCUS_DEFAULTS } from '@kreators/shared';
 
 /**
  * The small part of lib/sound.ts the first screens need (split off 2026-11-07): the one shared audio context, `unlockAudio` and the ruler's
@@ -23,21 +23,12 @@ export function unlockAudio(): void {
   if (c && c.state === 'suspended') void c.resume().catch(() => undefined);
 }
 
-/** The master switch as this device last saw it (the copy lib/focusPrefs.ts keeps by person); on when there is no copy yet. */
-function soundIsOn(): boolean {
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
-      if (k?.startsWith('kreators.focusPrefs.')) {
-        const raw = localStorage.getItem(k);
-        return raw ? parseFocusSettings(raw).sound : FOCUS_DEFAULTS.sound;
-      }
-    }
-  } catch {
-    // no storage: the default holds
-  }
-  return FOCUS_DEFAULTS.sound;
+/** The signed-in person's master switch, set by lib/focusPrefs.ts as their settings arrive and change; the default until then. */
+let soundOn: boolean | null = null;
+export function setSoundOn(on: boolean): void {
+  soundOn = on;
 }
+const soundIsOn = () => soundOn ?? FOCUS_DEFAULTS.sound;
 let lastTick = 0;
 /**
  * A very soft tick for a ruler stepping past a mark: a few milliseconds of a high sine, almost no volume. Silent when the master switch is

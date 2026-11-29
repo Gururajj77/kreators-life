@@ -12,28 +12,33 @@ import { TextReveal } from '../components/fx/TextReveal';
 import '../components/fx/spotlight';
 import { useParamState } from '../lib/useParamState';
 import { tie } from '../lib/text';
-import { featuresForLifeArea, featuresForRelationship } from './content';
+import { featuresForLifeArea, featuresForRelationship } from './featureCopy';
 import { SiteLayout, useAppEntry } from './SiteLayout';
 import { AppIcon } from '../components/AppIcon';
 import { Icon } from '../components/Icon';
 import { ArrowUpRight } from 'lucide-react';
 import { TabRow } from '../components/TabRow';
 import { BookCover } from './Books';
-import { SITE_PRIMARY_ON_GLASS } from './buttons';
+import { SiteArrow, SITE_PRIMARY_ON_GLASS, SITE_SECONDARY } from './buttons';
 import { FractalGlass } from '../components/fx/FractalGlass';
+import { useRunning } from '../components/fx/env';
 import { PeekGuides } from './PeekGuides';
 import { evenGrid, evenTile } from '../lib/bento';
 import { lazyNamed } from '../lib/lazy';
 import { useRise } from './useRise';
 import { FollowStart } from './FollowStart';
+import { Phrases } from '../components/Phrases';
 import { usePageMeta } from '../lib/usePageMeta';
 
 /** The seven pillars stacked, each with its character on top: red at the bottom, violet at the top. */
 export function Tower() {
   const reduce = useReducedMotion();
+  // The guides bob only while the tower is on screen in a visible tab (the kit's rule: nothing endless runs unseen).
+  const box = useRef<HTMLDivElement>(null);
+  const running = useRunning(box);
   const floors = [...RELATIONSHIPS].sort((a, b) => b.floor - a.floor);
   return (
-    <div className="relative mx-auto flex w-full max-w-[360px] flex-col items-center gap-[6px]" aria-hidden="true">
+    <div ref={box} className="relative mx-auto flex w-full max-w-[360px] flex-col items-center gap-[6px]" aria-hidden="true">
       {floors.map((r, i) => {
         const width = 46 + (7 - r.floor) * 8;
         return (
@@ -52,13 +57,15 @@ export function Tower() {
           >
             <motion.div
               className="absolute -top-[30px]"
-              animate={reduce ? undefined : { y: [0, -6, 0] }}
-              transition={{
-                duration: 2.4 + i * 0.2,
-                repeat: Infinity,
-                ease: 'easeInOut',
-                delay: i * 0.3,
-              }}
+              // Each target carries its own transition: off screen the guide settles to rest in 0.2s, since leaving the key out would
+              // send it back to rest with the repeating transition, a loop of its own.
+              animate={
+                reduce
+                  ? undefined
+                  : running
+                    ? { y: [0, -6, 0], transition: { duration: 2.4 + i * 0.2, repeat: Infinity, ease: 'easeInOut', delay: i * 0.3 } }
+                    : { y: 0, transition: { duration: 0.2 } }
+              }
             >
               <Avatar relationship={r.key} size={44} decorative />
             </motion.div>
@@ -164,7 +171,7 @@ function Explorer({ picks, value, onPick, label }: { picks: Choice[]; value: str
         onChange={onPick}
         pillClass={() => 'toy inline-flex min-h-[36px] tap-pad items-center gap-xs rounded-pill bg-card-strong px-sm text-subhead font-medium aria-pressed:bg-ink aria-pressed:text-on-ink'}
       />
-      <ul className="m-0 hidden list-none flex-col gap-xs rounded-card bg-card p-xs shadow-toy-soft md:flex" role="group" aria-label={label}>
+      <ul className="m-0 hidden list-none flex-col gap-xs rounded-card bg-card p-xs shadow-toy-soft md:flex" aria-label={label}>
         {picks.map((p) => {
           const on = p.key === current.key;
           return (
@@ -197,11 +204,11 @@ function Explorer({ picks, value, onPick, label }: { picks: Choice[]; value: str
         ref={panel}
         id="pillar-panel"
         data-pillar={r.key}
-        aria-live="polite"
         className="fx-spot wash rounded-card bg-card p-md shadow-toy-soft md:p-lg"
         style={{ '--wash': r.color } as CSSProperties}
       >
-        <div className="flex items-center gap-md">
+        {/* Only the eyebrow and the name are spoken when a pick changes; the quote, the line and the app tiles are read when someone moves into them. */}
+        <div className="flex items-center gap-md" aria-live="polite">
           <Avatar relationship={r.key} size={96} mood="excited" />
           <div className="min-w-0">
             <p className="m-0 type-eyebrow text-ink-mute">{current.eyebrow}</p>
@@ -292,13 +299,15 @@ export function SevenRP() {
     <SiteLayout>
       <section className="grid gap-lg pt-lg md:grid-cols-2 md:items-center md:pt-xl">
         <div>
-          <p className="m-0 type-eyebrow text-ink-mute">7RP: the seven relationships</p>
+          <p className="m-0 type-eyebrow text-ink-mute">7RP</p>
           <h1 className="type-hook mt-sm text-display-1">
             {/* The touchstone, broken after its comma: "Seven relationships" over a short "make a life" left a stub on a phone. */}
             <TextReveal parts={[{ text: 'Seven relationships,' }, { text: 'one life.', em: true }]} />
           </h1>
           <p className="mt-md m-0 max-w-[520px] text-balance text-headline text-ink-soft">
-            Each relationship is a pillar with its own guide. Pick one to see the apps that serve it.
+            {/* What the name means, said once where the name is (the founder, 2026-11-29: "7 rp is 7 relationships pyramid"); each part kept
+                whole, so a narrow column breaks after the colon and the full stop on purpose (the rectangle rule). */}
+            <Phrases text="7RP is the 7 Relationships Pyramid: seven relationships, each a pillar with its own guide. Pick one to see its apps." at={/(?<=[:.]) /} />
           </p>
           <Segmented
             className="mt-md"
@@ -318,6 +327,11 @@ export function SevenRP() {
 
       <div className="mt-xl">
         <Explorer picks={picks} value={value} onPick={setPick} label={view === 'seven' ? 'The seven pillars' : 'The five areas of life'} />
+        {/* The name says pyramid, so the page links to where the pyramid's layers are told (2026-11-29). */}
+        <Link to="/features/tower" className={`${SITE_SECONDARY} mt-md`}>
+          How each pyramid is built
+          <SiteArrow />
+        </Link>
       </div>
 
       {/* Where the seven come from: the founder's book, with its cover, and the way to its page. */}

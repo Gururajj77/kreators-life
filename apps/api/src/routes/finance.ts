@@ -1,8 +1,9 @@
 import { openTurn, type Turn } from '../cronTick';
 import { Hono } from 'hono';
-import { DOC_COMMENT_MAX, isCurrency, monthShift, emptyInvoiceDoc, invoiceForClient, EXPENSE_CATEGORIES, INCOME_CATEGORIES, INVOICE_STATUSES, invoiceTotals, parseInvoiceDoc, type InvoiceDoc, type FinanceBudget, type FinanceDue, type FinanceGoal, type FinanceRecurring, type FinanceSplit, type FinanceSummary, type FinanceTransaction, type Invoice, type InvoiceItem, type Page } from '@kreators/shared';
+import { DOC_COMMENT_MAX, isCurrency, monthShift, emptyInvoiceDoc, invoiceForClient, invoiceRoundFor, roundedInvoice, EXPENSE_CATEGORIES, INCOME_CATEGORIES, INVOICE_STATUSES, invoiceTotals, parseInvoiceDoc, type InvoiceDoc, type FinanceBudget, type FinanceDue, type FinanceGoal, type FinanceRecurring, type FinanceSplit, type FinanceSummary, type FinanceTransaction, type Invoice, type InvoiceItem, type Page } from '@kreators/shared';
 import type { AppEnv } from '../env';
-import { currencyOf, DATE_RE, dayInZone, GONE_NOW, nameOf, personDay, shiftDate, newId, notify, nowIso, num, objectBody, oneOf, pageOf, paged, randomCode, str } from '../db';
+import { closedLinkAnswer } from '../portalAccess';
+import { currencyOf, DATE_RE, dayInZone, GONE_NOW, nameOf, personDay, shiftDate, newId, notify, nowIso, num, objectBody, oneOf, pageOf, paged, randomCode, startDay, str } from '../db';
 
 /** Finance: a creator's money in and out, budgets and invoices. Nothing here touches points or payouts. */
 export const finance = new Hono<AppEnv>();
@@ -78,8 +79,8 @@ export async function runRecurring(db: D1Database, onlyUser?: string, turn: Turn
   return results.filter((res, i) => i % 2 === 1 && res.meta.changes === 1).length;
 }
 
-export interface InvRow { id: string; user_id: string; owner_name: string; owner_handle: string | null; number: string; client_name: string; client_email: string; items_json: string; total_cents: number; currency: string; status: Invoice['status']; issue_date: string; due_date: string | null; note: string; token: string; paid_at: string | null; created_at: string; doc_json?: string; agency_client_id?: string | null; revised_at?: string | null }
-export const INV_SELECT = 'SELECT i.*, u.display_name AS owner_name, u.handle AS owner_handle FROM invoices i JOIN users u ON u.id = i.user_id';
+export interface InvRow { id: string; user_id: string; owner_name: string; owner_handle: string | null; number: string; client_name: string; client_email: string; items_json: string; total_cents: number; currency: string; status: Invoice['status']; issue_date: string; due_date: string | null; note: string; token: string; paid_at: string | null; created_at: string; doc_json?: string; agency_client_id?: string | null; revised_at?: string | null; /** The owner's zone, read in the same join, so a paid invoice is booked on the owner's own day. toInvoice never sends it. */ owner_zone?: string | null }
+export const INV_SELECT = 'SELECT i.*, u.display_name AS owner_name, u.handle AS owner_handle, u.timezone AS owner_zone FROM invoices i JOIN users u ON u.id = i.user_id';
 function parseItems(raw: string): InvoiceItem[] {
   try {
     const v = JSON.parse(raw || '[]') as unknown;
@@ -106,6 +107,9 @@ finance.get('/', async (c) => {
   const user = c.get('user');
   const month = monthOf(c.req.query('month'));
   const from = shiftMonth(month, -5);
+  // A month's rows are a range on the stored day ('2026-11' up to '2026-12'), the very rows LIKE '2026-11%' finds, but read through
+  // idx_fin_tx_user_date (and idx_points_user_reason for the points) instead of every row the person ever logged.
+  const nextMonth = shiftMonth(month, 1);
   // The month's entries and every due are paged (prefixes tx and du); the month's sums and what is owed are added up in SQL, so they cover every row, not one page.
   const txAsk = pageOf(c, 'tx');
   const duAsk = pageOf(c, 'du');
@@ -114,11 +118,11 @@ finance.get('/', async (c) => {
   // so rupees and dollars are never summed and relabelled as one.
   const cur = currencyOf(user);
   const [tx, byMonth, budgets, invoices, points, totals, dues, recurring, goals, monthCats, owedSums, agencyOwed] = await Promise.all([
-    db.prepare('SELECT * FROM finance_transactions WHERE user_id = ? AND date LIKE ? ORDER BY date DESC, created_at DESC LIMIT ? OFFSET ?').bind(user.id, `${month}%`, txAsk.limit, txAsk.offset).all<TxRow>(),
-    db.prepare("SELECT substr(date, 1, 7) AS m, kind, SUM(amount_cents) AS cents FROM finance_transactions WHERE user_id = ? AND substr(date, 1, 7) >= ? AND substr(date, 1, 7) <= ? AND currency = ? GROUP BY m, kind").bind(user.id, from, month, cur).all<{ m: string; kind: 'income' | 'expense'; cents: number }>(),
+    db.prepare('SELECT * FROM finance_transactions WHERE user_id = ? AND date >= ? AND date < ? ORDER BY date DESC, created_at DESC LIMIT ? OFFSET ?').bind(user.id, month, nextMonth, txAsk.limit, txAsk.offset).all<TxRow>(),
+    db.prepare("SELECT substr(date, 1, 7) AS m, kind, SUM(amount_cents) AS cents FROM finance_transactions WHERE user_id = ? AND date >= ? AND date < ? AND currency = ? GROUP BY m, kind").bind(user.id, from, nextMonth, cur).all<{ m: string; kind: 'income' | 'expense'; cents: number }>(),
     db.prepare('SELECT category, monthly_cents FROM finance_budgets WHERE user_id = ?').bind(user.id).all<{ category: string; monthly_cents: number }>(),
     db.prepare(`${INV_SELECT} WHERE i.user_id = ? ORDER BY i.created_at DESC LIMIT 100`).bind(user.id).all<InvRow>(),
-    db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM points_ledger WHERE user_id = ? AND amount > 0 AND reason IN ('sale','affiliate','bounty') AND created_at LIKE ?").bind(user.id, `${month}%`).first<{ n: number }>(),
+    db.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM points_ledger WHERE user_id = ? AND amount > 0 AND reason IN ('sale','affiliate','bounty') AND created_at >= ? AND created_at < ?").bind(user.id, month, nextMonth).first<{ n: number }>(),
     db
       .prepare(
         `SELECT
@@ -137,7 +141,7 @@ finance.get('/', async (c) => {
       )
       .bind(cur, user.id)
       .all<GoalRow>(),
-    db.prepare('SELECT kind, category, SUM(amount_cents) AS cents, MIN(currency) AS currency FROM finance_transactions WHERE user_id = ? AND date LIKE ? AND currency = ? GROUP BY kind, category').bind(user.id, `${month}%`, cur).all<{ kind: 'income' | 'expense'; category: string; cents: number; currency: string }>(),
+    db.prepare('SELECT kind, category, SUM(amount_cents) AS cents, MIN(currency) AS currency FROM finance_transactions WHERE user_id = ? AND date >= ? AND date < ? AND currency = ? GROUP BY kind, category').bind(user.id, month, nextMonth, cur).all<{ kind: 'income' | 'expense'; category: string; cents: number; currency: string }>(),
     db
       .prepare("SELECT COALESCE(SUM(CASE WHEN direction = 'owed' THEN amount_cents END), 0) AS owed, COALESCE(SUM(CASE WHEN direction = 'owe' THEN amount_cents END), 0) AS owe FROM finance_dues WHERE user_id = ? AND status = 'open' AND currency = ?")
       .bind(user.id, cur)
@@ -458,12 +462,14 @@ finance.post('/goals', async (c) => {
 finance.post('/goals/:id/add', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<{ cents?: number }>().catch(() => ({}) as { cents?: number });
+  const body = await objectBody(c);
   const cents = Math.round(Number(body.cents));
-  if (!Number.isFinite(cents) || cents === 0) return c.json({ error: 'an amount' }, 400);
-  const res = await db.prepare("UPDATE finance_goals SET saved_cents = MAX(0, saved_cents + ?) WHERE id = ? AND user_id = ? AND kind = 'save'").bind(cents, c.req.param('id'), user.id).run();
+  // Whole cents, held to the PATCH route's own ceiling, and the sum held there too, so a long pasted number never stores a float.
+  if (!Number.isInteger(cents) || cents === 0 || Math.abs(cents) > 1_000_000_000_000) return c.json({ error: 'an amount' }, 400);
+  const res = await db.prepare("UPDATE finance_goals SET saved_cents = MIN(1000000000000, MAX(0, saved_cents + ?)) WHERE id = ? AND user_id = ? AND kind = 'save'").bind(cents, c.req.param('id'), user.id).run();
   if (res.meta.changes === 0) return c.json({ error: 'only saving goals take contributions' }, 400);
-  return c.json({ ok: true });
+  // A goal has no currency of its own: it is kept in the person's, which the assistant's receipt words the amount in.
+  return c.json({ ok: true, currency: currencyOf(user) });
 });
 
 // Change a goal (2026-11-14, All tables): its name, target, by-day and, on a saving goal, how much is put aside so far (an earning goal counts
@@ -570,13 +576,30 @@ export async function nextNumberAfter(db: D1Database, userId: string, number: st
   }
 }
 
-/** The next number: INV-2026-001 by default, or PREFIX-001 when the person set a prefix. Never one that is already taken. */
+/**
+ * The next number: INV-2026-001 by default, or PREFIX-001 when the person set a prefix. Never one that is already taken.
+ * It continues the series (2026-11-29, the founder's yes): after the highest number the stem already has, at that number's width,
+ * so KR-0147 is followed by KR-0148 and a four-digit series stays four digits. With none yet it starts at 001, as before.
+ */
 export async function nextNumber(db: D1Database, userId: string, prefix: string): Promise<string> {
   const stem = prefix ? `${prefix}-` : `INV-${new Date().getFullYear()}-`;
   const taken = await numbersIn(db, userId, stem);
-  let n = taken.size + 1;
+  let n = 1;
+  let width = 3;
+  let top = 0;
+  for (const number of taken) {
+    const rest = number.slice(stem.length);
+    if (!/^\d+$/.test(rest)) continue;
+    const value = Number(rest);
+    if (!Number.isSafeInteger(value)) continue;
+    if (value > top || (value === top && rest.length > width)) {
+      top = value;
+      width = rest.length;
+    }
+  }
+  if (top > 0) n = top + 1;
   for (;;) {
-    const number = `${stem}${String(n).padStart(3, '0')}`;
+    const number = `${stem}${String(n).padStart(width, '0')}`;
     if (!taken.has(number)) return number;
     n += 1;
   }
@@ -585,8 +608,25 @@ export async function nextNumber(db: D1Database, userId: string, prefix: string)
 /** The cents an invoice comes to: the designed sum when it has a design, else the plain sum of its lines. */
 const totalOf = (items: InvoiceItem[], doc: InvoiceDoc | undefined) => (doc ? invoiceTotals(items, doc).total : items.reduce((a, i) => a + i.quantity * i.unitCents, 0));
 
-/** Makes a draft invoice with the next number. Finance and Agency both use it. */
-export async function createInvoice(db: D1Database, userId: string, input: NewInvoice): Promise<Invoice | null> {
+/**
+ * The doc a new invoice is kept with: a rupee invoice takes the whole-rupee rule (2026-11-29, `invoiceRoundFor`), one in another currency
+ * never carries it (a copy of a rupee invoice made in dollars, say). Finance's plain invoices had no doc; a rupee one now keeps the empty
+ * doc with the rule, which adds up the same lines the same way.
+ */
+function newInvoiceDoc(input: Pick<NewInvoice, 'doc' | 'currency'>): InvoiceDoc | undefined {
+  const round = invoiceRoundFor(input.currency, 'new');
+  if (round) return { ...(input.doc ?? emptyInvoiceDoc()), round };
+  if (!input.doc) return undefined;
+  const { round: _drop, ...rest } = input.doc;
+  void _drop;
+  return rest;
+}
+
+/** Makes a draft invoice with the next number. Finance and Agency both use it. Under the rupee rule its unit costs are kept whole. */
+export async function createInvoice(db: D1Database, userId: string, given: NewInvoice): Promise<Invoice | null> {
+  const doc0 = newInvoiceDoc(given);
+  const rounded = doc0 ? roundedInvoice(given.items, doc0) : { items: given.items, doc: doc0 };
+  const input: NewInvoice = { ...given, items: rounded.items, doc: rounded.doc };
   const number = input.number ?? (await nextNumber(db, userId, input.prefix ?? ''));
   const id = newId();
   // No issue day given: the owner's today in their zone, never the server's UTC date.
@@ -599,11 +639,17 @@ export async function createInvoice(db: D1Database, userId: string, input: NewIn
   return row ? toInvoice(row) : null;
 }
 
-/** Changes a draft or a sent invoice: its lines, design, dates and note. A sent one is marked revised, so the client's page says so. A paid or void one cannot change. Null when it is not editable. */
-export async function updateDraftInvoice(db: D1Database, userId: string, invoiceId: string, input: { clientName: string; clientEmail: string; items: InvoiceItem[]; issueDate: string | null; dueDate: string | null; note: string; doc: InvoiceDoc; number?: string }): Promise<Invoice | null> {
+/**
+ * Changes a draft or a sent invoice: its lines, design, dates and note. A sent one is marked revised, so the client's page says so. A paid or void one cannot change. Null when it is not editable.
+ * `onlyStatus` (2026-11-29): the change lands only while the invoice is still in that state, so a draft given the rupee rule never lands on one sent a moment ago.
+ * Under the rupee rule its unit costs and a flat discount are kept whole (`roundedInvoice`).
+ */
+export async function updateDraftInvoice(db: D1Database, userId: string, invoiceId: string, given: { clientName: string; clientEmail: string; items: InvoiceItem[]; issueDate: string | null; dueDate: string | null; note: string; doc: InvoiceDoc; number?: string; onlyStatus?: 'draft' | 'sent' }): Promise<Invoice | null> {
+  const rounded = roundedInvoice(given.items, given.doc);
+  const input = { ...given, items: rounded.items, doc: rounded.doc };
   const res = await db
-    .prepare("UPDATE invoices SET number = COALESCE(?, number), client_name = ?, client_email = ?, items_json = ?, total_cents = ?, issue_date = COALESCE(?, issue_date), due_date = ?, note = ?, doc_json = ?, revised_at = CASE WHEN status = 'sent' THEN ? ELSE revised_at END WHERE id = ? AND user_id = ? AND status IN ('draft', 'sent')")
-    .bind(input.number ?? null, input.clientName, input.clientEmail, JSON.stringify(input.items), totalOf(input.items, input.doc), input.issueDate, input.dueDate, input.note, JSON.stringify(input.doc), nowIso(), invoiceId, userId)
+    .prepare("UPDATE invoices SET number = COALESCE(?, number), client_name = ?, client_email = ?, items_json = ?, total_cents = ?, issue_date = COALESCE(?, issue_date), due_date = ?, note = ?, doc_json = ?, revised_at = CASE WHEN status = 'sent' THEN ? ELSE revised_at END WHERE id = ? AND user_id = ? AND status IN ('draft', 'sent') AND (? IS NULL OR status = ?)")
+    .bind(input.number ?? null, input.clientName, input.clientEmail, JSON.stringify(input.items), totalOf(input.items, input.doc), input.issueDate, input.dueDate, input.note, JSON.stringify(input.doc), nowIso(), invoiceId, userId, input.onlyStatus ?? null, input.onlyStatus ?? null)
     .run();
   if (!res.meta.changes) return null;
   const row = await db.prepare(`${INV_SELECT} WHERE i.id = ?`).bind(invoiceId).first<InvRow>();
@@ -637,7 +683,7 @@ export async function setInvoiceStatus(db: D1Database, userId: string, invoiceId
       db
         // OR IGNORE: migration 0067's unique index on (user_id, source, ref) for invoices is the last guard, so a booking that is already there is a no-op, never a 500.
         .prepare("INSERT OR IGNORE INTO finance_transactions (id, user_id, kind, amount_cents, currency, category, note, date, source, ref, created_at) VALUES (?, ?, 'income', ?, ?, 'Brand deal', ?, ?, 'invoice', ?, ?)")
-        .bind(newId(), userId, prev.total_cents, prev.currency, `Invoice ${prev.number}, ${prev.client_name}`, now.slice(0, 10), prev.id, now),
+        .bind(newId(), userId, prev.total_cents, prev.currency, `Invoice ${prev.number}, ${prev.client_name}`, dayInZone(prev.owner_zone, new Date(now)), prev.id, now),
     );
   }
   if (status !== 'paid' && prev.status === 'paid') stmts.push(db.prepare("DELETE FROM finance_transactions WHERE user_id = ? AND source = 'invoice' AND ref = ?").bind(userId, prev.id));
@@ -665,7 +711,7 @@ export async function restoreInvoice(db: D1Database, userId: string, invoiceId: 
   if (back === 'paid') {
     await db
       .prepare("INSERT OR IGNORE INTO finance_transactions (id, user_id, kind, amount_cents, currency, category, note, date, source, ref, created_at) VALUES (?, ?, 'income', ?, ?, 'Brand deal', ?, ?, 'invoice', ?, ?)")
-      .bind(newId(), userId, prev.total_cents, prev.currency, `Invoice ${prev.number}, ${prev.client_name}`, (prev.paid_at ?? now).slice(0, 10), prev.id, now)
+      .bind(newId(), userId, prev.total_cents, prev.currency, `Invoice ${prev.number}, ${prev.client_name}`, startDay(prev.paid_at ?? now, prev.owner_zone), prev.id, now)
       .run();
   }
   const row = await db.prepare(`${INV_SELECT} WHERE i.id = ?`).bind(prev.id).first<InvRow>();
@@ -705,8 +751,10 @@ finance.delete('/invoices/:id', async (c) => {
 export const publicInvoices = new Hono<AppEnv>();
 publicInvoices.get('/:token', async (c) => {
   const db = c.env.DB;
-  const row = await db.prepare(`${INV_SELECT} WHERE i.token = ? AND i.status != 'draft'`).bind(c.req.param('token').toUpperCase()).first<InvRow>();
-  if (!row) return c.json({ error: 'no invoice at this link' }, 404);
+  const token = c.req.param('token').toUpperCase();
+  const row = await db.prepare(`${INV_SELECT} WHERE i.token = ? AND i.status != 'draft'`).bind(token).first<InvRow>();
+  // A link closed with its client (agency.ts retires it as a hash) answers 410 with who to ask, as the agreement and document links do.
+  if (!row) return (await closedLinkAnswer(c, token)) ?? c.json({ error: 'no invoice at this link' }, 404);
   const full = toInvoice(row);
   // An invoice made in Agency carries the owner's switches: what is off is removed here, before it leaves the server.
   if (!row.agency_client_id) return c.json({ invoice: full, canComment: false, canDownload: true, comments: [] });
@@ -728,7 +776,7 @@ publicInvoices.post('/:token/comments', async (c) => {
   if (!row || !row.agency_client_id) return c.json({ error: 'no invoice at this link' }, 404);
   const inv = toInvoice(row);
   if (!inv.doc.show.comments) return c.json({ error: 'comments are switched off on this invoice' }, 403);
-  const body = await c.req.json<{ body?: string }>().catch(() => ({}) as { body?: string });
+  const body = await objectBody(c);
   const text = str(body.body, DOC_COMMENT_MAX);
   if (!text) return c.json({ error: 'write something' }, 400);
   await db.prepare("INSERT INTO agency_doc_comments (id, user_id, doc_type, doc_id, author, body, created_at) VALUES (?, ?, 'invoice', ?, 'client', ?, ?)").bind(newId(), row.user_id, row.id, text, nowIso()).run();

@@ -49,8 +49,14 @@ orgs.get('/:id/members', async (c) => {
   const id = c.req.param('id');
   const role = await orgRole(db, id, user.id);
   if (!role && !can(user, 'talent')) return c.json({ error: 'not your organization' }, 403);
+  // An ask the team made through Connect people (found by @username or friend code, which promises never an email) carries no email
+  // until the person says yes; an ask the owner typed carries the address they typed.
   const rows = await db
-    .prepare("SELECT m.user_id, m.role, m.status, u.display_name, u.email FROM organization_members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ? AND m.status IN ('active', 'invited') ORDER BY m.created_at")
+    .prepare(
+      `SELECT m.user_id, m.role, m.status, u.display_name,
+        CASE WHEN m.status = 'invited' AND EXISTS (SELECT 1 FROM team_connections t WHERE t.first_user_id = m.user_id AND t.kind = 'org' AND t.ref_id = m.organization_id AND t.ended_at IS NULL) THEN NULL ELSE u.email END AS email
+        FROM organization_members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ? AND m.status IN ('active', 'invited') ORDER BY m.created_at`,
+    )
     .bind(id)
     .all<{ user_id: string; role: 'owner' | 'member'; status: string; display_name: string; email: string | null }>();
   const as = (r: (typeof rows.results)[number]): OrganizationMember => ({ userId: r.user_id, name: nameOf(r), email: r.email, role: r.role });

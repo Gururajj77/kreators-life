@@ -237,7 +237,7 @@ export function EatForm({ day, existing, previous = null, solid = false, protein
       <Button type="submit" full size="lg" variant={solid ? 'primary' : 'outline'} disabled={save.isPending}>
         {save.isPending ? 'Saving' : existing ? 'Update this day' : 'Save this day'}
       </Button>
-      <p role="status" className="m-0 text-center text-caption text-ink-soft empty:hidden">
+      <p role="status" className="m-0 text-center text-caption text-ink-soft empty:sr-only">
         {said}
       </p>
     </form>

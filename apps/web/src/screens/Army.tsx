@@ -1,4 +1,4 @@
-import { CAMPAIGN_STATUSES, CAMPAIGN_STATUS_META, type Campaign as CampaignT, type CampaignAssignment, type CampaignStatus, type Deliverable, type Organization } from '@kreators/shared';
+import { CAMPAIGN_STATUSES, CAMPAIGN_STATUS_META, money, type Campaign as CampaignT, type CampaignAssignment, type CampaignStatus, type Deliverable, type Organization } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -13,6 +13,7 @@ import { ConfirmDelete } from '../components/ConfirmDelete';
 import { Toggle } from '../components/Toggle';
 import { api, errorText } from '../lib/api';
 import { useAuthed, useMe } from '../lib/queries';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { Pager, TEN_A_PAGE, usePage } from '../components/Pager';
 import { MediaSection } from '../components/MediaSection';
 import { FIELD } from '../lib/ui';
@@ -20,6 +21,8 @@ import { StatusTag } from '../components/StatusTag';
 import type { TagTone } from '@kreators/shared';
 import { shortDate, dateTime } from '../lib/date';
 import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
+import { RouteFallback } from '../components/RouteFallback';
 import { ToggleChevron } from '../components/ToggleMark';
 import { StickyClose, useTallOpen } from '../components/StickyClose';
 
@@ -72,7 +75,7 @@ export function Army() {
             {offers.map((a) => (
               <li key={a.id} className="rounded-tile bg-card p-sm shadow-toy-soft">
                 <p className="m-0 text-card-title">
-                  {a.role} on a campaign{a.feeAmount > 0 ? `, ${a.currency} ${a.feeAmount}` : ''}
+                  {a.role} on a campaign{a.feeAmount > 0 ? `, ${money(Math.round(a.feeAmount * 100), a.currency)}` : ''}
                 </p>
                 <p className="mt-xs m-0 text-card-note text-ink-soft">Accepting means you agree to the brief, usage rights and exclusivity terms shown on the campaign.</p>
                 <div className="mt-sm flex flex-wrap gap-xs">
@@ -100,6 +103,8 @@ export function Army() {
           </h2>
           {(myOrgs.length > 0 || d?.staff) && <Button onClick={() => setCreatingCampaign(true)}>New campaign</Button>}
         </div>
+        {q.isPending && <SkeletonList className="mt-sm" count={3} lines={2} label="Loading campaigns" />}
+        <ErrorLine e={q.isError ? q.error : null} className="mt-sm" />
         {d && d.campaigns.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">Nothing here yet. Brands start a campaign; creators appear once the team assigns them.</p>}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {d?.campaigns.map((c, i) => (
@@ -334,7 +339,7 @@ function NewOrgSheet({ open, onClose, onCreated }: { open: boolean; onClose: () 
           {/* Three short equal choices across the full width in equal parts (as PeriodFilter). */}
           <div className="mt-xs grid grid-cols-3 gap-xs">
             {(['brand', 'agency', 'partner'] as const).map((t) => (
-              <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
+              <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`pick-pill min-h-[36px] md:min-h-[44px] tap-pad min-w-0 rounded-pill border-2 px-sm text-subhead font-medium ${type === t ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card'}`}>
                 {t}
               </button>
             ))}
@@ -413,7 +418,7 @@ function NewCampaignSheet({ open, orgs, staff, onClose, onCreated }: { open: boo
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Budget</span>
-            <input type="number" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={budget} onChange={(e) => setBudget(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Currency</span>
@@ -458,7 +463,7 @@ export function Campaign() {
   const me = useMe();
   // What happened is a page at a time (prefix `ev`, ten by default).
   const evp = usePage('ev', TEN_A_PAGE);
-  const q = useAuthed(['campaign', id, evp.query], () => api.campaign(id, evp.query));
+  const q = useAuthed(['campaign', id, evp.query], () => api.campaign(id, evp.query), true, (last) => last[1] === id);
   const d = q.data;
   const c = d?.campaign;
   const who = d?.who;
@@ -473,14 +478,14 @@ export function Campaign() {
   const publish = useMutation({ mutationFn: (on: boolean) => api.setCampaignPublic(id, on), onSuccess: (_r, on) => setIsPublic(on) });
   const answer = useMutation({ mutationFn: ({ aid, status }: { aid: string; status: 'accepted' | 'declined' | 'done' }) => api.answerAssignment(aid, status), onSuccess: () => q.refetch() });
 
-  if (q.isError) {
+  if (queryGone(q)) {
     return (
       <Screen>
-        <AppCover back={{ to: '/army', label: 'Army' }} title="Not yours, or gone" lede={errorText(q.error, 'That campaign is not yours or does not exist.')} />
+        <AppCover back={{ to: '/army', label: 'Army' }} title={refusedRead(q.error) ? 'Not yours, or gone' : 'Could not load this'} lede={errorText(q.error, 'That campaign is not yours or does not exist.')} />
       </Screen>
     );
   }
-  if (!c || !d) return null;
+  if (!c || !d) return <RouteFallback />;
 
   const statusChoices: CampaignStatus[] = who === 'staff' ? [...CAMPAIGN_STATUSES] : who === 'brand' ? (c.status === 'shortlist' ? ['approved', 'cancelled'] : ['cancelled']) : [];
   const myAssignments = d.assignments.filter((a) => a.creatorId === me.data?.user.id);
@@ -536,7 +541,7 @@ export function Campaign() {
             <div>
               <dt className="text-caption text-ink-soft">Budget</dt>
               <dd className="m-0 text-headline">
-                {c.currency} {c.budgetAmount}
+                {money(Math.round(c.budgetAmount * 100), c.currency)}
               </dd>
             </div>
           )}
@@ -632,7 +637,7 @@ export function Campaign() {
               </p>
               <p className="m-0 text-card-note text-ink-soft">
                 {a.status}
-                {a.feeAmount > 0 && who !== 'brand' ? `, ${a.currency} ${a.feeAmount}` : ''}
+                {a.feeAmount > 0 && who !== 'brand' ? `, ${money(Math.round(a.feeAmount * 100), a.currency)}` : ''}
                 {a.termsAcceptedAt ? `, terms accepted ${fmtDate(a.termsAcceptedAt)}` : ''}
               </p>
               {a.status === 'offered' && myAssignments.some((m) => m.id === a.id) && (
@@ -886,7 +891,7 @@ function AssignSheet({ campaignId, open, onClose, onAssigned }: { campaignId: st
       >
         <label className="block">
           <span className="block text-subhead font-semibold">Creator</span>
-          <input autoFocus value={creator} onChange={(e) => setCreator(e.target.value)} maxLength={120} required placeholder="Email, page name or id" className={FIELD} />
+          <input autoFocus value={creator} onChange={(e) => setCreator(e.target.value)} maxLength={120} required placeholder="Email, page name or id" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" className={FIELD} />
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Role</span>
@@ -895,7 +900,7 @@ function AssignSheet({ campaignId, open, onClose, onAssigned }: { campaignId: st
         <div className="grid grid-cols-2 gap-xs">
           <label className="block">
             <span className="block text-subhead font-semibold">Fee</span>
-            <input type="number" min={0} value={fee} onChange={(e) => setFee(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={0} value={fee} onChange={(e) => setFee(e.target.value)} className={FIELD} />
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Currency</span>

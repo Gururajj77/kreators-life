@@ -5,12 +5,15 @@ import {
   INVOICE_SHOW_PARTS,
   INVOICE_TITLES,
   invoiceFootnote,
+  invoiceLineCents,
   invoiceMoney,
   invoiceQty,
   invoiceTotals,
+  invoiceUnitCents,
   MAX_INVOICE_LINES,
   packageInvoiceLine,
   phoneDisplay,
+  roundRupee,
   TDS_MODE_NAME,
   TDS_MODES,
   TDS_RATES_BPS,
@@ -28,7 +31,7 @@ import {
   type TdsMode,
 } from '@kreators/shared';
 import { ArrowDown, ArrowUp, GripVertical, Package, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { invoiceStamp, PrintSheet } from './PrintSheet';
 import { Sheet } from './Sheet';
@@ -83,10 +86,15 @@ export interface InvoiceEditor {
  * screen reader. Plain text only; nothing typed is ever read as markup.
  */
 export function PaperText({ value, onChange, label, placeholder, multiline = false, max = 200, className = '', onKeyDown, type = 'text', id }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; multiline?: boolean; max?: number; className?: string; onKeyDown?: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => void; type?: string; id?: string }) {
+  // A key pressed while an input method is still composing (Hindi, Japanese, a phone's word picker) belongs to it: Enter there picks the
+  // word, so it never adds a line or a package with the word half typed.
+  const keys = onKeyDown && ((e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!e.nativeEvent.isComposing && e.keyCode !== 229) onKeyDown(e);
+  });
   if (multiline) {
-    return <textarea id={id} aria-label={label} value={value} placeholder={placeholder} maxLength={max} rows={Math.max(1, value.split('\n').length)} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} className={`inv-edit ${className}`} />;
+    return <textarea id={id} aria-label={label} value={value} placeholder={placeholder} maxLength={max} rows={Math.max(1, value.split('\n').length)} onChange={(e) => onChange(e.target.value)} onKeyDown={keys} className={`inv-edit ${className}`} />;
   }
-  return <input id={id} type={type} aria-label={label} value={value} placeholder={placeholder} maxLength={max} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} className={`inv-edit ${className}`} />;
+  return <input id={id} type={type} aria-label={label} value={value} placeholder={placeholder} maxLength={max} onChange={(e) => onChange(e.target.value)} onKeyDown={keys} className={`inv-edit ${className}`} />;
 }
 
 /**
@@ -334,9 +342,6 @@ export function InvoiceView({ invoice, totals, editor }: { invoice: Invoice; tot
                   <td className={cell}>
                     {ed ? (
                       <div className="flex items-center gap-xs">
-                        <button type="button" aria-label={`Line ${i + 1}: move, add or remove`} onClick={() => setMenu(i)} className="inv-handle no-print toy toy-soft min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-pill text-ink-mute">
-                          <Icon icon={GripVertical} size={16} />
-                        </button>
                         {/* A text area, so a long line wraps inside its column on screen and on paper instead of pushing the amounts off it. */}
                         <PaperText
                           multiline
@@ -355,14 +360,18 @@ export function InvoiceView({ invoice, totals, editor }: { invoice: Invoice; tot
                             }
                           }}
                         />
+                        {/* After the description in the page's order, so Tab meets it once the row shows it; drawn first, where it always sat. */}
+                        <button type="button" aria-label={`Line ${i + 1}: move, add or remove`} onClick={() => setMenu(i)} className="inv-handle no-print toy toy-soft order-first min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-pill text-ink-mute">
+                          <Icon icon={GripVertical} size={16} />
+                        </button>
                       </div>
                     ) : (
                       <Plain text={it.description} />
                     )}
                   </td>
-                  <td className={`whitespace-nowrap text-right ${cell}`}>{ed ? <MoneyCell cents={it.unitCents} currency={cur} onChange={(c) => setItem(i, { unitCents: c })} label={`Line ${i + 1} unit cost`} /> : m(it.unitCents)}</td>
+                  <td className={`whitespace-nowrap text-right ${cell}`}>{ed ? <MoneyCell cents={it.unitCents} currency={cur} whole={doc.round === 'rupee'} onChange={(c) => setItem(i, { unitCents: c })} label={`Line ${i + 1} unit cost`} /> : m(invoiceUnitCents(it, doc))}</td>
                   <td className={`whitespace-nowrap text-right ${cell}`}>{ed ? <QtyCell qty={it.quantity} pad={doc.qtyPad === true} onChange={(q) => setItem(i, { quantity: q })} label={`Line ${i + 1} ${qtyLabel}`} /> : invoiceQty(it.quantity, doc.qtyPad)}</td>
-                  <td className={`whitespace-nowrap text-right ${cell}`}>{m(it.quantity * it.unitCents)}</td>
+                  <td className={`whitespace-nowrap text-right ${cell}`}>{m(invoiceLineCents(it, doc))}</td>
                 </tr>
               ))}
             </tbody>
@@ -476,7 +485,7 @@ export function InvoiceView({ invoice, totals, editor }: { invoice: Invoice; tot
                   { key: 'up', label: 'Move up', icon: ArrowUp, run: () => moveTo(menu, menu - 1), off: menu === 0 },
                   { key: 'down', label: 'Move down', icon: ArrowDown, run: () => moveTo(menu, menu + 1), off: menu >= items.length - 1 },
                   { key: 'add', label: 'Add a line below', icon: Plus, run: () => addAfter(menu), off: items.length >= MAX_INVOICE_LINES },
-                  ...packages.map((row, k) => ({ key: `pk${k}`, label: `From a package: ${row.name || `${row.units} ${ed.profile?.packages.unit ?? ''}`}`, icon: Package, run: () => setItem(menu, packageInvoiceLine(row, ed.profile!)), off: false })),
+                  ...packages.map((row, k) => ({ key: `pk${k}`, label: `From a package: ${row.name || `${row.units} ${ed.profile?.packages.unit ?? ''}`}`, icon: Package, run: () => setItem(menu, packageInvoiceLine(row, ed.profile!, doc.round)), off: false })),
                   { key: 'rm', label: 'Remove this line', icon: Trash2, run: () => removeAt(menu), off: items.length <= 1 },
                 ] as const
               ).map((a) => (
@@ -503,22 +512,30 @@ export function InvoiceView({ invoice, totals, editor }: { invoice: Invoice; tot
   );
 }
 
-/** A unit cost typed on the paper: shown as "₹7,000.00", typed as "7000" or "7000.50" and read with `typedCents`. */
-export function MoneyCell({ cents, currency, onChange, label }: { cents: number; currency: string; onChange: (c: number) => void; label: string }) {
+/**
+ * A unit cost typed on the paper: shown as "₹7,000.00", typed as "7000" or "7000.50" and read with `typedCents`. With `whole` (an invoice
+ * under the rupee rule, 2026-11-29) what was typed is kept while typing and taken to the nearest rupee on leaving the cell, as the server keeps it.
+ */
+export function MoneyCell({ cents, currency, onChange, label, whole = false }: { cents: number; currency: string; onChange: (c: number) => void; label: string; whole?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       aria-label={label}
       inputMode="decimal"
-      value={draft ?? invoiceMoney(cents, currency)}
+      value={draft ?? invoiceMoney(whole ? roundRupee(cents) : cents, currency)}
       onFocus={(e) => {
         const el = e.currentTarget;
-        const start = cents ? String(cents % 100 ? (cents / 100).toFixed(2) : cents / 100) : '';
+        // What the cell showed is what it opens with: under the rupee rule a cost saved before it (₹3,333.50) reads 3334, as drawn.
+        const c = whole ? roundRupee(cents) : cents;
+        const start = c ? String(c % 100 ? (c / 100).toFixed(2) : c / 100) : '';
         setDraft(start);
         // The whole number is picked, so typing replaces it (unless typing already began).
         window.requestAnimationFrame(() => el.value === start && el.select());
       }}
-      onBlur={() => setDraft(null)}
+      onBlur={() => {
+        setDraft(null);
+        if (whole && cents !== roundRupee(cents)) onChange(roundRupee(cents));
+      }}
       onChange={(e) => {
         setDraft(e.target.value);
         onChange(Math.max(0, typedCents(e.target.value) || 0));
@@ -558,9 +575,18 @@ function SumControls({ doc, onChange, currency }: { doc: InvoiceDoc; onChange: (
   const gstValue = doc.gstBps === 0 ? '0' : `${doc.gstBps}:${doc.gstSplit ? 'split' : 'one'}`;
   const tdsRates: number[] = (TDS_RATES_BPS as readonly number[]).includes(doc.tdsBps) ? [...TDS_RATES_BPS] : [...TDS_RATES_BPS, doc.tdsBps].sort((a, b) => a - b);
   const [discount, setDiscount] = useState(doc.discountMode === 'none' ? '' : String(doc.discountValue / 100));
+  // The value this box last wrote: a change that came from elsewhere (a switch of kind, Undo) shows in the box; what it typed itself never
+  // rewrites it, so the caret stays put.
+  const own = useRef({ value: doc.discountValue, mode: doc.discountMode });
   useEffect(() => {
-    if (doc.discountMode === 'none') setDiscount('');
-  }, [doc.discountMode]);
+    if (doc.discountMode === 'none') {
+      own.current = { value: 0, mode: 'none' };
+      setDiscount('');
+    } else if (doc.discountValue !== own.current.value || doc.discountMode !== own.current.mode) {
+      own.current = { value: doc.discountValue, mode: doc.discountMode };
+      setDiscount(doc.discountValue ? String(doc.discountValue / 100) : '');
+    }
+  }, [doc.discountValue, doc.discountMode]);
   return (
     // `w-0 min-w-full`: the controls fill the sums block but never widen it, so the paper's columns are the same on screen and on paper.
     <div className="no-print mt-md grid w-0 min-w-full gap-xs border-t border-line pt-sm sm:grid-cols-2">
@@ -627,7 +653,14 @@ function SumControls({ doc, onChange, currency }: { doc: InvoiceDoc; onChange: (
             value={discount}
             onChange={(e) => {
               setDiscount(e.target.value);
-              onChange({ discountValue: doc.discountMode === 'percent' ? Math.max(0, Math.min(10000, Math.round((Number.parseFloat(e.target.value) || 0) * 100))) : Math.max(0, typedCents(e.target.value) || 0) });
+              const discountValue = doc.discountMode === 'percent' ? Math.max(0, Math.min(10000, Math.round((Number.parseFloat(e.target.value) || 0) * 100))) : Math.max(0, typedCents(e.target.value) || 0);
+              own.current = { value: discountValue, mode: doc.discountMode };
+              onChange({ discountValue });
+            }}
+            onBlur={() => {
+              // Under the rupee rule an amount off is a whole rupee, as the paper adds it up and the server keeps it (2026-11-29): leaving the
+              // box takes what was typed there too, and the effect above writes it back into the box (own.current still holds the typed one).
+              if (doc.round === 'rupee' && doc.discountMode === 'flat' && doc.discountValue !== roundRupee(doc.discountValue)) onChange({ discountValue: roundRupee(doc.discountValue) });
             }}
             className={sel}
           />
@@ -644,13 +677,13 @@ function SumControls({ doc, onChange, currency }: { doc: InvoiceDoc; onChange: (
 // ---- form pieces the designer and Settings share
 
 
-export function Field({ label, id, value, onChange, placeholder, type = 'text', max, inputMode }: { label: string; id: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string; max?: number; inputMode?: 'text' | 'decimal' | 'numeric' }) {
+export function Field({ label, id, value, onChange, onBlur, placeholder, type = 'text', max, inputMode }: { label: string; id: string; value: string; onChange: (v: string) => void; onBlur?: () => void; placeholder?: string; type?: string; max?: number; inputMode?: 'text' | 'decimal' | 'numeric' }) {
   return (
     <div className="min-w-0">
       <label htmlFor={id} className={LABEL}>
         {label}
       </label>
-      <input id={id} type={type} inputMode={inputMode} value={value} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={FIELD} />
+      <input id={id} type={type} inputMode={inputMode} value={value} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} className={FIELD} />
     </div>
   );
 }

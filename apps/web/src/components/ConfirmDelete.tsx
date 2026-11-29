@@ -1,5 +1,6 @@
 import { RED_YES } from '../lib/ui';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { Sheet } from './Sheet';
 
 /** The pale red outline a delete wears (the Sign out button's look): the button that opens the question. The yes inside it is `RED_YES`. */
@@ -17,7 +18,7 @@ export function ConfirmDelete({ open, title, body, pending, failed, error, onYes
     <Sheet open={open} onClose={onClose} title={title}>
       <div className="grid gap-md pb-xl">
         <p className="m-0 text-callout text-ink-soft">{body}</p>
-        {failed && <p role="alert" className="m-0 text-subhead text-r1">{error || 'That did not work. Try again.'}</p>}
+        <ErrorLine e={failed ? error || 'That did not work. Try again.' : null} />
         <div className="flex flex-wrap gap-xs">
           <button type="button" disabled={pending} onClick={onYes} className={RED_YES}>
             {yes}

@@ -5,7 +5,7 @@ Seven relationships as seven pillars, a few boxes to tick every day. Around that
 ## Stack
 
 - `apps/web`: React 19 + Vite 7 + Tailwind 4, installable PWA. The public site and the app are one bundle.
-- `apps/api`: Cloudflare Worker (Hono) with a D1 database. It serves the built web app as static assets, so one deploy ships everything. `/api/*`, `/go/*`, `/sitemap.xml`, `/__scheduled` and the site home `/` run in the Worker (the home only to make the share-image URL absolute for link previews); everything else is a file or the SPA shell. The PNG icons and the share card in `apps/web/public` are rendered from `scripts/icons/*.html` by `scripts/icons.sh`; `icon.svg` stays the favicon and the source of the shape.
+- `apps/api`: Cloudflare Worker (Hono) with a D1 database. It serves the built web app as static assets, so one deploy ships everything. `/api/*`, `/go/*`, `/sitemap.xml`, `/__scheduled` and the site home `/` run in the Worker (the home only to make the share-image URL absolute for link previews); everything else is a file or the SPA shell. The PNG icons and favicons in `apps/web/public` are drawn from the logo by `node scripts/icons/build.mjs`, and the share card `og.png` by `scripts/icons.sh` (`scripts/icons/og.mjs`), both in Chrome with the self-hosted font and the colours of `app.css`.
 - `packages/shared`: the domain model both sides use: relationships, the ladder, XP rules, questions, modules, listings, commerce, finance.
 
 ## Run it locally

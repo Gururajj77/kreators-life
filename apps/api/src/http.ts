@@ -22,6 +22,13 @@ export const TIMEOUT = {
   reach: 120_000,
 } as const;
 
+/**
+ * An error whose words were written for the person, so a route's catch may answer them as they are. Anything else (a D1
+ * error, a provider's own body, an SDK's status line) is answered with the route's fixed line and a requestId, never its
+ * text (`e instanceof SaidError ? e.message : '<the fixed line>'`, as feelings.ts does with ModelError).
+ */
+export class SaidError extends Error {}
+
 /** True when an error is a clock running out (or a caller's abort), however the runtime spells it. */
 export function isTimeout(e: unknown): boolean {
   const name = (e as { name?: string } | null)?.name;

@@ -58,7 +58,7 @@ export function PeriodFilter({ period, blank, onChange, today, kinds = DASHBOARD
         <button type="button" onClick={() => onChange(periodShift(period, -1))} aria-label={`The ${PERIOD_META[period.kind].short.toLowerCase()} before`} className="toy toy-soft flex size-[44px] shrink-0 items-center justify-center rounded-pill bg-card text-headline">
           ‹
         </button>
-        <p className="m-0 min-w-0 truncate text-center text-headline">{periodLabel(period)}</p>
+        <p className="m-0 min-w-0 truncate text-center text-headline" aria-live="polite">{periodLabel(period)}</p>
         <button type="button" onClick={() => onChange(next)} disabled={!canNext} aria-label={`The ${PERIOD_META[period.kind].short.toLowerCase()} after`} className="toy toy-soft flex size-[44px] shrink-0 items-center justify-center rounded-pill bg-card text-headline disabled:opacity-40">
           ›
         </button>

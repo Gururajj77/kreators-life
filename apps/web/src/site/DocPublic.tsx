@@ -1,6 +1,6 @@
 import { AGENCY_DOC_KIND_META, contractAsText, docDateTime, type ContractAnswer } from '@kreators/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { ContractView, paperDate } from '../components/ContractView';
@@ -8,9 +8,13 @@ import { DocActions, JumpToBar } from '../components/DocActions';
 import { Busy, Skeleton, SkeletonCard } from '../components/Skeleton';
 import type { SheetStamp } from '../components/PrintSheet';
 import { Inert } from '../components/Inert';
-import { CopyTextButton, LinkTrouble } from '../components/PortalLock';
+import { ErrorLine } from '../components/ErrorLine';
+import { CopyTextButton, LinkTrouble, isLockedAnswer } from '../components/PortalLock';
 import { ApiError, publicApi } from '../lib/api';
 import { fileTitle, useAutoPrint } from '../lib/printDoc';
+import { queryGone } from '../lib/queryGone';
+import { sayStatus } from '../lib/sayStatus';
+import { pageTitle, usePageMeta } from '../lib/usePageMeta';
 import { SiteLayout } from './SiteLayout';
 import { FIELD } from '../lib/ui';
 
@@ -26,6 +30,10 @@ export function DocPublic() {
   const q = useQuery({ queryKey: ['agency-doc', token], queryFn: () => publicApi.agencyDoc(token), retry: false });
   const d = q.data;
   useAutoPrint(Boolean(d), fileTitle(d ? AGENCY_DOC_KIND_META[d.kind].name : 'Document', d?.doc.vars.client, d?.doc.title));
+  // A real refusal (or a first read with nothing to show) puts the trouble card in the document's place; a failed refetch keeps it. A page
+  // that locked again keeps the document for the moment the gate takes to bring its lock screen back (never a "not found" in between).
+  const gone = queryGone(q) && !(d && isLockedAnswer(q.error));
+  usePageMeta(null, d && !gone ? { title: pageTitle(d.doc.title || AGENCY_DOC_KIND_META[d.kind].name) } : undefined);
   const [answers, setAnswers] = useState<Record<string, ContractAnswer>>({});
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
@@ -38,30 +46,50 @@ export function DocPublic() {
   }, [d?.status, d?.answers]);
 
   const accept = useMutation({
-    mutationFn: () => publicApi.agencyDocApprove(token, { name: name.trim(), title: title.trim(), agree, answers }),
+    mutationFn: () => {
+      // The revised mark of the words on the page, so words changed since it was drawn are never approved unseen (the server answers 409).
+      const body = { name: name.trim(), title: title.trim(), agree, answers, seenRevisedAt: d?.revisedAt ?? null };
+      return publicApi.agencyDocApprove(token, body);
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['agency-doc', token] }),
+    // Changed after it was opened: the 409's words show in the error line, the new words come in and the tick waits for another read.
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) {
+        setAgree(false);
+        void qc.invalidateQueries({ queryKey: ['agency-doc', token] });
+      }
+    },
   });
   const comment = useMutation({
     mutationFn: () => publicApi.agencyDocComment(token, ask.trim()),
     onSuccess: () => {
       setAsk('');
       setSent(true);
+      // The line under the box is inserted already holding its words, which is not read out everywhere, so the news goes through the one
+      // live region and the line itself is no live region (said once).
+      sayStatus('Sent. They have been told.');
       void qc.invalidateQueries({ queryKey: ['agency-doc', token] });
     },
   });
   const stamp: SheetStamp | null = d?.status === 'approved' ? 'approved' : d?.status === 'revised' ? 'revised' : null;
+  // Approving takes the form away, so the keyboard's place moves to the line that says it was approved (only after this tab's own Approve).
+  const approvedLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (accept.isSuccess && d?.status === 'approved') approvedLine.current?.focus();
+  }, [accept.isSuccess, d?.status]);
 
   return (
     <SiteLayout wide={false} minimal>
-      <div className="pt-lg">
+      <div className={`pt-lg ${q.isPending ? 'min-h-dvh' : ''}`}>
         {q.isPending && (
           <Busy label="Loading the document" className="grid gap-md">
             <Skeleton className="h-[48px] w-1/2" />
             <SkeletonCard lines={10} />
           </Busy>
         )}
-        {q.isError && <LinkTrouble error={q.error} what="document" onRetry={() => void q.refetch()} />}
-        {d && (
+        {/* A refetch that fails keeps the document on screen; only a real refusal, or a first read with nothing to show, says so, in its place. */}
+        {gone && <LinkTrouble error={q.error} what="document" onRetry={() => void q.refetch()} />}
+        {d && !gone && (
           <>
             <div className="no-print mb-md flex flex-wrap items-center justify-between gap-sm">
               <p className="m-0 text-subhead text-ink-soft">
@@ -87,7 +115,7 @@ export function DocPublic() {
             />
 
             {d.status === 'approved' && d.acceptance && (
-              <p role="status" className="mt-md m-0 rounded-tile p-sm text-headline" style={{ background: 'var(--tint-green)' }}>
+              <p ref={approvedLine} tabIndex={-1} role="status" className="mt-md m-0 rounded-tile p-sm text-headline" style={{ background: 'var(--tint-green)' }}>
                 Approved electronically by {d.acceptance.name}
                 {d.acceptance.title ? `, ${d.acceptance.title}` : ''} on {docDateTime(d.acceptance.at)}. Typed approval, not a certified e-signature.
               </p>
@@ -121,11 +149,8 @@ export function DocPublic() {
                     <span className="inline-block">{COPY.agree[0]}</span> <span className="inline-block">{COPY.agree[1]}</span>
                   </span>
                 </label>
-                {accept.isError && (
-                  <p role="alert" className="mt-sm m-0 text-subhead">
-                    {accept.error instanceof ApiError ? accept.error.message : 'That did not work. Try again.'}
-                  </p>
-                )}
+                {/* A page that locked again shows its lock screen in a moment (PortalDocGate), so the code word "locked" is not shown. */}
+                {accept.isError && !isLockedAnswer(accept.error) && <ErrorLine e={accept.error instanceof ApiError ? accept.error.message : 'That did not work. Try again.'} className="mt-sm" />}
                 <div className="mt-sm">
                   <Button low type="submit" full disabled={!name.trim() || !agree || accept.isPending}>
                     {accept.isPending ? 'Approving' : 'Approve'}
@@ -164,12 +189,8 @@ export function DocPublic() {
                     What would you like changed?
                   </label>
                   <textarea id="k-ask" value={ask} onChange={(e) => { setAsk(e.target.value); setSent(false); }} rows={3} maxLength={600} className={FIELD} />
-                  {comment.isError && (
-                    <p role="alert" className="mt-xs m-0 text-subhead">
-                      {comment.error instanceof ApiError ? comment.error.message : 'That did not send. Try again.'}
-                    </p>
-                  )}
-                  {sent && <p role="status" className="mt-xs m-0 text-subhead font-semibold">Sent. They have been told.</p>}
+                  {comment.isError && !isLockedAnswer(comment.error) && <ErrorLine e={comment.error instanceof ApiError ? comment.error.message : 'That did not send. Try again.'} className="mt-xs" />}
+                  {sent && <p className="mt-xs m-0 text-subhead font-semibold">Sent. They have been told.</p>}
                   <div className="mt-xs">
                     <Button low type="submit" size="sm" variant="outline" full disabled={comment.isPending || !ask.trim()}>
                       {comment.isPending ? 'Sending' : 'Send'}

@@ -1,5 +1,5 @@
 import { LIFE_AREA_ORDER, LIFE_AREAS, RELATIONSHIP_BY_KEY, TASK_SORTS, matchesTaskTags, parseTaskTags, taskTagOn, taskTagsKey, toggleTaskTag, type TaskTagCut, TASK_TAB_SORTS, TASK_TABS, addDays, formatCount, openDay, isTaskSort, parseLifeArea, parseTaskTab, sortTasks, taskTabOf, taskTabSort, type LifeAreaKey, type Node, type TaskTab } from '@kreators/shared';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { WATER_LANE } from '../lib/ui';
 import { ON_FILL, pillarTick } from '../lib/relFill';
@@ -11,6 +11,7 @@ import { Button } from '../components/Button';
 import { useCelebrate } from '../components/Celebration';
 import { CheckRow } from '../components/CheckRow';
 import { DayBlocks } from '../components/DayBlocks';
+import { ErrorLine, errorText } from '../components/ErrorLine';
 import { Fold } from '../components/Fold';
 import { Icon } from '../components/Icon';
 import { Flame } from 'lucide-react';
@@ -102,12 +103,7 @@ function MoreWaiting({ date, area, tags = '', open = '', tab = '', group, ask, s
   const pg = usePage('w');
   const q = useAuthed([...keys.today(date), 'waiting', area, tags, group, ask, open, tab, pg.query], () => api.todayWaiting(date, area, group, pg.query, ask, open, tab, tags));
   if (q.isPending) return <SkeletonList count={2} lines={2} label="Loading the rest" />;
-  if (q.isError || !q.data)
-    return (
-      <p role="alert" className="m-0 text-subhead">
-        Could not load the rest. Try again.
-      </p>
-    );
+  if (q.isError || !q.data) return <ErrorLine e="Could not load the rest. Try again." />;
   const rows = sortTasks(q.data.tasks, sort, context);
   return (
     <>
@@ -133,7 +129,7 @@ function BacklogTask({ t, date, queue }: { t: Node; date: string; queue: ReturnT
       subtitle="No day yet"
       busy={queue.isPending(t.id) || pick.isPending}
       onToggle={() => setOpen(true)}
-      hint="Pick a day first. Then it moves up into Tasks."
+      hint={pick.isError ? errorText(pick.error) : 'Pick a day first. Then it moves up into Tasks.'}
       onEdit={() => setOpen((v) => !v)}
       editLabel={open ? 'Close the plan for' : 'Plan'}
       editOpen={open}
@@ -222,6 +218,7 @@ export function Today() {
   const undatedRemember = useUndatedRemember();
   const me = useMe();
   const refresh = useRefreshAll();
+  const qc = useQueryClient();
   const celebrate = useCelebrate();
   const queue = useActionQueue(refresh);
   const [search] = useSearchParams();
@@ -248,7 +245,11 @@ export function Today() {
   useEffect(() => {
     if (!agencyMod) void loadAgencyToday().catch(() => undefined);
     if (!evolutionMod) void loadEvolution().catch(() => undefined);
-  }, []);
+    // Your routine's card and its read start here too, so the card draws with the day instead of waiting for it, then its chunk, then
+    // its read. The key and the read are the card's own, so nothing is asked twice.
+    void import('../components/RoutineSection').catch(() => undefined);
+    void qc.prefetchQuery({ queryKey: ['session', date], queryFn: () => api.session(date) });
+  }, [date, qc]);
   // A tick by mistake (2026-11-13, the frictionless pass): the ticked row leaves the list, so one quiet line under it says what was ticked,
   // with Undo, for about ten seconds or until the next tick, as Inbox's "Archived. Undo" does. Focus moves to Undo, since the row went.
   const [lastTick, setLastTick] = useState<{ id: string; title: string } | null>(null);
@@ -256,7 +257,11 @@ export function Today() {
   useEffect(() => {
     if (!lastTick) return;
     undoTickBtn.current?.focus({ preventScroll: true });
-    const t = window.setTimeout(() => setLastTick(null), 10_000);
+    const t = window.setTimeout(() => {
+      // Undo leaves with the line, so the keyboard's place goes to Tasks' heading first when it is still there.
+      if (document.activeElement === undoTickBtn.current) focusHeadingAfter('tasks-heading');
+      setLastTick(null);
+    }, 10_000);
     return () => window.clearTimeout(t);
   }, [lastTick]);
   const tick = (id: string) =>
@@ -330,9 +335,15 @@ export function Today() {
   const focusOffList = Boolean(focusTask) && Boolean(data) && cutHere && !openView && !tasks.some((t) => t.id === focusTask);
   const focusNode = useAuthed(['node', focusTask], () => api.node(focusTask!), focusOffList && tabRaw === 'today');
   const focusTab = focusNode.data ? taskTabOf(focusNode.data.node, date) : null;
+  // Once per opened task: the link stays in the address, so a later tab the person picks is theirs to keep.
+  const movedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (focusTab && focusTab !== 'today' && focusNode.data?.node.status === 'active') setTabOnly(focusTab);
-  }, [focusTab, focusNode.data, setTabOnly]);
+    if (!focusTask || movedFor.current === focusTask) return;
+    if (focusTab && focusTab !== 'today' && focusNode.data?.node.status === 'active') {
+      movedFor.current = focusTask;
+      setTabOnly(focusTab);
+    }
+  }, [focusTab, focusNode.data, focusTask, setTabOnly]);
   const restWaiting = totalWaiting - tasks.length;
   // Clears the Area filter and every tag (both writes go out as one, `writeParams`).
   const clearFilters = () => {
@@ -406,6 +417,7 @@ export function Today() {
             ) : (
               <span className="inline-flex shrink-0 items-center gap-xs rounded-pill bg-card px-sm py-xs text-subhead font-medium shadow-toy-soft">
                 <Icon icon={Flame} size={16} />
+                <span className="sr-only">Streak: </span>
                 <span>
                   <RollNumber value={data.streak} /> {data.streak === 1 ? 'day' : 'days'}
                 </span>
@@ -440,8 +452,13 @@ export function Today() {
         )}
       </header>
 
+      {/* While the day loads: Show up's heading and its one large row stand above Water and reminders, as the day will, so the water card
+          does not jump up when it lands; the rest of the day waits under it. */}
       {isPending && (
-        <SkeletonList className="mt-md" count={3} lines={3} label="Loading your day" />
+        <div className="mt-lg" aria-hidden="true">
+          <Skeleton className="h-[1lh] w-1/3 text-title2" />
+          <Skeleton className="mt-sm h-[84px] w-full rounded-tile" />
+        </div>
       )}
       {isError && (
         <div className="mt-md rounded-card bg-card p-md shadow-toy-soft flex flex-wrap-reverse items-center justify-between gap-sm" role="alert">
@@ -493,6 +510,7 @@ export function Today() {
           check-in is the first thing under the header. A phone and a tablet only: from lg the section is the bubble at the page's left.
           Daily lists the remembered tasks once, under To remember; the section here leaves its copy out. */}
       <RemindersSection tasks={false} top="mt-lg" />
+      {isPending && <SkeletonList className="mt-lg" count={2} lines={3} label="Loading your day" />}
 
       {data && rel && (
         <>
@@ -609,7 +627,7 @@ export function Today() {
             {(tab === 'today' || openView) && view.shows('yourDay') && (
               <div>
                 {data.timePlan.plannedMin + data.timePlan.doneMin > 0 && (
-                  <div className="mt-xs rounded-tile bg-card p-sm shadow-toy-soft" aria-label="Time plan">
+                  <div className="mt-xs rounded-tile bg-card p-sm shadow-toy-soft" role="group" aria-label="Time plan">
                     <div className="flex items-baseline justify-between gap-sm">
                       <p className="m-0 text-subhead font-semibold">
                         {data.timePlan.doneMin > 0 ? `${data.timePlan.doneMin} of ${data.timePlan.doneMin + data.timePlan.plannedMin} min done` : `${data.timePlan.plannedMin} min planned`}
@@ -725,18 +743,18 @@ export function Today() {
                 <AddTaskForm
                   today={date}
                   autoFocus
-                  onAdded={(title, doDate) => {
+                  onAdded={(title, opens) => {
                     setAddOpen(false);
-                    setAdded(!doDate || doDate === date ? `Added “${title}” to today's tasks.` : `Added “${title}”. It shows here from ${dayLabel(doDate)}.`);
+                    // `opens` is the day it opens (its do date, else its due date); with neither it waits in the lists below Tasks.
+                    setAdded(!opens ? `Added “${title}”. It waits in the list below Tasks until you pick a day.` : opens === date ? `Added “${title}” to today's tasks.` : `Added “${title}”. It shows here from ${dayLabel(opens)}.`);
                   }}
                 />
               </Suspense>
             </Fold>
-            {added && (
-              <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
-                {added}
-              </p>
-            )}
+            {/* Always in the tree, hidden from sight while empty, so a reader hears the words when they land. */}
+            <p role="status" className={added ? 'mt-xs m-0 text-subhead text-ink-soft' : 'sr-only'}>
+              {added}
+            </p>
             {!openView && view.shows('remember') && rememberHidden && (
               <div role="group" className="mt-md" aria-labelledby="remember-heading">
                 <h3 id="remember-heading" className="text-headline">

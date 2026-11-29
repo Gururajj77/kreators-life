@@ -72,7 +72,12 @@ export function TaskRow({ task, today, subtitle, busy = false, hint = null, onTo
   };
   const steps = task.subtaskTotal ? (
     <StatusTag tone="neutral" mark={<Icon icon={ListChecks} size={12} />} title="Subtasks done">
-      {task.subtaskDone ?? 0}/{task.subtaskTotal}
+      <span className="sr-only">
+        Subtasks done: {task.subtaskDone ?? 0} of {task.subtaskTotal}
+      </span>
+      <span aria-hidden="true">
+        {task.subtaskDone ?? 0}/{task.subtaskTotal}
+      </span>
     </StatusTag>
   ) : null;
 

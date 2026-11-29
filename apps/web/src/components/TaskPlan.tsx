@@ -2,7 +2,7 @@ import { LIFE_AREA_ORDER, LIFE_AREAS, OPEN_KINDS, PRIORITIES, RELATIONSHIPS, TAS
 import { blockMismatch, blockMismatchLine, blockUsedMin } from '@kreators/shared/blockHints';
 import { OPEN_ENDINGS, OPEN_KIND_META } from '@kreators/shared/openBusiness';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Trash2 } from 'lucide-react';
 import { api, type TaskPlanBody } from '../lib/api';
@@ -246,7 +246,7 @@ export function TaskPlanFields({ plan, onChange, today, pillar, taskId }: { plan
       <div>
         <span className="block text-subhead font-semibold">Do on</span>
         <div className="flex flex-wrap items-end gap-xs">
-          <input type="date" aria-label="Do date" value={plan.doDate} onChange={(e) => set({ doDate: e.target.value })} className={`${FIELD} min-w-[200px] flex-1`} />
+          <input type="date" aria-label="Do on" value={plan.doDate} onChange={(e) => set({ doDate: e.target.value })} className={`${FIELD} min-w-[200px] flex-1`} />
           {/* A phone: the three quick days fill one line across the full width under the date, each as wide as its words need and sharing what is
               left, so "Next week" never runs into its pill's edge on a 320px phone; where even that is too tight they take two lines, the
               last one filling its line. Wider, beside the date at its right. */}
@@ -269,11 +269,7 @@ export function TaskPlanFields({ plan, onChange, today, pillar, taskId }: { plan
         <input type="date" value={plan.dueDate} min={plan.doDate || undefined} onChange={(e) => set({ dueDate: e.target.value })} className={FIELD} />
         <span className="mt-xs block text-caption text-ink-soft">The deadline. It shows Overdue after this day, and never stops you ticking it.</span>
       </label>
-      {problem && (
-        <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {problem}
-        </p>
-      )}
+      {problem && <ErrorLine e={problem} />}
 
       <PriorityPicker value={plan.priority} onChange={(priority) => set({ priority })} />
       {/* The area and the block side by side from the tablet width; each its own line on a phone. */}
@@ -313,7 +309,7 @@ export function TaskPlanFields({ plan, onChange, today, pillar, taskId }: { plan
         </label>
         <label className="block">
           <span className="block text-subhead font-semibold">Minutes (optional)</span>
-          <input type="number" min={5} max={600} step={5} value={plan.minutes} onChange={(e) => set({ minutes: e.target.value })} placeholder="25" className={FIELD} />
+          <input type="number" inputMode="numeric" min={5} max={600} step={5} value={plan.minutes} onChange={(e) => set({ minutes: e.target.value })} placeholder="25" className={FIELD} />
         </label>
       </div>
       {/* Right under the time and minutes on a phone; from the tablet width, under the whole row (the chips stay beside the fields). */}
@@ -466,17 +462,11 @@ export function TaskEndings({ task, today, onPlan, onGone }: { task: Node; today
         </form>
       )}
       <p className="mt-xs m-0 text-caption text-ink-soft">{OPEN_ENDINGS.letGo.line}</p>
-      {run.isError ? (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {run.error instanceof Error ? run.error.message : 'That did not work. Try again.'}
-        </p>
-      ) : (
-        said && (
-          <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
-            {said}
-          </p>
-        )
-      )}
+      <ErrorLine e={run.isError ? (run.error instanceof Error ? run.error.message : 'That did not work. Try again.') : null} className="mt-xs" />
+      {/* Always in the tree, hidden from sight while empty, so a reader hears the words when they land. */}
+      <p role="status" className={!run.isError && said ? 'mt-xs m-0 text-subhead text-ink-soft' : 'sr-only'}>
+        {run.isError ? '' : said}
+      </p>
     </div>
   );
 }
@@ -563,9 +553,7 @@ export function HideTask({ task, today, afterChange, unsaved = false, pillar = f
       )}
       {held && <p className="mt-xs m-0 text-caption text-ink-soft">Save or undo your changes above first.</p>}
       {run.isError ? (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {run.error instanceof Error ? run.error.message : 'That did not work. Try again.'}
-        </p>
+        <ErrorLine e={run.error instanceof Error ? run.error.message : 'That did not work. Try again.'} className="mt-xs" />
       ) : (
         said && <p className="mt-xs m-0 text-subhead text-ink-soft">{said}</p>
       )}
@@ -604,7 +592,12 @@ export function Subtasks({ task }: { task: Node }) {
           <li key={s.id}>
             <CheckRow
               checked={s.done}
-              onToggle={() => tick.mutate({ id: s.id, done: !s.done })}
+              onToggle={() => {
+                // The line under the list says the newest failure, so a remove's old one goes first (only a failed one: a remove still
+                // running keeps its own "Subtask deleted." and focus move).
+                if (remove.isError) remove.reset();
+                tick.mutate({ id: s.id, done: !s.done });
+              }}
               busy={tick.isPending && tick.variables?.id === s.id}
               title={s.title}
               strike
@@ -614,6 +607,7 @@ export function Subtasks({ task }: { task: Node }) {
                   ask="Tap again to remove"
                   onClick={() => {
                     remove.reset();
+                    if (tick.isError) tick.reset();
                     subAsk.tap(s.id, () => remove.mutate(s.id, { onSuccess: afterRemove('Subtask deleted.') }));
                   }}
                   disabled={remove.isPending}
@@ -627,7 +621,7 @@ export function Subtasks({ task }: { task: Node }) {
           </li>
         ))}
       </ul>
-      {remove.isError && <ErrorLine e={remove.error} className="mt-xs" />}
+      {(remove.isError || tick.isError) && <ErrorLine e={remove.error ?? tick.error} className="mt-xs" />}
       <form
         className="mt-xs flex gap-xs"
         onSubmit={(e) => {
@@ -642,11 +636,7 @@ export function Subtasks({ task }: { task: Node }) {
       </form>
       {/* A helper line under this field too, as under every field of the plan above (2026-11-06). */}
       <p className="mt-xs m-0 text-caption text-ink-soft">A checklist for this task. It pays nothing and never stops the tick.</p>
-      {add.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          {add.error instanceof Error ? add.error.message : 'Could not add it.'}
-        </p>
-      )}
+      <ErrorLine e={add.isError ? (add.error instanceof Error ? add.error.message : 'Could not add it.') : null} className="mt-xs" />
     </div>
   );
 }
@@ -691,12 +681,39 @@ export function TaskPanel({ task, today }: { task: Node; today: string }) {
   const [parentId, setParentId] = useState(task.parentId ?? '');
   // The task's own words, changed through the same PATCH /nodes/:id as the pillar page's edit sheet (140 characters, never blank).
   const [title, setTitle] = useState(task.title);
+  // Another control can change the task while this panel is open (Keep here, Place my day, the assistant): a field the person has not
+  // touched follows the task, and what they typed stays, so a later Save never writes the old value back. Before paint, so Hide's
+  // "Save or undo your changes above first." never flashes for the moment the panel still holds the old values.
+  const base = useRef({ plan: planOf(task), parentId: task.parentId ?? '', title: task.title });
+  useLayoutEffect(() => {
+    const next = { plan: planOf(task), parentId: task.parentId ?? '', title: task.title };
+    const was = base.current;
+    base.current = next;
+    setPlan((p) => {
+      let changed = false;
+      const out = { ...p };
+      for (const k of Object.keys(next.plan) as (keyof Plan)[]) {
+        if (JSON.stringify(p[k]) === JSON.stringify(was.plan[k]) && JSON.stringify(p[k]) !== JSON.stringify(next.plan[k])) {
+          (out as Record<string, unknown>)[k] = next.plan[k];
+          changed = true;
+        }
+      }
+      return changed ? out : p;
+    });
+    setParentId((v) => (v === was.parentId ? next.parentId : v));
+    setTitle((v) => (v === was.title ? next.title : v));
+  }, [task]);
   const renamed = title.trim() !== '' && title.trim() !== task.title;
   const problem = title.trim() ? planProblem(plan) : 'Give the task a name.';
   // Anything typed above and not saved yet: Hide waits for it, since on Daily the row and this panel leave the list.
   const moved = Boolean(parentId && parentId !== task.parentId);
   const unsaved = renamed || moved || JSON.stringify(planBody(plan)) !== JSON.stringify(planBody(planOf(task)));
-  const save = useMutation({ mutationFn: () => api.updateNode(task.id, { ...(renamed ? { title: title.trim() } : {}), ...planBody(plan), ...(parentId && parentId !== task.parentId ? { parentId } : {}) }), onSuccess: () => refresh() });
+  const save = useMutation({ mutationFn: () => api.updateNode(task.id, { ...(renamed ? { title: title.trim() } : {}), ...planBody(plan), ...(parentId && parentId !== task.parentId ? { parentId } : {}) }),
+    onSuccess: () => {
+      sayStatus('Plan saved.');
+      return refresh();
+    },
+  });
   // Delete: the pillar page's own remove (DELETE /nodes/:id; its checklist goes with it). A second tap, never a popup (the founder,
   // 2026-11-13: "make delete task a double click button rather than popup, its destructive but low priority item").
   const delAsk = useTapTwice();
@@ -739,11 +756,7 @@ export function TaskPanel({ task, today }: { task: Node; today: string }) {
         pillar={projects.find((p) => p.id === parentId)?.relationship ?? task.relationship}
         taskId={task.id}
       />
-      {save.isError && (
-        <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-          {save.error instanceof Error ? save.error.message : 'Could not save. Try again.'}
-        </p>
-      )}
+      {save.isError && <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save. Try again.'} />}
       <button type="button" disabled={save.isPending || problem !== null} onClick={() => save.mutate()} className="toy min-h-[40px] md:min-h-[48px] tap-pad rounded-pill bg-ink px-md text-headline text-on-ink disabled:opacity-60">
         {save.isSuccess && !save.isPending ? 'Saved' : 'Save plan'}
       </button>

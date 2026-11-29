@@ -96,6 +96,7 @@ The app stays on the free plan (the founder, 2026-11-07). docs/performance.md, T
 ## Final review before launch
 
 - [ ] Set every Worker variable above and read `/contact`, `/terms`, `/privacy`, `/refunds`, `/copyright` and `/subprocessors` once on the live site.
+- [ ] **Open:** check that `CLICK_SALT` (a long random value, `pnpm cf:secret CLICK_SALT`) and `PUBLIC_URL` are set on the live Worker. Without the salt, made-up names and unsubscribe links are built from a fixed word in the code; without `PUBLIC_URL`, a reset link takes its address from the request.
 - [ ] `bash scripts/check-exposed.sh <domain>` on the live domain.
 - [ ] Install the secret check: `cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit` (done on the founder's machine on 2026-11-03).
 - [ ] Ask a qualified professional to read the policies for the countries you launch in.

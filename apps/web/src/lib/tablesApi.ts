@@ -66,7 +66,8 @@ export const tablesApi = {
   csv: async (s: TablesSubject, table: string, qs: string, fileName: string): Promise<TableCsv> => {
     const token = useSession.getState().token;
     const res = await fetch(`/api${withQuery(`${base(s)}/${encodeURIComponent(table)}/csv`, qs)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (res.status === 401) useSession.getState().setToken(null);
+    // Only while the store still holds the token this call went with, as in lib/api.ts: a stale tab never signs out a newer session.
+    if (res.status === 401 && useSession.getState().token === token) useSession.getState().setToken(null);
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new ApiError(body.error ?? 'Could not build the file.', res.status, body);

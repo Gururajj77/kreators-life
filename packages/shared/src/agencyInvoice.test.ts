@@ -165,6 +165,16 @@ describe('the business profile', () => {
     expect(parseProfile({ website: 'http://example.com' }).website).toBe('');
     expect(parseProfile({ website: 'https://example.com/work' }).website).toBe('https://example.com/work');
   });
+  it('keeps pay days of 0, and only a missing or unreadable value takes the default', () => {
+    expect(parseProfile({ payDays: 0 }).payDays).toBe(0);
+    expect(parseProfile({ payDays: '0' }).payDays).toBe(0);
+    expect(parseProfile({}).payDays).toBe(14);
+    expect(parseProfile({ payDays: 'x' }).payDays).toBe(14);
+    expect(parseProfile({ payDays: true }).payDays).toBe(14);
+    expect(parseProfile({ payDays: -3 }).payDays).toBe(0);
+    expect(parseProfile({ payDays: 999 }).payDays).toBe(180);
+    expect(parseProfile({ payDays: '7' }).payDays).toBe(7);
+  });
   it('builds the two footer lines and drops what is empty', () => {
     const base = { ...emptyProfile(), businessName: 'Studio One', businessAddress: 'Street 1\nCity 560000', phones: ['+91 90000 00001', '+91 90000 00002'], emails: ['a@example.com'], website: 'www.example.com' };
     expect(invoiceFooterFor(base)).toBe('Prop. Studio One - Street 1, City 560000\nPhone: +91 90000 00001 | +91 90000 00002 | a@example.com | www.example.com');

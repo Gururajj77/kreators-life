@@ -2,9 +2,9 @@ import { Hono } from 'hono';
 import { BRAND_NAME_MAX, BRAND_SOURCE_KINDS, BRIEF_MAX, MAX_BRANDS, MAX_BRAND_SOURCES, PIECE_KINDS, RESEARCH_KINDS, sourceKindOf, type Brand, type BrandDetail, type BrandPiece, type BrandSource, type PieceKind, type ResearchItem, type ResearchKind, type ResearchRun } from '@kreators/shared';
 import type { AppEnv } from '../env';
 import { GONE_NOW, newId, nowIso, num, oneOf, pageOf, paged, str } from '../db';
-import { reachConnected, readLink, research } from '../reach';
+import { canReadLink, reachConnected, readLink, research } from '../reach';
 import type { Env } from '../env';
-import { titleFor, write, writerFor, type Context } from '../strategist';
+import { titleFor, write, WriterError, writerFor, type Context } from '../strategist';
 
 /** Content as a strategist: one folder per brand, its sources, the research runs and the pieces written from them. */
 export const strategist = new Hono<AppEnv>();
@@ -35,7 +35,8 @@ async function mine(db: D1Database, userId: string, id: string): Promise<BrandRo
   return db.prepare(`${BRAND_SELECT} WHERE b.id = ? AND b.owner_id = ?`).bind(id, userId).first<BrandRow>();
 }
 const touch = (db: D1Database, id: string) => db.prepare('UPDATE brands SET updated_at = ? WHERE id = ?').bind(nowIso(), id).run();
-const httpsOnly = (u: string) => /^https?:\/\/[^\s]+$/i.test(u);
+// https only, as the error says and as readLink reads: an http:// link would be saved and never read.
+const httpsOnly = (u: string) => /^https:\/\/[^\s]+$/i.test(u);
 
 strategist.get('/brands', async (c) => {
   const db = c.env.DB;
@@ -238,7 +239,10 @@ strategist.post('/brands/:id/pieces', async (c) => {
   try {
     out = await write(c.env, kind, brief, ctx);
   } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : 'the writer did not answer' }, 502);
+    // Only our own words reach the screen; anything else is logged and answered with a plain line.
+    if (e instanceof WriterError) return c.json({ error: e.message }, 502);
+    console.error('strategist writer error', e instanceof Error ? `${e.name}: ${e.message.slice(0, 300)}` : '');
+    return c.json({ error: 'The writer did not answer. Try again.' }, 502);
   }
   const id = newId();
   const now = nowIso();
@@ -278,21 +282,30 @@ strategist.delete('/brands/:id/pieces/:pid', async (c) => {
 async function autoResearch(db: D1Database, env: Env, brand: BrandRow, brief: string): Promise<string[]> {
   const ids: string[] = [];
   const keep = async (kind: ResearchKind, query: string, r: Awaited<ReturnType<typeof research>>) => {
+    // Nothing is connected for it, so nothing was tried and nothing was spent: not kept, so the Research list never fills with these.
+    // With the bridge connected a 'none' answer comes after the bridge was tried, so it is kept and waits a day like any failure.
+    if (!r.ok && r.backend === 'none' && !reachConnected(env)) return;
     const id = newId();
     const now = nowIso();
     await db.prepare('INSERT INTO research_runs (id, brand_id, kind, query, status, backend, items_json, error, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, brand.id, kind, query, r.ok ? 'done' : 'failed', r.backend, JSON.stringify(r.items), r.error, now, now).run();
     if (r.ok) ids.push(id);
   };
-  const unread = await db.prepare('SELECT * FROM brand_sources WHERE brand_id = ? AND last_read_at IS NULL ORDER BY created_at LIMIT 3').bind(brand.id).all<SourceRow>();
-  for (const s of unread.results) {
+  // What was tried in the last day, done or failed, is not tried again on this piece: a dead link costs one try a day, not one a piece.
+  // Only links that can be tried now take one of the three places (a YouTube link waits for the bridge or a key), so a newer link
+  // behind a dead, an older http or a YouTube one is still reached.
+  const [recent, unread] = await Promise.all([
+    db.prepare("SELECT kind, query FROM research_runs WHERE brand_id = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')").bind(brand.id).all<{ kind: string; query: string }>(),
+    db.prepare("SELECT * FROM brand_sources WHERE brand_id = ? AND last_read_at IS NULL AND url LIKE 'https://%' ORDER BY created_at LIMIT ?").bind(brand.id, MAX_BRAND_SOURCES).all<SourceRow>(),
+  ]);
+  const have = new Set(recent.results.map((r) => `${r.kind}:${r.query}`));
+  const toRead = unread.results.filter((s) => canReadLink(env, s.url) && !have.has(`read:${s.url}`)).slice(0, 3);
+  for (const s of toRead) {
     const r = await readLink(env, s.url);
     await keep('read', s.url, r);
     const first = r.items[0];
     if (r.ok && first) await db.prepare("UPDATE brand_sources SET summary = ?, meta_json = ?, last_read_at = ?, label = CASE WHEN label = '' THEN ? ELSE label END WHERE id = ?").bind(first.text.slice(0, 600), JSON.stringify(first.stats), nowIso(), first.title.slice(0, 120), s.id).run();
   }
   const topic = [brand.niche, brief.split('\n')[0]?.slice(0, 80)].filter(Boolean).join(' ').trim() || brand.name;
-  const recent = await db.prepare("SELECT kind, query FROM research_runs WHERE brand_id = ? AND status = 'done' AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')").bind(brand.id).all<{ kind: string; query: string }>();
-  const have = new Set(recent.results.map((r) => `${r.kind}:${r.query}`));
   const wanted: [ResearchKind, string][] = [['outliers', brand.niche || topic], ...(reachConnected(env) ? ([['search', topic]] as [ResearchKind, string][]) : [])];
   for (const [kind, query] of wanted) {
     if (have.has(`${kind}:${query}`)) continue;

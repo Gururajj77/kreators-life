@@ -1135,8 +1135,8 @@ async function openPage(browser, width, height, session) {
         if (t) localStorage.setItem('kreators.session', JSON.stringify({ state: { token: t }, version: 0 }));
         else localStorage.removeItem('kreators.session');
         localStorage.setItem('kreators.theme', JSON.stringify({ state: { mode }, version: 0 }));
-        // The privacy card answered as Reject all would (lib/consent.ts's shape), so it is never drawn and Back to top can show.
-        localStorage.setItem('kreators.consent', JSON.stringify({ v, decided: true, choices: { attribution: false, embeds: false, marketing: false } }));
+        // The privacy card answered as a visitor's own Reject all would (lib/consent.ts's shape; `own`, so it is handed to the account), so it is never drawn and Back to top can show.
+        localStorage.setItem('kreators.consent', JSON.stringify({ v, decided: true, own: true, choices: { attribution: false, embeds: false, marketing: false } }));
       } catch {
         // storage may be blocked
       }

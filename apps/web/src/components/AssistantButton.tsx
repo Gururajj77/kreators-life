@@ -1,9 +1,10 @@
 import gsap from 'gsap';
 import { useReducedMotion } from 'motion/react';
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useModule } from '../lib/modules';
 import { useKept } from '../lib/kept';
+import { lazyNamed } from '../lib/lazy';
 import { useMe } from '../lib/queries';
 import { Avatar } from './Avatar';
 
@@ -18,7 +19,8 @@ const loadPanel = () => {
     started = null;
   });
 };
-const AssistantPanel = lazy(() => loadPanelModule().then((m) => ({ default: m.AssistantPanel })));
+// Through lazyNamed like every screen: a failed download (a tab left open across a deploy) reloads once, then says so in a line, never the crash screen.
+const AssistantPanel = lazyNamed(loadPanelModule, 'AssistantPanel');
 
 /** The smart tips' placement (lib/tipGeometry.ts), fetched the first time the bubble shows, so the first download never carries it. */
 type Geometry = typeof import('../lib/tipGeometry');
@@ -89,6 +91,10 @@ export function Assistant() {
   useEffect(() => {
     if (open || !byButton.current) return;
     byButton.current = false;
+    // Focus put somewhere on purpose stays there (a field in the page beside the panel, a tab just tapped): the rule useDialogFocus's own
+    // hand-back follows. From inside the panel it is on the body by now, so Close and Escape there still come back to the button.
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at !== document.body) return;
     handedBack.current = true;
     button.current?.focus({ preventScroll: true });
     handedBack.current = false;
@@ -190,7 +196,7 @@ export function Assistant() {
       </Suspense>
     );
   return (
-    <div className="fixed right-md bottom-[calc(var(--spacing-xl)+var(--spacing-lg)+env(safe-area-inset-bottom))] lift-over-sticky z-40 md:bottom-md">
+    <div className="fixed right-[calc(var(--spacing-md)+env(safe-area-inset-right))] bottom-[calc(var(--spacing-xl)+var(--spacing-lg)+env(safe-area-inset-bottom))] lift-over-sticky z-40 md:bottom-md">
       <span
         ref={tip}
         id="assistant-tip"

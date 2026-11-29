@@ -15,10 +15,12 @@ import { Hero, HeroNumber } from '../components/Hero';
 import { RulerPicker } from '../components/RulerPicker';
 import { BackLink } from '../components/PageHeader';
 import { Screen } from '../components/Screen';
+import { Busy, Skeleton } from '../components/Skeleton';
 import { api } from '../lib/api';
 import { lastDays, shortDay, todayLocal, dayLabel } from '../lib/date';
 import { useLogs, useRefreshAll, useWellbeing } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { barWords, lineWords } from '../lib/chartWords';
 
 const QUALITY = ['Rough', 'Light', 'Okay', 'Good', 'Deep'];
 const DAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -77,6 +79,12 @@ export function Sleep() {
         <p className="mt-xs m-0 text-subhead text-ink-soft">{avg === null ? 'Log a few nights and the average shows here.' : `Averaging ${avg.toFixed(1)} hours this week.`}</p>
       </header>
 
+      {/* While the week loads, a block of the hero's height holds its place, so the log form under it never jumps. */}
+      {wb.isPending && (
+        <Busy label="Loading your week" className="mt-md">
+          <Skeleton className="h-[150px] w-full rounded-card sm:h-[144px]" />
+        </Busy>
+      )}
       {wb.data && (
         <Hero color="var(--color-r6)" deep="var(--deep-guru)" className="mt-md" character="guru" characterSize={64} mood={avg !== null && avg >= 7 ? "happy" : "sleepy"}>
           <div className="flex items-center justify-between gap-md">
@@ -114,7 +122,7 @@ export function Sleep() {
         <Button full size="lg" className="mt-md" onClick={() => save.mutate()} disabled={save.isPending || !logs.data || (earlierOpen && day === today)}>
           {day !== today ? `Save the night of ${dayLabel(day)}` : current ? 'Update last night' : 'Save last night'}
         </Button>
-        <ErrorLine e={save.error} className="mt-xs" />
+        <ErrorLine e={save.error ?? (logs.isError ? 'Could not load your nights, so Save is off. Try again in a moment.' : null)} className="mt-xs" />
         <p role="status" className={`${saved ? 'mt-xs ' : ''}m-0 text-subhead text-ink-soft`}>
           {saved ? 'Saved.' : ''}
         </p>
@@ -141,7 +149,12 @@ export function Sleep() {
           This week
         </h2>
         <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
-          {wb.data && <PillBars allLabels values={wb.data.week.map((w) => w.sleep)} max={10} color="var(--color-r6)" labels={wb.data.week.map((w) => DAY[new Date(`${w.date}T00:00:00`).getDay()] ?? '')} label="Hours of sleep by day" />}
+          {wb.data &&
+            ((week) => {
+              const labels = week.map((w) => DAY[new Date(`${w.date}T00:00:00`).getDay()] ?? '');
+              const values = week.map((w) => w.sleep);
+              return <PillBars allLabels values={values} max={10} color="var(--color-r6)" labels={labels} label={`Hours of sleep by day: ${barWords(labels, values)}`} />;
+            })(wb.data.week)}
         </div>
       </section>
 
@@ -155,9 +168,11 @@ export function Sleep() {
           {(() => {
             const days = lastDays(30);
             const byDay = new Map((logs.data?.logs ?? []).map((l) => [l.date, l.value]));
-            return <AreaLine values={days.map((d) => byDay.get(d) ?? null)} max={10} color="var(--color-r6)" labels={days.map(shortDay)} height={140} label="Hours of sleep over the last thirty nights" />;
+            const vals = days.map((d) => byDay.get(d) ?? null);
+            const w = lineWords(vals);
+            return <AreaLine values={vals} max={10} color="var(--color-r6)" labels={days.map(shortDay)} height={140} label={`Hours of sleep over the last thirty nights${w ? `, ${w}` : ''}`} />;
           })()}
-          <p className="mt-xs m-0 text-caption text-ink-soft">Seven to eight hours is the band that scores full marks.</p>
+          <p className="mt-xs m-0 text-caption text-ink-soft">Seven to eight hours is the aim. Close to seven and a half scores best in Life.</p>
         </div>
       </section>
 

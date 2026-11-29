@@ -24,11 +24,13 @@ export * from './reviewPrompts.ts';
 export * from './leaderboard.ts';
 export * from './roles.ts';
 export * from './modules.ts';
+// studio.ts (MAX_DEVICES, MAX_FAQ) and accountLife.ts (SESSION_IDLE_DAYS) import nothing at load time; wellbeing.ts's HELP_FAQ reads them.
+export * from './accountLife.ts';
+export * from './studio.ts';
 export * from './wellbeing.ts';
 export * from './profile.ts';
 export * from './account.ts';
 export * from './session.ts';
-export * from './studio.ts';
 export * from './money.ts';
 export * from './circles.ts';
 export * from './life.ts';

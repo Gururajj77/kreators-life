@@ -11,7 +11,24 @@ export const buyer = new Hono<AppEnv>();
 export function parseQuiz(raw: string): QuizQuestion[] {
   try {
     const v = JSON.parse(raw || '[]') as unknown;
-    return Array.isArray(v) ? v.filter((q): q is QuizQuestion => Boolean(q && typeof q === 'object' && 'q' in q && Array.isArray((q as QuizQuestion).options))) : [];
+    // As strict as cleanQuiz (apps/api/src/quiz.ts): a quiz stored badly before the draft route cleaned it never reaches a screen, and
+    // grading reads the same list the screen draws, so the answers stay lined up with the questions.
+    return Array.isArray(v)
+      ? v.filter((q): q is QuizQuestion => {
+          if (!q || typeof q !== 'object') return false;
+          const o = q as Record<string, unknown>;
+          return (
+            typeof o.q === 'string' &&
+            Array.isArray(o.options) &&
+            o.options.length >= 2 &&
+            o.options.every((x) => typeof x === 'string') &&
+            typeof o.answer === 'number' &&
+            Number.isInteger(o.answer) &&
+            o.answer >= 0 &&
+            o.answer < o.options.length
+          );
+        })
+      : [];
   } catch {
     return [];
   }
@@ -31,7 +48,10 @@ buyer.post('/lessons/:id/quiz', async (c) => {
   const passed = score >= (lesson.pass_score || 0);
   await db.prepare('INSERT OR REPLACE INTO quiz_attempts (user_id, lesson_id, score, passed, created_at) VALUES (?, ?, ?, ?, ?)').bind(user.id, c.req.param('id'), score, passed ? 1 : 0, nowIso()).run();
   if (passed) await db.prepare('INSERT OR IGNORE INTO lesson_progress (user_id, lesson_id, completed_at) VALUES (?, ?, ?)').bind(user.id, c.req.param('id'), nowIso()).run();
-  return c.json({ score, passed, right, total: quiz.length, correct: quiz.map((q) => q.answer) });
+  // The right options only once it is passed (2026-11-29, the lead's choice for the founder): a failed try learns its score and which of its
+  // own picks were right, never the key, so a certificate's gate is not one throwaway try. -1 marks a question it got wrong, so the screen
+  // marks that pick wrong and shows no right option for it.
+  return c.json({ score, passed, right, total: quiz.length, correct: quiz.map((q, i) => (passed || answers[i] === q.answer ? q.answer : -1)) });
 });
 
 // A certificate is issued once every lesson is done and every gated quiz is passed.

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv, Env, UserRow } from './env';
 import { auth } from './routes/auth';
@@ -45,6 +46,7 @@ import { runScheduled } from './cron';
 import { kyc } from './routes/kyc';
 import { builder } from './routes/builder';
 import { secureHeaders } from 'hono/secure-headers';
+import { bodyLimit } from 'hono/body-limit';
 import { rateLimit } from './ops';
 import { isOpenDoor, ROUTE_LIMITS } from './limits';
 import { legalPublic, meLegal } from './routes/legal';
@@ -87,9 +89,11 @@ import { booksPublic } from './routes/books';
 import { eventsPublic } from './routes/eventsPublic';
 import { invitesPublic, myInvites } from './routes/invites';
 import { logger, writeClientError, writeLog } from './logs';
-import { blockedPath, originAllowed, PAGE_HEADERS } from './headers';
+import { blockedPath, originAllowed, PAGE_HEADERS, TOKEN_PAGE } from './headers';
 import { countingD1, guardedFetch, newTally, noteTick } from './d1Guard';
 import { batchedReads } from './d1Batch';
+import { EMAIL_FIRST, emailFirst } from './emailFirst';
+import { afterAnswer, bearerOf, evictedWhy, refusedSession, sessionKey, sessionRow, touchDue, touchSession, userOf } from './sessions';
 
 const app = new Hono<AppEnv>().basePath('/api');
 
@@ -100,6 +104,8 @@ app.use('*', async (c, next) => {
   await next();
   try {
     c.res.headers.set('X-Request-Id', c.get('requestId') ?? '');
+    // An API answer is data for a page, never a page, so its address is never listed. An uploaded picture stays listable (an event's cover is its og:image).
+    if (!c.req.path.startsWith('/api/public/media/')) c.res.headers.set('X-Robots-Tag', 'noindex');
   } catch {
     // a response with fixed headers keeps none
   }
@@ -109,7 +115,7 @@ app.use('*', async (c, next) => {
 app.use('*', async (c, next) => {
   if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS') return next();
   const origin = c.req.header('Origin');
-  if (!origin || new URL(c.req.url).pathname.startsWith('/api/webhooks/')) return next();
+  if (!origin || c.req.path.startsWith('/api/webhooks/')) return next();
   if (originAllowed(origin, c.req.url, c.env.PUBLIC_URL)) return next();
   return c.json({ error: 'wrong origin' }, 403);
 });
@@ -126,7 +132,8 @@ app.use(
 // Nothing a signed-in person is shown is kept by a browser or a proxy. Public answers keep whatever cache line their route set (media, calendar).
 app.use('*', async (c, next) => {
   await next();
-  const path = new URL(c.req.url).pathname;
+  // The path the router matched (decoded), never the raw address: /api/public/%69nvoices/<token> is the invoice link and is not kept either.
+  const path = c.req.path;
   // A client's paper and a team or invite link answer as the person they were opened for, so they are never kept either; nor is an invite
   // code's check or the Invite only switch, which the team can change at any moment.
   const sensitive = path.startsWith('/api/auth/') || path.startsWith('/api/me/') || path === '/api/me' || /^\/api\/public\/(invoices|contracts|agency|team-link|coach-join|invite|join|waitlist)(\/|$)/.test(path);
@@ -137,12 +144,36 @@ app.use('*', async (c, next) => {
     // a response with fixed headers keeps its own
   }
 });
+// No honest body comes near the 100 MB Cloudflare lets through: a door with no session takes at most 1 MB (counted as it arrives when no length
+// is sent), every other path at most 4 MB by its stated length alone (a course draft of forty lessons in Hindi is about 2.4 MB). /admin is
+// counted as it arrives too, at 4 MB (a house template is whole paper), since its body is read (objectBodyOnly) before its door says no. The
+// signed-in routes are never wrapped by Hono's bodyLimit, which replaces the Request when no length is sent, and rateLimit knows an All tables
+// row call by that exact Request (tablesCalls), which never goes to /admin. Before the logger, so a refusal writes no line (2026-11-29).
+const TOO_BIG = { error: 'that request is too big' } as const;
+for (const p of ['/auth/*', '/public/*']) app.use(p, bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json(TOO_BIG, 413) }));
+app.use('/admin/*', bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json(TOO_BIG, 413) }));
+app.use('*', async (c, next) => (Number(c.req.header('Content-Length') ?? 0) > 4 * 1024 * 1024 ? c.json(TOO_BIG, 413) : next()));
 // The app's own log of what changed, what was refused and what broke. See logs.ts.
 app.use('*', logger());
+
+// A body that is JSON but not an object (null, a bare word, a number, a list) is the sender's mistake: one 400, so no route reads a field
+// of null and answers 500 (objectBody in db.ts is the same rule inside a route). Hono keeps the body as text, so each route still reads it, and
+// a body that is not JSON at all goes on to the route as before. The upload (raw bytes), the webhooks and the speed beacon read their own body.
+// Registered twice: on the doors with no session after their limits, and on everything else after the session check and its limits, so a
+// limit still counts the request first and a request with no session still answers 401 (no line in Logs) before its body is looked at.
+const readsRawBody = (path: string) => path.startsWith('/api/webhooks/') || path === '/api/media/upload' || path === '/api/public/vitals';
+const objectBodyOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const method = c.req.method;
+  if ((method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') || readsRawBody(c.req.path)) return next();
+  const body: unknown = await c.req.json().catch(() => undefined);
+  if (body !== undefined && (body === null || typeof body !== 'object' || Array.isArray(body))) return c.json({ error: 'that request was not a JSON object' }, 400);
+  return next();
+};
 
 app.get('/health', (c) => c.json({ ok: true, at: new Date().toISOString() }));
 // Abuse limits on the doors that take no session, per address. The numbers live in limits.ts. They are registered first, so a limit runs before the door it guards.
 for (const r of ROUTE_LIMITS) if (isOpenDoor(r.path)) app.on(r.method, r.path, rateLimit(r.limit, r.by, r.when));
+for (const p of ['/auth/*', '/public/*', '/admin/*']) app.use(p, objectBodyOnly);
 // A screen that broke in someone's browser says so here: a short message and where, never who. Limited per address.
 app.post('/public/client-error', async (c) => {
   const body = await c.req.json<{ message?: unknown; path?: unknown }>().catch(() => ({}) as { message?: unknown; path?: unknown });
@@ -193,29 +224,48 @@ app.use('/tables/admin/*', async (c, next) => {
 
 // Everything below needs a device session.
 app.use('*', async (c, next) => {
-  const header = c.req.header('Authorization') ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const token = bearerOf(c.req.header('Authorization'));
   if (!token) return c.json({ error: 'unauthorized' }, 401);
-  const user = await c.env.DB.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?')
-    .bind(token)
-    .first<UserRow>();
-  if (!user) {
-    // A token that was signed out to make room for a newer device says so, so that device can explain it.
-    const gone = await c.env.DB.prepare('SELECT 1 AS x FROM session_evictions WHERE token = ?').bind(token).first();
-    return c.json(gone ? { error: 'unauthorized', reason: 'devices' } : { error: 'unauthorized' }, 401);
+  // The token is kept only as its hash (sessions.ts); a row from before 2026-11-29 still holds it raw until its first use rewrites it.
+  const key = await sessionKey(token);
+  if (!key) return c.json({ error: 'unauthorized' }, 401);
+  // A gated path also needs the person's organizations (the module gate below). Read beside the session in the same turn, the two go out as one
+  // round trip (batchedReads) instead of one after the other; an unknown token finds none, and a core path reads nothing more.
+  const gated = modulesForPath(c.req.path) !== null;
+  const [row, orgs] = await Promise.all([
+    sessionRow(c.env.DB, key, token),
+    gated
+      ? c.env.DB.prepare("SELECT m.organization_id FROM sessions s JOIN organization_members m ON m.user_id = s.user_id AND m.status = 'active' WHERE s.token IN (?1, ?2)")
+          .bind(key, token)
+          .all<{ organization_id: string }>()
+      : null,
+  ]);
+  if (!row) {
+    // A token that was signed out (a newer device, 90 days unused, Sign out everywhere) says why, so that device can explain it.
+    const why = await evictedWhy(c.env.DB, key, token);
+    return c.json(why ? { error: 'unauthorized', reason: why } : { error: 'unauthorized' }, 401);
   }
-  c.set('user', user);
+  // A closed account (a year unused, inactivity.ts) and a session of an email account unused for 90 days are refused, each saying why.
+  const today = new Date().toISOString().slice(0, 10);
+  const refused = await refusedSession(c.env.DB, row, key, today);
+  if (refused) return c.json(refused, 401);
+  c.set('user', userOf(row));
+  if (orgs) c.set('orgIds', orgs.results.map((r) => r.organization_id));
   await next();
+  // Once a day per session, after the answer and never failing it: the day it was used, the account's last day of use, and the hash in place
+  // of a raw token. No round trip on every other request.
+  if (touchDue(row, key, today)) afterAnswer(c, touchSession(c.env.DB, row, key, today));
 });
 
 // A switched-off module is refused here, not only hidden by the client: the global flag, an override,
 // the rollout and the minimum role all count. The person's own on/off is a preference the client keeps.
 app.use('*', async (c, next) => {
-  const path = new URL(c.req.url).pathname;
+  // The path the router matched (Hono decodes it), never the raw address, or /api/%6Aournal would reach /journal while the gate read no app.
+  const path = c.req.path;
   const keys = modulesForPath(path);
   if (!keys) return next();
   if (adminGuideBypass(path, c.get('user').role)) return next();
-  const { access } = await resolveAccess(c.env.DB, c.get('user'));
+  const { access } = await resolveAccess(c.env.DB, c.get('user'), c.get('orgIds'));
   // Kept for the request, so a route that also asks which apps are on for this same person (All tables' `needs`) reads it once.
   c.set('gateAccess', access);
   if (keys.some((k) => access[k]?.available)) return next();
@@ -223,8 +273,12 @@ app.use('*', async (c, next) => {
   return c.json({ error: `${name} is not available on your account.`, module: keys[0] }, 403);
 });
 
+// An account with no email (a device session) makes nothing other people can see (emailFirst.ts, 2026-11-29): one list, refused here before
+// the per-person limits, so a refusal spends none of them. Its own apps never reach this.
+for (const r of EMAIL_FIRST) app.on(r.method, r.path, emailFirst(r.when));
 // The rest of the limits, per person. Same file.
 for (const r of ROUTE_LIMITS) if (!isOpenDoor(r.path)) app.on(r.method, r.path, rateLimit(r.limit, r.by, r.when));
+app.use('*', objectBodyOnly);
 
 // The Agency team gate: a member working on someone's Agency (the X-Agency-Team header) is checked against their row and the allowlist on
 // every request, then acts as the owner with the answer cut down. No header, no change. After the limits, so a member's work counts as theirs.
@@ -356,23 +410,60 @@ function withPageHeaders(res: Response): Response {
   for (const [k, v] of Object.entries(PAGE_HEADERS)) out.headers.set(k, v);
   return out;
 }
-const GO_PATHS = /^\/(?:go\/|out\/|__scheduled)|^\/$|^\/sitemap\.xml$|^\/events(?:\/[^/]+)?$/;
+// One path segment only after /events, /u and /p, as wrangler.jsonc's run_worker_first sends them; a deeper path still goes to the static files.
+const GO_PATHS = /^\/(?:go\/|out\/|__scheduled)|^\/$|^\/sitemap\.xml$|^\/events(?:\/[^/]+)?$|^\/u\/[^/]+$|^\/p\/[^/]+$/;
 
 /**
  * Everything the Worker sees. /api/* is the API (its own headers). A path that holds nothing (hidden files, backups, dumps, config) answers 404
- * and never the app shell. The short links and the site home are the Worker's own pages. Anything else that reached the Worker only because
+ * and never the app shell. The short links, the site home, the events pages, a public page (/u/<handle>) and a product (/p/<id>) are the
+ * Worker's own pages, which write their own head (routes/go.ts). Anything else that reached the Worker only because
  * of a "run first" pattern is handed on to the static files.
  */
 async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(req.url);
   if (pathname === '/api' || pathname.startsWith('/api/')) return root.fetch(req, env, ctx);
   if (blockedPath(pathname)) return withPageHeaders(new Response('not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }));
-  if (!GO_PATHS.test(pathname) && env.ASSETS) return withPageHeaders(await env.ASSETS.fetch(req));
+  if (pathname === '/.well-known' || pathname.startsWith('/.well-known/')) return wellKnown(req, env, pathname);
+  if (!GO_PATHS.test(pathname) && env.ASSETS) {
+    const out = withPageHeaders(await env.ASSETS.fetch(req));
+    // A page opened by a key in its address is never listed (TOKEN_PAGE; _headers says the same for the answers the Worker never sees).
+    if (TOKEN_PAGE.test(pathname)) out.headers.set('X-Robots-Tag', 'noindex');
+    return out;
+  }
   return withPageHeaders(await root.fetch(req, env, ctx));
 }
 
+/**
+ * The files a store app's links are read from (scripts/seo/build-static.mjs writes them only once their values are set, docs/store-porting.md),
+ * with their type: the iOS one has no extension, and dist/_headers never applies to an answer the Worker hands on.
+ */
+const WELL_KNOWN_TYPES: Readonly<Record<string, string>> = Object.assign(Object.create(null) as Record<string, string>, {
+  '/.well-known/assetlinks.json': 'application/json',
+  '/.well-known/apple-app-site-association': 'application/json',
+});
+
+/**
+ * /.well-known/* (run first by wrangler.jsonc, 2026-11-29): a file the build wrote there is handed on as it is, and an address with no file
+ * answers a real 404, never the app shell the static files give any missing path (not_found_handling): Android's and Apple's checks read a
+ * 200 shell as a broken file, and a crawler would list it. The shell is told apart by its type, since nothing kept under /.well-known/ is a
+ * page; the conditional headers are dropped so a shell kept from before is never confirmed with a 304.
+ */
+async function wellKnown(req: Request, env: Env, pathname: string): Promise<Response> {
+  const missing = () => withPageHeaders(new Response('not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }));
+  if (!env.ASSETS || (req.method !== 'GET' && req.method !== 'HEAD')) return missing();
+  const headers = new Headers(req.headers);
+  headers.delete('If-None-Match');
+  headers.delete('If-Modified-Since');
+  const res = await env.ASSETS.fetch(new Request(req.url, { method: req.method, headers }));
+  if (!res.ok || (res.headers.get('Content-Type') ?? '').includes('text/html')) return missing();
+  const out = withPageHeaders(res);
+  const type = WELL_KNOWN_TYPES[pathname];
+  if (type) out.headers.set('Content-Type', type);
+  return out;
+}
+
 /** One request: the binding gathers independent reads into one round trip (d1Batch.ts). */
-const answer = (req: Request, env: Env, ctx: ExecutionContext) => handle(req, { ...env, DB: batchedReads(env.DB) }, ctx);
+const answer =(req: Request, env: Env, ctx: ExecutionContext) => handle(req, { ...env, DB: batchedReads(env.DB) }, ctx);
 
 export default {
   // D1_GUARD is set only on the test server (d1Guard.ts); in production this looks at one property and goes straight to the answer.

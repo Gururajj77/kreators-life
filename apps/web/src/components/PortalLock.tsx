@@ -7,8 +7,10 @@ import { SiteLayout } from '../site/SiteLayout';
 import { ApiError, publicApi, type LockedLink } from '../lib/api';
 import { useCopy } from '../lib/clipboard';
 import { forgetPortalSessions, hadPortalSession, keepPortalSession } from '../lib/portalSession';
+import { pageTitle, usePageMeta } from '../lib/usePageMeta';
 import { AnimatedIcon } from './AnimatedIcon';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { ToggleChevron } from './ToggleMark';
 
@@ -42,10 +44,15 @@ export function PasswordAsk({ kind, token, agencyName }: { kind: AskKind; token:
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  // The form goes once the ask is sent, so the keyboard's place moves to the line that says so (read out as it lands).
+  const doneLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (done) doneLine.current?.focus({ preventScroll: true });
+  }, [done]);
   const who = agencyName || 'They';
   if (done) {
     return (
-      <p role="status" className="no-print mt-sm m-0 text-subhead">
+      <p ref={doneLine} tabIndex={-1} role="status" className="no-print mt-sm m-0 text-subhead">
         {`Requested. ${who} will send you a new one.`}
       </p>
     );
@@ -76,11 +83,7 @@ export function PasswordAsk({ kind, token, agencyName }: { kind: AskKind; token:
             {COPY.reasonLabel}
           </label>
           <input id={`${id}-r`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={PASSWORD_REQUEST_REASON_MAX} placeholder={COPY.reasonHint} className="mt-xs min-h-[44px] w-full rounded-tile border-2 border-line bg-card px-sm text-body" />
-          {error && (
-            <p role="alert" className="mt-xs m-0 text-subhead">
-              {error}
-            </p>
-          )}
+          {error && <ErrorLine e={error} className="mt-xs" />}
           <div className="mt-sm">
             <Button type="submit" size="sm" variant="outline" disabled={busy}>
               {busy ? 'Sending' : COPY.askSend}
@@ -90,6 +93,30 @@ export function PasswordAsk({ kind, token, agencyName }: { kind: AskKind; token:
       )}
     </div>
   );
+}
+
+/**
+ * After the right password the lock screen goes and the page is drawn in its place, so the button that had focus is gone. Once the lock
+ * has left the page and the page's own heading is there (it may still be loading), the keyboard's place moves to that heading (made
+ * focusable for the moment, never a tab stop), unless something else took focus first. Five seconds at most.
+ */
+function landOnPage(lock: HTMLElement | null) {
+  if (!lock) return;
+  const until = performance.now() + 5000;
+  const go = () => {
+    if (performance.now() > until) return;
+    const gone = !lock.isConnected;
+    const idle = document.activeElement === null || document.activeElement === document.body;
+    if (gone && !idle) return;
+    const h = gone ? document.querySelector<HTMLElement>('main h1') : null;
+    if (h) {
+      if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+      h.focus({ preventScroll: true });
+      return;
+    }
+    requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
 }
 
 /** The business behind a client link: its own logo upload, when it has one, and its name. */
@@ -112,6 +139,8 @@ export function AgencyMark({ name, logo, size = 'md' }: { name: string; logo: st
 export function PortalLock({ clientName, agencyName = '', agencyLogo = '', ended = false, link, unlock, onOpen, ask, keep = keepPortalSession }: { clientName: string; agencyName?: string; agencyLogo?: string; /** The tab held a session that the server no longer takes. */ ended?: boolean; link: string; unlock: (password: string) => Promise<{ session: string | null; expiresAt: string | null }>; onOpen: () => void; /** Which link this is, so the client can ask the owner for a new password. */ ask?: { kind: AskKind; token: string }; /** Where the unlock is kept: the client link's store by default, the team link's for the team link. */ keep?: (session: string, expiresAt: string | null, link: string) => void }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  usePageMeta(null, { title: pageTitle('A private page') });
   const [password, setPassword] = useState('');
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -126,7 +155,9 @@ export function PortalLock({ clientName, agencyName = '', agencyLogo = '', ended
       const r = await unlock(password);
       if (r.session) keep(r.session, r.expiresAt, link);
       setPassword('');
+      const lock = form.current;
       onOpen();
+      landOnPage(lock);
     } catch (err) {
       setError(err instanceof ApiError ? (err.status === 429 ? COPY.slow : err.status === 401 || err.status === 404 ? COPY.wrong : COPY.failed) : COPY.failed);
       input.current?.focus();
@@ -137,7 +168,7 @@ export function PortalLock({ clientName, agencyName = '', agencyLogo = '', ended
 
   return (
     <div className="pt-lg">
-      <form onSubmit={submit} className="mx-auto max-w-[480px] rounded-card bg-card p-md shadow-toy-soft" aria-labelledby={`${id}-h`}>
+      <form ref={form} onSubmit={submit} className="mx-auto max-w-[480px] rounded-card bg-card p-md shadow-toy-soft" aria-labelledby={`${id}-h`}>
         <AgencyMark name={agencyName} logo={agencyLogo} />
         <p className={`${agencyName || agencyLogo ? 'mt-md' : 'mt-0'} mb-0 type-eyebrow text-ink-mute`}>A private page</p>
         <h1 id={`${id}-h`} className="mt-xs text-large-title">
@@ -165,7 +196,7 @@ export function PortalLock({ clientName, agencyName = '', agencyLogo = '', ended
             aria-describedby={error ? `${id}-e` : undefined}
             className="min-h-[48px] min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm text-body"
           />
-          <Button type="button" variant="outline" size="sm" className="min-w-[96px]" onClick={() => setShown((s) => !s)} aria-pressed={shown} aria-controls={`${id}-p`}>
+          <Button type="button" variant="outline" size="sm" className="min-w-[96px]" onClick={() => setShown((s) => !s)} aria-label={shown ? 'Hide password' : 'Show password'} aria-controls={`${id}-p`}>
             <AnimatedIcon name="visibility" size={20} active={shown} />
             {shown ? 'Hide' : 'Show'}
           </Button>
@@ -200,6 +231,7 @@ export function LinkTrouble({ error, what = 'page', onRetry }: { error: unknown;
   const broke = !e || e.status >= 500;
   const requestId = e && typeof e.data.requestId === 'string' ? e.data.requestId : '';
   const title = closed ? 'This link was closed' : broke ? 'Something went wrong on our side' : `No ${what} at this link`;
+  usePageMeta(null, { title: pageTitle(title) });
   const line = closed
     ? `${agency || 'The sender'} closed this link or sent a new one. Ask them for the new link.`
     : broke
@@ -232,9 +264,10 @@ export function CopyTextButton({ text }: { text: () => string }) {
         <Icon icon={Copy} size={18} />
         Copy text
       </Button>
+      {/* useCopy says "Copied" itself, so here it is only seen; a failure is still read out. */}
       {said && (
         <span role="status" className="text-subhead">
-          {said}
+          <span aria-hidden={said === 'Copied' || undefined}>{said}</span>
         </span>
       )}
     </span>
@@ -242,12 +275,12 @@ export function CopyTextButton({ text }: { text: () => string }) {
 }
 
 /** A read that the server refused because the link's password session is gone (it ran out, or the password changed). */
-const isLockedAnswer = (e: unknown): boolean => e instanceof ApiError && e.status === 401 && e.data.error === 'locked';
+export const isLockedAnswer = (e: unknown): boolean => e instanceof ApiError && e.status === 401 && e.data.error === 'locked';
 
 /**
  * Around the public page of an agreement or an invoice (or a document): asks the server whether the client behind it has a password, and
  * shows the lock screen until the right one is typed. Without a password, or once it is unlocked, the page shows as it always did. The
- * question is asked again when the tab comes back, and whenever a read of the page answers locked, so a session that ran out or was ended
+ * question is asked again when the tab comes back, and whenever a read or a write of the page answers locked, so a session that ran out or was ended
  * brings the lock screen back instead of a "not found" over the old page.
  */
 export function PortalDocGate({ kind, children }: { kind: LockedLink; children: ReactNode }) {
@@ -258,14 +291,22 @@ export function PortalDocGate({ kind, children }: { kind: LockedLink; children: 
   const locked = Boolean(q.data?.locked);
   // Whether this tab had opened the link before the lock came back, read before the session is dropped below.
   const [ended, setEnded] = useState(false);
-  useEffect(
-    () =>
-      qc.getQueryCache().subscribe((ev) => {
-        if (ev.type !== 'updated' || ev.query.queryKey[0] === 'portal-lock') return;
-        if (ev.action.type === 'error' && isLockedAnswer(ev.action.error)) void qc.invalidateQueries({ queryKey: ['portal-lock', kind, token] });
-      }),
-    [qc, kind, token],
-  );
+  useEffect(() => {
+    const ask = () => void qc.invalidateQueries({ queryKey: ['portal-lock', kind, token] });
+    const reads = qc.getQueryCache().subscribe((ev) => {
+      if (ev.type !== 'updated' || ev.query.queryKey[0] === 'portal-lock') return;
+      if (ev.action.type === 'error' && isLockedAnswer(ev.action.error)) ask();
+    });
+    // A write refused the same way (Accept, Approve, a comment, while the page stayed open) brings the lock screen back too, rather
+    // than the bare word "locked" under the button.
+    const writes = qc.getMutationCache().subscribe((ev) => {
+      if (ev.type === 'updated' && ev.action.type === 'error' && isLockedAnswer(ev.action.error)) ask();
+    });
+    return () => {
+      reads();
+      writes();
+    };
+  }, [qc, kind, token]);
   useEffect(() => {
     if (!locked) return;
     if (hadPortalSession(link)) setEnded(true);
@@ -274,7 +315,7 @@ export function PortalDocGate({ kind, children }: { kind: LockedLink; children: 
   if (q.isPending) {
     return (
       <SiteLayout wide={false} minimal>
-        <p className="pt-lg m-0 text-callout text-ink-soft">Loading.</p>
+        <p className="pt-lg m-0 min-h-dvh text-callout text-ink-soft">Loading.</p>
       </SiteLayout>
     );
   }

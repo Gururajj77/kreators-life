@@ -1,13 +1,14 @@
 import { Hono, type Context } from 'hono';
 import { rewardSocial, trustFor } from '../rewards';
-import { money, normalizeCode, percentOff, productPayWays, unlockFor } from '@kreators/shared';
+import { DEFAULT_ZONE, money, normalizeCode, percentOff, productPayWays, trustScore, unlockFor } from '@kreators/shared';
 import { haveFor } from '../unlocks';
 import { pageOf, paged, streakNow } from '../db';
 import { AFFILIATE_SHARE, levelFromXp, type Lesson, type PublicPage } from '@kreators/shared';
 import type { AppEnv, UserRow } from '../env';
-import { blockedEither, DATE_RE, dayInZone, nameOf, newId, notify, nowIso, parseList, parseSocials, sessionUser, publicOf, getStats, badgeState, publicBadgeKeys, honorKeys, linksOf } from '../db';
+import { blockedEither, DATE_RE, dayInZone, nameOf, newId, notify, nowIso, parseList, parseSocials, sessionUser, publicOf, keptStats, badgeState, publicBadgeKeys, honorKeys, linksOf, NOT_OPEN_NOW, openToOthers, openToOthersById } from '../db';
 import { slotsFor, type AvailabilityOverride } from '@kreators/shared';
 import { paymentsConfig, providerFor } from '../payments';
+import { SaidError } from '../http';
 import { logEvent, sendEmail, track } from '../ops';
 import { quoteCode, redeem, release, type Quoted } from '../discounts';
 import { BOOKING_SELECT, ORDER_SELECT, PRODUCT_SELECT, TESTIMONIAL_SELECT, canSeeProduct, isSuperAdmin, toBooking, toLesson, toOrder, toProduct, toTestimonial, type BookingRow, type LessonRow, type OrderRow, type ProductRow } from './studio';
@@ -40,13 +41,24 @@ publicPage.get('/:handle', async (c) => {
   return c.json(await pageFor(c, owner));
 });
 
+/** A crawler drawing the page (a search engine, a page-speed run) is not a visit, so it never climbs the owner's Views. The lookbehind keeps CUBOT phones counted. */
+const CRAWLER_UA = /(?<!cu)bot\b|crawl|spider|slurp|headless|lighthouse|inspectiontool|pagespeed/i;
+
+/** What a switched-off page says of its owner's trust: nothing, the same zeros for everyone. */
+const NO_TRUST = trustScore({ xp: 0, pointsEarned: 0, bestStreak: 0, daysHere: 0, sold: 0, rating: null, honors: 0 });
+
+/** The one rule for whether a person's page is open to anyone else: switched on, and the account open to others (`openToOthers` in db.ts). */
+const pageOpen = (owner: UserRow): boolean => publicOf(owner).pagePublic && openToOthers(owner);
+
 async function pageFor(c: Context<AppEnv>, owner: UserRow): Promise<PublicPage> {
   const db = c.env.DB;
   const viewer = await sessionUser(c);
   const mine = Boolean(viewer && viewer.id === owner.id);
   const ps = publicOf(owner);
-  // A page that is switched off shows nothing to anyone but its owner.
-  const open = mine || ps.pagePublic;
+  // A page that is switched off shows nothing to anyone but its owner, and neither does the page of an account closed after a year unused
+  // (inactivity.ts, 2026-11-29): it reads as not open until the account is opened again.
+  // An account with no email yet (a device session) shows no page to others either, whatever its switch says (emailFirst.ts, 2026-11-29).
+  const open = mine || pageOpen(owner);
   const shows = {
     socials: open && ps.showSocials,
     blocks: open && ps.showBlocks,
@@ -75,17 +87,20 @@ async function pageFor(c: Context<AppEnv>, owner: UserRow): Promise<PublicPage> 
           .bind(owner.id)
           .all<{ id: string; category: string; body: string; created_at: string; likes: number; replies: number }>()
       : Promise.resolve({ results: [] }),
-    shows.activity || shows.badges ? getStats(db, owner.id) : Promise.resolve(null),
+    // The owner's kept counts (as /me reads them), not a fresh count of every row behind them: a public page is open to anyone, so a
+    // shared link or a crawler must not pay for a full count on every view. A badge from something other than a tick can show up to an hour late.
+    shows.activity || shows.badges ? keptStats(db, owner) : Promise.resolve(null),
     shows.badges ? honorKeys(db, owner) : Promise.resolve([] as string[]),
     viewer && viewer.id !== owner.id ? db.prepare('SELECT id, requester_id, status FROM friendships WHERE (requester_id = ?1 AND recipient_id = ?2) OR (requester_id = ?2 AND recipient_id = ?1)').bind(viewer.id, owner.id).first<{ id: string; requester_id: string; status: string }>() : Promise.resolve(null),
-    trustFor(db, owner.id),
-    !mine && open ? db.prepare("INSERT INTO page_events (owner_id, kind, ref, created_at) VALUES (?, 'view', NULL, ?)").bind(owner.id, nowIso()).run() : Promise.resolve(null),
+    open ? trustFor(db, owner.id) : Promise.resolve(null),
+    !mine && open && !CRAWLER_UA.test(c.req.header('User-Agent') ?? '') ? db.prepare("INSERT INTO page_events (owner_id, kind, ref, created_at) VALUES (?, 'view', NULL, ?)").bind(owner.id, nowIso()).run() : Promise.resolve(null),
     viewer && addMatches ? blockedEither(db, viewer.id, owner.id) : Promise.resolve(true),
   ]);
   // A friend code works even when the page is switched off, as in Bond (POST /bond/friends); a request already between the two still shows.
   const add: PublicPage['add'] =
     addAsked === undefined || !viewer ? undefined : mine ? 'self' : addMatches && !addBlocked && (ps.allowFriendRequests || Boolean(friend)) ? 'ok' : 'nobody';
-  // Only the badges that are public: the journal, money and focus families never leave their owner. Reading another person's page writes nothing.
+  // Only the badges that are public: the journal, money and focus families never leave their owner. Reading another person's page writes no badge;
+  // the only write is the owner's own kept counts, at most once an hour (keptStats above).
   const shownBadges = stats && shows.badges ? publicBadgeKeys((await badgeState(db, owner, { stats, persist: false })).keys) : [];
   const page: PublicPage = {
     id: owner.id,
@@ -105,7 +120,7 @@ async function pageFor(c: Context<AppEnv>, owner: UserRow): Promise<PublicPage> 
     timezone: owner.timezone || 'Asia/Kolkata',
     isPro: owner.is_pro === 1,
     followers: followers?.n ?? 0,
-    trust,
+    trust: trust ?? NO_TRUST,
     following: Boolean(following),
     products: shows.products ? products.results.map((r) => toProduct(r)) : [],
     testimonials: open ? testimonials.results.map(toTestimonial) : [],
@@ -122,8 +137,8 @@ async function pageFor(c: Context<AppEnv>, owner: UserRow): Promise<PublicPage> 
     links: shows.blocks ? linksOf(owner).filter((b) => b.on) : [],
   };
   if (!open) {
-    // Only the name and the fact that the page is private.
-    return { ...page, bio: '', skills: [], categories: [], experienceLevel: '', availability: '', location: '', portfolio: [], followers: 0 };
+    // Only the name and the fact that the page is private: never where they are (the zone) or their trust numbers.
+    return { ...page, bio: '', skills: [], categories: [], experienceLevel: '', availability: '', location: '', portfolio: [], followers: 0, timezone: DEFAULT_ZONE, trust: NO_TRUST };
   }
   return page;
 }
@@ -131,7 +146,8 @@ async function pageFor(c: Context<AppEnv>, owner: UserRow): Promise<PublicPage> 
 publicPage.post('/:handle/click', async (c) => {
   const db = c.env.DB;
   const owner = await ownerByHandle(db, c.req.param('handle'));
-  if (!owner) return c.json({ error: 'not found' }, 404);
+  // A page that reads as not open counts no taps: the same 404 as an unknown handle.
+  if (!owner || !pageOpen(owner)) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<{ ref?: string }>().catch(() => ({}) as { ref?: string });
   await db.prepare("INSERT INTO page_events (owner_id, kind, ref, created_at) VALUES (?, 'click', ?, ?)").bind(owner.id, typeof body.ref === 'string' ? body.ref.slice(0, 80) : null, nowIso()).run();
   return c.json({ ok: true });
@@ -140,7 +156,9 @@ publicPage.post('/:handle/click', async (c) => {
 publicPage.post('/:handle/lead', async (c) => {
   const db = c.env.DB;
   const owner = await ownerByHandle(db, c.req.param('handle'));
-  if (!owner) return c.json({ error: 'not found' }, 404);
+  // A page that reads as not open (switched off, closed after a year unused, or a device account with no email) shows no form, so it takes
+  // no lead either: the same 404 as an unknown handle, and no visitor's name or email is kept for it.
+  if (!owner || !pageOpen(owner)) return c.json({ error: 'not found' }, 404);
   const body = await c.req.json<{ name?: string; email?: string; message?: string }>().catch(() => ({}) as Record<string, never>);
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
@@ -160,9 +178,13 @@ publicPage.get('/products/:id', async (c) => {
     db.prepare('SELECT COUNT(*) AS n FROM lessons WHERE product_id = ?').bind(row.id).first<{ n: number }>(),
     db.prepare(`${TESTIMONIAL_SELECT} WHERE t.product_id = ? AND t.approved = 1 ORDER BY t.created_at DESC LIMIT 20`).bind(row.id).all<Parameters<typeof toTestimonial>[0]>(),
   ]);
-  const owned = viewer ? await db.prepare("SELECT 1 FROM orders WHERE buyer_id = ? AND product_id = ? AND status IN ('paid','test')").bind(viewer.id, row.id).first() : null;
+  // A membership whose period ran out is not owned any more, so its Renew link lands on the buy box (the clause `entitled` uses).
+  const bought = viewer ? await db.prepare("SELECT 1 FROM orders WHERE buyer_id = ? AND product_id = ? AND status IN ('paid','test') AND (expires_at IS NULL OR expires_at > ?)").bind(viewer.id, row.id, nowIso()).first() : null;
+  // A session is bought again once every purchase of it was met (a cancelled booking hands its purchase back to be booked again), so it reads
+  // as owned only while it has a meeting to book or one booked.
+  const owned = Boolean(bought) && (row.kind !== 'session' || !viewer || (await sessionRebuy(db, viewer.id, row.id)) !== null);
   const have = viewer ? await haveFor(db, viewer) : null;
-  return c.json({ product: toProduct(row), lessonCount: lessons?.n ?? 0, testimonials: testimonials.results.map(toTestimonial), owned: Boolean(owned) || viewer?.id === row.owner_id, seller: { trust: await trustFor(db, row.owner_id) }, unlock: unlockFor({ minPoints: row.min_points, minXp: row.min_xp, badge: row.badge }, have), canEdit: Boolean(viewer) && (viewer?.id === row.owner_id || isSuperAdmin(viewer)) });
+  return c.json({ product: toProduct(row), lessonCount: lessons?.n ?? 0, testimonials: testimonials.results.map(toTestimonial), owned: owned || viewer?.id === row.owner_id, seller: { trust: await trustFor(db, row.owner_id) }, unlock: unlockFor({ minPoints: row.min_points, minXp: row.min_xp, badge: row.badge }, have), canEdit: Boolean(viewer) && (viewer?.id === row.owner_id || isSuperAdmin(viewer)) });
 });
 
 /** Buyer side: needs a session. */
@@ -175,6 +197,30 @@ export async function entitled(db: D1Database, userId: string, productId: string
   const direct = await db.prepare("SELECT 1 FROM orders WHERE buyer_id = ? AND product_id = ? AND status IN ('paid','test') AND variant = '' AND (expires_at IS NULL OR expires_at > ?)").bind(userId, productId, nowIso()).first();
   if (direct) return true;
   return Boolean(await db.prepare("SELECT 1 FROM orders o JOIN products b ON b.id = o.product_id WHERE o.buyer_id = ? AND o.status IN ('paid','test') AND b.kind = 'bundle' AND b.bundle_json LIKE ?").bind(userId, `%"${productId}"%`).first());
+}
+
+/**
+ * One bought session is one meeting (2026-11-29, the lead's call for the founder: a session used to book any number of times and could
+ * never be bought again). Why a session cannot be bought again now, or null when it can: not while a booking of it waits or is confirmed,
+ * and not while a purchase of it is still unused. "Unused" is the book route's own rule: no waiting, confirmed or finished booking names the
+ * purchase, so a cancelled booking hands its purchase back to be booked again, not bought again, and a purchase from before the rule (whose
+ * finished booking names no purchase) can still be booked, so it is not bought twice either.
+ */
+async function sessionRebuy(db: D1Database, userId: string, productId: string): Promise<string | null> {
+  const n = await db
+    .prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM bookings WHERE buyer_id = ?1 AND product_id = ?2 AND status IN ('requested','confirmed')) AS open,
+        (SELECT COUNT(*) FROM orders o JOIN products p ON p.id = o.product_id
+          WHERE o.buyer_id = ?1 AND o.status IN ('paid','test')
+            AND ((o.product_id = ?2 AND o.variant = '') OR (p.kind = 'bundle' AND p.bundle_json LIKE ?3))
+            AND NOT EXISTS (SELECT 1 FROM bookings u WHERE u.buyer_id = ?1 AND u.product_id = ?2 AND u.order_id = o.id AND u.status IN ('requested','confirmed','done'))) AS unused`,
+    )
+    .bind(userId, productId, `%"${productId}"%`)
+    .first<{ open: number; unused: number }>();
+  if ((n?.open ?? 0) > 0) return 'You have this session booked. You can buy it again once that session is done.';
+  if ((n?.unused ?? 0) > 0) return 'You have a session to book already. Pick a time under My purchases.';
+  return null;
 }
 
 /** Which tracked link a purchase came through: the click id from the body or cookie, else a link code from the URL. */
@@ -198,14 +244,17 @@ store.post('/:productId/checkout', async (c) => {
   const user = c.get('user');
   // Only a live product, or a private course for the people invited to it (and an admin), takes an order; anyone else gets the same 404.
   const product = await db.prepare(`${PRODUCT_SELECT} WHERE p.id = ? AND p.status IN ('live','private')`).bind(c.req.param('productId')).first<ProductRow>();
-  if (!product || !(await canSeeProduct(db, user, product))) return c.json({ error: 'not found' }, 404);
+  // The seller's account is asked beside it (one trip): one closed after a year unused, or a device one with no email, takes no new order.
+  const [seen, sellerOpen] = product ? await Promise.all([canSeeProduct(db, user, product), openToOthersById(db, product.owner_id)]) : [false, false];
+  if (!product || !seen) return c.json({ error: 'not found' }, 404);
   if (product.owner_id === user.id) return c.json({ error: 'that is your own product' }, 400);
+  if (!sellerOpen) return c.json({ error: NOT_OPEN_NOW.buy }, 409);
   // Some things are for people who have earned their way: a points balance, a badge, or both.
   if (product.min_points > 0 || product.min_xp > 0 || product.badge) {
     const gate = unlockFor({ minPoints: product.min_points, minXp: product.min_xp, badge: product.badge }, await haveFor(db, user));
     if (!gate.ok) return c.json({ error: gate.why, unlock: gate }, 403);
   }
-  const body = await c.req.json<{ coupon?: string; discountCode?: string; affiliate?: string; pay?: string; points?: number; question?: string; intake?: unknown; replay?: boolean; click?: string; src?: string }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ coupon?: string; discountCode?: string; affiliate?: string; pay?: string; points?: number; question?: string; intake?: unknown; replay?: boolean; click?: string; src?: string; shareEmail?: boolean }>().catch(() => ({}) as Record<string, never>);
 
   if (typeof body.coupon === 'string' && body.coupon.trim() && typeof body.discountCode === 'string' && body.discountCode.trim()) return c.json({ error: 'Use one code at a time: the creator coupon or the kreators.app code.' }, 400);
 
@@ -217,8 +266,11 @@ store.post('/:productId/checkout', async (c) => {
     const has = await db.prepare("SELECT 1 FROM orders WHERE buyer_id = ? AND product_id = ? AND status IN ('paid','test') AND variant = 'replay'").bind(user.id, product.id).first();
     if (has || (await entitled(db, user.id, product.id))) return c.json({ error: 'you already have this' }, 409);
   } else {
-    // Payment links and priority DMs can be bought again; everything else once.
-    if (product.kind !== 'payment' && product.kind !== 'dm' && (await entitled(db, user.id, product.id))) return c.json({ error: 'you already have this' }, 409);
+    // Payment links and priority DMs can be bought again; a session once no booking of it is open and every purchase of it was met; everything else once.
+    if (product.kind === 'session') {
+      const again = await sessionRebuy(db, user.id, product.id);
+      if (again) return c.json({ error: again }, 409);
+    } else if (product.kind !== 'payment' && product.kind !== 'dm' && (await entitled(db, user.id, product.id))) return c.json({ error: 'you already have this' }, 409);
     if (product.capacity !== null && product.sold >= product.capacity) return c.json({ error: 'sold out' }, 409);
   }
   const question = typeof body.question === 'string' ? body.question.trim().slice(0, 2000) : '';
@@ -341,45 +393,82 @@ store.post('/:productId/checkout', async (c) => {
       providerOrderId = (await provider.createOrder({ amountCents: cents, currency: product.currency, receipt: id, notes: { product: product.title.slice(0, 60) } })).providerOrderId;
     } catch (e) {
       await undo();
-      return c.json({ error: e instanceof Error ? e.message : 'the payment provider is not answering' }, 502);
+      // The provider's own refusal and timeout lines are written for the person (SaidError in payments.ts); anything else answers the fixed
+      // line with a requestId, and its cause goes to the log line, as app.onError does.
+      if (e instanceof SaidError) return c.json({ error: e.message }, 502);
+      const requestId = c.get('requestId') ?? '';
+      console.error(requestId, e);
+      c.set('logNote', `[${requestId}] ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`.slice(0, 300));
+      return c.json({ error: 'the payment provider is not answering', requestId }, 502);
     }
   }
   const expiresAt = product.kind === 'membership' && product.period_months ? new Date(Date.now() + product.period_months * 30 * 86_400_000).toISOString() : null;
+  // The checks above are reads, so an order settled at once goes in only while they still hold, inside its own insert: two checkouts at once of
+  // a thing bought once (two tabs, a double send) make one order, and two buyers at the last seat make one. A pending provider order is as before.
+  const onceOnly = !live && (replay || (product.kind !== 'payment' && product.kind !== 'dm' && product.kind !== 'session')) ? 1 : 0;
+  const seats = !live && !replay && product.capacity !== null ? product.capacity : null;
+  const sessionOnce = !live && !replay && product.kind === 'session' ? 1 : 0;
+  // Everything after the order rides on it: no order, no credit, no ledger line, no question and no lead.
+  const ifOrder = 'EXISTS (SELECT 1 FROM orders WHERE id = ?)';
   const stmts = [
     db
-      .prepare('INSERT INTO orders (id, buyer_id, product_id, owner_id, points, cents, currency, status, coupon_code, affiliate_code, created_at, source_link_id, click_id, platform_fee_points, intake_json, variant, provider, provider_order_id, paid_at, expires_at, list_cents, list_points, discount_code_id, discount_cents, discount_points) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, product.id, product.owner_id, paidPoints, pay === 'test' ? cents : 0, product.currency, status, couponCode, affiliateCode, now, src.linkId, src.clickId, fee, JSON.stringify(product.kind === 'dm' && live ? [question] : intake), replay ? 'replay' : '', live ? 'razorpay' : pay === 'test' ? 'test' : 'points', providerOrderId, live ? null : now, expiresAt, discount ? listCents : 0, discount ? listPoints : 0, discount?.row.id ?? null, discount ? discount.quote.offCents : 0, discount ? discount.quote.offPoints : 0),
+      .prepare(
+        `INSERT INTO orders (id, buyer_id, product_id, owner_id, points, cents, currency, status, coupon_code, affiliate_code, created_at, source_link_id, click_id, platform_fee_points, intake_json, variant, provider, provider_order_id, paid_at, expires_at, list_cents, list_points, discount_code_id, discount_cents, discount_points)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
+         WHERE (?26 = 0 OR NOT EXISTS (SELECT 1 FROM orders x WHERE x.buyer_id = ?2 AND x.product_id = ?3 AND x.status IN ('paid','test') AND x.variant = ?16 AND (x.expires_at IS NULL OR x.expires_at > ?11)))
+           AND (?27 IS NULL OR (SELECT COUNT(*) FROM orders y WHERE y.product_id = ?3 AND y.status IN ('paid','test')) < ?27)
+           AND (?28 = 0 OR (NOT EXISTS (SELECT 1 FROM bookings k WHERE k.buyer_id = ?2 AND k.product_id = ?3 AND k.status IN ('requested','confirmed'))
+             AND NOT EXISTS (SELECT 1 FROM orders z JOIN products zp ON zp.id = z.product_id
+               WHERE z.buyer_id = ?2 AND z.status IN ('paid','test')
+                 AND ((z.product_id = ?3 AND z.variant = '') OR (zp.kind = 'bundle' AND zp.bundle_json LIKE '%"' || ?3 || '"%'))
+                 AND NOT EXISTS (SELECT 1 FROM bookings u WHERE u.buyer_id = ?2 AND u.product_id = ?3 AND u.order_id = z.id AND u.status IN ('requested','confirmed','done')))))`,
+      )
+      .bind(id, user.id, product.id, product.owner_id, paidPoints, pay === 'test' ? cents : 0, product.currency, status, couponCode, affiliateCode, now, src.linkId, src.clickId, fee, JSON.stringify(product.kind === 'dm' && live ? [question] : intake), replay ? 'replay' : '', live ? 'razorpay' : pay === 'test' ? 'test' : 'points', providerOrderId, live ? null : now, expiresAt, discount ? listCents : 0, discount ? listPoints : 0, discount?.row.id ?? null, discount ? discount.quote.offCents : 0, discount ? discount.quote.offPoints : 0, onceOnly, seats, sessionOnce),
   ];
   // The buyer's points already left above. The seller is credited on the list price; the difference is what the code took off, paid by the platform.
   if (settledPoints > 0) {
-    if (paidPoints > 0) stmts.push(db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(user.id, -paidPoints, 'purchase', id, now));
+    if (paidPoints > 0) stmts.push(db.prepare(`INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE ${ifOrder}`).bind(user.id, -paidPoints, 'purchase', id, now, id));
     stmts.push(
-      db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(settledPoints - share - fee, product.owner_id),
-      db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(product.owner_id, settledPoints - share - fee, 'sale', id, now),
+      db.prepare(`UPDATE users SET points = points + ? WHERE id = ? AND ${ifOrder}`).bind(settledPoints - share - fee, product.owner_id, id),
+      db.prepare(`INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE ${ifOrder}`).bind(product.owner_id, settledPoints - share - fee, 'sale', id, now, id),
     );
     if (affiliate && share > 0) {
       stmts.push(
-        db.prepare('UPDATE users SET points = points + ? WHERE id = ?').bind(share, affiliate.id),
-        db.prepare('INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) VALUES (?, ?, ?, ?, ?)').bind(affiliate.id, share, 'affiliate', id, now),
+        db.prepare(`UPDATE users SET points = points + ? WHERE id = ? AND ${ifOrder}`).bind(share, affiliate.id, id),
+        db.prepare(`INSERT INTO points_ledger (user_id, amount, reason, ref, created_at) SELECT ?, ?, ?, ?, ? WHERE ${ifOrder}`).bind(affiliate.id, share, 'affiliate', id, now, id),
       );
     }
   }
   if (product.kind === 'dm' && !live) {
     stmts.push(
       db
-        .prepare("INSERT INTO dm_requests (id, product_id, order_id, owner_id, buyer_id, question, answer, status, due_at, answered_at, created_at) VALUES (?, ?, ?, ?, ?, ?, '', 'open', ?, NULL, ?)")
-        .bind(newId(), product.id, id, product.owner_id, user.id, question, new Date(Date.now() + (product.response_days ?? 3) * 86_400_000).toISOString(), now),
+        .prepare(`INSERT INTO dm_requests (id, product_id, order_id, owner_id, buyer_id, question, answer, status, due_at, answered_at, created_at) SELECT ?, ?, ?, ?, ?, ?, '', 'open', ?, NULL, ? WHERE ${ifOrder}`)
+        .bind(newId(), product.id, id, product.owner_id, user.id, question, new Date(Date.now() + (product.response_days ?? 3) * 86_400_000).toISOString(), now, id),
     );
   }
-  // A free download that is a lead magnet captures the buyer as a lead.
-  if (product.lead_magnet === 1 && paidPoints === 0 && cents === 0) {
-    stmts.push(db.prepare('INSERT INTO leads (id, owner_id, name, email, message, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(newId(), product.owner_id, nameOf(user), user.email ?? '', `Got ${product.title}`, 'lead_magnet', now));
+  // A free download that is a lead magnet captures the buyer as a lead only when they ticked "Share my email" on its page (2026-11-29, data
+  // minimisation): their account email goes to the creator on their own yes, never by itself. Without it they still get the download.
+  if (product.lead_magnet === 1 && paidPoints === 0 && cents === 0 && body.shareEmail === true && user.email) {
+    stmts.push(db.prepare(`INSERT INTO leads (id, owner_id, name, email, message, source, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${ifOrder}`).bind(newId(), product.owner_id, nameOf(user), user.email ?? '', `Got ${product.title}`, 'lead_magnet', now, id));
   }
+  let made: D1Result[];
   try {
-    await db.batch(stmts);
+    made = await db.batch(stmts);
   } catch (e) {
     await undo();
     throw e;
+  }
+  if (!live && made[0]?.meta.changes !== 1) {
+    // Another checkout got there first: the points, the code and the coupon go back, and the answer is the one the reads above would give now.
+    await undo();
+    const why = replay
+      ? 'you already have this'
+      : product.kind === 'session'
+        ? ((await sessionRebuy(db, user.id, product.id)) ?? 'sold out')
+        : product.kind !== 'payment' && product.kind !== 'dm' && (await entitled(db, user.id, product.id))
+          ? 'you already have this'
+          : 'sold out';
+    return c.json({ error: why }, 409);
   }
   await logEvent(db, 'order', id, live ? 'order.pending' : 'order.paid', { points: paidPoints, cents, provider: live ? 'razorpay' : pay, ...(discount ? { code: discount.row.code, offCents: discount.quote.offCents, offPoints: discount.quote.offPoints } : {}) });
   if (!live) {
@@ -538,22 +627,39 @@ store.post('/:productId/book', async (c) => {
   const questions = intakeOf(product);
   const intake = Array.isArray(body.intake) ? body.intake.map((x) => String(x).trim().slice(0, 500)).slice(0, questions.length) : [];
   if (questions.length > 0 && intake.filter(Boolean).length < questions.length) return c.json({ error: 'answer the questions first' }, 400);
-  // The slot must still be one the owner offers right now.
-  const owner = await db.prepare('SELECT timezone FROM users WHERE id = ?').bind(product.owner_id).first<{ timezone: string }>();
+  // The slot must still be one the owner offers right now, from an account still open to others (the maker booking their own session aside).
+  const owner = await db.prepare('SELECT timezone, closed_at, email FROM users WHERE id = ?').bind(product.owner_id).first<{ timezone: string; closed_at: string | null; email: string | null }>();
+  if (product.owner_id !== user.id && (!owner || !openToOthers(owner))) return c.json({ error: NOT_OPEN_NOW.buy }, 409);
   const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: owner?.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(start);
   const ctx = await slotContext(db, product, localDate);
   if (!ctx.slots.includes(start.toISOString())) return c.json({ error: 'that time is not open any more; pick another' }, 409);
   const step = product.duration_min ?? 30;
   const end = new Date(start.getTime() + step * 60_000);
   const id = newId();
+  // One bought session is one meeting (2026-11-29, the lead's call for the founder): a booking takes one purchase of it (the session itself, or a
+  // bundle that holds it) that no waiting, confirmed or finished booking names yet, and names it, inside the insert, so two requests at once take
+  // one. A cancelled booking gives its purchase back. Bookings made before the rule name no purchase, so they use none up and nobody who paid is
+  // locked out by them. The maker booking their own session is not counted.
+  let res: D1Result;
   try {
-    await db.prepare('INSERT INTO bookings (id, product_id, owner_id, buyer_id, order_id, starts_at, ends_at, status, meeting_url, note, intake_json, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, product.id, product.owner_id, user.id, start.toISOString(), end.toISOString(), 'requested', product.meeting_url, typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '', JSON.stringify(intake), nowIso())
+    res = await db
+      .prepare(
+        `INSERT INTO bookings (id, product_id, owner_id, buyer_id, order_id, starts_at, ends_at, status, meeting_url, note, intake_json, created_at)
+         SELECT ?1, ?2, ?3, ?4, f.oid, ?5, ?6, 'requested', ?7, ?8, ?9, ?10
+         FROM (SELECT (SELECT o.id FROM orders o JOIN products p ON p.id = o.product_id
+                       WHERE o.buyer_id = ?4 AND o.status IN ('paid','test')
+                         AND ((o.product_id = ?2 AND o.variant = '') OR (p.kind = 'bundle' AND p.bundle_json LIKE ?12))
+                         AND NOT EXISTS (SELECT 1 FROM bookings u WHERE u.buyer_id = ?4 AND u.product_id = ?2 AND u.order_id = o.id AND u.status IN ('requested','confirmed','done'))
+                       ORDER BY o.created_at ASC LIMIT 1) AS oid) f
+         WHERE ?11 = 1 OR f.oid IS NOT NULL`,
+      )
+      .bind(id, product.id, product.owner_id, user.id, start.toISOString(), end.toISOString(), product.meeting_url, typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '', JSON.stringify(intake), nowIso(), product.owner_id === user.id ? 1 : 0, `%"${product.id}"%`)
       .run();
   } catch {
     // The unique index on live bookings caught a race for the same slot.
     return c.json({ error: 'that time was just taken' }, 409);
   }
+  if (!res.meta.changes) return c.json({ error: 'You have booked the session you bought. Buy another to book again.' }, 409);
   await logEvent(db, 'booking', id, 'booking.requested', { startsAt: start.toISOString() });
   await notify(db, product.owner_id, 'booking', `${nameOf(user)} requested a session`, start.toUTCString(), '/shop/bookings');
   const row = await db.prepare(`${BOOKING_SELECT} WHERE k.id = ?`).bind(id).first<BookingRow>();
@@ -572,7 +678,9 @@ store.post('/bookings/:id/reschedule', async (c) => {
   const body = await c.req.json<{ startsAt?: string }>().catch(() => ({}) as { startsAt?: string });
   const start = new Date(typeof body.startsAt === 'string' ? body.startsAt : '');
   if (Number.isNaN(start.getTime())) return c.json({ error: 'pick a time' }, 400);
-  const owner = await db.prepare('SELECT timezone FROM users WHERE id = ?').bind(product.owner_id).first<{ timezone: string }>();
+  const owner = await db.prepare('SELECT timezone, closed_at, email FROM users WHERE id = ?').bind(product.owner_id).first<{ timezone: string; closed_at: string | null; email: string | null }>();
+  // A new time is a new booking with the host: none with an account not open to others. The booking itself stays, and so does its cancel.
+  if (!owner || !openToOthers(owner)) return c.json({ error: NOT_OPEN_NOW.buy }, 409);
   const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: owner?.timezone || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(start);
   const ctx = await slotContext(db, product, localDate);
   if (!ctx.slots.includes(start.toISOString())) return c.json({ error: 'that time is not open; pick another' }, 409);

@@ -93,7 +93,7 @@ function ProposalCard({ p, reviewer, mine, onChange, onEdit, onWithdraw }: { p: 
       <div className="flex items-start gap-xs">
       <button ref={toggle} type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((v) => !v)} className="toy-flat flex min-h-[44px] min-w-0 flex-1 items-start gap-sm text-left">
         <span className="min-w-0 flex-1">
-          <span className="block text-balance text-card-title">{p.title}</span>
+          <span className="block text-balance text-card-title [overflow-wrap:anywhere]">{p.title}</span>
           {/* Each part kept whole, so a narrow card breaks at a comma and never leaves "2026" short under it. */}
           <span className="block text-card-note text-ink-soft">
             {reviewer && <span className="inline-block">{p.userName},</span>}{reviewer && ' '}
@@ -121,7 +121,7 @@ function ProposalCard({ p, reviewer, mine, onChange, onEdit, onWithdraw }: { p: 
       {railOn && <StickyClose onClose={() => setOpen(false)} label={`Close ${p.title}`} opener={() => toggle.current} />}
       {open && (
         <div id={panelId} className="mt-sm">
-          <p className="m-0 whitespace-pre-wrap text-prose">{p.pitch}</p>
+          <p className="m-0 whitespace-pre-wrap text-prose [overflow-wrap:anywhere]">{p.pitch}</p>
           {p.log.length > 0 && (
             <ol className="mt-sm flex list-none flex-col gap-xs border-l-2 border-line p-0 pl-sm m-0">
               {p.log.map((l, i) => (

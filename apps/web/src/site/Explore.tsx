@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { AppIcon } from '../components/AppIcon';
+import { ErrorLine } from '../components/ErrorLine';
 import { Pager, usePage } from '../components/Pager';
 import { publicApi } from '../lib/api';
 import { chip } from '../lib/ui';
@@ -97,21 +98,19 @@ export function Explore() {
         </div>
       </header>
 
-      <section className="mt-lg" aria-live="polite">
-        {results.isPending && <p className="m-0 text-callout text-ink-soft">Looking…</p>}
-        {results.isError && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            Could not load listings. Try again in a moment.
-          </p>
-        )}
-        {results.data && list.length === 0 && (
-          <p className="m-0 rounded-tile bg-card p-md text-callout text-ink-soft shadow-toy-soft">
-            {debounced ? 'Nothing matches. Try fewer words, or a different type.' : 'Nothing here yet. The team adds new listings; check back soon.'}
-          </p>
-        )}
-        {list.length > 0 && (
-          <>
-            {/* The count on the left; with one kind picked, the way to read about its app on the right (each card's icon links there too). */}
+      <section className="mt-lg">
+        {/* The live region holds only the status (Looking…, the count, an error or the empty line), always mounted so a new count is read;
+            the cards and the pager sit after it, outside, so a search never reads out every card. */}
+        <div aria-live="polite">
+          {results.isPending && <p className="m-0 text-callout text-ink-soft">Looking…</p>}
+          {results.isError && <ErrorLine e="Could not load listings. Try again in a moment." />}
+          {results.data && list.length === 0 && (
+            <p className="m-0 rounded-tile bg-card p-md text-callout text-ink-soft shadow-toy-soft">
+              {debounced ? 'Nothing matches. Try fewer words, or a different type.' : 'Nothing here yet. The team adds new listings; check back soon.'}
+            </p>
+          )}
+          {list.length > 0 && (
+            // The count on the left; with one kind picked, the way to read about its app on the right (each card's icon links there too).
             <div className="flex flex-wrap items-center justify-between gap-x-sm">
               <p className="m-0 text-subhead text-ink-soft">
                 {formatCount(list.length)} {list.length === 1 ? 'listing' : 'listings'}
@@ -122,10 +121,14 @@ export function Explore() {
                 </Link>
               )}
             </div>
+          )}
+        </div>
+        {list.length > 0 && (
+          <>
             {/* A page of cards in even rows (lib/bento.ts), so its last row is never a lone card or a half-empty one. */}
             <ul data-tile-list="paged" className={`mt-sm grid list-none gap-sm p-0 m-0 ${evenGrid(list.length, LISTING_COLS)}`}>
               {list.map((l, i) => (
-                <ListingCard key={`${l.type}-${l.id}`} listing={l} className={evenTile(i, list.length, LISTING_COLS)} />
+                <ListingCard key={`${l.type}-${l.id}`} listing={l} as="h2" className={evenTile(i, list.length, LISTING_COLS)} />
               ))}
             </ul>
             <Pager page={results.data?.page} label="listings" />

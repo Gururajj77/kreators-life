@@ -1,6 +1,6 @@
 import { BOOK_AUTHOR, BUMLING, inGroupOrder, MODULE_GROUP_ACCENT, MODULE_GROUPS, type ModuleGroup } from '@kreators/shared';
 import { Link } from 'react-router';
-import { FEATURES, SITE_FEATURES } from './content';
+import { FEATURE_TAGLINES, SITE_FEATURES } from './content';
 import { FractalGlass } from '../components/fx/FractalGlass';
 import { PeekGuides } from './PeekGuides';
 import { Reveal } from '../components/fx/Reveal';
@@ -72,7 +72,7 @@ export function Features() {
                       }
                     >
                       <span className="block text-card-title">{m.name}</span>
-                      <span className="mt-xs block text-balance text-card-note text-ink-soft">{FEATURES[m.key]?.tagline ?? m.blurb}</span>
+                      <span className="mt-xs block text-balance text-card-note text-ink-soft">{FEATURE_TAGLINES[m.key] ?? m.blurb}</span>
                     </CardHead>
                     <span className="mt-auto flex justify-end pt-xs text-ink-mute" aria-hidden="true">
                       <Icon icon={ArrowUpRight} size={18} className="read-arrow" />

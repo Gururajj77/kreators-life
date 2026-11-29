@@ -9,6 +9,7 @@ import { appIcon } from '../lib/appIcons';
 import { AnimatedIcon } from './AnimatedIcon';
 import { Icon } from './Icon';
 import { api } from '../lib/api';
+import { useModules } from '../lib/modules';
 import { useAuthed } from '../lib/queries';
 import { useDebounced } from '../lib/useDebounced';
 
@@ -31,7 +32,11 @@ export function SearchBox({ placeholder = 'Search anything', autoFocus = false, 
   const res = useAuthed(['search', view], () => api.search(view), shown);
   const d = res.data;
   const needle = view.toLowerCase();
-  const apps = shown ? MODULES.filter((m) => !m.locked && (m.name.toLowerCase().includes(needle) || m.blurb.toLowerCase().includes(needle))).slice(0, 5) : [];
+  // Only apps the person may open (the team's tools, an app switched off for them): read through a set so the order stays MODULES' own, and
+  // before /me has loaded nothing is left out. An app they hid themselves stays findable.
+  const { modules } = useModules();
+  const shut = new Set(modules.filter((m) => !m.available).map((m) => m.key));
+  const apps = shown ? MODULES.filter((m) => !m.locked && !shut.has(m.key) && (m.name.toLowerCase().includes(needle) || m.blurb.toLowerCase().includes(needle))).slice(0, 5) : [];
   const help = shown ? HELP_FAQ.filter((f) => f.q.toLowerCase().includes(needle) || f.a.toLowerCase().includes(needle)).slice(0, 3) : [];
   const total = (d ? d.tasks.length + d.journal.length + d.resources.length + d.products.length + d.people.length + d.items.length + d.listings.length + d.tools.length + d.posts.length + d.clubs.length + d.agencyClients.length + d.agencyInvoices.length + d.agencyContracts.length + d.agencyDocs.length + d.channels.length : 0) + apps.length + help.length;
 
@@ -41,6 +46,16 @@ export function SearchBox({ placeholder = 'Search anything', autoFocus = false, 
   const gooRef = useRef<HTMLDivElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
   const neckRef = useRef<HTMLDivElement>(null);
+  const sayRef = useRef<HTMLParagraphElement>(null);
+  // One short line for a screen reader instead of the whole panel: how many rows are drawn (the server sends more than the five shown).
+  // Its words change only when they differ, so it never repeats itself on a render.
+  useEffect(() => {
+    const el = sayRef.current;
+    if (!el) return;
+    const n = live ? (panelRef.current?.querySelectorAll('a').length ?? 0) : 0;
+    const words = !live ? '' : n === 1 ? '1 result' : n > 1 ? `${n} results` : res.isPending ? 'Looking' : d ? 'Nothing matches' : res.isError ? 'Could not search' : '';
+    if (el.textContent !== words) el.textContent = words;
+  });
   const filterId = `goo-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   useGooPour({ live, gooOk, shown, onDrained: () => setHeld(''), refs: { wrapRef, fieldRef, panelRef, gooRef, dropRef, neckRef } });
 
@@ -90,13 +105,13 @@ export function SearchBox({ placeholder = 'Search anything', autoFocus = false, 
           placeholder={placeholder}
           autoFocus={autoFocus}
           autoComplete="off"
-          aria-controls={`${id}-results`}
-          aria-expanded={live}
-          className="min-w-0 flex-1 bg-transparent py-sm text-body text-ink outline-none placeholder:text-ink-soft"
+          aria-controls={shown ? `${id}-results` : undefined}
+          className="min-w-0 flex-1 bg-transparent py-sm text-body text-ink outline-none placeholder:text-ink-soft [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
+      <p ref={sayRef} role="status" className="sr-only" />
       {shown && (
-        <div ref={panelRef} id={`${id}-results`} role="region" aria-live="polite" aria-label="Search results" inert={!live} className="mt-xs rounded-card bg-card p-sm shadow-toy-soft">
+        <div ref={panelRef} id={`${id}-results`} role="region" aria-label="Search results" inert={!live} className="mt-xs rounded-card bg-card p-sm shadow-toy-soft">
           {apps.length > 0 && (
             <Group title="Apps">
               {apps.map((m) => (
@@ -105,6 +120,7 @@ export function SearchBox({ placeholder = 'Search anything', autoFocus = false, 
             </Group>
           )}
           {res.isPending && apps.length === 0 && <p className="m-0 px-xs py-xs text-subhead text-ink-soft">Looking</p>}
+          {res.isError && apps.length === 0 && <p className="m-0 px-xs py-xs text-subhead text-ink-soft">Could not search. Try again.</p>}
           {d && total === 0 && <p className="m-0 px-xs py-xs text-subhead text-ink-soft">Nothing matches "{view}".</p>}
           {d && d.tasks.length > 0 && (
             <Group title={KIND_META.task.plural}>

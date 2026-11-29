@@ -5,10 +5,12 @@ import { WAITLIST_STATUSES } from '@kreators/shared/invites';
 import { CARD_GAMES, isRole, MODULES, OPEN_KINDS, PROGRAM_VISIBILITIES, roleRank, ROLES, type LogEntry, type LogsResponse, type ObservabilityResponse, type ObservedAdditions, type ObservedUser, type Role } from '@kreators/shared';
 import { Hono } from 'hono';
 import { accessFor, loadAccessContext } from '../access';
-import { audit, getUser, likeFit, pageOf, paged } from '../db';
+import { audit, getUser, likeFit, objectBody, pageOf, paged, TEN_A_PAGE } from '../db';
 import { revokeIfCannotInvite } from '../invites';
 import type { AppEnv, UserRow } from '../env';
 import { vitalsSummary } from './vitals';
+import { changeLogPage } from '../changeLog/read';
+import { growthFunnel } from '../growthFunnel';
 
 /**
  * Dev Tools for the team (the key and the path keep the old word, observability): who is here, which apps they have on, who holds which role,
@@ -175,7 +177,7 @@ internal.post('/users/:id/role', async (c) => {
   const db = c.env.DB;
   const me = c.get('user');
   if (me.role !== 'admin') return c.json({ error: 'only an admin changes roles' }, 403);
-  const body = await c.req.json<{ role?: unknown }>().catch(() => ({}) as { role?: unknown });
+  const body = await objectBody<{ role?: unknown }>(c);
   if (!isRole(body.role)) return c.json({ error: `role must be one of ${ROLES.join(', ')}` }, 400);
   const target = await getUser(db, c.req.param('id'));
   if (!target) return c.json({ error: 'not found' }, 404);
@@ -188,8 +190,20 @@ internal.post('/users/:id/role', async (c) => {
 
 interface LogRow { id: number; at: string; level: LogEntry['level']; area: string; method: string; path: string; status: number; ms: number; actor_id: string | null; actor_name: string | null; message: string }
 
-// The app's own log: what happened, where and by whom. Super admins only, because it names people. No bodies, and nothing from the
-// private areas (journal, wellbeing, Companion, Discover, assistant) beyond a bare server-error line.
+// The change log (2026-11-29, the founder: "maintain an implementation log in dev tools"): every change made, tried, waiting for a yes,
+// waiting on an outside tool, or only recommended, with its reason, its checks and how to undo it. Super admins only, with their own session
+// (the shared admin key never reaches /internal, which sits behind the session check): its entries describe security weaknesses that were
+// fixed, and like Logs and a member's tables it is read by a person the audit can name. The entries live in the Worker
+// (changeLog/entries.json), never in a web chunk; this route reads no table, so it costs a page only its rate limit's row.
+internal.get('/changelog', async (c) => {
+  if (c.get('user').role !== 'admin') return c.json({ error: 'only a super admin reads the change log' }, 403);
+  return c.json(await changeLogPage({ status: c.req.query('status'), priority: c.req.query('priority'), area: c.req.query('area'), day: c.req.query('day'), q: c.req.query('q') }, pageOf(c, 'cl', TEN_A_PAGE)));
+});
+
+// The growth funnel (2026-11-29): accounts made in each of the last eight weeks and how many went on to each step, counts only and nameless,
+// from tables the app already keeps (growthFunnel.ts). Staff can look, like the rest of Dev Tools' counts. One round trip.
+internal.get('/funnel', async (c) => c.json(await growthFunnel(c.env.DB)));
+
 // How many D1 queries one invocation may really make on this account (Cloudflare's own pages say 50 on Workers Free in one place and 1,000 to its services in another). It only asks
 // `SELECT 1`, so it changes nothing and reads no rows, and it stops at the first refusal. A super admin opens it once after a deploy (docs/performance.md, the Free plan section).
 // Never under the guard: the test server has no such limit, and the smoke suite's own ceiling would see a thousand trips.
@@ -212,6 +226,8 @@ internal.get('/platform-limit', async (c) => {
   return c.json({ queries: queries + before, refused, plan: refused ? `This invocation stopped at ${queries + before} queries.` : `No limit met in ${queries + before} queries.` });
 });
 
+// The app's own log: what happened, where and by whom. Super admins only, because it names people. No bodies, and nothing from the
+// private areas (journal, wellbeing, Companion, Discover, assistant) beyond a bare server-error line.
 internal.get('/logs', async (c) => {
   const user = c.get('user');
   if (roleRank(user.role) < roleRank('admin')) return c.json({ error: 'only a super admin reads the logs' }, 403);

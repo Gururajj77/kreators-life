@@ -4,7 +4,10 @@ import type { AppEnv } from '../env';
 import { nowIso, str } from '../db';
 import { logEvent, sha, track } from '../ops';
 
-/** Payout details for a creator. Only the last digits are stored; the PAN is kept as a hash for matching. */
+/**
+ * Payout details for a creator. Only the last digits are stored; the PAN is kept as a hash for matching, keyed with CLICK_SALT (the salt limitKey
+ * uses), since a plain SHA-256 beside its last four characters leaves about 119 million PANs to try, a few seconds of hashing (2026-11-29).
+ */
 export const kyc = new Hono<AppEnv>();
 
 export interface KycRow { user_id: string; status: KycProfile['status']; legal_name: string; pan_last4: string; pan_hash: string; bank_last4: string; ifsc: string; address: string; note: string; submitted_at: string | null; decided_at: string | null }
@@ -37,7 +40,7 @@ kyc.post('/', async (c) => {
   if (prev?.status === 'approved') return c.json({ error: 'already approved; write to support to change details' }, 400);
   await db
     .prepare("INSERT OR REPLACE INTO kyc_profiles (user_id, status, legal_name, pan_last4, pan_hash, bank_last4, ifsc, address, note, submitted_at, decided_at, decided_by) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, '', ?, NULL, NULL)")
-    .bind(user.id, legalName, pan.slice(-4), await sha(`pan:${pan}`), account.slice(-4), ifsc, address, nowIso())
+    .bind(user.id, legalName, pan.slice(-4), await sha(`${c.env.CLICK_SALT ?? 'kreators-local'}:pan:${pan}`), account.slice(-4), ifsc, address, nowIso())
     .run();
   await logEvent(db, 'kyc', user.id, 'kyc.submitted');
   await track(db, user.id, 'kyc_submitted');

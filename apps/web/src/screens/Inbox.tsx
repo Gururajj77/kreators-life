@@ -17,6 +17,7 @@ import { ExpandButton } from '../components/ExpandButton';
 import { api } from '../lib/api';
 import { clockOf, stamp, zoneName } from '../lib/date';
 import { focusHeadingAfter } from '../lib/focusHeading';
+import { sayStatus } from '../lib/sayStatus';
 import { useInbox, useMe, useRefreshAll } from '../lib/queries';
 import { Pager, usePage } from '../components/Pager';
 import { useParamState } from '../lib/useParamState';
@@ -102,6 +103,9 @@ export function Inbox() {
   // The tab the server answered for: a tab not offered (Team for a member, Agency with no Agency notes and Agency off) is served as
   // Everything, so the row marks Everything and every action below acts on what is on screen.
   const tab: InboxTab = q.data?.tab ?? asked;
+  // The row keeps the last tabs it had while a new tab or view loads (a page turn keeps the whole answer), so it never shrinks to Everything.
+  const lastTabs = useRef(q.data?.tabs);
+  if (q.data) lastTabs.current = q.data.tabs;
   const me = useMe();
   const refresh = useRefreshAll();
   // The note just archived, offered back for about ten seconds or until the next action ("Archived. Undo").
@@ -111,7 +115,11 @@ export function Inbox() {
     if (!undo) return;
     // The archived row and its button go, so the keyboard's place moves to Undo, on the line that says what happened.
     undoBtn.current?.focus({ preventScroll: true });
-    const t = window.setTimeout(() => setUndo(null), 10_000);
+    // When the line goes while Undo still holds the keyboard, its place moves to the list's heading first, so it is never left on nothing.
+    const t = window.setTimeout(() => {
+      if (document.activeElement === undoBtn.current) focusHeadingAfter('list-heading');
+      setUndo(null);
+    }, 10_000);
     return () => window.clearTimeout(t);
   }, [undo]);
   const readAll = useMutation({ mutationFn: () => api.readAll(tab), onMutate: () => setUndo(null), onSuccess: () => refresh() });
@@ -154,7 +162,13 @@ export function Inbox() {
   useEffect(() => {
     if (savedTime !== null) setTime(savedTime);
   }, [savedTime]);
-  const saveTime = useMutation({ mutationFn: (t: string | null) => api.updateMe({ reminderTime: t }), onSuccess: () => refresh() });
+  const saveTime = useMutation({
+    mutationFn: (t: string | null) => api.updateMe({ reminderTime: t }),
+    onSuccess: (_r, t) => {
+      sayStatus(t ? 'Reminder time saved.' : 'Daily reminder turned off.');
+      return refresh();
+    },
+  });
   const list = q.data?.notifications ?? [];
   // Mark all read follows the tab's own unread count, not only what is on this page.
   const tabUnread = q.data?.tabs.find((t) => t.tab === tab)?.unread ?? 0;
@@ -166,8 +180,10 @@ export function Inbox() {
         title="Inbox"
         lede="Notes from your apps and from people, sorted by kind."
         actions={
-          // Outline, since the daily reminder's Save, under the notes, is the screen's one solid button.
-          tabUnread > 0 || list.some((n) => !n.readAt) ? (
+          // Outline, since the daily reminder's Save, under the notes, is the screen's one solid button. While the list loads, the count
+          // already known decides: the asked tab's from the last answer on a tab or view change, else the account's own (on /me, as the
+          // bell reads it), so the cover has its row from the first paint and the list never moves.
+          (q.isPending ? (lastTabs.current ? (lastTabs.current.find((t) => t.tab === asked)?.unread ?? 0) : (me.data?.unread ?? 0)) > 0 : tabUnread > 0 || list.some((n) => !n.readAt)) ? (
             <Button variant="outline" onClick={() => readAll.mutate()} disabled={readAll.isPending}>
               Mark all read
             </Button>
@@ -219,7 +235,7 @@ export function Inbox() {
             natural
             max={3}
             label="Tabs"
-            items={(q.data?.tabs ?? [{ tab: 'all' as InboxTab, unread: 0 }]).map((t) => {
+            items={(q.data?.tabs ?? lastTabs.current ?? [{ tab: 'all' as InboxTab, unread: 0 }]).map((t) => {
               const count = t.unread > 0 ? ` (${t.unread})` : '';
               // The row's pill says the short name (Replies, Shop, School), so a picked one still leaves room for Everything; the All
               // list gives every tab its whole name.
@@ -245,8 +261,10 @@ export function Inbox() {
             </>
           )}
         </div>
+        <ErrorLine e={readAll.error ?? archive.error ?? archiveRead.error} className="mt-xs" />
         {q.isPending && <SkeletonList className="mt-sm" count={4} lines={2} label="Loading your inbox" />}
-        {!q.isPending && list.length === 0 && (
+        {q.isError && <ErrorLine e="Could not load your inbox. Try again in a moment." className="mt-sm" />}
+        {q.data && list.length === 0 && (
           <p className="mt-sm m-0 text-subhead text-ink-soft">
             {show === 'archived' ? 'Nothing archived here.' : show === 'unread' ? 'All caught up.' : EMPTY[tab]}
             {/* The way back from an empty view (2026-11-13, the frictionless pass), so nobody hunts for the view buttons again. */}
@@ -393,6 +411,7 @@ export function Inbox() {
             {saveTime.isPending ? 'Saving' : !time && me.data?.user.reminderTime ? 'Turn off' : 'Save'}
           </Button>
         </div>
+        <ErrorLine e={saveTime.error} className="mt-xs" />
       </section>
     </Screen>
   );

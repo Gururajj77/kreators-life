@@ -139,7 +139,7 @@ export async function agencyTeamGate(c: Context<AppEnv>, next: Next) {
   if (!header || c.get('team')) return next();
   const db = c.env.DB;
   const me = c.get('user');
-  const path = new URL(c.req.url).pathname.replace(/^\/api/, '');
+  const path = c.req.path.replace(/^\/api/, '');
   if (path === '/agency/team' || path.startsWith('/agency/team/')) return refuse(c, 'Only the owner can do that.');
   if (header.length > 64) return refuse(c, 'You are no longer on that team.', 'gone');
   const row = await db
@@ -278,7 +278,7 @@ export function scrubFor(kind: Scrub, body: Json, actor: Pick<TeamActor, 'access
         settings: scrubSettings(body.settings),
         totals: Object.fromEntries(Object.keys(isObj(body.totals) ? body.totals : {}).map((k) => [k, 0])),
         attention: [],
-        clients: clients.map((x) => (isObj(x) ? { id: x.id, name: x.name, status: x.status, stage: x.stage } : x)),
+        clients: clients.map((x) => (isObj(x) ? { id: x.id, name: x.name, status: x.status, stage: x.stage, channels: x.channels } : x)),
         page: body.page,
         coming: [],
       };
@@ -289,7 +289,8 @@ export function scrubFor(kind: Scrub, body: Json, actor: Pick<TeamActor, 'access
       ...body,
       settings: scrubSettings(body.settings),
       totals,
-      clients: clients.map((x) => scrubClient(x, access)),
+      // Without the Clients tab a member gets only what the other tabs need (names, and channels for the Pipeline's filter), never a contact.
+      clients: clients.map((x) => (teamAllows(access, 'clients', 'view') ? scrubClient(x, access) : isObj(x) ? { id: x.id, name: x.name, status: x.status, stage: x.stage, channels: x.channels } : x)),
       coming: teamAllows(access, 'pipeline', 'view') && Array.isArray(body.coming) ? body.coming.map((i) => scrubItem(i, access)) : [],
     };
   }

@@ -6,12 +6,15 @@ import { useLocation, useSearchParams } from 'react-router';
 import { focusRunActive, parseFocusRun, resumeFrom, type FocusRun, type FocusResume } from '@kreators/shared/focusRun';
 import { api } from '../lib/api';
 import { clockTime, todayLocal } from '../lib/date';
-import { MAX_PART_MIN, mmss, nextLeft, useCountdown, useStopwatch, useTicker, wholeMinutes } from '../lib/focusClocks';
+import { mmss, useTicker } from '../lib/focusClocks';
+import { MAX_PART_MIN, nextLeft, useCountdown, useStopwatch, wholeMinutes } from '../lib/focusTimers';
 import { useFocusPrefs } from '../lib/focusPrefs';
 import { useFocusPortal } from '../lib/focusPortal';
+import { holdBodyScroll } from '../lib/scrollLock';
 import { claimPart, FOCUS_TAB_ID, focusChannel, focusRunOwner, markPartDone, partDone, readFocusRun, snapshotLeftMs, useFocusSession, writeFocusRun, type FocusKind, type FocusSnapshot, type FocusTabMessage } from '../lib/focusSession';
 import { useRefreshAll } from '../lib/queries';
 import { useDebounced } from '../lib/useDebounced';
+import { dialogOpen } from '../lib/useDialogFocus';
 import { chip, FIELD } from '../lib/ui';
 import { useTapTwice } from '../lib/useTapTwice';
 import { playBeats, playBreathCue, playChime, unlockAudio, useAmbient } from '../lib/sound';
@@ -30,6 +33,7 @@ import { Icon as LucideGlyph } from './Icon';
 import { AnimatedIcon } from './AnimatedIcon';
 import { EighthNotes, Play, Square, Target } from 'lucide-react';
 import { Fold } from './Fold';
+import { ErrorLine } from './ErrorLine';
 import { StickyAction } from './StickyAction';
 import { PAGE_TITLE_EVENT } from '../lib/usePageMeta';
 
@@ -340,11 +344,7 @@ function SessionEditor({ edit, onClose, enabled, owner, logFocus }: { edit: Focu
         />
       </div>
       {!fresh && edit.mindful && <p className="mt-sm m-0 text-caption text-ink-soft">It also counted as mindful minutes. Those change with it.</p>}
-      {error && (
-        <p role="alert" className="mt-sm m-0 text-subhead">
-          {error}
-        </p>
-      )}
+      <ErrorLine e={error} className="mt-sm" />
       <Button className="mt-md" full disabled={busy} onClick={save}>
         {fresh ? 'Add this session' : 'Save'}
       </Button>
@@ -372,14 +372,18 @@ export function FocusRounds({
   onLog,
   onRound,
 }: {
-  onLog: (minutes: number, kind: 'break' | 'breathe') => void;
+  /** Count minutes as mindful minutes; a promise that rejects when they did not save, so the panel can say so. */
+  onLog: (minutes: number, kind: 'break' | 'breathe') => void | Promise<unknown>;
   /** Keep a finished focus session; with `mindful` it also counts as mindful minutes, in the same write. Resolves to the round's id. */
   onRound: (minutes: number, nodeId: string | null, more: { clientRef: string; mode: FocusMode; mindful: boolean }) => void | Promise<string | void | undefined>;
 }) {
   const qc = useQueryClient();
   // How the last finished focus session felt. Asked after a session, never in the way of the clock; a rating is private and pays nothing.
-  const [rate, setRate] = useState<{ id: string | null; mode: 'ask' | 'rated'; value: number | null; failed: boolean } | null>(null);
+  // `again` is set while the round itself did not save: the prompt then offers Try again (the same clientRef, so the server keeps it once).
+  const [rate, setRate] = useState<{ id: string | null; mode: 'ask' | 'rated'; value: number | null; failed: boolean; again?: () => void } | null>(null);
   const rateSeq = useRef(0);
+  // Try again goes with its tap (the ratings come back, waiting for the round's id), so the keyboard's place moves to Skip, which stays.
+  const rateSkip = useRef<HTMLButtonElement>(null);
   const token = useSession((s) => s.token);
   const owner = focusRunOwner(token);
   // A clock this tab wrote down before a reload or a full page load (sessionStorage, this session's own), picked back up as it was.
@@ -437,7 +441,9 @@ export function FocusRounds({
   const [elsewhere, setElsewhere] = useState<{ tab: string; snap: FocusSnapshot | null } | null>(null);
   const endsAt = useRef<number | null>(resumed?.pomodoro.running ? resumed.run.endsAt : null);
   const lock = useRef<{ release: () => Promise<void> } | null>(null);
-  const tasks = useQuery({ queryKey: ['focus-tasks', ''], queryFn: () => api.focusTasks(), enabled: Boolean(token), staleTime: 60_000 });
+  // Read only to name a task picked before a reload or from a Start focus link (the picker gives the title itself), so a parked panel
+  // never asks on every screen.
+  const tasks = useQuery({ queryKey: ['focus-tasks', ''], queryFn: () => api.focusTasks(), enabled: Boolean(token) && Boolean(taskId) && taskTitle === null, staleTime: 60_000 });
   const pickedTitle = taskId ? (taskTitle ?? tasks.data?.tasks.find((t) => t.id === taskId)?.title ?? null) : null;
   const picked = pickedTitle ? { id: taskId, title: pickedTitle } : null;
   const pickTask = (id: string, title: string | null) => {
@@ -446,7 +452,8 @@ export function FocusRounds({
   };
   // Today's finished sessions, from the server: the list under the panel, and the tally in the line under the heading.
   const todayKey = todayLocal();
-  const today = useQuery({ queryKey: ['focus-today', todayKey], queryFn: () => api.focusToday(todayKey), enabled: Boolean(token), staleTime: 30_000 });
+  // Drawn only while the panel sits in Mindful's or Home's slot; a round kept while parked marks it stale, so it is read when the panel shows.
+  const today = useQuery({ queryKey: ['focus-today', todayKey], queryFn: () => api.focusToday(todayKey), enabled: Boolean(token) && onMindful, staleTime: 30_000 });
   const todayRounds = today.data?.rounds ?? [];
   const todayMinutes = todayRounds.reduce((n, r) => n + r.minutes, 0);
   const tabs = useSlider<HTMLDivElement>('[aria-pressed="true"]', mode);
@@ -464,16 +471,30 @@ export function FocusRounds({
     if (!always && !settings.logFocus) return;
     const kept = Math.min(FOCUS_MAX_MINUTES, Math.max(1, minutes));
     const clock: FocusMode = mode === 'pomodoro' ? 'pomodoro' : mode === 'stopwatch' ? 'stopwatch' : 'timer';
-    const made = onRound(kept, taskId || null, { clientRef: ref ?? `${owner || 'me'}:${clock}:m${Date.now()}`, mode: clock, mindful: settings.logFocus });
+    // One name for the part, kept on a resend, so the server keeps it once however often it is sent.
+    const clientRef = ref ?? `${owner || 'me'}:${clock}:m${Date.now()}`;
+    const send = () => onRound(kept, taskId || null, { clientRef, mode: clock, mindful: settings.logFocus });
     rateSeq.current += 1;
     const mine = rateSeq.current;
     setRate({ id: null, mode: 'ask', value: null, failed: false });
-    // The round's id arrives a moment later; it only goes to the round it belongs to.
-    void Promise.resolve(made)
-      .then((id) => {
-        if (typeof id === 'string' && rateSeq.current === mine) setRate((r) => (r && r.id === null ? { ...r, id } : r));
-      })
-      .catch(() => undefined);
+    // The round's id arrives a moment later; it only goes to the round it belongs to. The host already sent a failed one once more, so a
+    // rejection here is final: the line says so and the prompt offers Try again in place of the ratings, which need the id.
+    const wait = (made: ReturnType<typeof send>) =>
+      void Promise.resolve(made).then(
+        (id) => {
+          if (typeof id === 'string' && rateSeq.current === mine) setRate((r) => (r && r.id === null ? { ...r, id, failed: false, again: undefined } : r));
+        },
+        () => {
+          setSaid('That session did not save.');
+          if (rateSeq.current !== mine) return;
+          const again = () => {
+            setRate((r) => (r ? { ...r, failed: false, again: undefined } : r));
+            wait(send());
+          };
+          setRate((r) => (r && r.id === null ? { ...r, failed: true, again } : r));
+        },
+      );
+    wait(send());
   };
   /** The one tab that should chime and log a part that ended at `endedAt` (a duplicated tab stands aside). */
   const partName = (clock: string, endedAt: number) => `${owner || 'me'}:${clock}:${endedAt}`;
@@ -534,7 +555,11 @@ export function FocusRounds({
           playChime();
           buzz();
         }
-        onLog(Math.max(1, Math.round(ms / 60_000)), 'breathe');
+        void Promise.resolve(onLog(Math.max(1, Math.round(ms / 60_000)), 'breathe')).catch(() => {
+          const line = 'Done, but the minutes did not save. Check your connection.';
+          setSaid(line);
+          setBreathDone(line);
+        });
       });
     },
     resumed?.run.breathe,
@@ -835,7 +860,7 @@ export function FocusRounds({
             buzz();
           }
           if (wasFocus) recordFocus(minutes, true, name);
-          else if (settings.logBreaks) onLog(minutes, 'break');
+          else if (settings.logBreaks) void Promise.resolve(onLog(minutes, 'break')).catch(() => setSaid('The break did not save.'));
         });
       }
       const go = counted && settings.auto;
@@ -866,7 +891,10 @@ export function FocusRounds({
 
   // The Pomodoro clock: a look at the end time a few times a second.
   useTicker(running, () => {
-    const left = (endsAt.current ?? 0) - Date.now();
+    // A part that already ended (finish cleared its end time; React stops the ticker a moment later) is never ended again, as in
+    // useCountdown: a woken tab looks from the interval and from visibilitychange back to back.
+    if (endsAt.current === null) return;
+    const left = endsAt.current - Date.now();
     if (left <= 0) finish(true);
     else setLeftMs((p) => nextLeft(p, left));
   });
@@ -1068,8 +1096,9 @@ export function FocusRounds({
   const onKey = useRef<(e: KeyboardEvent) => void>(() => undefined);
   onKey.current = (e: KeyboardEvent) => {
     if (!keysHere || elsewhere || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
-    // Only a modal sheet holds the keys: the privacy card (a dialog that is not modal) must not.
-    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    // A modal sheet holds the keys, and so does the assistant while focus is inside it (`dialogOpen`, 2026-11-29: Space scrolls its
+    // conversation, never the clock); the privacy card (a dialog that is not modal, off the hook) must not.
+    if (dialogOpen() || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     const control = e.target instanceof HTMLElement && e.target.closest('button, a, [role="slider"], [role="tab"]');
     if (e.key === ' ' && !control) {
       e.preventDefault();
@@ -1171,14 +1200,8 @@ export function FocusRounds({
 
   // In full screen the whole section (its heading, its round buttons and the panel) covers the page on its own, phone and laptop alike.
   const covering = fullOn && fullMine.current && onMindful;
-  useEffect(() => {
-    if (!covering) return;
-    const was = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = was;
-    };
-  }, [covering]);
+  // One counted hold with the sheets' (lib/scrollLock.ts), so closing the cover and its Stop sheet in either order never leaves the page locked.
+  useEffect(() => (covering ? holdBodyScroll() : undefined), [covering]);
 
   return (
     <section className={covering ? 'mf-cover' : 'mt-md'} data-cover={covering || undefined} aria-labelledby="focus-heading">
@@ -1452,12 +1475,25 @@ export function FocusRounds({
                 <>
                   <p className="m-0 text-subhead font-semibold">How focused were you?</p>
                   <div className="mt-xs flex flex-wrap gap-xs">
-                    {FOCUS_QUALITY.map((q) => (
-                      <button key={q.value} type="button" disabled={!rate.id} onClick={() => rateIt(q.value)} aria-pressed={rate.value === q.value} className="mf-mini toy min-w-[44px]">
-                        {q.name}
+                    {rate.again ? (
+                      <button
+                        type="button"
+                        className="mf-mini toy min-w-[44px]"
+                        onClick={() => {
+                          rate.again?.();
+                          rateSkip.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        Try again
                       </button>
-                    ))}
-                    <button type="button" className="mf-mini toy min-w-[44px]" onClick={() => setRate(null)}>
+                    ) : (
+                      FOCUS_QUALITY.map((q) => (
+                        <button key={q.value} type="button" disabled={!rate.id} onClick={() => rateIt(q.value)} aria-pressed={rate.value === q.value} className="mf-mini toy min-w-[44px]">
+                          {q.name}
+                        </button>
+                      ))
+                    )}
+                    <button ref={rateSkip} type="button" className="mf-mini toy min-w-[44px]" onClick={() => setRate(null)}>
                       Skip
                     </button>
                   </div>
@@ -1521,11 +1557,7 @@ export function FocusRounds({
             Add a session I forgot
           </Button>
         </div>
-        {today.isError && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            Could not load today's sessions. Try again in a moment.
-          </p>
-        )}
+        {today.isError && <ErrorLine e="Could not load today's sessions. Try again in a moment." className="mt-sm" />}
         {today.data && todayRounds.length === 0 && <p className="mt-sm m-0 text-subhead text-ink-soft">No sessions yet today. A finished one shows up here.</p>}
         {todayRounds.length > 0 && (
           <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0" aria-label="Today's sessions">

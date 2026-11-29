@@ -39,14 +39,22 @@ army.get('/', async (c) => {
   const rows = can(user, 'talent')
     ? await db.prepare(`${SELECT} ORDER BY c.updated_at DESC LIMIT ? OFFSET ?`).bind(ask.limit, ask.offset).all<CampaignRow>()
     : await db
-        .prepare(`${SELECT} WHERE c.organization_id IN (${orgIds.length ? orgIds.map(() => '?').join(',') : "''"}) OR c.id IN (SELECT campaign_id FROM campaign_assignments WHERE creator_user_id = ?) ORDER BY c.updated_at DESC LIMIT ? OFFSET ?`)
+        .prepare(`${SELECT} WHERE c.organization_id IN (${orgIds.length ? orgIds.map(() => '?').join(',') : "''"}) OR c.id IN (SELECT campaign_id FROM campaign_assignments WHERE creator_user_id = ? AND status IN ('offered','accepted','done')) ORDER BY c.updated_at DESC LIMIT ? OFFSET ?`)
         .bind(...orgIds, user.id, ask.limit, ask.offset)
         .all<CampaignRow>();
   // The list screen shows only the offers waiting for an answer (each campaign page shows its own roles), so a creator with years of
   // campaigns behind them reads only those, never every role they ever held.
   const mine = await db.prepare("SELECT a.*, u.display_name AS creator_name FROM campaign_assignments a JOIN users u ON u.id = a.creator_user_id WHERE a.creator_user_id = ? AND a.status = 'offered' ORDER BY a.created_at DESC").bind(user.id).all<AssignmentRow>();
   const pg = paged(rows.results, ask);
-  return c.json({ page: pg.page, campaigns: pg.items.map(toCampaign), assignments: mine.results.map(toAssignment), staff: can(user, 'talent') });
+  // A creator reads the brief and terms, never the budget, as on the campaign's own page; only the brand's team and talent staff see it.
+  const staff = can(user, 'talent');
+  const brands = new Set(orgIds);
+  const campaigns = pg.items.map((r) => {
+    const cp = toCampaign(r);
+    if (!staff && !brands.has(r.organization_id)) cp.budgetAmount = 0;
+    return cp;
+  });
+  return c.json({ page: pg.page, campaigns, assignments: mine.results.map(toAssignment), staff });
 });
 
 army.post('/campaigns', async (c) => {
@@ -58,11 +66,15 @@ army.post('/campaigns', async (c) => {
   if (!(await orgRole(db, organizationId, user.id)) && !can(user, 'talent')) return c.json({ error: 'not your organization' }, 403);
   const name = str(body.name, 120);
   if (!name) return c.json({ error: 'name required' }, 400);
+  // The start and due days are real calendar days or nothing, as the change route already asks.
+  const startDate = str(body.startDate, 10);
+  const dueDate = str(body.dueDate, 10);
+  if ((startDate && !DATE_RE.test(startDate)) || (dueDate && !DATE_RE.test(dueDate))) return c.json({ error: 'Pick a real day.' }, 400);
   const id = newId();
   const now = nowIso();
   await db
     .prepare('INSERT INTO campaigns (id, organization_id, owner_user_id, name, brief, budget_amount, currency, start_date, due_date, status, usage_rights, exclusivity_terms, brand_restrictions, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, organizationId, can(user, 'talent') ? user.id : null, name, str(body.brief, 5000), num(body.budgetAmount, 0, 0) ?? 0, str(body.currency, 3, 'INR').toUpperCase(), str(body.startDate, 10) || null, str(body.dueDate, 10) || null, can(user, 'talent') ? 'brief' : 'lead', str(body.usageRights, 1000), str(body.exclusivityTerms, 1000), str(body.brandRestrictions, 1000), now, now)
+    .bind(id, organizationId, can(user, 'talent') ? user.id : null, name, str(body.brief, 5000), num(body.budgetAmount, 0, 0) ?? 0, str(body.currency, 3, 'INR').toUpperCase(), startDate || null, dueDate || null, can(user, 'talent') ? 'brief' : 'lead', str(body.usageRights, 1000), str(body.exclusivityTerms, 1000), str(body.brandRestrictions, 1000), now, now)
     .run();
   await logEvent(db, id, user.id, 'created', can(user, 'talent') ? 'Brief created by staff' : 'Lead submitted by brand');
   const row = await db.prepare(`${SELECT} WHERE c.id = ?`).bind(id).first<CampaignRow>();
@@ -131,15 +143,28 @@ army.patch('/campaigns/:id', async (c) => {
   const startDate = 'startDate' in body ? str(body.startDate, 10) || null : prev.start_date;
   const dueDate = 'dueDate' in body ? str(body.dueDate, 10) || null : prev.due_date;
   if (startDate && dueDate && dueDate < startDate) return c.json({ error: 'The due day comes before the start.' }, 400);
+  const brief = str(body.brief, 5000, prev.brief);
+  const usageRights = str(body.usageRights, 1000, prev.usage_rights);
+  const exclusivityTerms = str(body.exclusivityTerms, 1000, prev.exclusivity_terms);
+  const brandRestrictions = str(body.brandRestrictions, 1000, prev.brand_restrictions);
   // Guarded on the version read, so a change made elsewhere at the same moment is never written over with what this one read.
   const res = await db
     .prepare('UPDATE campaigns SET name = ?, brief = ?, budget_amount = ?, currency = ?, start_date = ?, due_date = ?, status = ?, usage_rights = ?, exclusivity_terms = ?, brand_restrictions = ?, owner_user_id = ?, updated_at = ? WHERE id = ? AND updated_at = ?')
-    .bind(name, str(body.brief, 5000, prev.brief), who === 'staff' ? (num(body.budgetAmount, prev.budget_amount, 0) ?? prev.budget_amount) : prev.budget_amount, str(body.currency, 3, prev.currency).toUpperCase(), startDate, dueDate, status, str(body.usageRights, 1000, prev.usage_rights), str(body.exclusivityTerms, 1000, prev.exclusivity_terms), str(body.brandRestrictions, 1000, prev.brand_restrictions), who === 'staff' && typeof body.ownerId === 'string' ? body.ownerId : prev.owner_user_id, nowIso(), prev.id, prev.updated_at)
+    .bind(name, brief, who === 'staff' ? (num(body.budgetAmount, prev.budget_amount, 0) ?? prev.budget_amount) : prev.budget_amount, str(body.currency, 3, prev.currency).toUpperCase(), startDate, dueDate, status, usageRights, exclusivityTerms, brandRestrictions, who === 'staff' && typeof body.ownerId === 'string' ? body.ownerId : prev.owner_user_id, nowIso(), prev.id, prev.updated_at)
     .run();
   if (!res.meta.changes) return c.json({ error: 'Someone changed this campaign a moment ago. Read it again.' }, 409);
   // Its name and days are on the log too, so the brand's team and staff see who moved them (the log says what, never a brief's words).
   const moved = [name !== prev.name ? `name from "${prev.name}"` : '', startDate !== prev.start_date ? `start ${prev.start_date ?? 'none'} to ${startDate ?? 'none'}` : '', dueDate !== prev.due_date ? `due ${prev.due_date ?? 'none'} to ${dueDate ?? 'none'}` : ''].filter(Boolean);
   if (moved.length) await logEvent(db, prev.id, user.id, 'details', `Changed ${moved.join(', ')}`.slice(0, 300));
+  // A creator's Yes agreed to the brief and terms as they stood, so a change to them is on the log (which parts, never their words) and every
+  // creator who said yes is told once, with the campaign to read them again (2026-11-29, the founder's call: log and tell, not refuse).
+  const termsMoved = [brief !== prev.brief ? 'the brief' : '', usageRights !== prev.usage_rights ? 'usage rights' : '', exclusivityTerms !== prev.exclusivity_terms ? 'exclusivity' : '', brandRestrictions !== prev.brand_restrictions ? 'brand rules' : ''].filter(Boolean);
+  if (termsMoved.length) {
+    const parts = termsMoved.length > 1 ? `${termsMoved.slice(0, -1).join(', ')} and ${termsMoved[termsMoved.length - 1]}` : termsMoved[0]!;
+    await logEvent(db, prev.id, user.id, 'terms', `Changed ${parts}`);
+    const accepted = await db.prepare("SELECT creator_user_id FROM campaign_assignments WHERE campaign_id = ? AND status = 'accepted' LIMIT 500").bind(prev.id).all<{ creator_user_id: string }>();
+    await notifyMany(db, accepted.results.map((a) => a.creator_user_id).filter((id) => id !== user.id), 'campaign', `${name}: the terms changed`, `${parts.charAt(0).toUpperCase()}${parts.slice(1)} changed. Open the campaign to read what it says now.`, `/army/${prev.id}`);
+  }
   if (status !== prev.status) {
     await logEvent(db, prev.id, user.id, 'status', `${prev.status} to ${status}`);
     await audit(db, user.id, 'campaign.status', 'campaign', prev.id, prev.status, status);
@@ -160,8 +185,10 @@ army.post('/campaigns/:id/deliverables', async (c) => {
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const title = str(body.title, 140);
   if (!title) return c.json({ error: 'title required' }, 400);
+  const dueAt = str(body.dueAt, 40);
+  if (dueAt && Number.isNaN(Date.parse(dueAt))) return c.json({ error: 'Pick a real day.' }, 400);
   const id = newId();
-  await db.prepare('INSERT INTO campaign_deliverables (id, campaign_id, title, format, platform, due_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, camp.id, title, str(body.format, 60), str(body.platform, 60), str(body.dueAt, 40) || null, 'open', nowIso()).run();
+  await db.prepare('INSERT INTO campaign_deliverables (id, campaign_id, title, format, platform, due_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, camp.id, title, str(body.format, 60), str(body.platform, 60), dueAt || null, 'open', nowIso()).run();
   await logEvent(db, camp.id, user.id, 'deliverable', `Added "${title}"`);
   return c.json({ ok: true, id }, 201);
 });

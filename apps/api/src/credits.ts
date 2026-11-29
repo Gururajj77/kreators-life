@@ -37,12 +37,16 @@ const ledger = (db: D1Database, userId: string, row: { bucket: 'plan' | 'extra';
     .prepare('INSERT INTO credit_ledger (id, user_id, bucket, amount, reason, agent, model, input_tokens, output_tokens, note, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(newId(), userId, row.bucket, row.amount, row.reason, row.agent ?? null, row.model ?? '', row.input ?? 0, row.output ?? 0, (row.note ?? '').slice(0, 200), row.actorId ?? null, at);
 
+/**
+ * Writes the plan and its credits. Extra credits are set only on a first insert (where they are 0): a plan starting, ending or closing never
+ * writes back the extra balance it read, so a spend or a grant in between is never undone. Extra credits move only by relative statements.
+ */
 const upsert = (db: D1Database, a: AccountRow) =>
   db
     .prepare(
       `INSERT INTO credit_accounts (user_id, plan, plan_started_at, plan_until, plan_credits, extra_credits, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET plan = excluded.plan, plan_started_at = excluded.plan_started_at, plan_until = excluded.plan_until,
-         plan_credits = excluded.plan_credits, extra_credits = excluded.extra_credits, updated_at = excluded.updated_at`,
+         plan_credits = excluded.plan_credits, updated_at = excluded.updated_at`,
     )
     .bind(a.user_id, a.plan, a.plan_started_at, a.plan_until, a.plan_credits, a.extra_credits, a.updated_at);
 
@@ -121,10 +125,20 @@ export async function setPlan(db: D1Database, userId: string, plan: PlanKey, day
 
 /** Extra credits from the team (or, once payments are live, a top-up). They stay until used. */
 export async function addCredits(db: D1Database, userId: string, credits: number, reason: 'admin' | 'topup', note: string, actorId: string | null): Promise<AccountRow> {
+  // Read first: it closes a plan whose time is up. The grant itself adds to the balance as it is when it lands, never to the one read here,
+  // so two grants at once, or a message spending in between, all count.
   const prev = await accountOf(db, userId);
   const now = nowIso();
   const next: AccountRow = { ...prev, extra_credits: prev.extra_credits + credits, updated_at: now };
-  await db.batch([upsert(db, next), ledger(db, userId, { bucket: 'extra', amount: credits, reason, note, actorId }, now)]);
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO credit_accounts (user_id, plan, plan_started_at, plan_until, plan_credits, extra_credits, updated_at) VALUES (?1, 'none', NULL, NULL, 0, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET extra_credits = credit_accounts.extra_credits + excluded.extra_credits, updated_at = excluded.updated_at`,
+      )
+      .bind(userId, credits, now),
+    ledger(db, userId, { bucket: 'extra', amount: credits, reason, note, actorId }, now),
+  ]);
   return next;
 }
 

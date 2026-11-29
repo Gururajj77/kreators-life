@@ -36,7 +36,7 @@ She taps **Next**. The eye button inside each password field shows or hides what
 Next comes a second, small card with two private details.
 
 - **Phone:** she types her ten-digit number. A number with no country code is read as Indian and gets +91.
-- **Date of birth:** you must be 18 or older to join. Nobody else ever sees it.
+- **Date of birth:** you must be 18 or older to join, counted on today's date on her phone. Nobody else ever sees it.
 - **The terms box:** "I agree to the Terms of use and have read the Privacy policy." It starts unticked. She must tick it herself.
 
 She taps **Make my account**. The chat says she is in.
@@ -72,8 +72,10 @@ Riya can tap **Reject all** or **Accept all**. They look the same, so neither is
 
 ## Devices and passwords
 
-- **Three devices at once:** an account can be signed in on three devices. A fourth signs out the oldest one. That device's sign-in screen then says why.
+- **Four devices at once:** an account can be signed in on four devices. A fifth signs out the oldest one. That device's sign-in screen then says why.
 - **Change password:** on the Profile tab, under Account, Riya taps **Change password**. She types the current one, then the new one twice. Every other device is signed out.
+- **Sign out everywhere:** beside Change password. It signs out every other device at once, and her phone too if she switches on **Sign out this device too**.
+- **Ninety days away:** with an email on the account, a device left unused for 90 days is signed out, and its sign-in screen says why.
 - **Forgot it:** the sign-in screen has **Forgot your password?** It mails a one-time link that works for thirty minutes.
 
 > **Result:** Riya has an account, her tags, her apps and her privacy choices. Home is open.
@@ -90,6 +92,7 @@ Open **Admin** from the Operations group on Apps. Only admins see it.
 
 A few more things to know:
 
+- **No email yet:** an account kept only on its device uses its own apps, but anything others would see, like a post, a chat or an RSVP, asks for an email first, with **Add an email**. Its page is not open to others, and it is never on the Leaderboard.
 - **Founder emails:** an address on the admin list gets the admin role at sign-up, and needs no invite code. Sign up with yours before anyone else can.
 - **Invites:** the **Invites** tab holds the waitlist, the codes and the **Invite only** switch. Admin: People walks through it.
 - **Alerts:** many failed sign-ins in a short time send a note to every admin's inbox, at most once an hour.

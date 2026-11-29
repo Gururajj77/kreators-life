@@ -95,15 +95,22 @@ async function extrasFor(env: { CLICK_SALT?: string }, db: D1Database, user: Use
   );
   const messages = threadOrder(flat);
 
-  // People to meet: guests who said yes to being listed, who take friend requests, and nobody blocked either way.
+  // Still at the event, by its own rule (`who` is SQL): a Party seat held, or its host; a run's club member, or the club's host. A guest who
+  // gave up the seat or left the club drops off the list, though the switch they set stays stored.
+  const still = (who: string) =>
+    ev.app === 'party'
+      ? `(EXISTS (SELECT 1 FROM event_registrations s WHERE s.event_id = ?2 AND s.user_id = ${who} AND s.status IN ('registered','attended')) OR EXISTS (SELECT 1 FROM events he WHERE he.id = ?2 AND he.host_user_id = ${who}))`
+      : `EXISTS (SELECT 1 FROM runs rr JOIN run_clubs rc ON rc.id = rr.club_id WHERE rr.id = ?2 AND (rc.host_user_id = ${who} OR EXISTS (SELECT 1 FROM run_members rm WHERE rm.club_id = rr.club_id AND rm.user_id = ${who} AND rm.status = 'member')))`;
+  // People to meet: guests who said yes to being listed, still at the event, who take friend requests, and nobody blocked either way.
   const listed = await db
     .prepare(
       `SELECT u.id, u.display_name, u.handle, u.public_json,
-         (SELECT CASE WHEN f.status = 'accepted' THEN 'friends' WHEN f.requester_id = ?3 THEN 'sent' ELSE 'pending' END FROM friendships f WHERE (f.requester_id = ?3 AND f.recipient_id = u.id) OR (f.requester_id = u.id AND f.recipient_id = ?3) LIMIT 1) AS friend
+         (SELECT CASE WHEN f.status = 'accepted' THEN 'friends' WHEN f.requester_id = ?3 THEN 'sent' ELSE 'pending' END FROM friendships f WHERE f.status IN ('pending','accepted') AND ((f.requester_id = ?3 AND f.recipient_id = u.id) OR (f.requester_id = u.id AND f.recipient_id = ?3)) ORDER BY (f.status = 'accepted') DESC LIMIT 1) AS friend
        FROM users u
        WHERE u.id != ?3 AND ${liveUser()}
          AND (EXISTS (SELECT 1 FROM event_networking n WHERE n.app = ?1 AND n.event_id = ?2 AND n.user_id = u.id)
               OR (?1 = 'party' AND EXISTS (SELECT 1 FROM event_registrations r WHERE r.event_id = ?2 AND r.user_id = u.id AND r.networking_opt_in = 1 AND r.status IN ('registered','attended'))))
+         AND ${still('u.id')}
          AND NOT ${blockedByName('?3', 'u.id')}
        ORDER BY u.display_name LIMIT 100`,
     )
@@ -111,14 +118,17 @@ async function extrasFor(env: { CLICK_SALT?: string }, db: D1Database, user: Use
     .all<{ id: string; display_name: string; handle: string | null; public_json: string; friend: EventPerson['friend'] | null }>();
   const people: EventPerson[] = listed.results.filter((u) => publicOf(u).allowFriendRequests).map((u) => ({ userId: u.id, name: nameOf(u), handle: u.handle, friend: u.friend ?? 'none' }));
   const me = await db
-    .prepare(`SELECT 1 FROM event_networking WHERE app = ?1 AND event_id = ?2 AND user_id = ?3 UNION SELECT 1 FROM event_registrations WHERE ?1 = 'party' AND event_id = ?2 AND user_id = ?3 AND networking_opt_in = 1 AND status IN ('registered','attended')`)
+    .prepare(
+      `SELECT 1 WHERE (EXISTS (SELECT 1 FROM event_networking WHERE app = ?1 AND event_id = ?2 AND user_id = ?3) OR EXISTS (SELECT 1 FROM event_registrations WHERE ?1 = 'party' AND event_id = ?2 AND user_id = ?3 AND networking_opt_in = 1 AND status IN ('registered','attended'))) AND ${still('?3')}`,
+    )
     .bind(ev.app, ev.id, user.id)
     .first();
   return {
     role: ev.role ?? 'guest',
     started: ev.startsAt <= now,
     ended: ev.endsAt <= now,
-    photos: photos ? { url: photos.url, note: photos.note } : null,
+    // A folder link saved before the link rule tightened (a backslash in it) is never shown as a button; the host can share it again.
+    photos: photos && !photoLinkProblem(photos.url) ? { url: photos.url, note: photos.note } : null,
     messages,
     people,
     iAmListed: Boolean(me),

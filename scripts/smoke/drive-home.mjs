@@ -42,7 +42,7 @@ for (const [w, h] of [[1280, 900], [1600, 1000], [1100, 800]]) {
       }
     }
     // The Daily card's two buttons are one height and sit at the foot of the card, whatever height the row gives it.
-    const open = document.querySelector('a[aria-label="Open Today"]');
+    const open = document.querySelector('a[aria-label="Open Daily"]');
     if (open) {
       const main = open.previousElementSibling.getBoundingClientRect();
       const arrow = open.getBoundingClientRect();

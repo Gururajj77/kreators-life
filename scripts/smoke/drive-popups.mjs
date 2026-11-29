@@ -25,7 +25,7 @@ const THEMES = (process.env.POPUP_THEMES ?? 'light,dark').split(',');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 
-const measure = (frameSel, closeLabel) => {
+const measure = (frameSel, closeLabel, phoneClose) => {
   // Runs in the page: the top popup's parts and what they measure.
   const dialogs = [...document.querySelectorAll(frameSel)];
   const dialog = dialogs[dialogs.length - 1];
@@ -46,7 +46,28 @@ const measure = (frameSel, closeLabel) => {
     problems: [],
   };
   if (!rail) return out;
-  const buttons = [...rail.querySelectorAll('button, a')].filter((b) => b.getClientRects().length > 0);
+  const drawn = (b) => b.getClientRects().length > 0;
+  // A popup whose Close moves into its own header on a phone (`phoneClose: 'header'`, the assistant, 2026-11-17): at the app's phone step
+  // (its `md` not met) the rail is hidden, so that one Close is checked where it stands, in the panel's header, instead of in the rail.
+  if (phoneClose === 'header' && !matchMedia('(min-width: 48rem) and (min-height: 30rem)').matches) {
+    out.rail = [];
+    out.headerClose = true;
+    if ([...rail.querySelectorAll('button, a')].some(drawn)) out.problems.push('the rail shows on a phone');
+    const closes = [...panel.querySelectorAll(`button[aria-label="${closeLabel}"]`)].filter(drawn);
+    if (closes.length !== 1) out.problems.push(`${closes.length} ${closeLabel} buttons drawn in the panel, wanted 1`);
+    const c = closes[0];
+    if (c) {
+      const r = c.getBoundingClientRect();
+      const head = c.closest('header');
+      if (!head || !panel.contains(head)) out.problems.push(`${closeLabel} is not in the panel's header`);
+      if (r.width < 44 || r.height < 44) out.problems.push(`${closeLabel} is ${r.width}x${r.height}`);
+      if (r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight) out.problems.push(`${closeLabel} is off the screen`);
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (!at || (at !== c && !c.contains(at))) out.problems.push(`${closeLabel} is covered by ${at?.tagName}.${at?.className}`);
+    }
+    return out;
+  }
+  const buttons = [...rail.querySelectorAll('button, a')].filter(drawn);
   out.rail = buttons.map((b) => ({ label: b.getAttribute('aria-label') ?? b.textContent, ...box(b) }));
   const P = panel.getBoundingClientRect();
   buttons.forEach((b) => {
@@ -62,7 +83,8 @@ const measure = (frameSel, closeLabel) => {
   const close = buttons.find((b) => b.getAttribute('aria-label') === closeLabel);
   if (!close) out.problems.push(`no ${closeLabel} in the rail`);
   if (buttons[0] !== close) out.problems.push('Close is not first');
-  if (panel.querySelector(`button[aria-label="${closeLabel}"]`)) out.problems.push('a Close stays inside the panel');
+  // For a `phoneClose` popup only, a Close the laptop does not draw (the phone's, in its header) is not one that stays inside the panel.
+  if ([...panel.querySelectorAll(`button[aria-label="${closeLabel}"]`)].some((b) => !phoneClose || drawn(b))) out.problems.push('a Close stays inside the panel');
   return out;
 };
 
@@ -104,7 +126,7 @@ try {
         const closeLabel = c.close ?? 'Close';
         try {
           const { opened, openerName } = await openCase(page, c, ORIGIN);
-          const atTop = opened ? await page.evaluate(measure, frame, closeLabel) : null;
+          const atTop = opened ? await page.evaluate(measure, frame, closeLabel, c.phoneClose ?? '') : null;
           if (!atTop) {
             if (!c.optional) missed += 1;
             console.log(`${c.optional ? 'skip' : 'MISS'} ${tag}`);
@@ -122,11 +144,11 @@ try {
               if (scroller) scroller.scrollTop = scroller.scrollHeight;
             }, frame);
             await sleep(150);
-            const atFoot = await page.evaluate(measure, frame, closeLabel);
+            const atFoot = await page.evaluate(measure, frame, closeLabel, c.phoneClose ?? '');
             if (JSON.stringify(atFoot?.rail ?? []) !== before) row.problems.push('the rail moved when the panel scrolled');
             if (atTop.scrolls) await page.screenshot({ path: path.join(OUT, `${c.key}-${width}x${height}-${theme}-foot.png`) });
             if (!atTop.rail) row.problems.push('no rail');
-            if (c.rails && (atTop.rail?.length ?? 0) < c.rails) row.problems.push(`rail has ${atTop.rail?.length ?? 0} buttons, wanted ${c.rails}`);
+            if (c.rails && !atTop.headerClose && (atTop.rail?.length ?? 0) < c.rails) row.problems.push(`rail has ${atTop.rail?.length ?? 0} buttons, wanted ${c.rails}`);
             for (const p of atFoot?.problems ?? []) if (!row.problems.includes(p)) row.problems.push(p);
             if (PROBE) {
               // POPUP_PROBE: run that probe inside the open popup only (it reads data-spacing-root), from its top.

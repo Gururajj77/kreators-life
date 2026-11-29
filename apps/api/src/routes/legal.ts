@@ -2,7 +2,7 @@
 // copyright notices, and the one-click unsubscribe. The choices are stored per person and changed from Profile; the popup asks once.
 import { CONSENT_PURPOSES, CONSENT_VERSION, LEGAL_DOCS, LEGAL_VERSION, NO_CONSENT, parseConsent, type BusinessInfo, type ConsentChoices } from '@kreators/shared';
 import { Hono } from 'hono';
-import { adminIds, newId, notifyMany, nowIso, str } from '../db';
+import { adminIds, newId, notifyMany, nowIso, str, objectBody } from '../db';
 import type { AppEnv, Env } from '../env';
 import { unsubscribeToken } from '../ops';
 
@@ -57,7 +57,7 @@ export async function saveConsent(db: D1Database, userId: string, choices: Conse
 
 meLegal.get('/', async (c) => c.json(await legalStateFor(c.env.DB, c.get('user').id)));
 meLegal.put('/consent', async (c) => {
-  const body = await c.req.json<{ choices?: unknown; source?: unknown }>().catch(() => ({}) as { choices?: unknown; source?: unknown });
+  const body = await objectBody<{ choices?: unknown; source?: unknown }>(c);
   await saveConsent(c.env.DB, c.get('user').id, parseConsent(body.choices), body.source === 'profile' ? 'profile' : 'popup');
   return c.json(await legalStateFor(c.env.DB, c.get('user').id));
 });
@@ -90,7 +90,7 @@ legalPublic.get('/business', (c) => c.json({ business: businessFrom(c.env) }));
 // ---- copyright notices: anyone can send one; the team is told at once ----
 legalPublic.post('/copyright-notice', async (c) => {
   const db = c.env.DB;
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const kind = body.kind === 'counter' ? 'counter' : 'notice';
   const name = str(body.name, 120);
   const email = str(body.email, 200).toLowerCase();
@@ -114,10 +114,12 @@ async function userForToken(env: Env, token: string): Promise<string | null> {
   if (!id || (await unsubscribeToken(env, id)) !== token) return null;
   return id;
 }
+// A mail client that cannot send the one-click POST (RFC 8058) opens the List-Unsubscribe address, this route, in a browser. A GET never
+// unsubscribes (a link checker or a preview would), so a good link goes on to the site's own Unsubscribe page, whose button sends the POST.
 legalPublic.get('/unsubscribe/:token', async (c) => {
   const id = await userForToken(c.env, c.req.param('token'));
   if (!id) return c.json({ error: 'that link is not valid' }, 404);
-  return c.json({ ok: true });
+  return c.redirect(`/unsubscribe/${encodeURIComponent(c.req.param('token'))}`, 302);
 });
 legalPublic.post('/unsubscribe/:token', async (c) => {
   const id = await userForToken(c.env, c.req.param('token'));

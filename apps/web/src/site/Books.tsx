@@ -170,12 +170,12 @@ export function Books() {
                   </p>
                 )}
                 <div className="mt-sm grid gap-xs">
-                  <Fold title={`From the ${b.back.length > 0 ? 'back' : 'front'} cover`}>
+                  <Fold title={`From the ${b.back.length > 0 ? 'back' : 'front'} cover`} keep>
                     <div className="px-sm pb-sm">
                       <CoverWords book={b} />
                     </div>
                   </Fold>
-                  <Fold title="The eight chapters">
+                  <Fold title="The eight chapters" keep>
                     <div className="px-sm pb-sm">
                       <Chapters slug={b.slug} />
                     </div>

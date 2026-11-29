@@ -1,5 +1,5 @@
 import type { Page, PageSize } from '@kreators/shared';
-import { useMemo, useState, type FocusEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useMemo, useRef, useState, type FocusEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { Button } from './Button';
 import { PagerBar } from './Pager';
 import { Icon } from './Icon';
@@ -9,7 +9,8 @@ import { ConfirmDelete } from './ConfirmDelete';
 
 export type CellValue = string | number | boolean | null | undefined;
 
-/** How a cell is edited in place. The change is sent at once; the row re-renders when the server answers. */
+/** How a cell is edited in place. A switch or a select is sent at once; a typed cell when it loses focus (Enter too), and Escape puts it back.
+ *  The row re-renders when the server answers. */
 export interface EditSpec<T> {
   kind: 'text' | 'number' | 'select' | 'toggle';
   options?: { value: string; label: string }[];
@@ -69,6 +70,8 @@ interface Props<T> {
   busy?: boolean;
   onRowClick?: (row: T) => void;
   activeKey?: string | null;
+  /** What a row is called, for the names of its tick box and its cells' controls ("Role, Asha"). Defaults to the first column's value. */
+  rowName?: (row: T) => string;
 }
 
 const text = (v: CellValue) => (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
@@ -117,7 +120,7 @@ export function showFocused(e: FocusEvent<HTMLDivElement>) {
   else if (r.left < b.left) box.scrollLeft -= b.left - r.left + 8;
 }
 
-export function DataTable<T>({ rows, columns, rowKey, label, search = true, selectable = false, bulk = [], actions, pageSize = 25, page: serverPage, onPage, empty = 'Nothing here yet.', busy = false, onRowClick, activeKey = null }: Props<T>) {
+export function DataTable<T>({ rows, columns, rowKey, label, search = true, selectable = false, bulk = [], actions, pageSize = 25, page: serverPage, onPage, empty = 'Nothing here yet.', busy = false, onRowClick, activeKey = null, rowName }: Props<T>) {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const [q, setQ] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -128,6 +131,10 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
   const [asking, setAsking] = useState<{ action: BulkAction<T>; rows: T[] } | null>(null);
   const [askPending, setAskPending] = useState(false);
   const [askFailed, setAskFailed] = useState(false);
+  // The server's own reason when a bulk action is refused, shown in the sheet in place of the fixed line.
+  const [askError, setAskError] = useState('');
+  // The cell whose edit Escape just backed out of: its blur must not save.
+  const cancelled = useRef<string | null>(null);
 
   const options = useMemo(() => {
     const out: Record<string, string[]> = {};
@@ -159,7 +166,9 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
   }, [rows, columns, filters, q, sort]);
 
   const page = serverPage ? visible : visible.slice(0, shown);
-  const pickedRows = rows.filter((r) => picked.has(rowKey(r)));
+  // Only ticked rows the filter still shows: a bulk action never reaches rows out of sight. Ticks on hidden rows wait in `picked`
+  // and come back when the filter is cleared.
+  const pickedRows = visible.filter((r) => picked.has(rowKey(r)));
   const allOnPagePicked = page.length > 0 && page.every((r) => picked.has(rowKey(r)));
   const togglePage = () => {
     const next = new Set(picked);
@@ -172,6 +181,12 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
     setSort((s) => (s?.key === c.key ? (s.dir === 'asc' ? { key: c.key, dir: 'desc' } : null) : { key: c.key, dir: 'asc' }));
   };
   const cols = columns.length + (selectable ? 1 : 0) + (actions ? 1 : 0);
+  // Every row's controls are named after the row, so a screen reader hears whose role or which app's switch it is, not only the column.
+  const nameOf = (r: T) => (rowName ? rowName(r) : columns[0] ? text(columns[0].get(r)) : '');
+  const named = (c: Column<T>, r: T) => {
+    const n = nameOf(r);
+    return n ? `${c.label}, ${n}` : c.label;
+  };
 
   const cell = (c: Column<T>, r: T) => {
     const e = c.edit;
@@ -179,10 +194,10 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
     const off = busy || Boolean(e.disabled?.(r));
     const id = `${rowKey(r)}:${c.key}`;
     const v = c.get(r);
-    if (e.kind === 'toggle') return <Switch on={Boolean(v)} disabled={off} label={`${c.label}`} onChange={(on) => void e.onEdit(r, on)} />;
+    if (e.kind === 'toggle') return <Switch on={Boolean(v)} disabled={off} label={named(c, r)} onChange={(on) => void e.onEdit(r, on)} />;
     if (e.kind === 'select')
       return (
-        <Select value={text(v)} disabled={off} aria-label={c.label} onChange={(ev) => void e.onEdit(r, ev.target.value)} className="min-w-[140px]" selectClass="rounded-tile bg-paper">
+        <Select value={text(v)} disabled={off} aria-label={named(c, r)} onChange={(ev) => void e.onEdit(r, ev.target.value)} className="min-w-[140px]" selectClass="rounded-tile bg-paper">
           {(e.options ?? []).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -191,14 +206,23 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
         </Select>
       );
     const current = draft[id] ?? text(v);
-    const commit = () => {
-      if (draft[id] === undefined || draft[id] === text(v)) return;
-      void e.onEdit(r, e.kind === 'number' ? Number(draft[id]) : draft[id]!);
+    const drop = () =>
       setDraft((d) => {
         const next = { ...d };
         delete next[id];
         return next;
       });
+    const commit = () => {
+      if (cancelled.current === id) {
+        cancelled.current = null;
+        return;
+      }
+      const raw = draft[id];
+      if (raw === undefined || raw === text(v)) return;
+      // An emptied number cell is a change of mind, never a 0 (Rollout 0% would switch an app off for everyone): it shows the saved value again.
+      if (e.kind === 'number' && (raw.trim() === '' || !Number.isFinite(Number(raw)))) return drop();
+      void e.onEdit(r, e.kind === 'number' ? Number(raw) : raw);
+      drop();
     };
     return (
       <input
@@ -208,11 +232,17 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
         max={e.max}
         step={e.step}
         disabled={off}
-        aria-label={c.label}
+        aria-label={named(c, r)}
         onChange={(ev) => setDraft((d) => ({ ...d, [id]: ev.target.value }))}
         onBlur={commit}
         onKeyDown={(ev) => {
           if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur();
+          else if (ev.key === 'Escape') {
+            // Backs out of the edit: the saved value comes back and nothing is sent.
+            cancelled.current = id;
+            drop();
+            (ev.target as HTMLInputElement).blur();
+          }
         }}
         className={FIELD_CELL}
       />
@@ -224,7 +254,7 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
       {(search || Object.keys(options).length > 0) && (
         // fill-row-all: every item grows to fill its line, so a filter or the count never stands alone on the last one (the lone-pill rule).
         <div className="fill-row-all flex flex-wrap items-center gap-sm">
-          {search && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter this list" aria-label={`Filter ${label}`} autoComplete="off" className="min-h-[44px] min-w-[240px] flex-1 rounded-pill border-2 border-line bg-card px-md text-subhead" />}
+          {search && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={serverPage ? 'Filter this page' : 'Filter this list'} aria-label={`Filter ${label}`} autoComplete="off" className="min-h-[44px] min-w-[240px] flex-1 rounded-pill border-2 border-line bg-card px-md text-subhead" />}
           {columns
             .filter((c) => c.filter)
             .map((c) => (
@@ -240,8 +270,8 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
                 </Select>
               </label>
             ))}
-          <span className="shrink-0 whitespace-nowrap text-right text-subhead text-ink-soft">
-            {visible.length} of {rows.length}
+          <span role="status" className="shrink-0 whitespace-nowrap text-right text-subhead text-ink-soft">
+            {visible.length} of {rows.length}{serverPage ? ' on this page' : ''}
           </span>
         </div>
       )}
@@ -259,6 +289,7 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
               onClick={() => {
                 if (b.confirm) {
                   setAskFailed(false);
+                  setAskError('');
                   setAsking({ action: b, rows: pickedRows });
                 } else void b.onClick(pickedRows);
               }}
@@ -271,9 +302,15 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
           </Button>
         </div>
       )}
+      {/* Ticking rows is said out loud, once with where the actions are, since the bar appears above the table, behind the keyboard's place. */}
+      {selectable && (
+        <span className="sr-only" role="status">
+          {pickedRows.length === 0 ? '' : pickedRows.length === 1 ? '1 row ticked. Actions for ticked rows are above the table.' : `${pickedRows.length} rows ticked`}
+        </span>
+      )}
       {/* A table wider than its card scrolls sideways; a control the keyboard reaches there is brought wholly into view (the browser
           stops once part of it shows, which left a focused Withdraw cut at the card's edge; 2026-11-10). Sideways only, never the page. */}
-      <div className="mt-sm overflow-x-auto rounded-card bg-card shadow-toy-soft" onFocus={showFocused}>
+      <div className="mt-sm overflow-x-auto overscroll-x-contain rounded-card bg-card shadow-toy-soft" onFocus={showFocused}>
         <table className="w-full border-collapse text-left" aria-label={label} aria-busy={busy}>
           <thead>
             <tr className="border-b-2 border-line">
@@ -346,7 +383,7 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
                           else next.delete(k);
                           setPicked(next);
                         }}
-                        aria-label="Tick this row"
+                        aria-label={nameOf(r) ? `Tick ${nameOf(r)}` : 'Tick this row'}
                         className="size-[20px] accent-ink"
                       />
                       </label>
@@ -387,17 +424,22 @@ export function DataTable<T>({ rows, columns, rowKey, label, search = true, sele
         keep={asking?.action.confirm?.keep}
         pending={askPending || busy}
         failed={askFailed}
+        error={askError || undefined}
         onClose={() => setAsking(null)}
         onYes={() => {
           const a = asking;
           if (!a) return;
           setAskPending(true);
           setAskFailed(false);
+          setAskError('');
           void Promise.resolve()
             .then(() => a.action.onClick(a.rows))
             .then(
               () => setAsking(null),
-              () => setAskFailed(true),
+              (err) => {
+                setAskError(err instanceof Error ? err.message : '');
+                setAskFailed(true);
+              },
             )
             .finally(() => setAskPending(false));
         }}

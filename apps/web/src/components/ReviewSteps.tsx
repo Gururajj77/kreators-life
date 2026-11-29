@@ -2,6 +2,7 @@ import { MOODS, REVIEW_ANSWER_MAX, REVIEW_HIGHLIGHT_MAX } from '@kreators/shared
 import { Check } from 'lucide-react';
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import { Button } from './Button';
+import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { MoodFace } from './MoodFace';
 import { FIELD } from '../lib/ui';
@@ -150,11 +151,7 @@ export function ReviewSteps({
           <div>
             <p className="m-0 text-headline">{`You answered ${count} of ${prompts.length}.`}</p>
             <p className="mt-xs m-0 text-subhead text-ink-soft">{count < prompts.length ? 'An empty one saves as empty. Tap its number to go back.' : 'Every answer saves at once, with the numbers as they are now.'}</p>
-            {failed && (
-              <p role="alert" className="mt-sm m-0 text-subhead">
-                That did not save. Try again.
-              </p>
-            )}
+            {failed && <ErrorLine e="That did not save. Try again." className="mt-sm" />}
             {/* The main Save takes the width and Remove sits at its right on the same line (2026-11-06, the founder's form rule). */}
             <div className="mt-md flex gap-xs">
               <Button id="review-save" type="submit" disabled={saving} className="min-w-0 flex-1">

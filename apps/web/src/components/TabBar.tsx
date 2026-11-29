@@ -121,6 +121,8 @@ export function TabBar() {
   // as they picked (Contribution and Essentials open until they pick).
   const prefs = useAppPrefs();
   const appsOf = (g: ModuleGroup) => orderInGroup(sidebarApps.filter((m) => m.group === g), prefs.order[g]);
+  // An app whose path holds another shown app's (Shop's /shop holds Content's /shop/content) is current only on its own pages, not that one's.
+  const exact = (m: { path: string }) => sidebarApps.some((o) => o.path.startsWith(`${m.path}/`) && inside(o.path, loc.pathname));
   // Phone: the sidebar's app groups live behind a menu button at the top right.
   const [menu, setMenu] = useState(false);
   useEffect(() => setMenu(false), [loc.pathname]);
@@ -140,7 +142,7 @@ export function TabBar() {
     <>
       {/* Phone: tabs along the bottom. */}
       <nav aria-label="Main" data-tabbar="" className="fx-bar safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line md:hidden">
-        <ul ref={bottom.ref} className="fx-slide mx-auto flex max-w-[480px] list-none items-stretch justify-around p-0 m-0">
+        <ul ref={bottom.ref} className="fx-slide mx-auto flex max-w-[30rem] list-none items-stretch justify-around p-0 m-0">
           {TABS.map((t) => (
             <li key={t.to} className="flex-1">
               <NavLink
@@ -163,7 +165,7 @@ export function TabBar() {
         </ul>
       </nav>
       {/* Phone: the brand in the top-left corner; the Inbox bell with its count, theme, then the apps menu, in the top-right. The name drops on narrow phones. They sit at the top of the page and scroll away with it, so they never cover the content. A running or paused focus clock takes this spot instead, on every page, until it stops. */}
-      <div className="safe-top absolute top-sm left-md z-30 md:hidden">
+      <div data-under-assistant="" className="safe-top absolute top-sm left-md z-30 md:hidden">
         {focusActive ? (
           <FocusPill compact />
         ) : (
@@ -172,13 +174,14 @@ export function TabBar() {
           </Link>
         )}
       </div>
-      <div className="safe-top absolute top-sm right-md z-30 flex items-center gap-xs md:hidden">
+      <div data-under-assistant="" className="safe-top absolute top-sm right-md z-30 flex items-center gap-xs md:hidden">
         <BellLink unread={unread} />
         <ThemeToggle />
         <button
           type="button"
           onClick={() => setMenu(true)}
           aria-label="Apps menu"
+          aria-haspopup="dialog"
           aria-expanded={menu}
           className="toy toy-soft flex size-[44px] items-center justify-center rounded-pill bg-card-strong text-ink-soft hover:text-ink"
         >
@@ -207,7 +210,7 @@ export function TabBar() {
                 <ul className="flex list-none flex-col p-0 m-0">
                   {list.map((m) => (
                     <li key={m.key}>
-                      <NavLink to={m.path} className={({ isActive }) => `toy flex min-h-[48px] items-center gap-sm rounded-pill px-sm text-callout transition-colors ${isActive ? 'bg-ink text-on-ink' : 'text-ink hover:bg-paper'}`}>
+                      <NavLink to={m.path} end={exact(m)} onClick={() => setMenu(false)} className={({ isActive }) => `toy flex min-h-[48px] items-center gap-sm rounded-pill px-sm text-callout transition-colors ${isActive ? 'bg-ink text-on-ink' : 'text-ink hover:bg-paper'}`}>
                         {({ isActive }) => (
                           <>
                             <NavAppIcon name={m.icon} size={20} on={isActive} />
@@ -312,7 +315,7 @@ export function TabBar() {
                 <ul className="flex list-none flex-col gap-xs p-0 pb-xs m-0">
                   {list.map((m) => (
                     <li key={m.key}>
-                      <NavLink to={m.path} className={({ isActive }) => `tab flex min-h-[44px] items-center gap-xs rounded-pill px-sm text-subhead transition-colors ${isActive ? 'bg-line text-ink' : 'text-ink-soft hover:bg-paper hover:text-ink'}`}>
+                      <NavLink to={m.path} end={exact(m)} className={({ isActive }) => `tab flex min-h-[44px] items-center gap-xs rounded-pill px-sm text-subhead transition-colors ${isActive ? 'bg-line text-ink' : 'text-ink-soft hover:bg-paper hover:text-ink'}`}>
                         {({ isActive }) => (
                           <>
                             <NavAppIcon name={m.icon} size={18} on={isActive} />
@@ -339,7 +342,7 @@ export function TabBar() {
       </nav>
       {/* Fold the sidebar to its main tabs, or open it again (kept on this device): a round button half over the sidebar's edge, at the
           top while it is open and at the foot while it is folded. */}
-      <button type="button" onClick={() => setMini(!mini)} aria-pressed={mini} aria-label={mini ? 'Open the sidebar' : 'Fold the sidebar'} data-tip={mini ? 'Open the sidebar' : 'Fold the sidebar'} data-tip-at="right" data-mini={mini || undefined} className="nav-fold toy toy-soft fixed z-40 hidden size-[36px] items-center justify-center rounded-pill border border-line bg-card-strong text-ink-soft hover:text-ink md:flex">
+      <button type="button" onClick={() => setMini(!mini)} aria-pressed={mini} aria-label="Fold the sidebar" data-tip={mini ? 'Open the sidebar' : 'Fold the sidebar'} data-tip-at="right" data-mini={mini || undefined} className="nav-fold toy toy-soft fixed z-40 hidden size-[36px] items-center justify-center rounded-pill border border-line bg-card-strong text-ink-soft hover:text-ink md:flex">
         <Icon icon={mini ? PanelLeftOpen : PanelLeftClose} size={18} className="nav-fold-icon" />
       </button>
     </>

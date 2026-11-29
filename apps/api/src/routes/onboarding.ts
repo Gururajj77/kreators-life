@@ -22,7 +22,7 @@ import {
 } from '@kreators/shared';
 import { projectTasks } from '@kreators/shared/ladderChoices';
 import { resolveAccess } from '../access';
-import { DELETED_NAME_PROBLEM, getUser, isDeletedName, parseList, parseModules, str, toUser } from '../db';
+import { DELETED_NAME_PROBLEM, getUser, isDeletedName, parseList, parseModules, str, toUser, objectBody } from '../db';
 import { askToCoach, isCoach } from '../coaching';
 import type { AppEnv } from '../env';
 import { DATE_RE, newId, nowIso, readyFromNow, shiftDate, toNode, type NodeRow } from '../db';
@@ -42,9 +42,7 @@ async function storedAnswers(db: D1Database, userId: string): Promise<Answers> {
 onboarding.post('/', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req
-    .json<{ answers?: OnboardingAnswer[]; displayName?: string; focus?: string }>()
-    .catch(() => ({}) as { answers?: OnboardingAnswer[]; displayName?: string; focus?: string });
+  const body = await objectBody<{ answers?: OnboardingAnswer[]; displayName?: string; focus?: string }>(c);
 
   const answers: Answers = {};
   for (const a of Array.isArray(body.answers) ? body.answers : []) {
@@ -172,7 +170,7 @@ async function buildLadder(db: D1Database, userId: string, ladder: DerivedLadder
 onboarding.post('/build', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<{ relationships?: unknown; date?: string; picks?: unknown }>().catch(() => ({}) as { relationships?: unknown; date?: string; picks?: unknown });
+  const body = await objectBody<{ relationships?: unknown; date?: string; picks?: unknown }>(c);
   const keys = (Array.isArray(body.relationships) ? body.relationships : []).filter(isRelationshipKey);
   if (keys.length === 0) return c.json({ error: 'pick at least one pillar' }, 400);
   const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : new Date().toISOString().slice(0, 10);
@@ -193,7 +191,7 @@ onboarding.post('/build', async (c) => {
 onboarding.post('/accept-quest', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<{ relationship?: string; date?: string; picks?: unknown }>().catch(() => ({}) as { relationship?: string; date?: string; picks?: unknown });
+  const body = await objectBody<{ relationship?: string; date?: string; picks?: unknown }>(c);
   if (!isRelationshipKey(body.relationship)) return c.json({ error: 'relationship required' }, 400);
   const date = typeof body.date === 'string' && DATE_RE.test(body.date) ? body.date : new Date().toISOString().slice(0, 10);
   const answers = await storedAnswers(db, user.id);
@@ -208,7 +206,7 @@ onboarding.post('/accept-quest', async (c) => {
 onboarding.post('/setup', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
-  const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
+  const body = await objectBody<Record<string, unknown>>(c);
   const answers = parseSetup(body);
   if (answers.identities.length === 0 && answers.goals.length === 0) return c.json({ error: 'say who you are or what you want first' }, 400);
   const { access } = await resolveAccess(db, user);

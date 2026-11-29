@@ -15,7 +15,7 @@ Every app is a module with a switch the team controls. A person's own Hide and S
 
 1. Open Admin and the **Flags** tab. The heading is **Feature flags**.
 2. Each app is a row: **Module, Group, On, Minimum role, Rollout % and Overrides**.
-3. Turn **On** off to hide an app for everyone.
+3. Turn **On** off to hide an app for everyone. A sheet asks first; turning it back on is one tap.
 4. Set **Minimum role** so only staff or admins can open it.
 5. Set **Rollout %** to show it to a steady share of people.
 
@@ -38,6 +38,7 @@ The **Overrides** list shows every one, with **Remove**. **For** can also be **A
 Dev Tools is in the Operations group. Staff and admins can open it. It never shows journals or wellbeing.
 
 - **People in numbers:** every account that is not deleted.
+- **Growth funnel:** the accounts made in each of the last eight weeks, and how far they went: an email, setup, an event or an invite, a first task, three days of use and the strategy session's contract. Counts only, from what the app already keeps.
 - **People per app:** how many have each app on.
 - **Games, Discover and Agency:** counts only, never names, answers or amounts.
 - **Daily and the ways in:** open bottlenecks by kind, own time blocks, people who came through an event and are not set up, and new QR codes.
@@ -46,6 +47,7 @@ Dev Tools is in the Operations group. Staff and admins can open it. It never sho
 - **Invites:** whether Invite only is on, codes made, used, open, taken back and ended, how many joined with one this week and finished setup, and the waitlist by state.
 - **The log, last 24 hours:** changes, refused requests and errors, counted.
 - **People:** accounts, newest first. Only an admin changes a role from a row's menu, and a sheet asks first.
+- **Change log:** at the very end, for a super admin only. It lists every change made to the app, why, how it was checked and how to undo it. Its tiles count Completed, Tried, not kept, Needs approval, Outside tools and Not built yet, and each tile filters the list. Tap a row to read the whole entry.
 
 ## The build map
 
@@ -89,7 +91,8 @@ If a browser sends Global Privacy Control, the tracked-link cookie is never set,
 
 Riya owns her data. On the Profile tab, **Your data** holds **Export my data**, **Erase everything** and **Delete my account**.
 
-- **Each one asks first** in a sheet.
+- **Each one asks first** in a sheet, and for her password when the account has one.
+- **A year unused:** an account nobody opens for a year closes, and is deleted thirty days later unless the person comes back. Admin: People says how.
 - **Each request is logged without a name.** Those rows are kept for three years.
 - **You never do it for her by hand.** If she writes in, point her to that row. Deleting an account from Admin, People is the same delete.
 

@@ -86,11 +86,7 @@ export function CoachTaskSheet({ studentId, editing, projects, onClose, onDone }
             <input type="date" value={dueDate} min={doDate || undefined} onChange={(e) => setDueDate(e.target.value)} className={FIELD} />
           </label>
         </div>
-        {problem && (
-          <p role="alert" className="m-0 rounded-tile bg-r1/15 p-sm text-subhead">
-            {problem}
-          </p>
-        )}
+        {problem && <ErrorLine e={problem} />}
         <PriorityPicker value={priority} onChange={setPriority} />
         <RepeatPicker
           value={repeat}
@@ -121,7 +117,7 @@ export function CoachTaskSheet({ studentId, editing, projects, onClose, onDone }
           </label>
           <label className="block">
             <span className="block text-subhead font-semibold">Minutes</span>
-            <input type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
+            <input type="number" inputMode="numeric" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={FIELD} />
           </label>
         </div>
         <label className="block">

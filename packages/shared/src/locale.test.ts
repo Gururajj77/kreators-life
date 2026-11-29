@@ -93,6 +93,16 @@ describe('the phone field\'s country picker', () => {
     expect(phoneProblem(phoneFrom('GB', '07700 900123'))).toBeNull();
     expect(phoneProblem(phoneFrom('IN', '98765 4321'))).toBeTruthy();
   });
+  it('never doubles a country code typed again, and reads 00 as the plus', () => {
+    expect(normalizePhone(phoneFrom('US', '1 (415) 555-0100'))).toBe('+14155550100');
+    expect(normalizePhone(phoneFrom('CA', '14165550100'))).toBe('+14165550100');
+    expect(normalizePhone('919876543210')).toBe('+919876543210');
+    expect(normalizePhone('0091 98765 43210')).toBe('+919876543210');
+    expect(normalizePhone('0044 7700 900123')).toBe('+447700900123');
+    expect(phoneProblem('0091 98765 4321')).toBeTruthy();
+    expect(normalizePhone('09876543210')).toBe('+919876543210');
+    expect(normalizePhone('020 7946 0958')).toBe('02079460958');
+  });
   it('takes a full number apart by its longest code', () => {
     expect(splitPhone('+44 7700 900123')).toEqual({ iso: 'GB', number: '7700900123' });
     expect(splitPhone('+1 416 555 0100')).toEqual({ iso: 'US', number: '4165550100' });

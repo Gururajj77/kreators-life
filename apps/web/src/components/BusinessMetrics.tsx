@@ -12,6 +12,7 @@ import {
   kpiShown,
   kpiStatus,
   kpiToInput,
+  typedCents,
   type Kpi,
   type KpiReading,
   type KpiStatus,
@@ -25,6 +26,7 @@ import { api, ApiError } from '../lib/api';
 import { keys } from '../lib/queries';
 import { Button } from './Button';
 import { ConfirmDelete } from './ConfirmDelete';
+import { ErrorLine } from './ErrorLine';
 import { Sparkline } from './Charts';
 import { Sheet } from './Sheet';
 import { StatusTag } from './StatusTag';
@@ -47,29 +49,60 @@ const COPY = {
   auto: 'From Agency',
 };
 
+/**
+ * What was typed, as the stored whole number, read from its digits with typedCents for every unit, so ₹, lakh commas and a decimal comma read
+ * as every amount field reads them ("1,50,000" is ₹1,50,000, never ₹1; "1,5" hours is an hour and a half), with a trailing % on a percent.
+ * Null for an empty field, or one that holds only a sign, a dot or a comma so far ("₹" before the digits), so the line under it waits;
+ * undefined for words that are not a number, which the field then says out loud instead of saving the old value quietly.
+ */
+function readTyped(unit: KpiUnit, v: string): number | null | undefined {
+  if (/^[\s₹$€£%.,-]*$/.test(v)) return null;
+  const c = typedCents(unit === 'percent' ? v.trim().replace(/%$/, '') : v);
+  if (!Number.isFinite(c) || c < 0) return undefined;
+  return unit === 'money' ? c : kpiFromInput(unit, c / 100);
+}
+
 /** A number typed in the unit a person thinks in (rupees, hours), kept as the stored whole number. */
-function NumberField({ unit, stored, onChange, label, id }: { unit: KpiUnit; stored: number | null; onChange: (stored: number | null) => void; label: string; id?: string }) {
+function NumberField({ unit, stored, onChange, onBad, label, id }: { unit: KpiUnit; stored: number | null; onChange: (stored: number | null) => void; onBad?: (bad: boolean) => void; label: string; id?: string }) {
   const show = (s: number | null) => (s === null ? '' : String(kpiToInput(unit, s)));
   const [txt, setTxt] = useState(show(stored));
+  const [bad, setBad] = useState(false);
   useEffect(() => {
-    const cur = txt === '' ? null : kpiFromInput(unit, Number.parseFloat(txt));
-    if (cur !== stored) setTxt(show(stored));
+    const cur = readTyped(unit, txt);
+    if (cur !== stored) {
+      setTxt(show(stored));
+      setBad(false);
+      onBad?.(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored, unit]);
+  const badId = id ? `${id}-bad` : undefined;
   return (
-    <input
-      id={id}
-      inputMode="decimal"
-      value={txt}
-      aria-label={label}
-      onChange={(e) => {
-        const v = e.target.value;
-        setTxt(v);
-        const n = Number.parseFloat(v);
-        onChange(v === '' ? null : Number.isFinite(n) && n >= 0 ? kpiFromInput(unit, n) : stored);
-      }}
-      className={FIELD}
-    />
+    <>
+      <input
+        id={id}
+        inputMode="decimal"
+        value={txt}
+        aria-label={label}
+        aria-invalid={bad || undefined}
+        aria-describedby={bad ? badId : undefined}
+        onChange={(e) => {
+          const v = e.target.value;
+          setTxt(v);
+          const r = readTyped(unit, v);
+          setBad(r === undefined);
+          onBad?.(r === undefined);
+          if (r !== undefined) onChange(r);
+        }}
+        className={FIELD}
+      />
+      {/* The wrapper carries the id the field's aria-describedby names; ErrorLine draws the one error look. */}
+      {bad && (
+        <div id={badId}>
+          <ErrorLine e={`Type a number, like ${unit === 'hours' ? '1.5' : unit === 'percent' ? '45' : '1,50,000'}.`} className="mt-xs" />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -100,9 +133,7 @@ export function BusinessMetrics({ kind, date }: { kind: PeriodKind; date: string
         <h2 id="metrics-heading" className="text-title2">
           Business metrics
         </h2>
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          Could not load these. Try again in a moment.
-        </p>
+        <ErrorLine e="Could not load these. Try again in a moment." className="mt-xs" />
       </section>
     );
   }
@@ -124,9 +155,7 @@ export function BusinessMetrics({ kind, date }: { kind: PeriodKind; date: string
         <Toggle on={d.enabled} onChange={(on) => toggle.mutate(on)} disabled={toggle.isPending} label="Show business metrics" hint={d.enabled ? 'Switch off to hide them here. Your metrics stay saved.' : undefined} />
       </div>
       {toggle.isError && (
-        <p role="alert" className="mt-xs m-0 text-subhead">
-          That did not change. Try again.
-        </p>
+        <ErrorLine e="That did not change. Try again." className="mt-xs" />
       )}
 
       {d.enabled && (
@@ -162,6 +191,8 @@ function Card({ r, currency, date, onEdit }: { r: KpiReading; currency: string; 
   const auto = k.source !== 'manual';
   const [typed, setTyped] = useState<number | null>(r.value);
   const [note, setNote] = useState(r.note);
+  // True while the number field holds words that are not a number: Save waits and the field says why.
+  const [bad, setBad] = useState(false);
   // Clear is a second tap (the founder, 2026-11-06): the period's number can be typed in again.
   const [clearArmed, setClearArmed] = useState(false);
   useEffect(() => {
@@ -214,24 +245,22 @@ function Card({ r, currency, date, onEdit }: { r: KpiReading; currency: string; 
           onSubmit={(e) => {
             e.preventDefault();
             setClearArmed(false);
-            if (typed !== null) save.mutate(typed);
+            if (typed !== null && !bad) save.mutate(typed);
           }}
         >
           <label className="block text-subhead font-semibold" htmlFor={`v-${k.id}`}>
             This period, {unitHint(k.unit, currency)}
           </label>
-          <NumberField id={`v-${k.id}`} unit={k.unit} stored={typed} onChange={setTyped} label={`${k.name}, this period`} />
+          <NumberField id={`v-${k.id}`} unit={k.unit} stored={typed} onChange={setTyped} onBad={setBad} label={`${k.name}, this period`} />
           <label className="mt-xs block text-subhead font-semibold" htmlFor={`n-${k.id}`}>
             A note
           </label>
           <input id={`n-${k.id}`} value={note} maxLength={KPI_NOTE_MAX} onChange={(e) => setNote(e.target.value)} className={FIELD} />
           {save.isError && (
-            <p role="alert" className="mt-xs m-0 text-subhead">
-              {save.error instanceof ApiError ? save.error.message : 'That did not save. Try again.'}
-            </p>
+            <ErrorLine e={save.error instanceof ApiError ? save.error.message : 'That did not save. Try again.'} className="mt-xs" />
           )}
           <div className="mt-xs flex flex-wrap gap-xs">
-            <Button type="submit" size="sm" disabled={typed === null || save.isPending}>
+            <Button type="submit" size="sm" disabled={typed === null || bad || save.isPending}>
               {save.isPending ? 'Saving' : 'Save'}
             </Button>
             {r.value !== null && (
@@ -275,10 +304,12 @@ function MetricSheet({ editing, kind, onClose, currency }: { editing: Kpi | 'new
   const [direction, setDirection] = useState<'up' | 'down'>('up');
   const [cadence, setCadence] = useState<PeriodKind>(kind);
   const [target, setTarget] = useState<number | null>(null);
+  const [targetBad, setTargetBad] = useState(false);
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!open) return;
     setArmed(false);
+    setTargetBad(false);
     if (prev) {
       setSource(prev.source);
       setName(prev.name);
@@ -326,7 +357,7 @@ function MetricSheet({ editing, kind, onClose, currency }: { editing: Kpi | 'new
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (body.name) save.mutate();
+          if (body.name && !targetBad) save.mutate();
         }}
       >
         {!prev && (
@@ -400,15 +431,13 @@ function MetricSheet({ editing, kind, onClose, currency }: { editing: Kpi | 'new
         <label className="mt-sm block text-subhead font-semibold" htmlFor="m-target">
           Target, {unitHint(shownUnit, currency)}
         </label>
-        <NumberField id="m-target" unit={shownUnit} stored={target} onChange={setTarget} label="Target" />
+        <NumberField id="m-target" unit={shownUnit} stored={target} onChange={setTarget} onBad={setTargetBad} label="Target" />
         <p className="mt-xs m-0 text-subhead text-ink-soft">For each period. Leave it empty for no target.</p>
         {error != null && (
-          <p role="alert" className="mt-sm m-0 text-subhead">
-            {error instanceof ApiError ? error.message : 'That did not work. Try again.'}
-          </p>
+          <ErrorLine e={error instanceof ApiError ? error.message : 'That did not work. Try again.'} className="mt-sm" />
         )}
         <div className="mt-md flex flex-wrap gap-xs">
-          <Button type="submit" className="flex-1" disabled={save.isPending || !body.name}>
+          <Button type="submit" className="flex-1" disabled={save.isPending || !body.name || targetBad}>
             {save.isPending ? 'Saving' : prev ? 'Save changes' : 'Add this metric'}
           </Button>
           <Button variant="outline" onClick={onClose}>

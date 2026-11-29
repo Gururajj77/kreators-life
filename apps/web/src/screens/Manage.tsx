@@ -3,12 +3,14 @@ import { connectKindsFor } from '@kreators/shared/connect';
 import { longDate, shortDay } from '../lib/date';
 import { AppIcon } from '../components/AppIcon';
 import { Suspense, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { lazyNamed } from '../lib/lazy';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
 import { api } from '../lib/api';
 import { useAuthed, useMe } from '../lib/queries';
+import { useSession } from '../lib/store';
 import { useDebounced } from '../lib/useDebounced';
 import { Pager, usePage } from '../components/Pager';
 import { tie } from '../lib/text';
@@ -19,6 +21,8 @@ import { CountUp } from '../components/fx/CountUp';
 import { FactTag, IconTag } from '../components/FactTag';
 import { TileGroups, type TileGroup } from '../components/TileGroups';
 import { FIELD_FILTER } from '../lib/ui';
+import { ErrorLine } from '../components/ErrorLine';
+import { SkeletonList } from '../components/Skeleton';
 
 /** Each permission's queue tile: where it opens and what is waiting. Its icon is the permission's own, from `PERMISSION_META` in shared. */
 // However many permissions a person holds, the rows stay full (lib/bento.ts): an odd count leads with a tile that takes the row.
@@ -59,7 +63,9 @@ function ManageHome() {
   const pg = usePage();
   // The box updates at once; the server is asked once typing pauses.
   const asked = useDebounced(q.trim(), 300);
-  const members = useAuthed(['members', asked, pg.query], () => api.members(asked, pg.query));
+  // The list stays on screen while the next search or page loads, as Logs and Dev Tools keep theirs, so it never blanks between keys.
+  const token = useSession((s) => s.token);
+  const members = useQuery({ queryKey: ['members', asked, pg.query], queryFn: () => api.members(asked, pg.query), enabled: Boolean(token), placeholderData: keepPreviousData });
   const o = overview.data;
   const role = me.data?.user.role ?? 'user';
   const queues = o
@@ -93,6 +99,8 @@ function ManageHome() {
           </>
         }
       />
+      <ErrorLine e={overview.isError ? 'Could not load your queues. Refresh the page to try again.' : null} className="mt-md" />
+      {overview.isPending && <SkeletonList className="mt-md" count={3} lines={2} label="Loading your queues" />}
 
       {o && (
         <section className="mt-md" aria-labelledby="queues-heading">
@@ -163,6 +171,12 @@ function ManageHome() {
             setQ(e.target.value);
             pg.reset();
           }} placeholder="Search by name, page or email" aria-label="Search members" className={`mt-sm ${FIELD_FILTER}`} />
+        <ErrorLine e={members.isError ? 'Could not load the members. Try again in a moment.' : null} className="mt-sm" />
+        {members.isLoading && (
+          <p role="status" className="mt-sm m-0 text-subhead text-ink-soft">
+            Reading the list
+          </p>
+        )}
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
           {members.data?.members.map((m) => (
             <li key={m.id} className="flex">
@@ -186,6 +200,9 @@ function ManageHome() {
             </li>
           ))}
         </ul>
+        {members.data && !members.isPlaceholderData && members.data.members.length === 0 && (
+          <p className="mt-sm m-0 text-subhead text-ink-soft">{asked ? `Nobody matches "${asked}".` : 'No members yet.'}</p>
+        )}
         <Pager page={members.data?.page} label="members" />
       </section>
     </Screen>

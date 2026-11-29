@@ -11,21 +11,28 @@ import { ConfirmDelete } from '../components/ConfirmDelete';
 import { BackLink } from '../components/PageHeader';
 import { AppCover } from '../components/AppCover';
 import { Screen } from '../components/Screen';
+import { RouteFallback } from '../components/RouteFallback';
+import { SkeletonList } from '../components/Skeleton';
 import { Section, SeeAll } from '../components/Section';
 import { Sheet } from '../components/Sheet';
 import { Toggle } from '../components/Toggle';
 import { ChannelsPanel, NewChannelButton } from '../components/Channels';
 import { Pager, usePage } from '../components/Pager';
-import { api } from '../lib/api';
+import { ApiError, api } from '../lib/api';
+import { sayStatus } from '../lib/sayStatus';
 import { useAuthed, useMe, useRefreshAll } from '../lib/queries';
 import { FIELD } from '../lib/ui';
-import { ErrorLine } from '../components/ErrorLine';
+import { ErrorLine, errorText } from '../components/ErrorLine';
+import { queryGone, refusedRead } from '../lib/queryGone';
 import { useCopy } from '../lib/clipboard';
 import { dateTime, longDate } from '../lib/date';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { StatusTag } from '../components/StatusTag';
 import { Fold } from '../components/Fold';
 import { FriendQr } from '../components/FriendQr';
+import { MoreMenu } from '../components/MoreMenu';
+import { TapTwiceIcon } from '../components/TapTwiceIcon';
+import { useTapTwice } from '../lib/useTapTwice';
 
 
 
@@ -42,13 +49,15 @@ export function Bond() {
   const me = useMe();
   const nav = useNavigate();
   const inPage = usePage('in');
-  const q = useAuthed(['bond', inPage.query], () => api.bond(inPage.query));
+  // Each list here is one list by its page, so turning a pager keeps the last answer until the next lands (ux-flows-8): the rows,
+  // the pager and the scroll stay, and the loading cards show only on the first read.
+  const q = useAuthed(['bond', inPage.query], () => api.bond(inPage.query), true, true);
   const frPage = usePage('fr');
   const opPage = usePage('op');
   const frQuery = `${frPage.query}&${opPage.query}`;
-  const fr = useAuthed(['bond-friends', frQuery], () => api.friends(frQuery));
+  const fr = useAuthed(['bond-friends', frQuery], () => api.friends(frQuery), true, true);
   const chPage = usePage('ch');
-  const ch = useAuthed(['bond-chats', chPage.query], () => api.chats(chPage.query));
+  const ch = useAuthed(['bond-chats', chPage.query], () => api.chats(chPage.query), true, true);
   const blPage = usePage('bl');
   const refresh = useRefreshAll();
   const [asking, setAsking] = useState<Person | null>(null);
@@ -75,9 +84,11 @@ export function Bond() {
   const { copy, said } = useCopy();
   const addByCode = useMutation({
     mutationFn: () => api.addFriendByCode(codeIn),
-    onSuccess: () => {
+    onSuccess: (r) => {
       setCodeIn('');
       fr.refetch();
+      // The line under the button is drawn, not spoken: the one live region says it.
+      sayStatus(r.status === 'friends' ? 'You are friends now.' : 'Request sent. They will see it under Bond.');
     },
   });
   const blocked = useAuthed(['bond-blocks', blPage.query], () => api.blocks(blPage.query));
@@ -101,7 +112,12 @@ export function Bond() {
       <AppCover back={{ to: '/apps', label: 'Apps' }} title="Bond" lede="Friends, anonymous chats, and introductions to people you met, only when both of you want them." />
 
       <Section id="bond-chats" title="Chats" lede="Every chat runs under two aliases. Nobody's name moves through it.">
-        {chats.length === 0 ? (
+        {/* Loading and a failed read say so, never "No chats yet" (ux-consistency-2). */}
+        {ch.isPending ? (
+          <SkeletonList count={2} lines={1} label="Loading chats" />
+        ) : !ch.data ? (
+          <ErrorLine e={ch.error} />
+        ) : chats.length === 0 ? (
           <div className="rounded-card border-2 border-dashed border-line p-md">
             <p className="m-0 text-subhead text-ink-soft">No chats yet. Start one from a friend below, from someone at your circle table, or from a person's page.</p>
           </div>
@@ -195,10 +211,10 @@ export function Bond() {
                 <p className="m-0 text-balance text-headline">{f.name} would like to be friends</p>
                 {/* The answer sits at the card's bottom right, like every card's main action. */}
                 <div className="mt-xs flex flex-wrap justify-end gap-xs">
-                  <Button variant="outline" onClick={() => answerFriend.mutate({ id: f.requestId, status: 'accepted' })} disabled={answerFriend.isPending}>
+                  <Button variant="outline" aria-label={`Yes, be friends with ${f.name}`} onClick={() => answerFriend.mutate({ id: f.requestId, status: 'accepted' })} disabled={answerFriend.isPending}>
                     Yes
                   </Button>
-                  <Button variant="outline" onClick={() => answerFriend.mutate({ id: f.requestId, status: 'declined' })} disabled={answerFriend.isPending}>
+                  <Button variant="outline" aria-label={`No thanks to ${f.name}`} onClick={() => answerFriend.mutate({ id: f.requestId, status: 'declined' })} disabled={answerFriend.isPending}>
                     No thanks
                   </Button>
                 </div>
@@ -206,7 +222,12 @@ export function Bond() {
             ))}
           </ul>
         )}
-        {sent.length === 0 && friends.length === 0 ? (
+        <ErrorLine e={answerFriend.isError ? answerFriend.error : null} className="mb-sm" />
+        {fr.isPending ? (
+          <SkeletonList count={2} lines={1} label="Loading friends" />
+        ) : !fr.data ? (
+          <ErrorLine e={fr.error} />
+        ) : sent.length === 0 && friends.length === 0 ? (
           <p className="m-0 text-subhead text-ink-soft">No friends yet. Open someone's page from the community feed and tap Add friend. Chats stay anonymous.</p>
         ) : (
           <ul className="flex list-none flex-col gap-xs p-0 m-0">
@@ -222,11 +243,11 @@ export function Bond() {
                 </Link>
                 <span className="ml-auto flex shrink-0 gap-xs">
                   {f.status === 'friends' && (
-                    <Button variant="outline" className="shrink-0" onClick={() => openChat.mutate(f.userId)} disabled={openChat.isPending}>
+                    <Button variant="outline" className="shrink-0" aria-label={`Chat with ${f.name}`} onClick={() => openChat.mutate(f.userId)} disabled={openChat.isPending}>
                       Chat
                     </Button>
                   )}
-                  <Button variant="ghost" className="shrink-0" onClick={() => { unfriend.reset(); setDropping({ userId: f.userId, name: f.name, sent: f.status === 'sent' }); }} disabled={unfriend.isPending}>
+                  <Button variant="ghost" className="shrink-0" aria-label={`${f.status === 'sent' ? 'Cancel the request to' : 'Remove'} ${f.name}`} onClick={() => { unfriend.reset(); setDropping({ userId: f.userId, name: f.name, sent: f.status === 'sent' }); }} disabled={unfriend.isPending}>
                     {f.status === 'sent' ? 'Cancel' : 'Remove'}
                   </Button>
                 </span>
@@ -256,13 +277,13 @@ export function Bond() {
                 <p className="m-0 text-card-title">{i.requesterName} would like to meet you</p>
                 {i.context && <p className="m-0 text-card-note text-ink-soft">{i.context}</p>}
                 <div className="mt-sm flex flex-wrap justify-end gap-xs">
-                  <Button variant="outline" onClick={() => answer.mutate({ id: i.id, status: 'accepted' })} disabled={answer.isPending}>
+                  <Button variant="outline" aria-label={`Yes, introduce us: ${i.requesterName}`} onClick={() => answer.mutate({ id: i.id, status: 'accepted' })} disabled={answer.isPending}>
                     Yes, introduce us
                   </Button>
-                  <Button variant="outline" onClick={() => answer.mutate({ id: i.id, status: 'declined' })} disabled={answer.isPending}>
+                  <Button variant="outline" aria-label={`No thanks to ${i.requesterName}`} onClick={() => answer.mutate({ id: i.id, status: 'declined' })} disabled={answer.isPending}>
                     No thanks
                   </Button>
-                  <Button variant="ghost" onClick={() => setBlocking({ userId: i.requesterId, name: i.requesterName })}>
+                  <Button variant="ghost" aria-label={`Block ${i.requesterName}`} onClick={() => setBlocking({ userId: i.requesterId, name: i.requesterName })}>
                     Block
                   </Button>
                 </div>
@@ -270,6 +291,7 @@ export function Bond() {
             ))}
           </ul>
         )}
+        <ErrorLine e={answer.isError ? answer.error : null} className="mt-xs" />
         {d && optedIn && (
           <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0" aria-label="People you met">
             {d.suggestions.length === 0 && <li className="text-subhead text-ink-soft">Nobody yet. RSVP to an event in Party and tick "happy to be introduced".</li>}
@@ -286,10 +308,10 @@ export function Bond() {
                   </span>
                 </span>
                 <span className="ml-auto flex flex-wrap justify-end gap-xs">
-                  <Button className="shrink-0" variant="outline" onClick={() => openChat.mutate(s.userId)} disabled={openChat.isPending}>
+                  <Button className="shrink-0" variant="outline" aria-label={`Chat with ${s.name}`} onClick={() => openChat.mutate(s.userId)} disabled={openChat.isPending}>
                     Chat
                   </Button>
-                  <Button variant="outline" className="shrink-0" onClick={() => setAsking({ userId: s.userId, name: s.name })}>
+                  <Button variant="outline" className="shrink-0" aria-label={`Introduce me to ${s.name}`} onClick={() => setAsking({ userId: s.userId, name: s.name })}>
                     Introduce
                   </Button>
                   <Button variant="ghost" className="shrink-0" aria-label={`Block ${s.name}`} onClick={() => setBlocking({ userId: s.userId, name: s.name })}>
@@ -329,7 +351,15 @@ export function Bond() {
       </Section>
 
       <AskSheet person={asking} onClose={() => setAsking(null)} onDone={() => q.refetch()} />
-      <BlockSheet person={blocking} onClose={() => setBlocking(null)} onDone={() => q.refetch()} />
+      <BlockSheet
+        person={blocking}
+        onClose={() => setBlocking(null)}
+        onDone={() => {
+          void q.refetch();
+          void fr.refetch();
+          void blocked.refetch();
+        }}
+      />
       <ConfirmDelete
         open={dropping !== null}
         title={dropping?.sent ? `Cancel your request to ${dropping.name}?` : `Remove ${dropping?.name ?? 'this friend'} as a friend?`}
@@ -377,36 +407,74 @@ export function BondChatScreen() {
   const q = useAuthed(['bond-chat', id], () => api.chat(id));
   const [text, setText] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
-  const say = useMutation({
-    mutationFn: () => api.chatSay(id, text),
+  const refresh = useRefreshAll();
+  // Your own line goes on a second tap; it leaves the chat for both sides (its words wait hidden thirty days for a report, 2026-11-29).
+  const ask = useTapTwice<string>();
+  const removeLine = useMutation({
+    mutationFn: (lineId: string) => api.chatDeleteLine(id, lineId),
     onSuccess: () => {
-      setText('');
+      sayStatus('Line deleted. It is gone for both of you.');
       void q.refetch();
     },
   });
+  // Block and report, from the cover's More menu: blocking closes the chat both ways, so it asks in a sheet; a report takes an optional why.
+  const [blocking, setBlocking] = useState(false);
+  const block = useMutation({
+    mutationFn: () => api.chatBlock(id),
+    onSuccess: () => {
+      setBlocking(false);
+      sayStatus('Blocked. Neither of you can write here now.');
+      refresh();
+      void q.refetch();
+    },
+  });
+  const [reporting, setReporting] = useState(false);
+  const [why, setWhy] = useState('');
+  const report = useMutation({
+    mutationFn: () => api.chatReport(id, why.trim()),
+    onSuccess: () => {
+      setReporting(false);
+      setWhy('');
+      sayStatus('Sent to the team. Thank you.');
+    },
+  });
+  // The words go as the mutation's own, so the box is free for the next line at once; a failure puts them back if the box is still empty.
+  const say = useMutation({
+    mutationFn: (sent: string) => api.chatSay(id, sent),
+    onMutate: () => setText(''),
+    onSuccess: () => void q.refetch(),
+    onError: (_e, sent) => setText((cur) => cur || sent),
+  });
+  // A chat the server says is gone (403 or 404) is not asked again every 8 seconds.
+  const lost = useRef(false);
+  lost.current = q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
   useEffect(() => {
     // Polled, and only while the tab is in view, so a chat left open in the background asks nothing.
     const t = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void q.refetch();
+      if (!lost.current && document.visibilityState === 'visible') void q.refetch();
     }, 8000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest' });
+    // Scroll the list's own box to its newest line, never the page (scrollIntoView moves every scrolling ancestor, the window too).
+    const box = endRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [q.data?.messages.length]);
   const d = q.data;
 
-  if (q.isError)
+  // Only when there is nothing to show or the server said so: a failed poll or refocus keeps the last good screen (React Query keeps its data).
+  if (queryGone(q))
     return (
       <Screen columns={false}>
         <header className="pt-lg">
           <BackLink to="/bond">Bond</BackLink>
         </header>
-        <p className="mt-md font-semibold">That chat is not yours.</p>
+        <p className="mt-md font-semibold">{refusedRead(q.error) ? 'That chat is not yours.' : errorText(q.error)}</p>
       </Screen>
     );
-  if (!d) return null;
+  // The route's own loading frame until the first read lands, never a blank page (ux-flows-9).
+  if (!d) return <RouteFallback />;
 
   return (
     <Screen columns={false}>
@@ -418,31 +486,111 @@ export function BondChatScreen() {
             You are <span className="font-bold text-ink">{d.chat.myAlias}</span> here. Both of you stay an alias, for good.
           </>
         }
-        actions={<Avatar relationship="friendship" size={44} decorative />}
+        actions={
+          <span className="inline-flex items-center gap-xs">
+            <Avatar relationship="friendship" size={44} decorative />
+            <MoreMenu
+              label={`More for the chat with ${d.chat.theirAlias}`}
+              title={d.chat.theirAlias}
+              items={[
+                { key: 'report', label: 'Report this chat', onSelect: () => setReporting(true) },
+                ...(d.blockedByMe ? [] : [{ key: 'block', label: `Block ${d.chat.theirAlias}`, destructive: true, onSelect: () => setBlocking(true) }]),
+              ]}
+            />
+          </span>
+        }
       />
-      <div className="mt-md flex max-h-[480px] flex-col gap-xs overflow-y-auto rounded-card bg-paper p-sm">
+      <div role="log" aria-live="polite" aria-relevant="additions" aria-label={`Chat with ${d.chat.theirAlias}`} tabIndex={0} className="mt-md flex max-h-[480px] flex-col gap-xs overflow-y-auto rounded-card bg-paper p-sm">
         {d.messages.length === 0 && <p className="m-0 text-subhead text-ink-soft">Nobody has said anything yet. Say hello.</p>}
-        {d.messages.map((m) => (
-          <div key={m.id} className={`max-w-[85%] rounded-card p-sm text-subhead ${m.mine ? 'self-end rounded-br-[8px] bg-ink text-on-ink' : 'self-start rounded-bl-[8px] bg-card shadow-toy-soft'}`}>
-            {!m.mine && <span className="block text-caption text-ink-mute">{m.alias}</span>}
-            <Inert text={m.body} />
-          </div>
-        ))}
+        {d.messages.map((m) =>
+          m.mine ? (
+            <div key={m.id} className="flex max-w-full items-end justify-end gap-xs self-end">
+              <TapTwiceIcon
+                armed={ask.isArmed(m.id)}
+                onClick={() => {
+                  removeLine.reset();
+                  ask.tap(m.id, () => removeLine.mutate(m.id));
+                }}
+                disabled={removeLine.isPending}
+                label={`Delete your line: ${m.body.slice(0, 40)}`}
+                tip="Delete"
+                className="toy toy-flat flex size-[44px] shrink-0 items-center justify-center rounded-pill text-ink-soft hover:text-r1"
+              >
+                <AnimatedIcon name="trash" size={18} />
+              </TapTwiceIcon>
+              <div className="max-w-[85%] rounded-card rounded-br-[8px] bg-ink p-sm text-subhead text-on-ink">
+                <span className="sr-only">You: </span>
+                <Inert text={m.body} />
+              </div>
+            </div>
+          ) : (
+            <div key={m.id} className="max-w-[85%] self-start rounded-card rounded-bl-[8px] bg-card p-sm text-subhead shadow-toy-soft">
+              <span className="block text-caption text-ink-mute">{m.alias}</span>
+              <Inert text={m.body} />
+            </div>
+          ),
+        )}
         <div ref={endRef} />
       </div>
-      <form
-        className="mt-xs flex gap-xs"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) say.mutate();
-        }}
-      >
-        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={`Say something as ${d.chat.myAlias}`} aria-label="Message" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-card px-md py-sm text-body" />
-        <Button type="submit" disabled={say.isPending || !text.trim()}>
-          Send
-        </Button>
-      </form>
+      <ErrorLine e={removeLine.isError ? removeLine.error : null} className="mt-xs" />
+      {d.closed ? (
+        <p role="status" className="mt-xs m-0 rounded-tile bg-paper p-sm text-subhead text-ink-soft">
+          {d.blockedByMe ? (
+            <>
+              You blocked {d.chat.theirAlias}, so neither of you can write here. Lift it under <Link to="/bond#bond-blocked" className="underline underline-offset-4">People you blocked</Link>.
+            </>
+          ) : (
+            // Closed on this person by the other side: only this side is known to be closed, so it says no more than that.
+            'This chat is closed. You can no longer write here.'
+          )}
+        </p>
+      ) : (
+        <form
+          className="mt-xs flex gap-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const sent = text.trim();
+            if (sent) say.mutate(sent);
+          }}
+        >
+          <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder={`Say something as ${d.chat.myAlias}`} aria-label="Message" enterKeyHint="send" className="min-w-0 flex-1 rounded-pill border-2 border-line bg-card px-md py-sm text-body" />
+          <Button type="submit" disabled={say.isPending || !text.trim()}>
+            Send
+          </Button>
+        </form>
+      )}
       <ErrorLine e={say.isError ? say.error : null} />
+      <ConfirmDelete
+        open={blocking}
+        title={`Block ${d.chat.theirAlias}?`}
+        body="Neither of you can write in this chat again. You both stay aliases, and they are not told. You can lift it under People you blocked."
+        yes="Yes, block them"
+        keep="Keep the chat"
+        pending={block.isPending}
+        failed={block.isError}
+        error={block.isError ? errorText(block.error) : undefined}
+        onYes={() => block.mutate()}
+        onClose={() => setBlocking(false)}
+      />
+      <Sheet open={reporting} onClose={() => setReporting(false)} title="Report this chat">
+        <form
+          className="flex flex-col gap-md pb-xl"
+          onSubmit={(e) => {
+            e.preventDefault();
+            report.mutate();
+          }}
+        >
+          <p className="m-0 text-callout text-ink-soft">The team reads the chat's recent lines, even ones deleted in the last thirty days. You both stay aliases.</p>
+          <label className="block">
+            <span className="block text-subhead font-semibold">What went wrong (if you like)</span>
+            <textarea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} rows={3} className={FIELD} />
+          </label>
+          <ErrorLine e={report.isError ? report.error : null} />
+          <Button type="submit" size="lg" full disabled={report.isPending}>
+            Send the report
+          </Button>
+        </form>
+      </Sheet>
     </Screen>
   );
 }
