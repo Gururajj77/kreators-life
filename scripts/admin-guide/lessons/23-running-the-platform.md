@@ -89,7 +89,7 @@ If a browser sends Global Privacy Control, the tracked-link cookie is never set,
 
 ## Data requests
 
-Riya owns her data. On the Profile tab, **Your data** holds **Export my data**, **Erase everything** and **Delete my account**.
+Riya owns her data. On the Profile tab, the **Your data** card inside **Account**, under Settings, holds **Export my data**, **Erase everything** and **Delete my account**.
 
 - **Each one asks first** in a sheet, and for her password when the account has one.
 - **A year unused:** an account nobody opens for a year closes, and is deleted thirty days later unless the person comes back. Admin: People says how.

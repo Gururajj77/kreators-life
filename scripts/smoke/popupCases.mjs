@@ -11,9 +11,11 @@ export const MODAL = '[role="dialog"][aria-modal="true"]';
 export const CASES = [
   { key: 'week-plan', path: '/today', steps: [/^Plan my week$/], rails: 2 },
   { key: 'sign-out', path: '/you', steps: [/^Sign out$/] },
-  { key: 'password', path: '/you', steps: [/^Change password$/] },
-  { key: 'delete-account', path: '/you', steps: [/^Delete my account$/] },
-  { key: 'erase', path: '/you', steps: [/^Erase everything$/] },
+  // Profile's Settings (2026-11-30): Change password, Erase everything and Delete my account sit inside the closed Account fold (Your data is a
+  // card in it), so the fold opens first. Its button reads its title, then its hint (the email), so the step is anchored at the start only.
+  { key: 'password', path: '/you', steps: [/^Account/, /^Change password$/] },
+  { key: 'delete-account', path: '/you', steps: [/^Account/, /^Delete my account$/] },
+  { key: 'erase', path: '/you', steps: [/^Account/, /^Erase everything$/] },
   { key: 'money-out', path: '/finance', steps: [/^Money out$/] },
   { key: 'owed', path: '/finance', steps: [/^Owed$/] },
   { key: 'budgets', path: '/finance', steps: [/^Budgets$/] },

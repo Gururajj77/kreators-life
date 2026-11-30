@@ -1,4 +1,4 @@
-import type { Node } from '@kreators/shared';
+import { RETENTION_DAYS, type Node } from '@kreators/shared';
 import { DUMP_DONE_PREFIX, DUMP_PAGE_PREFIX, DUMP_TITLE_MAX, DUMP_WORDS, dumpAddedLine, dumpDoneCount, dumpLines, type TaskDump } from '@kreators/shared/brainDump';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
@@ -43,7 +43,8 @@ const COPY = {
   loading: 'Loading your brain dump',
   failed: 'Could not load your brain dump. Try again in a moment.',
   done: 'Done',
-  doneLede: 'Ticked off without a project. Bring one back to sort it.',
+  // The founder's yes of 2026-11-30: a done one is deleted ninety days after it was ticked off (the cron's tidy-up), said in this one quiet line.
+  doneLede: `Kept for ${RETENTION_DAYS.doneDumps} days after you tick one off. Bring one back to sort it.`,
   bringBack: 'Bring back',
   project: 'Project',
   pickProject: 'Pick a project',

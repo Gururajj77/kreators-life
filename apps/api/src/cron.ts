@@ -24,6 +24,7 @@ import { judgeRoutineWeeks } from './routineWeeks';
 import { remindLifeChecks } from './lifeChecks';
 import { runInactivity } from './inactivity';
 import { hashOldSessions } from './sessions';
+import { DUMP_TIDY_MAX, DUMPS_DONE_TIDY } from './brainDumpRead';
 
 /** The cron runs every fifteen minutes, so 23:45 is the last tick of a day: a reminder set for 23:46 to 23:59 goes out then and not at 00:00, when its day has already turned over. */
 const LAST_TICK = 23 * 60 + 45;
@@ -298,6 +299,9 @@ export async function tidyOld(db: D1Database): Promise<void> {
     // newer reply is never left without the post or the line it hangs from.
     db.prepare('DELETE FROM cohort_talk WHERE thread_id IN (SELECT thread_id FROM cohort_talk GROUP BY thread_id HAVING MAX(created_at) < ?)').bind(ago(RETENTION_DAYS.channelLines)),
     db.prepare('DELETE FROM agency_password_requests WHERE closed_at IS NOT NULL AND closed_at < ?').bind(ago(RETENTION_DAYS.passwordRequests)),
+    // A Brain dump task ticked off as done goes ninety days later (2026-11-30, the founder's yes), through the done-only index of migration 0215,
+    // at most DUMP_TIDY_MAX an hour, oldest first; one brought back or sorted is never touched.
+    db.prepare(DUMPS_DONE_TIDY).bind(ago(RETENTION_DAYS.doneDumps), DUMP_TIDY_MAX),
     // The waitlist (2026-11-10), each through idx_waitlist_decided or idx_waitlist_status: a no after 180 days, an unanswered row after a
     // year, and an invited or joined row thirty days after its code was used, ran out or was taken back (the code is read by its key).
     db.prepare("DELETE FROM waitlist WHERE status = 'declined' AND decided_at < ?").bind(ago(RETENTION_DAYS.waitlistDeclined)),

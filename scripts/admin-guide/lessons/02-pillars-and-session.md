@@ -1,75 +1,78 @@
 # Pillars and the strategy session
-Riya has her apps. But apps alone do not tell her where her life needs work. The Pillars tab does. It holds the seven relationships of her life, and the strategy session sets them up in one sitting.
+Riya has her apps. But apps alone do not tell her where her life needs work. The Pillars tab does. It holds the seven relationships of her life, and the strategy session finds where she is stuck in a few quick taps.
 
 In this lesson you'll learn:
 
-- How Riya runs the strategy session, part by part.
-- How her five areas, her map and her two days shape the plan.
+- How Riya runs the strategy session, step by step.
+- What she sees in What I hear, and how her plan is signed in one tap.
 - What the pyramid is, and its six layers.
-- Where the life map, the routine and the contract live after, and how her moves show.
-- How her monthly check shows what moved, and moves her on to the next pillar.
+- What waits on her life map: her practices, what holds her back, the rest of her focus and the whole map.
+- What a pillar page holds, including its 7RP reference.
+- How her monthly check asks the same lines and moves her on.
 - What an admin can and cannot see.
 
 ## The seven pillars
 
 Riya opens the **Pillars** tab. It reads "Your seven pillars". Each pillar is one relationship: Servitude, Friends, Family, Love, Yourself, Teachers and Faith. Each has its own guide, like Ember for Servitude and Dew for Yourself. Together, the seven pillars and their pyramids are called **7RP**, the 7 Relationships Pyramid. The site's 7RP page and the 7RP Challenge game use the name, so members may ask what it means.
 
-Before the session, a dark card sits near the top: **Set up your pillars: the strategy session**. She taps it.
+Under the pillar cards, **Not to do** and **The scale** wait in closed folds, so the tab stays short. Not to do shows how many she kept today beside it.
 
-## Step one: her five areas
+Before the session, a dark card sits near the top: **Set up your pillars: the strategy session**. She taps it. Bumling hosts the whole chat. The header names each step with a bar, and never counts the questions.
 
-The session is one chat, hosted by Bumling. It opens with the frame: five areas of life, each holding up the next, and the seven relationships. Then one card asks two things.
+## Step one: what weighs on her
 
-1. **What matters most to you?** The five start in their usual order: physical, financial, mental, emotional, spiritual. Riya moves Financial up with the arrow at the right of its row, then taps **That is my order**. If she moves nothing, the button reads **Next**, and the order counts for nothing.
-2. **How hard is each right now?** She taps 1 to 5 for each area, 1 for not a struggle and 5 for the biggest. She skips one she is not sure about. **Clear** takes a pick back.
+Bumling asks what is weighing on her most right now. She can pick up to three. Riya picks two and taps **That's it**. Each pick points to one or two of her seven relationships. With nothing heavy, **Nothing big right now** skips it.
 
-What she said in the setup chat shows on the card under **From your setup**, as suggestions like **Put Financial first** or **Set to Some struggle**, each with a line on why. Nothing changes until she taps one. On a phone, the card's main button stays just above the typing box, so she never scrolls back up for it.
+## Step two: sounds like her
 
-## Step two: the map
+Next come a few things people often say, one at a time, from Servitude at the base up to Faith. Riya taps how often each sounds like her: **Often**, **Sometimes** or **Not really**.
 
-1. The map is one walk down sixteen feelings, in three parts, top down: **At ease**, **Owning it** and **Stuck**.
-2. For each feeling, Riya taps the relationships where it shows up, on good days and bad ones. Each feeling carries two tags, its number on the scale and its dimension, and she still picks by the words.
-3. On the first part, a switch sets Love, Teachers or Faith aside, like **Faith is not part of my life now**.
-4. If ticking is hard, **Say it in your own words** opens on any part. **Read my words** suggests feelings for free, and **Yes, tick these** ticks them. **Read with AI** shows only with a plan.
-5. **Next** and **Back** move between the parts. On the last one, she taps **That is my map**. A relationship with nothing ticked stays off the map this time.
+1. A tap marks the line and moves on. **Back** undoes the last one.
+2. **Skip this one** leaves a line she would rather not answer.
+3. Her picks from step one decide where a second line comes. A third comes only when the first two disagree.
+4. On the first line for Love, Teachers or Faith, a link sets it aside, like **Faith is not part of my life now**.
+5. A thin bar shows how far along she is, with no count, on screen or for a screen reader.
 
-From her ticks, the app works out where she usually is, her core, and where she drops under stress, her floor. The key line is **Courage**.
+Riya marks a Servitude line Often and a Family line Sometimes. The rest are Not really. **Walk the whole map instead**, under the lines, would take the long way: sixteen feelings, as the life map's **Walk the whole map** does.
 
-## Step three: what needs work, and the examples
+## Step three: what I hear
 
-1. Every relationship whose floor drops below Courage needs work, however many. Bumling lists each one with why, and its **Next step up**, one feeling higher. Riya taps **Got it**. **Change my map** would walk it again.
-2. A relationship she placed at Inner light or higher gets three everyday examples. She marks each **Often**, **Sometimes** or **Not really**, then taps **That is how often**. If two of the three happen, the placement stands. With fewer, it is held at Acceptance for now.
+Bumling says what it hears, on her relationships pyramid, Servitude at the base and Faith at the top. Each bar names its relationship and its state: **Needs work**, **Steady**, **Set aside**, or **Not placed** for one whose lines were all skipped.
 
-## Step four: what gets in the way, and her two days
+1. Servitude and Family read Needs work. Each gets a card: where it drops, up to two lines she marked, what it is about and what it holds up.
+2. Each relationship holds up the one above it, so the lowest that needs work comes first. Servitude is hers.
+3. She marked a line Often, so one quiet line follows: "If something here feels heavy, talk to someone you trust. In India, Tele-MANAS is free on 14416."
+4. Riya taps **Yes, that's me**. **Not quite** would take her back to the lines with her marks kept.
 
-1. She names fears and insecurities. A fear shows up when she is about to act. An insecurity is what she worries others notice. She picks the relationship each one touches, then taps **That is what gets in the way**. Sending it empty is fine.
-2. **Her last day**, as it really went: **Wake up**, **Lights out**, **Work starts** and **Work ends**, plus a gym time and her last hour before sleep if she likes.
-3. **Her ideal day:** only wake-up and lights out. It starts as a copy of her last day, and the card says what will move. She taps **That is my day**.
+From her marks, the app sets where she usually is, her core, and where she drops under stress, her floor. The key line is **Courage**. Often puts both at that line's feeling. Sometimes puts the floor there and the core at Courage. The lines never place anything at Inner light or higher. Only the whole map can.
 
-The session no longer asks for star ratings, or about last week. Someone who ran it before keeps their old stars on the life map, under **Your star ratings**.
+## Step four: what matters most
 
-## Step five: focus, routine and practices
+Bumling asks which part of life matters most to her right now. Riya taps **Financial**, one tap. Bumling shows the order it suggests for all five, each with a reason where there is one. **Change the order**, under the next card, opens the full card: all five in her own order, how hard each one is, and suggestions from her setup chat under **From your setup**.
 
-1. Bumling shows her map. Every relationship that needs work starts ticked, any number of them. Riya unticks one to leave for later, keeps at least one, and taps **Work on these**. If nothing drops below Courage, Bumling picks where to start from her top areas.
-2. Her routine appears. It has six blocks, built from her last day. She ticks each block on Daily as she does it, and the morning has its own short steps too. She taps **Looks right**.
-3. Lumen, guide to faith, asks for her morning practices: a mantra, a breathing exercise, a line to say and something to read. **Those are my practices**.
+## Step five: her days
 
-For every week she keeps the routine on the days she promised, her wake-up and lights-out each move thirty minutes toward her ideal day, until she gets there. If her ideal day matches her last day, they stay put. Once her Sunday is over, the app checks the week, changes her routine and tells her in her inbox. Her routine card on Daily shows this week's times and what happened.
+One card, two times each:
 
-## Step six: the contract
+1. **Last day:** she woke at 8:00 am and turned the lights out at 1:00 am.
+2. **I'd like:** 6:30 am and 11:00 pm. The card says what will move. It needs 12 to 20 hours between waking and lights out.
+3. **My work hours** is a closed fold. She opens it and sets 10:00 am to 6:00 pm, then taps **That's my day**.
 
-The contract turns the plan into a promise.
+For every week she keeps her routine on the days she promised, her wake-up and lights-out each move thirty minutes toward the times she'd like, until she gets there. Once her Sunday is over, the app checks the week and tells her in her inbox. Her routine card on Daily shows this week's times and what happened.
 
-- **Days a week, at least:** five to start with.
-- **Daily check-in time:** a reminder lands in her inbox at that time on any day she has not checked in.
-- **When a week falls short:** her times never move. On top of that she picks The streak breaks, Only the times wait, or The coach sees it. The streak breaks puts her routine streak back to zero. The coach sees it marks the week below the plan on a life coach's list, if one sees her routine.
-- **Type your name to sign:** she types "Riya" and taps **Sign it**.
+## Step six: her plan
 
-A switch offers a live call with a coach, for ₹10,000. Saying yes asks the team and charges nothing while payments are off. Saying no changes nothing.
+The plan is one card.
 
-## Step seven: the pyramids
+- **Work on:** Servitude and Family start ticked, since both need work. She keeps both. The line under them says "Start with Servitude, the lowest. Its pyramid is built now; the others wait on your life map."
+- **Your deal:** five days a week, a check-in at 9:00 pm, and what a short week costs.
+- **Change the deal:** a closed fold with **Days a week, at least**, **Daily check-in time** and **When a week falls short**: The streak breaks, Only the times wait, or The coach sees it. Her times never move after a short week. The streak breaks puts her routine streak back to zero. The coach sees it marks the week below the plan on a life coach's list, if one sees her routine.
 
-Each focus pillar gets a pyramid. A pyramid has six layers, from the top down:
+She taps **Sign it as Riya**. It signs with her account's name in one tap. With no name on the account, a field asks for one. The line under it says it is a promise to herself, and it lives on her life map.
+
+## Step seven: her first pyramid
+
+The moment she signs, Servitude's pyramid is built from its template, with no more questions, and its first task is on Daily today. A pyramid has six layers, from the top down:
 
 1. **Foundation:** one thing she will not let break, ever.
 2. **Guiding principle:** a line she lives by, so the foundation holds.
@@ -78,68 +81,69 @@ Each focus pillar gets a pyramid. A pyramid has six layers, from the top down:
 5. **Project:** a bunch of tasks with a finish line.
 6. **Task:** the point at the bottom, one small thing she can tick today.
 
-Each pillar's guide asks a few quick questions. **Write my own** lets her answer in her own words. Then she picks a value goal and a project for each pillar, from six of each, each with a plain why, and taps **Build my pillars**. Every pillar in her focus gets its pyramid at once.
+Her routine starts tomorrow morning on Daily, built from her times. Family waits on her life map, and Bumling names the day of her first check. The chat ends with **Open my pillars**, **Add my practices** and **Ask for a live call**, a person going through her plan with her for ₹10,000. Asking charges nothing while payments are off, and saying no changes nothing.
 
 > **Pro tip:** a person who skips the session can still build a pillar by hand. On a pillar's page, **Set up this pillar** offers the guide's ready pyramid, or **Or start by hand with a foundation**.
-
-## Step eight: what comes next
-
-The chat's last part shows what her answers built.
-
-- **Her pyramids:** one for each focus pillar.
-- **Her five areas:** in their usual order, each with where it ranks for her now and the main reason. The rank mixes her order, how hard each area is, what she logs, and the relationships below Courage that hold it up.
-- **The order to work through:** her pillars, with what needs work first.
-- **Apps for her areas:** like Finance for Financial, the top area first. Each has an outline **Show**. Nothing is shown unless she taps it, and an app the team keeps closed is left out.
-- **Her next check:** the day her monthly check is due, about thirty days on. A note lands in her inbox that morning.
-
-The chat ends with **Open my pillars** or **Add my interests**.
 
 ## After the session
 
 - **Pillar cards:** each card on Pillars now shows where that relationship sits on the map.
-- **A pillar's page:** its top says where it sits on the map. Under that, one quiet line names its next step up and its last move, with a link, **How you have moved**. A pillar she set aside says so instead. Then come **Tasks to do** with **Add a task**, and **The pyramid**, where each layer opens to change it or add to it.
-- **The life map:** at the bottom of Pillars, under "Your life map". From the top, it holds Where you are now, How you have moved, Where each one sits, What you filled, Part of your life?, The whole map, Your routine and The contract.
-- **Where you are now:** a card for each relationship that needs work. It says where she is now, her next step up in that relationship's own words, and the way there: its value goal, a project, and that project's first open task. Then her five areas, each with today's rank and reason, each opening its own app.
-- **How you have moved:** after her first check, the day her next one is due. From her second, every move with its date, like **Up**, **Down**, **Above Courage** or **Easier**. Two closed folds chart each relationship's floor and core, and each area's rank, check by check.
-- **What you filled:** her answers as she gave them, each group in a closed fold with a short summary: what matters most, her map walk, the examples, what gets in the way, her two days and her focus. She can read them, not change them there. An older session shows its map and Your star ratings instead.
-- **Your routine:** she can change any block's times, add or remove morning steps and set their minutes. A block that would end before it starts, or start while she is asleep, is not saved, and the field says why.
-- **Her five areas in their apps:** each area also shows in its own app, like emotional in Mood, with its rank and the pillars that hold it up. Life opens its five areas with the one to start with, like **Start with Emotional**, and Home's brief names it under **Start here**. As her ranks move, so does what comes first, and so does the app the Apps page suggests. The lesson on Life covers it.
-- **Again later:** **Do your monthly check**, **Run the session again** and **Build the pillars for your focus** sit at the top of the life map. Run again, the chat offers **Do my monthly check**, **Keep my map, go to the focus**, or **Place me again**, with her last answers filled in.
+- **A pillar's page:** its top says where it sits on the map. Under that, one quiet line names its next step up and its last move, with a link, **How you have moved**. A pillar she set aside says so instead. Then come **Tasks to do** with **Add a task**, **The pyramid**, and the **7RP reference**.
+- **The life map:** at the bottom of Pillars, under "Your life map". Its buttons sit at the top: **Do your monthly check**, **Run the session again**, **Walk the whole map** and, while a focus pillar has no pyramid, **Build the pillars for your focus**. That one asks each pillar's three short questions, then builds it. Riya builds Family there the next day.
+- **Where you are now:** a card for each relationship that needs work, with where she is now, her next step up in that relationship's own words, and the way there through its own pyramid. Then her five areas, each with today's rank and reason, each opening its own app.
+- **How you have moved:** after her first check, the day her next one is due. From her second, every move with its date, like **Up**, **Down**, **Above Courage** or **Easier**, and two closed folds of charts.
+- **Where each one sits:** a closed fold of bars from floor to core.
+- **What you filled:** her answers as she gave them, each group in a closed fold. **What you said** shows what weighed on her and each line she was asked, with her mark or Skipped. **What gets in the way** holds **Name what holds you back**, where she names fears and insecurities now. An older session shows its map walk, the examples and Your star ratings instead.
+- **The rest:** **Part of your life?**, **The whole map**, **Your routine**, **Your practices** and **The contract**, each a closed fold with its gist beside its name. In Your routine she can change any block's times and morning steps. In Your practices she picks a mantra, a way to breathe, a line and a page, and taps **Save my practices**.
+- **Coming back:** opened again, the chat offers **Do my monthly check**, **Change my focus**, **Change my deal** or **Start again**. Before she signs, it offers **Carry on** or **Start again**.
 
-> **Result:** Riya has her areas ranked, a map, a focus of every relationship she chose to work on, a routine that moves toward her ideal day, a signed contract and her first pyramids. Her first tasks will show on Daily.
+> **Result:** Riya knows which relationships need work and the area that matters most. She has a signed plan, a routine that moves toward the times she'd like, and her first pyramid, with its first task on Daily.
+
+## The 7RP reference on each pillar
+
+Riya opens Servitude's page. Under the pyramid sits a closed fold, **7RP reference**. It is on every pillar page, set up or not. Opened, it shows what the 7RP table pairs with that relationship, drawn from old traditions, in four closed parts.
+
+It is a tradition to reflect with, not advice and not science. It loads only for someone signed in, and only once the fold opens.
 
 ## A month later: her monthly check
 
-Thirty days on, Riya's monthly check is due. That morning, from nine in her own time zone, a note lands in her inbox: **Your monthly check is due**. Home's brief adds it to her next steps, and her life map says it is due now. She could also start it early, from **Do your monthly check** on her life map.
+Thirty days on, Riya's monthly check is due. That morning, from nine in her own time zone, a note lands in her inbox: **Your monthly check is due**. Home's brief adds it to her next steps, and Pillars shows a **Do your monthly check** card above her pillar cards. She could also start it early, from her life map.
 
 1. She taps the note. A short chat opens, called **Monthly check**.
-2. **Your areas:** the areas card, filled in with her last answers. Money feels easier now, so she moves Financial's struggle down one.
-3. **Your map:** the same walk, with her last ticks in place. Fear no longer shows up with her family, so she unticks Family there.
-4. The examples come back only for a placement at Inner light or higher that her last check did not confirm. Her routine, practices and contract are never asked again.
-5. **What moved:** Family shows **Above Courage**, and her areas' new ranks are named once. Each move up also lands in her inbox, like "Family rose from Fear to Courage". A move down sends no note.
-6. **Your next pillar:** Family was in her focus, and now holds at Courage even under stress. So Bumling names the next relationship on her list that needs work: Friends. She taps **Build the Friends pyramid**, answers Pip's few quick questions, picks a value goal and a project, and Friends gets its pyramid. For a pillar that has one, **Add Friends to my focus** shows instead. **Not now** keeps her focus as it was.
-7. **Your focus:** the pillars still below Courage and Friends start ticked. Family starts unticked, and she ticks it to keep going there. She taps **Work on these**.
+2. **What weighs on you:** she picks again, up to three.
+3. **Sounds like you:** the same lines. Under each one she marked before, a small line says how, like **Last time: Often**. The Family line is Not really now, and so is the second one.
+4. **What matters most:** one tap. Financial is marked **Your pick last time.** She taps it again.
+5. **What moved:** Family shows **Above Courage**, since two of its lines now read Not really. Each move up also lands in her inbox, like "Family rose from Fear to Courage". A move down sends no note.
+6. **Your next pillar:** Family reached Courage this time, so it stays in her focus. Moving on waits for a second check in a row at Courage, at least three weeks later.
+7. **Your focus:** her focus pillars start ticked. She taps **Work on these**.
 
-The chat ends with the day her next check is due. On Daily, **By context** and **Plan my week** now bring Friends forward too. Her pillar cards, each pillar's page and her life map read this check's map, and the life map's top line says when she last checked.
+The check never asks about her days, routine, practices or contract. While a relationship is still below Courage, the lines cannot say how far it moved, so it shows no step up until it reaches Courage.
+
+A month after that, Family holds at Courage again. Bumling names the next relationship on her list that needs work: Friends. She taps **Build the Friends pyramid**, and it is built from its template at once. For a pillar that has one, **Add Friends to my focus** shows instead. **Not now** keeps her focus as it was. On the focus card, Friends starts ticked and Family unticked, and she ticks Family to keep going there.
+
+The chat ends with the day her next check is due. On Daily, **By context** and **Plan my week** now bring Friends forward too. Her pillar cards, each pillar's page and her life map read this check's map.
 
 ## What an admin checks
 
 The strategy session and Pillars are core. You cannot switch them off for anyone, and they are always open.
 
-1. **Privacy:** her areas, her map, her fears, her two days and her contract are hers. The one door is **Tables** in **People**: a super admin can read her session's tables there, such as Life map answers, never change them, and each table you open goes in the audit log. Open one only to answer her question.
-2. **Coaches:** a life coach sees only what Riya shares on that link. There are six switches: Daily and streaks, Pillars and pyramids, Routine and contract, Life map answers, Reflection and Patterns. She can turn any off. She can also switch on whole tables for them, one by one, read only.
-3. **Making a coach:** use the **Life coaches** tab in Admin to answer people who asked to coach.
-4. **The live call:** a person asks from the contract or the life map, every admin hears once in the inbox, and the team writes to set a time. Once payments are live it is paid first, and only the signed webhook marks it paid.
-5. **An older routine:** each block now fits the real day, so when work runs late, people and learning move to the time that is left. A routine saved before 14 November 2026 with a block that ran backwards, or an empty one, is put right the next time it is opened. If a member asks why an evening block moved, that is why.
-6. **Any number of focus pillars:** a member can keep every relationship that needs work, each with its own pyramid. More pillars means more tasks on Daily. To start smaller, they untick some on the focus card the next time they run the session.
-7. **Show is their own switch:** the suggested apps' **Show** is the same app switch as on Apps. The session never turns an app on by itself.
-8. **A check is a new walk of the map:** her first session is her first check. Each monthly check adds one, and so does each run with **Place me again** once she gives her answers. **Keep my map, go to the focus** adds none. So a member whose How you have moved only says when the next check is due has one check so far.
-9. **The way there is her own pyramid:** Where you are now names her own value goal, project and first open task, never a hidden task. **Set up its pyramid** means that pillar has none yet. A first task with no day yet opens her pillar's page instead of Daily.
-10. **These views are hers:** Where you are now, How you have moved and What you filled show only on her own Pillars tab. A coach's Life map answers switch still shares where each pillar sits, her scores, her fears and what weighs on her, never her moves. The assistant reads her plan only while she shows both **Life map** and **Life map answers** to AI chat, and only on a model that keeps nothing: her areas' ranks, what needs work, her focus and what moved, never her map walk or her examples.
-11. **The note comes once:** the monthly check's note goes on the day it is due, from nine in her own time zone, and never late. If a member says it did not come, ask them to check the zone under **Dates and times** on their Profile tab, and the monthly review's date on their life map's contract. A check they skip stays due on the life map and in the brief.
-12. **Only moves up are noted:** each relationship that rose gets one note, which opens How you have moved. A move down never sends one, and no admin screen sends or takes back these notes.
-13. **The focus is hers:** only her own focus card changes it. If two tabs change it at once, the second says "Your focus changed somewhere else. Here it is now." The monthly check needs a map, so someone with none is offered the strategy session first.
+1. **Privacy:** her map, what she said, her fears, her two days and her contract are hers. The one door is **Tables** in **People**: a super admin can read her session's tables there, such as Life map answers, never change them, and each table you open goes in the audit log. Open one only to answer her question.
+2. **The lines' words:** they live in the app's code and reach only a signed-in person. No admin screen shows or changes them, and AI chat never reads them. If a member asks what a mark means, **Tell me more** under the lines explains it.
+3. **Coaches:** a life coach sees only what Riya shares on that link. There are six switches: Daily and streaks, Pillars and pyramids, Routine and contract, Life map answers, Reflection and Patterns. Life map answers never carries the lines she marked. She can also switch on whole tables for them, one by one, read only.
+4. **Making a coach:** use the **Life coaches** tab in Admin to answer people who asked to coach.
+5. **The live call:** a person asks from the last step of the session or from the contract on the life map. Every admin hears once in the inbox, and the team writes to set a time. Once payments are live it is paid first, and only the signed webhook marks it paid.
+6. **One pyramid at signing:** signing builds only the lowest focus pillar's pyramid. The rest wait under **Build the pillars for your focus** on the life map. If a member asks where the others went, that is where.
+7. **Not placed:** a relationship whose lines were all skipped is not placed, so it reads Not placed, never Steady. Lines that place nothing she keeps are refused, and the chat asks her to mark one.
+8. **An older routine:** each block now fits the real day, so when work runs late, people and learning move to the time that is left. A routine saved before 14 November 2026 with a block that ran backwards, or an empty one, is put right the next time it is opened.
+9. **A check is a new map:** her first session is her first check. Each monthly check adds one, and so does each **Start again** or walk of the whole map, once she sends her answers. **Not quite**, **Change my last answer**, **Change my focus** and **Change my deal** add none.
+10. **The way there is her own pyramid:** Where you are now names her own value goal, project and first open task, never a hidden task. **Set up its pyramid** means that pillar has none yet.
+11. **These views are hers:** Where you are now, How you have moved and What you filled show only on her own Pillars tab. A coach's Life map answers switch shares where each pillar sits, her scores, her fears and what weighs on her, and her plan, never her map walk, the lines she marked, her examples or her ideal day. The assistant reads her plan only while **Let AI chat read my life plan** is on, on a model that keeps nothing.
+12. **The note comes once:** the monthly check's note goes on the day it is due, from nine in her own time zone, and never late. If a member says it did not come, ask them to check the zone in **Your details** under Settings on their Profile tab, and the monthly review's date in their contract. A check they skip stays due.
+13. **Only moves up are noted:** each relationship that rose gets one note, which opens How you have moved. A move down never sends one, and no admin screen sends or takes back these notes.
+14. **Two checks, three weeks apart:** moving on waits for two checks in a row at Courage, at least three weeks apart. A second check the same day counts as one look.
+15. **The focus is hers:** only her own focus card changes it. If two tabs change it at once, the second says "Your focus changed somewhere else. Here it is now." The monthly check needs a map, so someone with none is offered the strategy session first.
+16. **The 7RP reference:** its words live in the app's code, so no admin screen edits them. It reaches only a signed-in person, never AI chat, the public site or an email. It is a tradition, not medical advice. If a member asks whether it can help a pain, point them to a doctor.
 
 ## The bottom line
 
-Pillars is the heart of the app. One session gives Riya her areas, her map, her routine, her contract and her pyramids. Each monthly check after it shows how she has moved, and moves her on once a focus pillar holds at Courage. As an admin, you keep it open, make coaches carefully, and never look inside.
+Pillars is the heart of the app. A few quick taps give Riya what needs work, the area that matters most, a routine, a signed plan and her first pyramid. Each monthly check asks the same lines, shows how she has moved, and moves her on once a focus pillar holds at Courage two checks in a row. As an admin, you keep it open, make coaches carefully, and never look inside.

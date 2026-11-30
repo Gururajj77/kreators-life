@@ -218,11 +218,18 @@ export default defineConfig({
           // The five areas in their own apps and Start here (2026-11-29, step 4; a subpath export that reads the engine and the life map's view,
           // and that nothing in the barrel imports): read only by components/AreaPanel.tsx, always with the engine, so it shares its chunk.
           if (id.includes('/packages/shared/src/lifePlanAreas.ts')) return 'shared-life-plan';
+          // The short strategy session's rules (2026-11-30; a subpath export that reads the engine and the rest of shared, and that nothing in
+          // the barrel imports): what weighs, which lines to ask and the placements they give, always with the engine, so it shares its chunk.
+          // Its words are never here: the Worker serves them (GET /session/words).
+          if (id.includes('/packages/shared/src/sessionSounds.ts')) return 'shared-life-plan';
           // The three examples for each high level in each relationship (2026-11-29; a leaf, it imports nothing), fetched through import() by the
           // session's examples card (components/session/ExampleCheck.tsx) only when someone places a relationship that high.
           if (id.includes('/packages/shared/src/levelExamples.ts')) return 'shared-level-examples';
           // The change log's and the growth funnel's shape and words (2026-11-29; a leaf, it imports only a type), read only by Dev Tools' two lazy blocks. The log's entries never come here: the Worker serves them to a super admin.
           if (id.includes('/packages/shared/src/changeLog.ts')) return 'shared-changelog';
+          // The Done tasks page's sorts, views, periods and groups (2026-11-30; a subpath export that imports the rest of shared and that nothing
+          // in the barrel imports, like blockHints, so no cycle), read only by the lazy page, so none of it is in the first download.
+          if (id.includes('/packages/shared/src/doneList.ts')) return 'shared-done-list';
           // The glossary (TERMS, about 20 kB of text) left the barrel on 2026-11-29: terms.ts is the subpath @kreators/shared/terms and a leaf (it imports nothing), read only by How it works, a glossary word on a lesson, lib/explain, Help and a feature page's How it works, all lazy.
           if (id.includes('/packages/shared/src/terms.ts')) return 'shared-terms';
           // eventJoin (an event attendee's paths and the public event's type, importing only a type) joined on 2026-11-07, since Shell reads it.

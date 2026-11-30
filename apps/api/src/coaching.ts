@@ -25,10 +25,11 @@ import {
 } from '@kreators/shared';
 import type { Context } from 'hono';
 import type { AppEnv, UserRow } from './env';
-import { adminIds, can, nameOf, newId, notify, notifyMany, nowIso, pageOf, paged, parseList, shiftDate, startDay, streakNow, taskGate, toNode, type NodeRow, type TaskGate, noteStmt } from './db';
+import { adminIds, can, dayInZone, nameOf, newId, notify, notifyMany, nowIso, pageOf, paged, parseList, shiftDate, startDay, streakNow, taskGate, toNode, type NodeRow, type TaskGate, noteStmt } from './db';
 import { toMove } from './fitness';
 import { toReview, type ReviewRow } from './routes/reviews';
-import { latest } from './routes/session';
+import { coachPlanReads, latest } from './routes/session';
+import { lifePlanForCoach } from '@kreators/shared/lifePlanWords';
 import { dayBounds, notToDoList } from './routes/today';
 import { appsOnForMany } from './access';
 import { sharedTables } from './tablesShare';
@@ -408,7 +409,9 @@ export async function studentView(db: D1Database, link: LinkRow, student: UserRo
   let routine: CoachStudentView['routine'] = null;
   let lifeMap: CoachStudentView['lifeMap'] = null;
   if (share.routine || share.lifeMap) {
-    const s = await latest(db, id, date);
+    // The life plan rides the same batch (2026-11-30, the founder's yes): read only while Life map answers is shared with this coach, fresh
+    // on every request, never from Life's summary (`coachPlanReads`, `lifePlanForCoach`).
+    const [s, planRead] = await Promise.all([latest(db, id, date), share.lifeMap ? coachPlanReads(db, id) : null]);
     // Practices (the mantra, the breathing, the page to read) stay with the student, and so does the signed name.
     if (share.routine) {
       const contract = s.contract ? { minDays: s.contract.minDays, checkinTime: s.contract.checkinTime, penalty: s.contract.penalty, nextWeekly: s.contract.nextWeekly, nextMonthly: s.contract.nextMonthly, signedAt: s.contract.signedAt } : null;
@@ -416,7 +419,8 @@ export async function studentView(db: D1Database, link: LinkRow, student: UserRo
     }
     if (share.lifeMap && s.assessment) {
       const a = s.assessment;
-      lifeMap = { placements: a.placements, fears: a.fears, insecurities: a.insecurities, scores: a.scores, realDay: a.realDay, focus: a.focus, createdAt: a.createdAt };
+      const plan = planRead ? lifePlanForCoach({ checks: planRead.checks, areas: planRead.areas, checkCount: planRead.count, dayOf: (at) => dayInZone(student.timezone, new Date(at)), monthly: s.contract?.nextMonthly ?? null }) : null;
+      lifeMap = { placements: a.placements, fears: a.fears, insecurities: a.insecurities, scores: a.scores, realDay: a.realDay, focus: a.focus, createdAt: a.createdAt, plan };
     }
   }
 

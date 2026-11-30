@@ -1,46 +1,64 @@
-import { addDays, BREATHING, idealDayMoves, mantraLine, mapNow, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, routineStreakLine, routineTimes, routineWeekWords, TARGET_SLEEP, TARGET_WAKE, type RelationshipKey } from '@kreators/shared';
+import { addDays, BREATHING, COURAGE, idealDayMoves, mantraLine, mapNow, OPTIONAL_PILLARS, PENALTIES, placementFlags, RELATIONSHIP_BY_KEY, routineStreakLine, routineTimes, routineWeekWords, TARGET_SLEEP, TARGET_WAKE, type Practices, type RelationshipKey } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
+import { lifePlanApi } from '../lib/lifePlanApi';
 import { todayLocal, longDate, shortDate, clockOf } from '../lib/date';
 import { lazyNamed } from '../lib/lazy';
-import { isLifePlanKey, useAuthed, useForgetLifePlan, useMe } from '../lib/queries';
+import { isLifePlanKey, isSessionDayKey, useAuthed, useMe, useRereadLifePlan } from '../lib/queries';
 import { ErrorLine } from './ErrorLine';
 import { LiveCallLine } from './LiveCall';
 import { MapLadder, PlacementChart } from './LifeMap';
 import { RoutinePanel } from './RoutinePanel';
-import { Section } from './Section';
 import { Toggle } from './Toggle';
 import { Fold } from './Fold';
+import { LifePlanAiSwitch } from './LifePlanAiSwitch';
 
 // The life plan's three parts (2026-11-29, step 3), one lazy chunk: where you are now and the next step up, how you have moved, and what you
 // filled. Each asks for the plan only once it is near the screen, so opening Pillars to tap a pillar never spends Life's reads.
 const LifePlanNow = lazyNamed(() => import('./LifePlanMap'), 'LifePlanNow');
 const LifePlanMoved = lazyNamed(() => import('./LifePlanMap'), 'LifePlanMoved');
 const LifePlanFilled = lazyNamed(() => import('./LifePlanMap'), 'LifePlanFilled');
+// The practices' editor (2026-11-30, the short strategy session: they left the session for the life map), fetched once its fold opens.
+const PracticesForm = lazyNamed(() => import('./session/PracticesForm'), 'PracticesForm');
 
 /**
  * Everything the strategy session found, as one section under the pillars (2026-11-29, the life plan's step 3): where each relationship is
  * now with its next step up and the way there, how you have moved between checks, the bars, what you filled (each group of answers in a
- * closed fold), the pillars set aside, the whole map, the routine, the practices and the contract.
+ * closed fold), the pillars set aside, the whole map, the routine, the practices and the contract. `checkDue` is Pillars' own answer: while
+ * its check card shows above the pillars, the link to the check here steps aside, so it is never offered twice (round 11).
  */
-export function LifeMapPanel() {
+export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) {
   const me = useMe();
   const date = todayLocal();
   const q = useAuthed(['session', date], () => api.session(date));
   const qc = useQueryClient();
-  const forgetPlan = useForgetLifePlan();
+  const rereadPlan = useRereadLifePlan();
   // Love, teachers or faith set aside, or brought back. Set aside, a pillar sits at Neutrality and leaves the focus.
   const setAway = useMutation({
     mutationFn: ({ k, on }: { k: RelationshipKey; on: boolean }) => api.setSessionAway(k, on, date),
     onSuccess: (res) => {
       qc.setQueryData(['session', date], res);
-      // It changes the plan's ranks, so the kept plan is forgotten past its rest (lib/queries.ts), and everything else is read again.
-      void qc.invalidateQueries({ predicate: (x) => !isLifePlanKey(x.queryKey) });
-      void forgetPlan();
+      // Everything else is marked stale and what is on screen read again (Home's brief among them, whose next step reads the plan: marked
+      // stale here, read when Home shows it), never the session just set. The plan's ranks move too: it is read again with its answer kept
+      // on screen, never forgotten, so the parts above keep their open folds and never drop to a skeleton under this switch (lib/queries.ts).
+      void qc.invalidateQueries({ predicate: (x) => !isLifePlanKey(x.queryKey) && !isSessionDayKey(x.queryKey, date) });
+      void rereadPlan();
     },
   });
+  // The practices, changed here since the short session (2026-11-30): PUT /session/practices, guarded on what the form read, whose answer
+  // is the session as kept now.
+  const savePractices = async (p: Practices, from: Practices) => {
+    const res = await lifePlanApi.setPractices(p, from, date);
+    // Set from the answer, which Daily's routine card reads too; the other session reads are read again, and the plan is left at rest, since
+    // practices never move it.
+    qc.setQueryData(['session', date], res);
+    void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] === 'session' && !isLifePlanKey(x.queryKey) && !isSessionDayKey(x.queryKey, date) });
+    return res.routine?.practices ?? null;
+  };
+  // After a 409 (another tab saved first): the session read again, which Daily's routine card shares, and its practices for the form.
+  const reloadPractices = async () => (await qc.fetchQuery({ queryKey: ['session', date], queryFn: () => api.session(date), staleTime: 0 })).routine?.practices ?? null;
   const d = q.data;
   if (!d) return null;
   const a = d.assessment;
@@ -55,19 +73,40 @@ export function LifeMapPanel() {
   const unbuilt = focus.filter((k) => !built.has(k));
   const when = longDate(a.createdAt);
   const checked = d.latestCheck && d.latestCheck.id !== a.id ? longDate(d.latestCheck.at) : null;
+  // The closed folds' hints keep the gist in view (the load audit, 2026-11-30, items 4 and 14): how many drop below Courage, what is set aside,
+  // this week's times, the deal.
+  const low = placements.filter((p) => !away.includes(p.relationship) && placementFlags(p).floor < COURAGE).length;
+  const sitsHint = low === 0 ? 'All at Courage or above' : low === 1 ? 'One drops below Courage' : `${low} drop below Courage`;
+  const awayHint = away.length ? `${away.map((k) => RELATIONSHIP_BY_KEY[k].name).join(', ')} set aside` : 'All part of your life';
+  const times = d.routine ? routineTimes(d.routine.general) : null;
+  const routineHint = d.routine ? `Up at ${clockOf(times?.wake ?? a.realDay.wake)}, lights out ${clockOf(times?.sleep ?? a.realDay.sleep)}` : undefined;
+  const practicesHint = d.routine ? `${mantraLine(d.routine.practices)}, ${(BREATHING.find((b) => b.key === d.routine?.practices.breathing)?.name ?? 'box breathing').toLowerCase()}` : undefined;
+  const kept = d.contract?.weeksKept ?? 0;
+  const dealHint = d.contract ? `${d.contract.minDays} days a week, ${kept === 1 ? '1 week kept' : `${kept} weeks kept`}` : undefined;
   return (
     <section id="life-map" className="mt-lg scroll-mt-[64px]" aria-labelledby="life-map-heading">
       <h2 id="life-map-heading" className="text-title2">
         Your life map
       </h2>
-      <p className="mt-xs m-0 text-subhead text-ink-soft">{`From your strategy session on ${when}${checked ? `, last checked on ${checked}` : ''}. Health lives inside Yourself; work, money and time live inside Servitude.`}</p>
-      <div className="fill-row mt-sm flex flex-wrap gap-xs">
-        {/* The monthly check (2026-11-30, step 5): the areas and the map again, then what moved; the routine and contract stay. */}
-        <Link to="/session?check=monthly" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
-          Do your monthly check
-        </Link>
+      {/* One line on a phone; the second sentence from the tablet up (light text on a phone). Never inline-block beside hidden sm:. */}
+      <p className="mt-xs m-0 text-subhead text-ink-soft">
+        {`From your strategy session on ${when}${checked ? `, last checked on ${checked}` : ''}.`}
+        <span className="hidden sm:inline"> Health lives inside Yourself; work, money and time live inside Servitude.</span>
+      </p>
+      {/* Every width fills its lines (round 11: four buttons since Walk the whole map came made 3 + 1 on a laptop). */}
+      <div className="fill-row-all mt-sm flex flex-wrap gap-xs">
+        {/* The monthly check (2026-11-30, step 5): what weighs, a few lines, then what moved; the routine and contract stay. */}
+        {!checkDue && (
+          <Link to="/session?check=monthly" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
+            Do your monthly check
+          </Link>
+        )}
         <Link to="/session?fresh=1" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
           Run the session again
+        </Link>
+        {/* The deep path (2026-11-30, the short session): the sixteen feelings walked once, its examples after it, then the same plan. */}
+        <Link to="/session?fresh=1&walk=1" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
+          Walk the whole map
         </Link>
         {unbuilt.length > 0 && (
           <Link to={`/vibe-check?floors=${unbuilt.join(',')}`} className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-ink px-sm text-subhead font-semibold text-on-ink">
@@ -75,84 +114,101 @@ export function LifeMapPanel() {
           </Link>
         )}
       </div>
+      {unbuilt.length > 0 && <p className="mt-xs m-0 text-caption text-ink-soft">Build the rest of your focus one at a time, when you are ready.</p>}
+
+      {/* The plan's one switch for AI chat (2026-11-30, the founder's yes), off by default, where people see their plan. */}
+      <LifePlanAiSwitch className="mt-sm" />
 
       <Suspense fallback={null}>
         <LifePlanNow date={date} assessment={a} />
         <LifePlanMoved date={date} />
       </Suspense>
 
-      <Section id="place-heading" title="Where each one sits" lede="The bar runs from where you drop under stress to where you usually live. The thin line is Courage.">
+      {/* Where each one sits, folded (the load audit, item 14): each pillar card above already draws the same floor-to-core bar. */}
+      <Fold id="place-heading" title="Where each one sits" hint={sitsHint} className="mt-lg">
+        <p className="m-0 mb-xs text-subhead text-ink-soft">The bar runs from where you drop under stress to where you usually live. The thin line is Courage.</p>
         <PlacementChart placements={placements} focus={focus} away={away} />
-      </Section>
+      </Fold>
 
       <Suspense fallback={null}>
         <LifePlanFilled date={date} assessment={a} />
       </Suspense>
 
-      <Section id="away-heading" title="Part of your life?" lede="Set aside what is not part of your life right now.">
-        <ul className="m-0 flex list-none flex-col gap-xs p-0">
-          {OPTIONAL_PILLARS.map((k) => (
-            <li key={k}>
-              <Toggle on={away.includes(k)} disabled={setAway.isPending} onChange={(on) => setAway.mutate({ k, on })} label={`${RELATIONSHIP_BY_KEY[k].name}: not part of my life right now`} hint={away.includes(k) ? 'Set aside. Turn it off to bring it back. It stays at Neutrality until you place it again.' : undefined} />
-            </li>
-          ))}
-        </ul>
-        <ErrorLine e={setAway.isError ? (setAway.error instanceof Error ? setAway.error.message : 'That did not save. Try again.') : null} className="mt-xs" />
-        <Fold title="What setting aside does" className="mt-sm">
-          <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-subhead text-ink-soft">
-            <li>Love, teachers and faith can be set aside.</li>
-            <li>A pillar set aside sits at Neutrality, stays out of your focus and gets no pyramid.</li>
-            <li>Turn it back on here any time.</li>
+      {/* The reference parts, each a closed fold whose hint keeps the gist in view (the load audit, item 4). */}
+      <div className="mt-lg flex flex-col gap-xs">
+        <Fold id="away-heading" title="Part of your life?" hint={awayHint}>
+          <p className="m-0 mb-xs text-subhead text-ink-soft">Set aside what is not part of your life right now.</p>
+          <ul className="m-0 flex list-none flex-col gap-xs p-0">
+            {OPTIONAL_PILLARS.map((k) => (
+              <li key={k}>
+                <Toggle on={away.includes(k)} disabled={setAway.isPending} onChange={(on) => setAway.mutate({ k, on })} label={`${RELATIONSHIP_BY_KEY[k].name}: not part of my life right now`} hint={away.includes(k) ? 'Set aside. Turn it off to bring it back. It stays at Neutrality until you place it again.' : undefined} />
+              </li>
+            ))}
           </ul>
+          <ErrorLine e={setAway.isError ? (setAway.error instanceof Error ? setAway.error.message : 'That did not save. Try again.') : null} className="mt-xs" />
+          <Fold title="What setting aside does" className="mt-sm">
+            <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-subhead text-ink-soft">
+              <li>Love, teachers and faith can be set aside.</li>
+              <li>A pillar set aside sits at Neutrality, stays out of your focus and gets no pyramid.</li>
+              <li>Turn it back on here any time.</li>
+            </ul>
+          </Fold>
         </Fold>
-      </Section>
 
-      <Section id="ladder-heading" title="The whole map" lede="Sixteen levels in three bands. The goal for month one is every floor above the Courage line.">
-        <MapLadder placements={placements} />
-      </Section>
+        {/* The whole map, folded (the load audit, item 3). */}
+        <Fold id="ladder-heading" title="The whole map" hint="Sixteen levels in three bands">
+          <p className="m-0 mb-xs text-subhead text-ink-soft">The aim is every floor at Courage or above.</p>
+          <MapLadder placements={placements} />
+        </Fold>
 
-      {d.routine && (
-        <Section id="routine-heading" title="Your routine" lede="Built from your day. You can change any of it.">
-          <ul className="mb-sm m-0 flex list-none flex-wrap gap-x-md gap-y-xs p-0 text-subhead">
-            {/* This week's times, as the weekly check moved them (2026-11-29); before any week moved them, the day you described. */}
-            <li>Up at {clockOf(routineTimes(d.routine.general)?.wake ?? a.realDay.wake)}</li>
-            <li>Lights out {clockOf(routineTimes(d.routine.general)?.sleep ?? a.realDay.sleep)}</li>
-            <li>
-              Work {clockOf(a.realDay.workStart)} to {clockOf(a.realDay.workEnd)}
-            </li>
-          </ul>
-          <RoutinePanel general={d.routine.general} exceptional={d.routine.exceptional} date={date} />
-          <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0 text-subhead">
-            <li>Mantra: {mantraLine(d.routine.practices)}.</li>
-            <li>Breathing: {BREATHING.find((b) => b.key === d.routine?.practices.breathing)?.name ?? 'box'}.</li>
-            {d.routine.practices.affirmation && <li>Your line: “{d.routine.practices.affirmation}”</li>}
-            {d.routine.practices.reading && <li>One page a morning from {d.routine.practices.reading}.</li>}
-          </ul>
-          <p className="mt-sm m-0 text-caption text-ink-soft">
-            Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too.{' '}
-            {a.idealDay
-              ? idealDayMoves(a.realDay, a.idealDay)
-                ? `For every week you keep the deal, wake-up and lights-out move thirty minutes toward your ideal day, ${clockOf(a.idealDay.wake)} and ${clockOf(a.idealDay.sleep)}.`
-                : 'Your ideal day matches your last day, so wake-up and lights-out stay where they are. Run the session again to aim for new times.'
-              : `For every week you keep the deal, wake-up and lights-out move thirty minutes earlier, until ${clockOf(TARGET_WAKE)} and ${clockOf(TARGET_SLEEP)}.`}
-          </p>
-        </Section>
-      )}
+        {d.routine && (
+          <Fold id="routine-heading" title="Your routine" hint={routineHint}>
+            <p className="m-0 mb-xs text-subhead text-ink-soft">Built from your day. You can change any of it.</p>
+            <ul className="fill-row mb-sm m-0 flex list-none flex-wrap gap-x-md gap-y-xs p-0 text-subhead">
+              {/* This week's times, as the weekly check moved them (2026-11-29); before any week moved them, the day you described. */}
+              <li>Up at {clockOf(times?.wake ?? a.realDay.wake)}</li>
+              <li>Lights out {clockOf(times?.sleep ?? a.realDay.sleep)}</li>
+              <li>
+                Work {clockOf(a.realDay.workStart)} to {clockOf(a.realDay.workEnd)}
+              </li>
+            </ul>
+            <RoutinePanel general={d.routine.general} exceptional={d.routine.exceptional} date={date} />
+            <p className="mt-sm m-0 text-caption text-ink-soft">
+              Every block is on <Link to="/today" className="underline underline-offset-4">Daily</Link> as a tick row, and the morning's steps too.{' '}
+              {a.idealDay
+                ? idealDayMoves(a.realDay, a.idealDay)
+                  ? `For every week you keep the deal, wake-up and lights-out move thirty minutes toward your ideal day, ${clockOf(a.idealDay.wake)} and ${clockOf(a.idealDay.sleep)}.`
+                  : 'Your ideal day matches your last day, so wake-up and lights-out stay where they are. Run the session again to aim for new times.'
+                : `For every week you keep the deal, wake-up and lights-out move thirty minutes earlier, until ${clockOf(TARGET_WAKE)} and ${clockOf(TARGET_SLEEP)}.`}
+            </p>
+          </Fold>
+        )}
 
-      {d.contract && (
-        <Section id="contract-heading" title="The contract" lede={`Signed ${d.contract.signedName} on ${shortDate(d.contract.signedAt)}.`}>
-          <ul className="m-0 flex list-none flex-col gap-xs p-0 text-subhead">
-            <li>At least {d.contract.minDays} days a week. This week: {d.week.done} of 7 done.</li>
-            <li>Check-in at {clockOf(d.contract.checkinTime)}; a reminder lands in your inbox on any day you have not.</li>
-            <li>A short week: {PENALTIES.find((p) => p.key === d.contract?.penalty)?.name.toLowerCase() ?? 'the streak breaks'}.</li>
-            <li>{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</li>
-            {d.contract.lastWeek && d.contract.lastWeek.end < date && d.contract.lastWeek.end >= addDays(date, -7) && <li>{routineWeekWords(d.contract.lastWeek, clockOf).line}</li>}
-            <li>Next weekly check on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.</li>
-          </ul>
-          <LiveCallLine />
-        </Section>
-      )}
+        {/* The practices (2026-11-30, the short session: they left the session for here), changed in place through PUT /session/practices. */}
+        {d.routine && (
+          <Fold id="practices" title="Your practices" hint={practicesHint}>
+            <p className="m-0 mb-xs text-subhead text-ink-soft">A mantra, a way to breathe, a line and a page, for the morning. Change any of them.</p>
+            <Suspense fallback={null}>
+              <PracticesForm initial={d.routine.practices} focus={focus} onSave={savePractices} onReload={reloadPractices} />
+            </Suspense>
+          </Fold>
+        )}
+
+        {d.contract && (
+          <Fold id="contract-heading" title="The contract" hint={dealHint}>
+            <p className="m-0 mb-xs text-subhead text-ink-soft">{`Signed ${d.contract.signedName} on ${shortDate(d.contract.signedAt)}.`}</p>
+            <ul className="m-0 flex list-none flex-col gap-xs p-0 text-subhead">
+              <li>At least {d.contract.minDays} days a week. This week: {d.week.done} of 7 done.</li>
+              <li>Check-in at {clockOf(d.contract.checkinTime)}; a reminder lands in your inbox on any day you have not.</li>
+              <li>A short week: {PENALTIES.find((p) => p.key === d.contract?.penalty)?.name.toLowerCase() ?? 'the streak breaks'}.</li>
+              <li>{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</li>
+              {d.contract.lastWeek && d.contract.lastWeek.end < date && d.contract.lastWeek.end >= addDays(date, -7) && <li>{routineWeekWords(d.contract.lastWeek, clockOf).line}</li>}
+              <li>Next weekly check on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.</li>
+            </ul>
+            <LiveCallLine />
+          </Fold>
+        )}
+      </div>
     </section>
   );
 }
-

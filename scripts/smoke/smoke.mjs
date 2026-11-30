@@ -2783,6 +2783,35 @@ section('Life plan step 5: the monthly check, moving on and moves up');
   const aiRead = await api('GET', `/session?date=${today}`, undefined, M5.token, { 'X-Kreators-Via': 'assistant' });
   check('monthly check: GET /session carries the newest check’s map for the owner, at no round trip more, never for the assistant', own.status === 200 && own.json?.latestCheck?.id === a1.json?.plan?.inputs?.checkId && own.json.latestCheck.placements.some((p) => p.relationship === 'parent_child' && p.floor === 100) && aiRead.status === 200 && !('latestCheck' in (aiRead.json ?? {})) && (tripsOf(own) === null || tripsOf(aiRead) === null || tripsOf(own) <= tripsOf(aiRead)), [own.json?.latestCheck?.id, Object.keys(aiRead.json ?? {}), tripsOf(own), tripsOf(aiRead)]);
   check('monthly check: the focus route is limited, and refuses a body without the focus it read', ROUTE_LIMITS.some((r) => r.method === 'PUT' && r.path === '/session/focus' && r.limit === 'prefs') && (await api('PUT', '/session/focus', { focus: ['friendship'] }, M5.token)).status === 400, '');
+  // With no contract, Pillars' card counts the monthly check from `latestCheck.day`: the newest check's own day in the account's zone, the
+  // day the plan's lastCheck and dueOn count from (round 11). Kiritimati (UTC+14) and Pago_Pago (UTC-11) are a day or two apart at every
+  // hour, so one of them always differs from the UTC day and from India's, and a day read in the wrong zone fails here whatever the hour.
+  {
+    const D5 = await signup(`lifecheck-day-${stamp}@smoke.test`, `Life-day-${stamp}-Kept9`, 'Monthly check day');
+    const zoneDay = (zone, at) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+    const lines = { weighing: [], marks: { 'self.1': 'often' } };
+    const z0 = await api('PATCH', '/me', { timezone: 'Pacific/Kiritimati' }, D5.token);
+    const first = await api('POST', '/session/assessment', { sounds: lines, away: [], realDay }, D5.token);
+    const second = await api('POST', '/session/assessment', { kind: 'monthly', sounds: lines, away: [], realDay }, D5.token);
+    check('monthly check day: a person with no contract keeps an onboard check, then a monthly one whose answer carries its own day in the zone', z0.status === 200 && first.status === 201 && second.status === 201 && second.json?.latestCheck?.kind === 'monthly' && second.json.latestCheck.day === zoneDay('Pacific/Kiritimati', second.json.latestCheck.at) && !second.json?.contract, [z0.status, first.status, first.json?.error, second.status, second.json?.error, second.json?.latestCheck?.day]);
+    const days = [];
+    for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      const z = zone === 'Pacific/Kiritimati' ? z0 : await api('PATCH', '/me', { timezone: zone }, D5.token);
+      const own = await api('GET', '/session', undefined, D5.token);
+      const pl = await api('GET', '/session?plan=1', undefined, D5.token);
+      const aiRead = await api('GET', '/session', undefined, D5.token, { 'X-Kreators-Via': 'assistant' });
+      const lc = own.json?.latestCheck;
+      const day = lc?.day;
+      days.push(day);
+      check(`monthly check day: in ${zone}, latestCheck.day is the newest check’s own day in the account’s zone and the plan’s lastCheck`, z.status === 200 && own.status === 200 && pl.status === 200 && lc?.kind === 'monthly' && lc.id === pl.json?.plan?.inputs?.checkId && /^\d{4}-\d{2}-\d{2}$/.test(day ?? '') && day === zoneDay(zone, lc.at) && day === pl.json?.plan?.lastCheck, [zone, lc?.kind, lc?.at, day, zoneDay(zone, lc?.at ?? 0), pl.json?.plan?.lastCheck, pl.json?.plan?.inputs?.checkId === lc?.id]);
+      check(`monthly check day: in ${zone}, with no contract the plan’s dueOn is that day plus thirty, the day Pillars’ card counts to`, !own.json?.contract && pl.json?.plan?.dueOn === rulesAddDays(day, 30), [own.json?.contract, pl.json?.plan?.dueOn, day && rulesAddDays(day, 30)]);
+      // Every other owner route answers the session through ownLatest: a set-aside switch that changes nothing (Faith was never set aside) carries the same day.
+      const aw = await api('PUT', '/session/away', { relationship: 'divine', away: false }, D5.token);
+      check(`monthly check day: in ${zone}, an owner route’s own answer (Part of your life?) carries the same day`, aw.status === 200 && aw.json?.latestCheck?.day === day && aw.json.latestCheck.id === lc?.id, [aw.status, aw.json?.error, aw.json?.latestCheck?.day, day]);
+      check(`monthly check day: in ${zone}, the assistant’s read has no latestCheck, and the owner’s costs no round trip more`, aiRead.status === 200 && !('latestCheck' in (aiRead.json ?? {})) && (tripsOf(own) === null || tripsOf(aiRead) === null || tripsOf(own) <= tripsOf(aiRead)), [aiRead.status, Object.keys(aiRead.json ?? {}), tripsOf(own), tripsOf(aiRead)]);
+    }
+    check('monthly check day: after a zone change, latestCheck.day and the plan’s lastCheck move together, Kiritimati a day or two after Pago_Pago', days.length === 2 && days[0] > days[1], days);
+  }
   const st5 = new URL('./state', import.meta.url).pathname;
   if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(st5) && /^[\w-]+$/.test(M5.user?.id ?? '')) {
     const sql5 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', st5, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
@@ -2812,9 +2841,10 @@ section('Life plan step 5: the monthly check, moving on and moves up');
     // One map everywhere: the pillar page and Pillars read the newest check's placement, not the first map's.
     const fam = s5MapNow(g2.json)?.placements?.find((p) => p.relationship === 'parent_child');
     check('monthly check: the pillar page’s placement reads the newest check, Courage now, while the first map still says Fear', fam?.floor === 200 && g2.json?.assessment?.placements?.find((p) => p.relationship === 'parent_child')?.floor === 100, [fam, g2.json?.latestCheck?.kind]);
-    // Moving on: Family holds at Courage, so the next one that needs work, Friends, is offered; nothing moved by itself.
+    // Moving on waits for two checks in a row at Courage (2026-11-30, the founder's yes): Family reached it this time only, so it stays in
+    // the focus and nothing is offered yet; "Life plan decisions of 2026-11-30" checks the second check in a row.
     const on = a2.json?.plan ? s5MovingOn(a2.json.plan, g2.json?.assessment?.focus ?? []) : null;
-    check('monthly check: once a focus pillar holds at Courage, the next one that needs work is offered and the focus stays until the person picks', JSON.stringify(on?.holding) === '["parent_child"]' && on?.next?.relationship === 'friendship' && JSON.stringify(g2.json?.assessment?.focus) === '["parent_child"]', [on, g2.json?.assessment?.focus]);
+    check('monthly check: a focus pillar that reached Courage this time only stays in the focus, with nothing offered yet, and the focus stays until the person picks', JSON.stringify(on?.holding) === '[]' && JSON.stringify(on?.reached) === '["parent_child"]' && on?.next === null && JSON.stringify(g2.json?.assessment?.focus) === '["parent_child"]', [on, g2.json?.assessment?.focus]);
     const answers = QUESTIONS.filter((q) => q.relationship === 'friendship').map((q) => ({ questionId: q.id, value: 1 }));
     const vibe = await api('POST', '/onboarding', { answers }, M5.token);
     const built = await api('POST', '/onboarding/build', { relationships: ['friendship'], date: localDay }, M5.token);
@@ -2851,17 +2881,19 @@ section('Life plan step 6: the plan read across the assistant, the brief, Plan m
   const projOf = (rel) => (built.json?.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === rel);
   check('step 6: a check, two pyramids and a plan with Friends as the focus', a1.status === 201 && built.status === 201 && p1.status === 201 && Boolean(projOf('friendship')) && Boolean(projOf('parent_child')) && JSON.stringify(p1.json?.assessment?.focus) === '["friendship"]', [a1.status, built.status, p1.status, p1.json?.error, p1.json?.assessment?.focus]);
 
-  // 1. AI chat reads the plan only through Life map answers' Show to AI chat, and only for a model that keeps nothing.
+  // 1. AI chat reads the plan only through its own switch, Let AI chat read my life plan (the founder's yes of 2026-11-30, in place of the
+  // Life map and Life map answers tables' switches together), and only for a model that keeps nothing.
   const shut = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, S6.token, asAi);
-  check('step 6: with Life map answers not shown to AI chat, a call the assistant makes gets no plan, as before', shut.status === 200 && !('plan' in (shut.json ?? {})) && Boolean(shut.json?.assessment), Object.keys(shut.json ?? {}));
-  const opened = await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, S6.token);
-  // Life map too (the review of steps 5 and 6): the plan's words name its placements, so its own switch must be on as well.
-  const half = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, S6.token, asAi);
-  check('step 6: with Life map answers shown but Life map shut, still no plan', half.status === 200 && !('plan' in (half.json ?? {})), Object.keys(half.json ?? {}));
+  check('step 6: with the life plan’s switch off, a call the assistant makes gets no plan, as before', shut.status === 200 && !('plan' in (shut.json ?? {})) && Boolean(shut.json?.assessment), Object.keys(shut.json ?? {}));
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, S6.token);
   await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: true }, S6.token);
+  const half = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, S6.token, asAi);
+  check('step 6: the Life map and Life map answers tables shown alone never open the plan', half.status === 200 && !('plan' in (half.json ?? {})), Object.keys(half.json ?? {}));
+  await api('PATCH', '/me/ai-tables', { tables: [] }, S6.token);
+  const opened = await api('PATCH', '/me/ai-tables', { lifePlan: true }, S6.token);
   const keeps = await api('GET', `/session?date=${today}&plan=1`, undefined, S6.token, asAi);
   const reads = await api('GET', `/session?date=${today}&plan=1&ways=1&ai=private`, undefined, S6.token, asAi);
-  check('step 6: shown, a model that may keep data still gets none, and one that keeps nothing gets the plan but never the ways', opened.status === 200 && opened.json?.aiTables?.includes('lifeMapAnswers') && keeps.status === 200 && !('plan' in (keeps.json ?? {})) && reads.status === 200 && reads.json?.plan?.checks === 1 && !('ways' in (reads.json ?? {})), [opened.status, opened.json?.aiTables, Object.keys(keeps.json ?? {}), reads.json?.plan?.checks, Object.keys(reads.json ?? {})]);
+  check('step 6: shown, a model that may keep data still gets none, and one that keeps nothing gets the plan but never the ways', opened.status === 200 && opened.json?.aiLifePlan === true && keeps.status === 200 && !('plan' in (keeps.json ?? {})) && reads.status === 200 && reads.json?.plan?.checks === 1 && !('ways' in (reads.json ?? {})), [opened.status, opened.json?.aiTables, Object.keys(keeps.json ?? {}), reads.json?.plan?.checks, Object.keys(reads.json ?? {})]);
   const otherAi = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, O6.token, asAi);
   check('step 6: another person’s switch is their own: no plan of this person reaches them', otherAi.status === 200 && !('plan' in (otherAi.json ?? {})) && !JSON.stringify(otherAi.json ?? {}).includes(a1.json?.assessment?.id ?? 'none'), Object.keys(otherAi.json ?? {}));
   const status6 = await api('GET', '/assistant', undefined, S6.token);
@@ -2885,7 +2917,7 @@ section('Life plan step 6: the plan read across the assistant, the brief, Plan m
     await api('POST', '/companion', { body: 'hello', model: keepsNothing?.id, context: { date: today, timeZone: 'UTC' } }, S6.token);
     const companionOffered = (mockModel.last?.tools ?? []).map((t) => t.function.name);
     check('step 6: the Companion is offered it too, on a model that keeps nothing', companionOffered.includes('read_life_plan'), companionOffered);
-    await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: false }, S6.token);
+    await api('PATCH', '/me/ai-tables', { lifePlan: false }, S6.token);
     const r2 = await say(DO({ name: 'read_life_plan' }));
     const offered2 = (mockModel.last?.tools ?? []).map((t) => t.function.name);
     check('step 6: with the switch off again it is not offered, and a call to it reads nothing', !offered2.includes('read_life_plan') && r2.status === 200 && r2.json.calls?.[0]?.ok === false, [offered2.includes('read_life_plan'), r2.json?.calls]);
@@ -2949,7 +2981,8 @@ section('Life plan step 6: the plan read across the assistant, the brief, Plan m
   check('step 6: the part a saved review keeps is in the export with the review', ex.includes('Fear to Courage'), '');
 }
 
-// The review of the life plan's steps 5 and 6 (2026-11-30): AI chat gets the plan only while Life map and Life map answers are both shown, the
+// The review of the life plan's steps 5 and 6 (2026-11-30): AI chat gets the plan only while its own switch is on (Life map and Life map
+// answers both shown until the founder's yes of that day), the
 // journal's tagged feelings count in its ranking only while Journal entries is shown too, and Plan my week names the focus to it only while Life
 // map answers is; a pillar a monthly check sets aside leaves the focus Daily and Plan my week read; the brief reads no plan where Start here
 // shows whatever area leads; the check is due by one rule (the contract's review as stored); and a year's review reads its own checks.
@@ -2970,8 +3003,9 @@ section('Life plan steps 5 and 6 review: the plan’s doors, a set-aside focus, 
 
   // 1. The journal's tagged feeling: with both plan tables shown and Journal entries shut, it never counts in the plan AI chat reads.
   const wrote = await api('POST', '/journal', { title: 'A rough day', body: 'Hard one.', emotion: 1 }, R7.token);
+  // The plan opens through its own switch since 2026-11-30; Life map answers stays on for Plan my week's focus below.
   await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, R7.token);
-  await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: true }, R7.token);
+  await api('PATCH', '/me/ai-tables', { lifePlan: true }, R7.token);
   const emo = (r) => (r.json?.plan?.areas ?? []).find((a) => a.area === 'emotional');
   const shutJ = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
   const own = await api('GET', `/session?date=${today}&plan=1`, undefined, R7.token);
@@ -2980,9 +3014,9 @@ section('Life plan steps 5 and 6 review: the plan’s doors, a set-aside focus, 
   const openJ = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
   check('steps 5 and 6 review: with Journal entries shown too, they count for AI chat as well', openJ.status === 200 && typeof emo(openJ)?.score === 'number', emo(openJ)?.score);
   await api('PATCH', '/me/ai-tables', { table: 'journal', on: false }, R7.token);
-  await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: false }, R7.token);
+  await api('PATCH', '/me/ai-tables', { lifePlan: false }, R7.token);
   const halfShut = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
-  check('steps 5 and 6 review: with Life map shut, no plan at all, whatever Life map answers says', halfShut.status === 200 && !('plan' in (halfShut.json ?? {})), Object.keys(halfShut.json ?? {}));
+  check('steps 5 and 6 review: with the life plan’s switch off, no plan at all, whatever Life map answers says', halfShut.status === 200 && !('plan' in (halfShut.json ?? {})), Object.keys(halfShut.json ?? {}));
 
   // 2. Plan my week names the focus to AI chat only while Life map answers (where the focus is kept) is shown to it.
   const task = await api('POST', '/nodes', { kind: 'task', parentId: projOf('friendship')?.id, relationship: 'friendship', title: `Review focus ${stamp}`, estimateMin: 30 }, R7.token);
@@ -14207,10 +14241,599 @@ section('Life plan step 4 review: intake guards and only what an answer brought'
   await api('DELETE', '/me', { confirm: 'DELETE' }, RV.token);
 }
 
+// ---------------------------------------------------------------- The Done tasks page (2026-11-30)
+import { periodFor as dlPeriodFor, periodShift as dlPeriodShift, addDays as dlAddDays } from '../../packages/shared/src/index.ts';
+section('Done tasks page: periods, filters, tags, sorts and views');
+{
+  // GET /today/done-list: a period's ticked tasks, its numbers, the filters Daily has, a search, sorts, three views, pages of ten. Three
+  // tasks are ticked through the ordinary route (a new account's first three ticks have no wait); two are then moved to earlier days in the
+  // smoke database itself, never another, since a tick's time cannot be sent.
+  const dlState = new URL('./state', import.meta.url).pathname;
+  const dlOwn = ORIGIN === 'http://127.0.0.1:8788' && emergeExists(dlState);
+  const dlSql = (sql) => emergeExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', dlState, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' });
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const DL = await signup(`donelist-${stamp}@smoke.test`, 'Donelist-smoke-ok-1', 'Done List');
+  const DO = await signup(`donelist-other-${stamp}@smoke.test`, 'Donelist-smoke-ok-2', 'Done Other');
+  // Every ask here takes the period's numbers and the count too (the screen asks for them only when they change, round 10, below).
+  const list = (q = '', token = DL.token) => api('GET', `/today/done-list?day=${today}&numbers=1&count=1${q ? `&${q}` : ''}`, undefined, token);
+  const pageOnly = (q = '', token = DL.token) => api('GET', `/today/done-list?day=${today}${q ? `&${q}` : ''}`, undefined, token);
+  const rowsReadOf = (r) => (r.headers?.has?.('x-d1-rows-read') ? Number(r.headers.get('x-d1-rows-read')) : null);
+  const ids = (r) => (r.json?.tasks ?? []).map((t) => t.id);
+  check('done list: needs a session', (await api('GET', `/today/done-list?day=${today}`)).status === 401);
+
+  const built = await api('POST', '/onboarding/build', { relationships: ['self', 'guru'], date: today, picks: { self: { project: 'Done self project' }, guru: { project: 'Done guru project' } } }, DL.token);
+  const selfProj = (built.json.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === 'self');
+  const guruProj = (built.json.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === 'guru');
+  const pillarTask = (built.json.nodes ?? []).find((n) => n.kind === 'task' && n.relationship === 'self' && n.parentId === selfProj?.id && n.doDate === today);
+  check('done list: two pyramids and a task the strategy session made', built.status === 201 && selfProj?.id && guruProj?.id && pillarTask?.id, built.status);
+  const dueLong = dlAddDays(today, -20);
+  const walk = await api('POST', '/nodes', { kind: 'task', parentId: selfProj?.id, relationship: 'self', title: 'Walk the dog', doDate: today, dueDate: today, priority: 0, lifeArea: 'physical', repeat: { kind: 'daily', every: 1, days: [], until: null } }, DL.token);
+  const read = await api('POST', '/nodes', { kind: 'task', parentId: guruProj?.id, relationship: 'guru', title: 'Read a chapter', dueDate: dueLong, forReview: true, lifeArea: 'mental' }, DL.token);
+  const pri = await api('PATCH', `/nodes/${pillarTask?.id}`, { priority: 1 }, DL.token);
+  check('done list: the tasks are made', walk.status === 201 && read.status === 201 && pri.status === 200, [walk.status, walk.json?.error, read.status, read.json?.error, pri.status]);
+  const W = walk.json.node?.id;
+  const R = read.json.node?.id;
+  const P = pillarTask?.id;
+  const ticks = [];
+  for (const id of [W, R, P]) ticks.push(await api('POST', `/nodes/${id}/complete`, { date: today }, DL.token));
+  check('done list: three ticks, each paid', ticks.every((t) => t.status === 200 && t.json.totalXp > 0), ticks.map((t) => [t.status, t.json?.error, t.json?.totalXp]));
+
+  // Read a chapter moves to the day after last week's Monday, after its due day; the pillar's task to 40 days ago.
+  const thisWeek = dlPeriodFor('week', today);
+  const lastWeek = dlPeriodShift(thisWeek, -1);
+  const readDay = dlAddDays(lastWeek.start, 1);
+  const oldDay = dlAddDays(today, -40);
+  if (dlOwn) dlSql(`UPDATE nodes SET completed_at = '${readDay}T06:30:00.000Z' WHERE id = '${R}' AND user_id = '${DL.user.id}'; UPDATE nodes SET completed_at = '${oldDay}T06:30:00.000Z' WHERE id = '${P}' AND user_id = '${DL.user.id}';`);
+  else console.log('  (not the smoke server on 8788: the ticks stay on today, so the checks by day are left out)');
+
+  const week = await list();
+  check('done list: this week by default, the person’s own week, with its numbers', week.status === 200 && week.json.kind === 'week' && week.json.period?.start === thisWeek.start && week.json.period?.end === thisWeek.end && week.json.today === today && typeof week.json.summary?.before === 'number' && week.json.summary.beforePart === (today !== thisWeek.end), [week.status, week.json?.period, week.json?.summary]);
+  const all = await list('kind=all');
+  const sum = all.json.summary ?? {};
+  const add = (o) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
+  check('done list: all time holds every tick, with no period and nothing to set it beside', all.status === 200 && all.json.period === null && sum.done === 3 && sum.before === null && all.json.total === 3, [all.status, all.json?.period, sum]);
+  check('done list: the numbers add up: pillars, areas, on time against late, top priority, habits, For review, xp', add(sum.byPillar) === 3 && sum.byPillar.self === 2 && sum.byPillar.guru === 1 && add(sum.byArea) === 3 && sum.byArea.physical === 1 && sum.byArea.mental === 1 && sum.byArea.none === 1 && sum.onTime + sum.late + sum.noDue === 3 && sum.topDone === 2 && sum.habitTicks === 1 && sum.forReview === 1 && sum.xp === 60, sum);
+  check('done list: the projects to filter by are the person’s own, A to Z', JSON.stringify((all.json.projects ?? []).map((p) => p.id)) === JSON.stringify([guruProj?.id, selfProj?.id]), all.json.projects);
+  check('done list: each row is a done task with its day and its project', (all.json.tasks ?? []).every((t) => t.status === 'done' && /^\d{4}-\d{2}-\d{2}$/.test(t.doneDay) && typeof t.late === 'boolean') && all.json.tasks?.find((t) => t.id === R)?.projectTitle === 'Done guru project', all.json.tasks?.map((t) => [t.title, t.doneDay, t.late, t.projectTitle]));
+
+  // Filters: Daily's own tags and area, a project, a search; each count is the list's.
+  const cuts = [
+    ['a pillar', 'tags=pillar:guru', [R]],
+    ['For review', 'tags=review', [R]],
+    ['Habit', 'tags=habit', [W]],
+    ['From pillar', 'tags=built', [P]],
+    ['a priority', 'tags=pri:0', [W]],
+    ['an area', 'area=mental', [R]],
+    ['no area', 'area=none', [P]],
+    ['a project', `project=${guruProj?.id}`, [R]],
+    ['a search', 'q=chap', [R]],
+    ['two cuts at once', 'tags=pillar:self,pri:1', [P]],
+  ];
+  for (const [name, q, want] of cuts) {
+    const r = await list(`kind=all&${q}`);
+    check(`done list: the ${name} filter`, r.status === 200 && JSON.stringify(ids(r)) === JSON.stringify(want) && r.json.total === want.length && r.json.summary?.done === 3, [q, r.status, ids(r), r.json?.total]);
+  }
+  check('done list: the pillar count is the pillar filter’s count', (await list('kind=all&tags=pillar:self')).json.total === sum.byPillar.self);
+  check('done list: a search of a % or _ matches as plain words, never every row by a pattern', (await list('kind=all&q=%25')).json.total === 3 && (await list('kind=all&q=zzz')).json.total === 0);
+  check('done list: From your coach finds none a coach did not add', (await list('kind=all&tags=coach')).json.total === 0);
+  const noBlock = await list('kind=all&tags=block:not-a-block-of-mine');
+  check('done list: a time block that is not the person’s is dropped, never a 400', noBlock.status === 200 && noBlock.json.tags === '' && noBlock.json.total === 3, [noBlock.status, noBlock.json?.tags, noBlock.json?.total]);
+
+  // Refusals, in words.
+  const future = await list(`kind=week&date=${dlAddDays(thisWeek.end, 1)}`);
+  check('done list: a period still to come is a 400 in words', future.status === 400 && /not started/.test(future.json.error ?? ''), future.json);
+  check('done list: tomorrow is still to come', (await list(`kind=day&date=${dlAddDays(today, 1)}`)).status === 400);
+  check('done list: a kind that is not one is a 400', (await list('kind=constructor')).status === 400);
+  check('done list: a day that is not on the calendar is a 400', (await list('kind=week&date=2026-02-30')).status === 400);
+  check('done list: an unknown sort or view reads as the default', (await list('kind=all&sort=constructor&view=toString')).json?.sort === 'newest');
+
+  // Paging: 10, 25 or 50, ten by default; past the end says so.
+  const p1 = await list('kind=all&dlsize=25');
+  check('done list: a page of 25', p1.json.page?.size === 25 && p1.json.page?.more === false && p1.json.tasks?.length === 3, p1.json.page);
+  check('done list: a size that is not 10, 25 or 50 falls back to ten', (await list('kind=all&dlsize=100')).json.page?.size === 10);
+  const p2 = await list('kind=all&dlpage=2');
+  check('done list: a page past the end is empty, the count still true', p2.json.tasks?.length === 0 && p2.json.page?.empty === true && p2.json.total === 3, p2.json.page);
+
+  // Another person never reads yours, not even a project by its id.
+  const other = await list('kind=all', DO.token);
+  const otherProj = await list(`kind=all&project=${guruProj?.id}`, DO.token);
+  check('done list: another account reads none of these', other.status === 200 && other.json.summary?.done === 0 && ids(other).length === 0 && !JSON.stringify(other.json).includes('Walk the dog'), other.json.summary);
+  check('done list: nor a project of theirs by its id', otherProj.json.total === 0 && (otherProj.json.projects ?? []).length === 0, otherProj.json.projects);
+
+  // Workers Free: the page and its numbers are one round trip of reads. A page turn (no numbers, no count) costs no more than Done today's
+  // own list; a first load adds only the numbers' own limit (`doneListNumbers`, one write), never a second read.
+  const dd = await api('GET', `/today/done?date=${today}`, undefined, DL.token);
+  const pageTurn = await api('GET', `/today/done-list?day=${today}&kind=all&dlpage=1`, undefined, DL.token);
+  check('done list: a page turn costs no more round trips than Done today’s list', tripsOf(pageTurn) === null || tripsOf(dd) === null || tripsOf(pageTurn) <= tripsOf(dd), [tripsOf(pageTurn), tripsOf(dd)]);
+  check('done list: a first load costs at most its numbers’ limit more', tripsOf(all) === null || tripsOf(dd) === null || tripsOf(all) <= tripsOf(dd) + 1, [tripsOf(all), tripsOf(dd)]);
+  // The round-10 review (2026-11-30): a page turn, a sort or a view reads one page, never the whole period again. The numbers, the projects
+  // and the count come only when asked (numbers=1, count=1), and All time has no end, so a tick made after the zone's midnight still shows.
+  const turn = await pageOnly('kind=all&sort=priority&view=project&dlpage=1');
+  check('done list: a page turn, a sort or a view reads the page alone, with no numbers, projects or count', turn.status === 200 && turn.json.summary === null && turn.json.projects === null && turn.json.total === null && ids(turn).length === 3, [turn.status, turn.json?.summary, turn.json?.total, ids(turn)]);
+  const numsOnly = await pageOnly('kind=all&numbers=1');
+  const countOnly = await pageOnly('kind=all&tags=pillar:guru&count=1');
+  check('done list: numbers=1 brings the numbers and the projects, count=1 how many match', numsOnly.json.summary?.done === 3 && (numsOnly.json.projects ?? []).length === 2 && numsOnly.json.total === null && countOnly.json.total === 1 && countOnly.json.summary === null, [numsOnly.json?.summary?.done, numsOnly.json?.total, countOnly.json?.total]);
+  check('done list: the page alone reads fewer rows than the page with its numbers and count', rowsReadOf(turn) === null || rowsReadOf(all) === null || rowsReadOf(turn) < rowsReadOf(all), [rowsReadOf(turn), rowsReadOf(all)]);
+  const behind = await api('GET', `/today/done-list?day=${dlAddDays(today, -1)}&kind=all&numbers=1&count=1`, undefined, DL.token);
+  check('done list: all time has no end, so a device a day behind still sees today’s ticks', behind.status === 200 && behind.json.total === 3 && behind.json.summary?.done === 3 && ids(behind).includes(W), [behind.status, behind.json?.total, ids(behind)]);
+  const { LIMITS: dlLimits } = await import('../../apps/api/src/limits.ts');
+  check('done list: the numbers have their own hourly count beside the page’s', dlLimits.doneListNumbers?.max > 0 && dlLimits.doneListNumbers.max < dlLimits.doneList.max, dlLimits.doneListNumbers);
+
+  if (dlOwn) {
+    // By day, newest first by default; oldest first turns it round.
+    check('done list: newest first', JSON.stringify(ids(all)) === JSON.stringify([W, R, P]), all.json.tasks?.map((t) => [t.title, t.doneDay]));
+    check('done list: oldest first', JSON.stringify(ids(await list('kind=all&sort=oldest'))) === JSON.stringify([P, R, W]));
+    // By pillar: the seven's order (yourself before teachers), newest first inside each.
+    check('done list: by pillar', JSON.stringify(ids(await list('kind=all&view=pillar'))) === JSON.stringify([W, P, R]));
+    // By project: A to Z by name, the sort inside each.
+    check('done list: by project, oldest first inside each', JSON.stringify(ids(await list('kind=all&view=project&sort=oldest'))) === JSON.stringify([R, P, W]));
+    check('done list: by pillar, priority first inside each', JSON.stringify(ids(await list('kind=all&view=pillar&sort=priority'))) === JSON.stringify([W, P, R]));
+    check('done list: by day, the sort works inside each day', JSON.stringify(ids(await list('kind=all&sort=priority'))) === JSON.stringify([W, R, P]));
+    const rRow = all.json.tasks?.find((t) => t.id === R);
+    check('done list: a tick after the due day is late, on the person’s own day', rRow?.doneDay === readDay && rRow?.late === true && sum.late === 1 && sum.onTime === 1 && sum.noDue === 1, [rRow?.doneDay, rRow?.late, sum]);
+    // A closed week: its own ticks, set beside the whole week before.
+    const lw = await list(`kind=week&date=${lastWeek.start}`);
+    check('done list: last week holds its tick, beside the whole week before', lw.status === 200 && JSON.stringify(ids(lw)) === JSON.stringify([R]) && lw.json.summary?.done === 1 && lw.json.summary?.before === 0 && lw.json.summary?.beforePart === false, [ids(lw), lw.json.summary]);
+    check('done list: this week holds only this week’s tick', JSON.stringify(ids(week)) === JSON.stringify([W]) && week.json.summary?.done === 1, ids(week));
+    check('done list: a day holds only that day', JSON.stringify(ids(await list(`kind=day&date=${readDay}`))) === JSON.stringify([R]));
+    // The counts match Reviews' own for the same period.
+    await api('PATCH', '/me/modules', { key: 'reviews', on: true }, DL.token);
+    const rv = await api('GET', `/reviews/summary?kind=week&date=${lastWeek.start}`, undefined, DL.token);
+    const rvNow = await api('GET', `/reviews/summary?kind=month&date=${today}`, undefined, DL.token);
+    const dlMonth = await list(`kind=month&date=${today}`);
+    check('done list: the counts match Reviews’ for the same period', rv.status === 200 && rv.json.now?.tasksDone === lw.json.summary?.done && rvNow.json.now?.tasksDone === dlMonth.json.summary?.done && rvNow.json.now?.habitTicks === dlMonth.json.summary?.habitTicks && rvNow.json.now?.topPriorityDone === dlMonth.json.summary?.topDone, [rv.json.now?.tasksDone, lw.json.summary?.done, rvNow.json.now?.tasksDone, dlMonth.json.summary]);
+  }
+  for (const t of [DL, DO]) await api('DELETE', '/me', { confirm: 'DELETE' }, t.token);
+}
+
+// The founder's five yeses of 2026-11-30 on the life plan and the Brain dump: Journal keeps the supplements card for its owner; a done dump
+// goes ninety days after it was ticked off; a coach sees the plan behind the Life map answers switch; moving on waits for two checks in a row
+// at Courage; and the plan has one switch of its own for AI chat. The tidy-up's day is planted on 8788 only.
+section('Life plan decisions of 2026-11-30: supplements on Journal, 90 days for done dumps, a coach’s view, two checks to move on, the plan’s AI switch');
+{
+  const D30 = await signup(`decide-${stamp}@smoke.test`, `Decide-${stamp}-Kept9`, 'Decisions person');
+  const K30 = await signup(`decide-coach-${stamp}@smoke.test`, `Decide-coach-${stamp}-Kept9`, 'Decisions coach');
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+
+  // 3. Journal keeps the supplements card for its owner: a count, never a name; Daily's strip leaves it to its own fold.
+  await api('PATCH', '/me/modules', { key: 'fitness', on: true }, D30.token);
+  await api('PATCH', '/me/modules', { key: 'journal', on: true }, D30.token);
+  await api('PUT', '/fitness/supplements/settings', { on: true }, D30.token);
+  const supp = await api('POST', '/fitness/supplements', { name: `Decide D3 ${stamp}`, kind: 'vitamin', time: 'morning' }, D30.token);
+  const dl30 = await api('GET', `/today/day-links?date=${today}&today=${today}`, undefined, D30.token);
+  const sFact = (dl30.json?.facts ?? []).find((f) => f.app === 'supplements');
+  check('decisions: Journal’s strip shows its owner the supplements count, never a name, and Daily’s strip leaves it out', supp.status === 201 && dl30.status === 200 && sFact?.due === 1 && sFact?.taken === 0 && !JSON.stringify(dl30.json).includes('Decide D3') && dayLinksFor(dl30.json.facts, 'journal', true).some((f) => f.app === 'supplements') && dayLinksFor(dl30.json.facts, 'daily', true).every((f) => f.app !== 'supplements'), [supp.status, dl30.status, sFact]);
+
+  // 4. A done dump goes ninety days after it was ticked off; one ticked lately, an open one and one brought back stay.
+  const bdOld = (await api('POST', '/today/dump', { title: `Old done ${stamp}` }, D30.token)).json?.added?.[0]?.id;
+  const bdNew = (await api('POST', '/today/dump', { title: `Fresh done ${stamp}` }, D30.token)).json?.added?.[0]?.id;
+  const bdOpen = (await api('POST', '/today/dump', { title: `Still open ${stamp}` }, D30.token)).json?.added?.[0]?.id;
+  for (const id of [bdOld, bdNew]) await api('PATCH', `/today/dump/${id}`, { done: true }, D30.token);
+  const { RETENTION: RET30, RETENTION_DAYS: RD30 } = await import('../../packages/shared/src/index.ts');
+  check('decisions: done dumps are kept ninety days, by the one list the privacy page and the tidy-up read', RD30.doneDumps === 90 && RET30.some((r) => /Brain dump/.test(r.category) && /Ninety days/.test(r.keep)), RD30.doneDumps);
+  const st30 = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(st30) && [bdOld, bdNew, bdOpen].every((id) => /^[\w-]+$/.test(id ?? ''))) {
+    const sql30 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', st30, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const longAgo = new Date(Date.now() - 91 * 86_400_000).toISOString();
+    sql30(`UPDATE task_dumps SET done_at = '${longAgo}' WHERE id = '${bdOld}'`);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const left30 = await api('GET', '/today/dump?list=done', undefined, D30.token);
+    const open30 = await api('GET', '/today/dump', undefined, D30.token);
+    const doneIds = (left30.json?.items ?? []).map((d) => d.id);
+    check('decisions: the hourly tidy-up deletes a dump ticked off over ninety days ago and keeps the fresh one and the open one', left30.status === 200 && !doneIds.includes(bdOld) && doneIds.includes(bdNew) && (open30.json?.items ?? []).some((d) => d.id === bdOpen), [doneIds, (open30.json?.items ?? []).map((d) => d.id)]);
+  } else console.log('  (the tidy-up check plants a day in the database on 8788 only; skipped)');
+
+  // 6, 8 and 9 read one plan: Family at Fear and Friends at Desire need work; Emotional matters most and is the biggest struggle.
+  const scale30 = { 100: ['parent_child'], 150: ['friendship'], 250: ['parent_child', 'friendship', 'self'], 310: ['self'] };
+  const areas30 = { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5 } };
+  const realDay30 = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a30 = await api('POST', '/session/assessment', { scale: scale30, areas: areas30, realDay: realDay30 }, D30.token);
+  const p30 = await api('POST', '/session/plan', { focus: ['parent_child'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Decisions person' }, date: today }, D30.token);
+  check('decisions: a first check and a plan with Family as the focus', a30.status === 201 && p30.status === 201, [a30.status, a30.json?.error, p30.status, p30.json?.error]);
+
+  // 9. The plan's own switch for AI chat: off at first, its own body, and the two tables alone never open the plan.
+  const me30 = await api('GET', '/me', undefined, D30.token);
+  const shut30 = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, D30.token, asAi);
+  check('decisions: Let AI chat read my life plan starts off, and AI chat gets no plan', me30.json?.user?.aiLifePlan === false && shut30.status === 200 && !('plan' in (shut30.json ?? {})), [me30.json?.user?.aiLifePlan, Object.keys(shut30.json ?? {})]);
+  const badSwitch = await Promise.all([{ lifePlan: 'yes' }, { lifePlan: true, table: 'tasks', on: true }, { lifePlan: true, tables: [] }].map((b) => api('PATCH', '/me/ai-tables', b, D30.token)));
+  check('decisions: the switch takes yes or no on its own, nothing beside it', badSwitch.every((r) => r.status === 400), badSwitch.map((r) => r.status));
+  await api('PATCH', '/me/ai-tables', { tables: ['lifeMap', 'lifeMapAnswers'] }, D30.token);
+  const tablesOnly = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, D30.token, asAi);
+  check('decisions: the Life map and Life map answers tables shown alone never open the plan', tablesOnly.status === 200 && !('plan' in (tablesOnly.json ?? {})), Object.keys(tablesOnly.json ?? {}));
+  await api('PATCH', '/me/ai-tables', { tables: [] }, D30.token);
+  const on30 = await api('PATCH', '/me/ai-tables', { lifePlan: true }, D30.token);
+  const read30 = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, D30.token, asAi);
+  const keeps30 = await api('GET', `/session?date=${today}&plan=1`, undefined, D30.token, asAi);
+  const meOn = await api('GET', '/me', undefined, D30.token);
+  check('decisions: switched on, AI chat on a model that keeps nothing reads the plan, one that may keep data still does not, and /me says so', on30.status === 200 && on30.json?.aiLifePlan === true && read30.json?.plan?.checks === 1 && !('plan' in (keeps30.json ?? {})) && meOn.json?.user?.aiLifePlan === true, [on30.status, on30.json, read30.json?.plan?.checks, Object.keys(keeps30.json ?? {}), meOn.json?.user?.aiLifePlan]);
+  const otherAi30 = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, K30.token, asAi);
+  check('decisions: the switch is the person’s own: nobody else’s plan reaches another person', otherAi30.status === 200 && !('plan' in (otherAi30.json ?? {})), Object.keys(otherAi30.json ?? {}));
+  await api('PATCH', '/me/ai-tables', { lifePlan: false }, D30.token);
+  const offAgain = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, D30.token, asAi);
+  check('decisions: switched off again, AI chat gets no plan', offAgain.status === 200 && !('plan' in (offAgain.json ?? {})), Object.keys(offAgain.json ?? {}));
+
+  // 6. A coach sees the plan behind the student's Life map answers switch for them, fresh each time, and never the scale's ticks.
+  await admin('POST', `/admin/users/${K30.user.id}/permissions`, { permissions: ['coach'] });
+  await api('PATCH', '/me/modules', { key: 'coaching', on: true }, K30.token);
+  const ask30 = await api('POST', '/coach/requests', { who: `decide-${stamp}@smoke.test` }, K30.token);
+  const link30 = ask30.json?.link?.id;
+  const yes30 = await api('POST', `/me/coach/links/${link30}/answer`, { yes: true }, D30.token);
+  const cv = await api('GET', `/coach/students/${D30.user.id}`, undefined, K30.token);
+  const cPlan = cv.json?.lifeMap?.plan;
+  const cJson = JSON.stringify(cPlan ?? {});
+  check('decisions: with Life map answers shared, the coach sees the five areas ranked from what the student said, with the reason said of them', ask30.status === 201 && yes30.status === 200 && cv.status === 200 && cPlan?.tied === false && JSON.stringify(cPlan?.areas?.map((a) => a.area)) === '["physical","financial","mental","emotional","spiritual"]' && cPlan.areas.find((a) => a.area === 'emotional')?.rank === 1 && cPlan.areas.find((a) => a.area === 'emotional')?.lead === 'They rated it the biggest struggle.' && !cPlan.areas.some((a) => /\b(you|your)\b/i.test(a.lead ?? '')), [ask30.status, yes30.status, cv.status, cPlan?.areas]);
+  check('decisions: and every relationship that needs work with its next step up', JSON.stringify((cPlan?.needsWork ?? []).map((n) => n.relationship).sort()) === '["friendship","parent_child"]' && cPlan.needsWork.every((n) => typeof n.next === 'number' && n.next > n.floor), cPlan?.needsWork);
+  check('decisions: never the scale’s ticks, an example, the ideal day or a score made from what was logged', !/"scale"|"examples"|"idealDay"|"evidence"|of 100|logged/.test(cJson), cJson.slice(0, 300));
+  await api('PATCH', `/me/coach/links/${link30}/share`, { lifeMap: false }, D30.token);
+  const cvOff = await api('GET', `/coach/students/${D30.user.id}`, undefined, K30.token);
+  check('decisions: with Life map answers switched off, the coach sees no plan at once', cvOff.status === 200 && cvOff.json?.lifeMap === null, cvOff.json?.lifeMap);
+  await api('PATCH', `/me/coach/links/${link30}/share`, { lifeMap: true }, D30.token);
+
+  // 8. Moving on waits for two checks in a row: Family reaches Courage on the first monthly check and stays in the focus; on the second it
+  // holds, so the next one that needs work, Friends, is offered.
+  const scale30b = { ...scale30, 100: [], 200: ['parent_child'] };
+  const m30 = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale30b, areas: areas30, realDay: realDay30 }, D30.token);
+  const on1 = m30.json?.plan ? s5MovingOn(m30.json.plan, ['parent_child']) : null;
+  check('decisions: one check at Courage only reaches it: Family stays in the focus and nothing is offered yet', m30.status === 201 && JSON.stringify(on1?.holding) === '[]' && JSON.stringify(on1?.reached) === '["parent_child"]' && on1?.next === null, [m30.status, m30.json?.error, on1]);
+  // A second check a minute later is one look, not two months (the round-10 review): Family only reached Courage, nothing is offered.
+  const m30b = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale30b, areas: areas30, realDay: realDay30 }, D30.token);
+  const on2 = m30b.json?.plan ? s5MovingOn(m30b.json.plan, ['parent_child']) : null;
+  check('decisions: a second check minutes after the first does not count as two in a row: Family still only reached Courage', m30b.status === 201 && JSON.stringify(on2?.holding) === '[]' && JSON.stringify(on2?.reached) === '["parent_child"]' && on2?.next === null, [m30b.status, m30b.json?.error, on2]);
+  // Spaced a month apart (planted on 8788 only), the same two checks hold, and the next one that needs work, Friends, is offered.
+  const st30b = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(st30b) && /^[\w-]+$/.test(D30.user?.id ?? '')) {
+    const sql30b = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', st30b, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+    sql30b(`UPDATE assessments SET created_at = '${ago(60)}' WHERE user_id = '${D30.user.id}' AND kind = 'onboard'; UPDATE assessments SET created_at = '${ago(30)}' WHERE id = (SELECT id FROM assessments WHERE user_id = '${D30.user.id}' AND kind = 'monthly' ORDER BY created_at ASC, rowid ASC LIMIT 1);`);
+    const spaced = await api('GET', `/session?date=${today}&plan=1`, undefined, D30.token);
+    const on3 = spaced.json?.plan ? s5MovingOn(spaced.json.plan, ['parent_child']) : null;
+    check('decisions: two checks in a row at Courage, a month apart, hold, and the next one that needs work, Friends, is offered', spaced.status === 200 && JSON.stringify(on3?.holding) === '["parent_child"]' && JSON.stringify(on3?.reached) === '[]' && on3?.next?.relationship === 'friendship', [spaced.status, on3]);
+  } else console.log('  (two checks a month apart are planted in the database on 8788 only; skipped)');
+  const cvMoved = await api('GET', `/coach/students/${D30.user.id}`, undefined, K30.token);
+  const cMoves = cvMoved.json?.lifeMap?.plan?.moves ?? [];
+  check('decisions: the coach sees how they moved between checks, dated, and never a rank’s move', cvMoved.json?.lifeMap?.plan?.checks === 3 && cMoves.some((m) => m.event?.kind === 'floor' && m.event.relationship === 'parent_child' && m.event.crossedCourage === true && typeof m.at === 'string') && !cMoves.some((m) => m.event?.kind === 'rank'), [cvMoved.json?.lifeMap?.plan?.checks, cMoves.map((m) => m.event?.text)]);
+}
+
+section('Pillar reference: signed in only, no claims');
+{
+  // The 7RP reference (2026-11-30): the founder's table, rewritten so it claims nothing, served by the Worker to someone signed in and never
+  // to a visitor, AI chat or a cache. scripts/reference/check.mjs holds the full never list; this reads the answers themselves.
+  const SEVEN = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+  const GROUPS = ['Body and sound', 'Who you are here', 'Story and shadow', 'The way up'];
+  const CARE = 'This is a tradition, not medical advice. If something hurts or keeps coming back, see a doctor.';
+  const NEVER = /(?<![\p{L}\p{N}])(?:heal|heals|healed|healing|cure|cures|curable|treat|treatment|therapy|remedy|prevent|detox|boost|immunity|unlock|unlocks|fix|proven|scientific|miracle|magic|calibrated|symptom|symptoms|energy|healthy|thyroid|migraine|palpitations|insomnia|anxiety|depression|trauma|cortisol|vagus|amygdala|nervous system|dota|carry|gameplay|heaven|kingdom|worship|satan|earthing|map of consciousness)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])God(?![\p{L}\p{N}])|[–—]/iu;
+  const RP = await signup(`ref-reader-${stamp}@smoke.test`, `Lantern-pillars-${stamp}-ok`, 'Reference reader');
+  const visitor = await api('GET', '/pillars/self/reference');
+  check('reference: a visitor with no session gets 401 and no words', visitor.status === 401 && !JSON.stringify(visitor.json).includes('Chakra'), visitor.status);
+  for (const key of SEVEN) {
+    const r = await api('GET', `/pillars/${key}/reference`, undefined, RP.token);
+    const groups = r.json?.groups ?? [];
+    const fields = groups.flatMap((g) => g.fields ?? []);
+    const text = JSON.stringify(r.json ?? {});
+    check(`reference: ${key} answers its own card in the four groups`, r.status === 200 && r.json.key === key && typeof r.json.name === 'string' && JSON.stringify(groups.map((g) => g.title)) === JSON.stringify(GROUPS) && groups.every((g) => g.fields.length > 0) && fields.every((f) => typeof f.label === 'string' && typeof f.value === 'string' && f.value.length > 0), [r.status, groups.map((g) => g.title)]);
+    check(`reference: ${key} names its source and credit, and carries the care line under Body clues`, r.json?.source?.includes('They are not science.') && r.json?.credit?.includes('FyndFlow by BrandingBum') && fields.find((f) => f.label === 'Body clues')?.care === CARE, [r.json?.source, fields.find((f) => f.label === 'Body clues')]);
+    check(`reference: ${key} says where the relationship sits is not where you are`, fields.find((f) => f.label === 'Its part of the scale')?.note === 'Where this relationship sits in the 7RP, not where you are.', fields.find((f) => f.label === 'Its part of the scale'));
+    check(`reference: ${key} holds no word of the never list and no long dash`, !NEVER.test(text), text.match(NEVER)?.[0]);
+    check(`reference: ${key} is never kept by a browser or a proxy`, r.headers.get('cache-control') === 'no-store', r.headers.get('cache-control'));
+  }
+  const family = await api('GET', '/pillars/parent_child/reference', undefined, RP.token);
+  const shows = (family.json?.groups ?? []).flatMap((g) => g.fields).find((f) => f.label === 'What they show you');
+  check('reference: Family says harm is never your fault, with a way to be safe', shows?.value?.includes('Harm is never your fault.') && shows?.care?.includes('112 in India'), shows);
+  const ctor = await api('GET', '/pillars/constructor/reference', undefined, RP.token);
+  check('reference: "constructor" is a 404, never a 500', ctor.status === 404, ctor.status);
+  const other = await api('GET', '/pillars/tower/reference', undefined, RP.token);
+  check('reference: a word that is not one of the seven is a 404', other.status === 404, other.status);
+  const marked = await api('GET', '/pillars/self/reference', undefined, RP.token, { 'X-Kreators-Via': 'assistant' });
+  check('reference: a call the assistant marks is refused, so AI chat never reads it', marked.status === 403, marked.status);
+  const tools = siteReadFile(new URL('../../apps/api/src/assistant/tools.ts', import.meta.url), 'utf8');
+  check('reference: no assistant tool names the reference', !tools.includes('/pillars/') && !tools.includes('pillarReference'), 'apps/api/src/assistant/tools.ts');
+}
+
+section('Cognitive load: folds and short ledes on Daily, Home, Pillars and Profile');
+{
+  // Round 11 (2026-11-30, the founder: "the entire app needs to be less cognitively loaded"): the screens fold what is not daily and say one
+  // short line on a phone. These read the screens' own files, since the folds are drawn on the device; every hash a note or a page links to
+  // must still land, so each id a link names is still drawn, or named by the fold that holds it (`data-land`).
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const you = web('screens/You.tsx');
+  const groups = web('components/AppGroups.tsx');
+  const tags = web('components/TagPicker.tsx');
+  const home = web('screens/Home.tsx');
+  const today = web('screens/Today.tsx');
+  const tower = web('screens/Tower.tsx');
+  const notToDo = web('components/NotToDoList.tsx');
+  check('load: Profile, Features starts each group as Apps does (no open prop) and every Hidden apps fold starts closed', !/<AppGroups[^>]*\sopen[\s/>]/.test(you) && !groups.includes('hiddenOpen') && groups.includes('title="Hidden apps"'), 'You.tsx, AppGroups.tsx');
+  check('load: the tag tiles wait in one closed Change your tags fold', tags.includes('title="Change your tags"'), 'TagPicker.tsx');
+  check('load: Profile reads as chunks, with Settings as closed folds', ['label="Your progress"', 'label="Your people"', 'label="Apps and settings"', 'id="settings-heading"', 'title="Appearance"', 'title="Calendar"', 'title="Privacy choices"', 'title="AI chat"', 'title="Account"', 'id="your-data"', 'title="Your details"', 'title="Help"'].every((w) => you.includes(w)), 'You.tsx');
+  check('load: Profile keeps every hash a link names (#your-data, #qr, #features, #privacy-choices, #ai-chat, #ai-tables, #dates)', you.includes('data-land="your-data"') && you.includes('<Fold id="account-settings"') && you.includes('<Fold id="qr"') && you.includes('id="features"') && you.includes('data-land="privacy-choices"') && you.includes('data-land="ai-chat ai-tables"') && you.includes('data-land="dates"'), 'You.tsx');
+  check('load: Profile folds the five forms, the honors, the vibe check and the QR code', ['title="Every form"', 'title="Awarded"', 'title="Your vibe check"', 'title="My QR code"'].every((w) => you.includes(w)), 'You.tsx');
+  check('load: Save profile sits inside Your details, so Profile has no solid button at rest', you.indexOf('Save profile') > you.indexOf('title="Your details"'), 'You.tsx');
+  check('load: Home folds Your numbers, By period and This week into More on Home on a phone', home.includes('{!phone && numbersBlock}') && home.includes('{phone && numbersBlock}') && home.includes('<MoreOnHome phone={phone}>'), 'Home.tsx');
+  check('load: the Daily card’s nudge shows only while the brief does not say what is next', home.includes('{nudgeShows && ('), 'Home.tsx');
+  check('load: Daily folds Today in your apps, the patterns and Who you are becoming on a phone, and a link to one opens it', today.includes('title="More for today"') && ['day-apps', 'emerging-today', 'kinds-of-day'].every((id) => today.includes(`'${id}'`)), 'Today.tsx');
+  check('load: Pillars folds Not to do and the scale, and puts the due monthly check above the cards', tower.includes('title="Not to do"') && tower.includes('<NotToDoBlock inFold />') && tower.includes('title="The scale"') && tower.indexOf('<CheckDueCard />') < tower.indexOf('aria-label="Pillars, top to bottom"') && notToDo.includes('inFold'), 'Tower.tsx');
+  check('load: Pillars says Your focus, never Month one', !tower.includes('Month one') && tower.includes('Your focus:'), 'Tower.tsx');
+  // The phone ledes: a second sentence waits behind sm, never an inline-block beside hidden (Tailwind 4 orders it after hidden).
+  const files = { 'screens/You.tsx': you, 'screens/Home.tsx': home, 'screens/Today.tsx': today, 'screens/Tower.tsx': tower, 'components/NotToDoList.tsx': notToDo, 'components/PeriodPanel.tsx': web('components/PeriodPanel.tsx'), 'components/DayLinks.tsx': web('components/DayLinks.tsx'), 'screens/Life.tsx': web('screens/Life.tsx') };
+  const clashes = (t) => [...t.matchAll(/className="([^"]*)"/g)].map((m) => m[1].split(/\s+/)).filter((c) => c.includes('hidden') && c.some((x) => x.startsWith('sm:')) && (c.includes('inline-block') || c.includes('inline-flex')));
+  const clash = Object.entries(files).filter(([, t]) => clashes(t).length > 0).map(([f]) => f);
+  check('load: every phone lede hides its second sentence with hidden sm:inline, never beside an inline-block', clash.length === 0 && Object.values(files).every((t) => t.includes('hidden sm:')), clash);
+  // Gratitude for today keeps who sees its lines at every width (the round-11 review: a claim the page needs is never cut on a phone).
+  check('load: Gratitude for today keeps its privacy sentence at every width', !web('components/GratitudeCard.tsx').includes('hidden sm:'), 'GratitudeCard.tsx');
+  const helpText = siteReadFile(new URL('../../packages/shared/src/help.ts', import.meta.url), 'utf8');
+  check('load: Help says Hidden apps wait in a fold and Daily’s phone fold, never that they sit open', !helpText.includes('Hidden apps sit open') && helpText.includes('Hidden apps wait in a fold') && helpText.includes('More for today'), 'packages/shared/src/help.ts');
+
+}
+
+// The short strategy session (2026-11-30, the founder: "the strategy session is too much work right now and too confusing"): what weighs, a
+// few lines marked Often, Sometimes or Not really, a read-back drawn from the server's answer, one area tapped, the days and the focus. The
+// lines' words come only from the Worker (GET /session/words); a coach and AI chat never read what was said.
+import { defaultFoundationAnswer as shortFoundation, firstToBuild as shortFirst, linesToAsk as shortLines, SOUND_LINE_KEYS as SHORT_LINE_KEYS } from '../../packages/shared/src/sessionSounds.ts';
+section('Strategy session, short: weighing, sounds like you, read-back, one tap, days, focus');
+{
+  const Q = await signup(`short-${stamp}@smoke.test`, `Short-${stamp}-Kept9`, 'Short session person');
+  const Q2 = await signup(`short-two-${stamp}@smoke.test`, `Short-two-${stamp}-Kept9`, 'Short session other');
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+
+  // The words: only a signed-in person, never AI chat, never kept by a cache.
+  const w = await api('GET', '/session/words', undefined, Q.token);
+  const wNo = await api('GET', '/session/words');
+  const wAi = await api('GET', '/session/words', undefined, Q.token, asAi);
+  check('short session: the words reach a signed-in person only: nine choices, every line, what each relationship is about and holds up', w.status === 200 && w.json?.weighing?.length === 9 && SHORT_LINE_KEYS.every((k) => typeof w.json?.lines?.[k] === 'string') && RELATIONSHIPS.every((r) => typeof w.json?.about?.[r.key] === 'string' && typeof w.json?.holdsUp?.[r.key] === 'string') && wNo.status === 401 && wAi.status === 403, [w.status, wNo.status, wAi.status]);
+  check('short session: the words are never kept by a cache', /no-store/.test(w.headers.get('cache-control') ?? ''), w.headers.get('cache-control'));
+
+  // Every refusal is a 400 in words, and nothing is kept.
+  const refusals = [
+    [{ sounds: { marks: { 'self.1': 'often' } }, scale: { 100: ['self'] } }, 'Send the lines or the map walk, not both.'],
+    [{ sounds: { weighing: ['money', 'home', 'love', 'lost'], marks: { 'self.1': 'often' } } }, 'Pick up to three things that weigh on you.'],
+    [{ sounds: { marks: { 'self.9': 'often' } } }, 'That is not one of the lines.'],
+    [{ sounds: { marks: { 'self.1': 'always' } } }, 'Mark each line often, sometimes or not really.'],
+    [{ sounds: { weighing: ['constructor'], marks: { 'self.1': 'often' } } }, 'That is not one of the choices.'],
+    [{ sounds: { marks: {} } }, 'Mark at least one line.'],
+    [{ sounds: { marks: { 'self.1': 'often' } }, areas: { order: ['emotional', 'physical'] } }, 'Pick the one area that matters most, or put all five in order.'],
+  ];
+  const bad = [];
+  for (const [body] of refusals) bad.push(await api('POST', '/session/assessment', body, Q2.token));
+  const q2Session = await api('GET', `/session?date=${today}`, undefined, Q2.token);
+  check('short session: every refusal is a 400 in its own words, and nothing is kept', bad.every((r, i) => r.status === 400 && r.json?.error === refusals[i][1]) && q2Session.json?.assessment === null, bad.map((r) => [r.status, r.json?.error]));
+
+  // The lines are saved first, and the read-back is drawn from the server's answer.
+  const marks = { 'servant_leader.1': 'often', 'servant_leader.2': 'sometimes', 'friendship.1': 'not_really', 'parent_child.1': 'sometimes', 'parent_child.2': 'often', 'lover_partner.1': 'not_really', 'self.1': 'often', 'guru.1': 'not_really', 'divine.1': 'sometimes' };
+  const a = await api('POST', '/session/assessment', { sounds: { weighing: ['money', 'home'], marks }, away: [] }, Q.token);
+  const rb = a.json?.readBack;
+  const placedAt = (plan, k) => (plan?.inputs?.placements ?? []).find((p) => p.relationship === k);
+  check('short session: the lines are kept as a check, and the plan names exactly the relationships that need work', a.status === 201 && JSON.stringify((a.json?.plan?.problems ?? []).map((p) => p.relationship).sort()) === '["divine","parent_child","self","servant_leader"]', [a.status, a.json?.error, (a.json?.plan?.problems ?? []).map((p) => p.relationship)]);
+  check('short session: Often puts both levels at the line’s feeling, Sometimes the floor there and the core at Courage, Not really Neutrality both', placedAt(a.json?.plan, 'servant_leader')?.floor === 50 && placedAt(a.json?.plan, 'servant_leader')?.core === 100 && placedAt(a.json?.plan, 'parent_child')?.floor === 30 && placedAt(a.json?.plan, 'self')?.core === 100 && placedAt(a.json?.plan, 'divine')?.floor === 50 && placedAt(a.json?.plan, 'divine')?.core === 200 && placedAt(a.json?.plan, 'friendship')?.floor === 250 && placedAt(a.json?.plan, 'friendship')?.core === 250, a.json?.plan?.inputs?.placements);
+  check('short session: the read-back is the server’s: bottom up, the lowest first, the lines quoted by key, the care line with any Often', JSON.stringify(rb?.needs) === '["servant_leader","parent_child","self","divine"]' && rb?.first === 'servant_leader' && rb?.care === true && rb?.rows?.length === 7 && JSON.stringify(rb.rows.find((r) => r.relationship === 'parent_child')?.quotes) === '["parent_child.2","parent_child.1"]', rb);
+  check('short session: what was said is kept by key, never as a walk the person did not do', a.json?.plan?.inputs?.sounds?.marks?.['self.1'] === 'often' && JSON.stringify(a.json?.plan?.inputs?.sounds?.weighing) === '["money","home"]' && a.json?.plan?.inputs?.scale === null && JSON.stringify([...(a.json?.suggestedFocus ?? [])].sort()) === '["divine","parent_child","self","servant_leader"]', a.json?.plan?.inputs);
+  const checkId = a.json?.plan?.inputs?.checkId;
+
+  // One area tapped, then the days: the same check, changed, never a second one.
+  const area = await api('PUT', '/session/check', { id: checkId, areas: { order: ['emotional'] }, date: today }, Q.token);
+  check('short session: one area tapped changes the same check, which matters most', area.status === 200 && JSON.stringify(area.json?.plan?.inputs?.areas?.order) === '["emotional"]' && area.json?.plan?.checks === 1 && (area.json?.plan?.areas ?? []).find((r) => r.area === 'emotional')?.mattersAt === 1, [area.status, area.json?.error, area.json?.plan?.inputs?.areas]);
+  const changeRefusals = await Promise.all([
+    api('PUT', '/session/check', { id: checkId, areas: { order: ['emotional', 'physical', 'mental'] } }, Q.token),
+    api('PUT', '/session/check', { id: checkId }, Q.token),
+    api('PUT', '/session/check', { id: checkId, idealDay: { wake: '06:30', sleep: '11:00', workStart: '', workEnd: '' } }, Q.token),
+    api('PUT', '/session/check', { areas: { order: ['emotional'] } }, Q.token),
+  ]);
+  check('short session: a change is refused in words: two to four areas, nothing to change, an ideal day that does not fit, no check named', changeRefusals.every((r) => r.status === 400 && typeof r.json?.error === 'string' && r.json.error.length > 8) && changeRefusals[0].json.error === 'Pick the one area that matters most, or put all five in order.' && changeRefusals[1].json.error === 'Send what you are changing.', changeRefusals.map((r) => [r.status, r.json?.error]));
+  const notMine = await api('PUT', '/session/check', { id: checkId, areas: { order: ['emotional'] } }, Q2.token);
+  check('short session: someone else’s check is not found', notMine.status === 404, [notMine.status, notMine.json]);
+  const days = await api('PUT', '/session/check', { id: checkId, realDay: { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30' }, idealDay: { wake: '06:30', sleep: '22:30', workStart: '', workEnd: '' }, date: today }, Q.token);
+  check('short session: the days ride the same check, and what matters most stays', days.status === 200 && days.json?.assessment?.realDay?.wake === '07:30' && days.json?.plan?.inputs?.idealDay?.wake === '06:30' && JSON.stringify(days.json?.plan?.inputs?.areas?.order) === '["emotional"]', [days.status, days.json?.error, days.json?.assessment?.realDay, days.json?.plan?.inputs?.idealDay]);
+  // "Not quite": the lines said again change the same check's placements.
+  const again = await api('PUT', '/session/check', { id: checkId, sounds: { weighing: ['money', 'home'], marks: { ...marks, 'divine.1': 'not_really' } }, date: today }, Q.token);
+  const progress = await api('GET', '/session/progress', undefined, Q.token);
+  check('short session: the lines said again change the same check: Faith no longer needs work, and there is still one check', again.status === 200 && !(again.json?.readBack?.needs ?? []).includes('divine') && placedAt(again.json?.plan, 'divine')?.floor === 250 && progress.json?.checks?.length === 1 && JSON.stringify(again.json?.plan?.inputs?.areas?.order) === '["emotional"]', [again.status, again.json?.error, again.json?.readBack?.needs, progress.json?.checks?.length]);
+
+  // Sign in one tap with the account's name; the first pyramid from the template, the lowest that needs work.
+  const meQ = await me(Q.token);
+  const focus = again.json?.suggestedFocus ?? [];
+  const signed = await api('POST', '/session/plan', { focus, practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: meQ?.displayName }, date: today }, Q.token);
+  const first = shortFirst(focus, []);
+  const answered = await api('POST', '/onboarding', { answers: [shortFoundation(first)] }, Q.token);
+  const built = await api('POST', '/onboarding/build', { relationships: [first], date: today }, Q.token);
+  const meAfter = await api('GET', '/me', undefined, Q.token);
+  const rel = (k) => (meAfter.json?.relationships ?? []).find((r) => r.key === k);
+  check('short session: signed with the account’s name, the first pyramid is the lowest that needs work, built from its template, and the rest wait', signed.status === 201 && signed.json?.contract?.signedName === 'Short session person' && first === 'servant_leader' && answered.status === 200 && built.status === 201 && rel('servant_leader')?.answered === true && rel('servant_leader')?.pillars > 0 && focus.filter((k) => k !== first).every((k) => !rel(k)?.pillars), [signed.status, signed.json?.error, first, answered.status, built.status, rel('servant_leader'), focus]);
+  const late = await api('PUT', '/session/check', { id: checkId, areas: { order: ['physical'] } }, Q.token);
+  check('short session: once the plan is signed, the check is changed only by running the session again', late.status === 409 && /Run the session again/.test(late.json?.error ?? ''), [late.status, late.json]);
+
+  // Practices and what holds you back, named on the life map now.
+  const pr = await api('PUT', '/session/practices', { practices: { mantra: 'own', ownMantra: 'Steady first', breathing: 'pranayam' }, date: today }, Q.token);
+  check('short session: the practices change from the life map', pr.status === 200 && pr.json?.routine?.practices?.mantra === 'own' && pr.json.routine.practices.ownMantra === 'Steady first' && pr.json.routine.practices.breathing === 'pranayam' && pr.json.routine.practices.affirmation.length > 0, [pr.status, pr.json?.error, pr.json?.routine?.practices]);
+  const prRefused = await Promise.all([
+    api('PUT', '/session/practices', { practices: { mantra: 'chant' } }, Q.token),
+    api('PUT', '/session/practices', { practices: 'none' }, Q.token),
+    api('PUT', '/session/practices', { practices: { mantra: 'none' } }, Q2.token),
+    api('PUT', '/session/practices', { practices: { mantra: 'none' } }),
+  ]);
+  check('short session: practices refused in words: an unknown mantra, no practices, no routine yet; and only with a session', prRefused[0].status === 400 && prRefused[0].json?.error === 'Pick one of the mantras, your own, or none yet.' && prRefused[1].status === 400 && prRefused[2].status === 400 && prRefused[2].json?.error === 'Run the strategy session first.' && prRefused[3].status === 401, prRefused.map((r) => [r.status, r.json?.error]));
+  const way = await api('PUT', '/session/way', { fears: [{ text: 'Being judged', relationship: 'self', drives: 'yes' }], insecurities: [{ text: 'Money each month', relationship: 'servant_leader', weight: 8 }], date: today }, Q.token);
+  check('short session: what holds you back is named on the life map, on the onboard check', way.status === 200 && way.json?.assessment?.fears?.[0]?.text === 'Being judged' && way.json.assessment.fears[0].drives === 'yes' && way.json.assessment.insecurities?.[0]?.weight === 8, [way.status, way.json?.error, way.json?.assessment?.fears]);
+  const wayRefused = await Promise.all([
+    api('PUT', '/session/way', { fears: 'being judged' }, Q.token),
+    api('PUT', '/session/way', { fears: [{ text: 'Being judged', relationship: 'nope' }] }, Q.token),
+    api('PUT', '/session/way', { insecurities: [{ text: 'Money', relationship: 'self', weight: 11 }] }, Q.token),
+    api('PUT', '/session/way', {}, Q.token),
+    api('PUT', '/session/way', { fears: [] }, Q2.token),
+  ]);
+  check('short session: what holds you back is refused in words: not a list, no relationship, a weight off the scale, nothing sent, no session done', wayRefused.every((r) => r.status === 400) && wayRefused[0].json?.error === 'Send what holds you back as a list.' && wayRefused[1].json?.error === 'Pick the relationship each one touches.' && wayRefused[4].json?.error === 'Do the strategy session first.', wayRefused.map((r) => [r.status, r.json?.error]));
+
+  // An old session's answers still read: the map walk saves as before, with no lines and nothing to quote.
+  const walk = await api('POST', '/session/assessment', { scale: { 100: ['self'], 250: ['friendship'] }, areas: { order: ['physical', 'financial', 'mental', 'emotional', 'spiritual'], struggle: {} }, realDay: { wake: '07:00', sleep: '23:00', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' } }, Q2.token);
+  check('short session: a map walked as before still saves and reads, with no lines and no care line', walk.status === 201 && walk.json?.plan?.inputs?.sounds === null && walk.json?.plan?.inputs?.scale?.['100']?.[0] === 'self' && walk.json?.readBack?.care === false && (walk.json?.readBack?.rows ?? []).every((r) => r.quotes.length === 0), [walk.status, walk.json?.error, walk.json?.readBack]);
+  const ex = await api('GET', '/me/export', undefined, Q.token);
+  const exRows = ex.json?.assessments ?? [];
+  check('short session: what was said is in the export, by key', exRows.length === 1 && typeof exRows[0]?.sounds_json === 'string' && JSON.parse(exRows[0].sounds_json).marks?.['self.1'] === 'often', exRows.map((r) => r.sounds_json));
+
+  // A coach sees the plan, never what was said; AI chat reads the plan's words, never the lines.
+  const QK = await signup(`short-coach-${stamp}@smoke.test`, `Short-coach-${stamp}-Kept9`, 'Short session coach');
+  await admin('POST', `/admin/users/${QK.user.id}/permissions`, { permissions: ['coach'] });
+  await api('PATCH', '/me/modules', { key: 'coaching', on: true }, QK.token);
+  const ask = await api('POST', '/coach/requests', { who: `short-${stamp}@smoke.test` }, QK.token);
+  await api('POST', `/me/coach/links/${ask.json?.link?.id}/answer`, { yes: true }, Q.token);
+  const cv = await api('GET', `/coach/students/${Q.user.id}`, undefined, QK.token);
+  const cvJson = JSON.stringify(cv.json ?? {});
+  check('short session: a coach sees the plan but never what was said: no pick, no line, no mark', cv.status === 200 && Boolean(cv.json?.lifeMap?.plan) && !/"sounds"|weighing|not_really|servant_leader\.\d|parent_child\.\d/.test(cvJson), [cv.status, cvJson.slice(0, 200)]);
+  await api('PATCH', '/me/ai-tables', { lifePlan: true }, Q.token);
+  const aiRead = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, Q.token, asAi);
+  check('short session: AI chat’s plan leaves out what was said and the read-back', aiRead.status === 200 && Boolean(aiRead.json?.plan) && aiRead.json.plan.inputs?.sounds === null && !('readBack' in aiRead.json), [aiRead.status, Object.keys(aiRead.json ?? {}), aiRead.json?.plan?.inputs?.sounds]);
+  await api('PATCH', '/me/ai-tables', { lifePlan: false }, Q.token);
+
+  // A monthly check with the lines after a map walked: a steady one keeps its walked levels, one below Courage is asked two lines and rises
+  // only on two Not really, and a walked Shame read again through a Fear line keeps Shame, with no false Up and no note.
+  const QW = await signup(`short-month-${stamp}@smoke.test`, `Short-month-${stamp}-Kept9`, 'Short session monthly');
+  const w1 = await api('POST', '/session/assessment', { scale: { 20: ['self'], 100: ['parent_child'], 250: ['parent_child'], 310: ['friendship'], 350: ['friendship'] }, areas: { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: {} }, realDay: { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' } }, QW.token);
+  const asked = shortLines({ weighing: [], previous: w1.json?.plan?.inputs?.placements ?? [], previousAway: w1.json?.plan?.inputs?.away ?? [] });
+  check('short session: in a monthly check a relationship below Courage last time is asked two lines, a steady one one', w1.status === 201 && asked.includes('parent_child.2') && asked.includes('self.2') && !asked.includes('friendship.2'), [w1.status, asked]);
+  const m = await api('POST', '/session/assessment', { kind: 'monthly', sounds: { weighing: [], marks: { 'friendship.1': 'not_really', 'parent_child.1': 'not_really', 'parent_child.2': 'not_really', 'self.1': 'often' } } }, QW.token);
+  const evs = m.json?.plan?.movement?.events ?? [];
+  check('short session: the monthly check keeps a steady walked one whole and a walked Shame at Shame, and lifts Family to Courage on two Not really', m.status === 201 && placedAt(m.json?.plan, 'friendship')?.floor === 310 && placedAt(m.json?.plan, 'friendship')?.core === 350 && placedAt(m.json?.plan, 'self')?.floor === 20 && placedAt(m.json?.plan, 'self')?.core === 20 && placedAt(m.json?.plan, 'parent_child')?.floor === 200, [m.status, m.json?.error, m.json?.plan?.inputs?.placements]);
+  check('short session: no false Up or Down: no move for Friends or Yourself, and Family crosses Courage', !evs.some((e) => ['friendship', 'self'].includes(e.relationship) && (e.kind === 'floor' || e.kind === 'core')) && evs.some((e) => e.relationship === 'parent_child' && e.kind === 'floor' && e.crossedCourage === true), evs.map((e) => e.text));
+  const ups = ((await api('GET', '/inbox?tab=reminders&size=50', undefined, QW.token)).json?.notifications ?? []).filter((n) => n.link === '/tower#life-map-moved');
+  check('short session: one move-up note, for Family, and none for a relationship that stayed below Courage', ups.length === 1 && ups[0]?.title === 'Family rose from Fear to Courage', ups.map((n) => n.title));
+}
+
+section('Strategy session, short: screens and the life map');
+{
+  // Round 11 (2026-11-30, the founder: "the strategy session is too much work right now and too confusing"): the six steps on screen and
+  // the life map's folds. The cards are drawn on the device, so these read the screens' own files; the routes are checked in the section above.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const chatSrc = web('screens/SessionChat.tsx');
+  const sounds = web('components/session/SoundsCard.tsx');
+  const back = web('components/session/ReadBack.tsx');
+  const sign = web('components/session/SignCard.tsx');
+  const days = web('components/session/DaysForm.tsx');
+  const panel = web('components/LifeMapPanel.tsx');
+  const filled = web('components/LifePlanMap.tsx');
+  check('short screens: the read-back is drawn only from the server’s answer, never worked out on the device', chatSrc.includes('<ReadBackCard rb={rb}') && !/placementsFromSounds\(|readBack\(|problemRelationships\(|areaPriority\(/.test(chatSrc), 'SessionChat.tsx');
+  check('short screens: the words come from the Worker (GET /session/words), never imported', chatSrc.includes('useSessionWords()') && ![chatSrc, sounds, back, filled].some((t) => t.includes('sessionWords') && /from '[^']*sessionWords'/.test(t)), 'SessionChat.tsx, SoundsCard.tsx');
+  check('short screens: one line at a time, each skippable, an arrow key never moves on, and no count on screen or for a screen reader', sounds.includes('Skip this one') && sounds.includes('ARROWS.has(e.key)') && sounds.includes('aria-hidden="true"') && !/ of \$\{|Line \$\{|lines? left/i.test(sounds), 'SoundsCard.tsx');
+  check('short screens: the read-back names each state in words, bottom up, with the care line once when any line was Often', back.includes('flex-col-reverse') && ['Needs work', 'Steady', 'Set aside'].every((w) => back.includes(w)) && back.includes('rb.care && ') && back.includes('SOUNDS_CARE_LINE'), 'ReadBack.tsx');
+  check('short screens: one tap signs with the account’s name and builds the lowest focus pyramid from its template', sign.includes('Sign it as ${short}') && chatSrc.includes('defaultFoundationAnswer(k)') && chatSrc.includes('firstToBuild(data.focus, builtKeys())') && chatSrc.includes('api.build([k], todayLocal())'), 'SignCard.tsx, SessionChat.tsx');
+  check('short screens: the live call comes last, after the plan is signed', chatSrc.indexOf("label: 'Ask for a live call'") > chatSrc.indexOf("label: 'Add my practices'") && chatSrc.indexOf('api.submitPlan(') < chatSrc.indexOf('const sayDone = '), 'SessionChat.tsx');
+  check('short screens: practices and what holds you back live on the life map, not in the session', !chatSrc.includes('PracticesForm') && !chatSrc.includes('WayForm') && panel.includes('<Fold id="practices"') && filled.includes('title="Name what holds you back"') && filled.includes('lifePlanApi.setWay('), 'LifeMapPanel.tsx, LifePlanMap.tsx');
+  check('short screens: the days card asks four times, the work hours in a closed fold', days.includes('title="My work hours"') && chatSrc.includes('<DaysForm lean '), 'DaysForm.tsx');
+  check('short screens: the whole map stays as the deep path, from the lines card and the life map', chatSrc.includes("label: 'Walk the whole map instead'") && chatSrc.includes("params.has('walk')") && panel.includes('to="/session?fresh=1&walk=1"'), 'SessionChat.tsx, LifeMapPanel.tsx');
+  check('short screens: the monthly check shows last time’s mark and can change the whole order', chatSrc.includes('showLast={monthly}') && chatSrc.includes("label: 'Change the order', value: '__order'"), 'SessionChat.tsx');
+  check('short screens: the life map folds Where each one sits, Part of your life?, the whole map, the routine and the contract, each with a hint', ['title="Where each one sits" hint=', 'title="Part of your life?" hint=', 'title="The whole map" hint=', 'title="Your routine" hint=', 'title="The contract" hint='].every((w) => panel.includes(w)) && !panel.includes('<Section'), 'LifeMapPanel.tsx');
+  check('short screens: What you filled shows what was said for a check made with the lines', filled.includes('title="What you said"') && filled.includes('soundsHint(said)'), 'LifePlanMap.tsx');
+  const helpText = siteReadFile(new URL('../../packages/shared/src/help.ts', import.meta.url), 'utf8');
+  const termsText = siteReadFile(new URL('../../packages/shared/src/terms.ts', import.meta.url), 'utf8');
+  check('short screens: Help and the glossary say the new steps in plain words', helpText.includes('relationships pyramid') && ["'what weighs on you':", "'sounds like you':", "'relationships pyramid':"].every((w) => termsText.includes(w)), 'help.ts, terms.ts');
+}
+
+section('Strategy session, short: round-11 fixes (skips, one tap, the days kept, the guards)');
+{
+  // Round 11's review of the short session (2026-11-30): what each confirmed finding would have been caught by.
+  const RD = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const F = await signup(`short-fix-${stamp}@smoke.test`, `Short-fix-${stamp}-Kept9`, 'Short fix person');
+  const F2 = await signup(`short-fix-two-${stamp}@smoke.test`, `Short-fix-two-${stamp}-Kept9`, 'Short fix other');
+  // #0: Family's lines skipped is not "Steady": it is not placed at all, and the plan names only Yourself.
+  const s0 = await api('POST', '/session/assessment', { sounds: { weighing: ['home'], marks: { 'self.1': 'often' }, skipped: ['parent_child.1', 'parent_child.2'] }, away: [], realDay: RD }, F.token);
+  const placedKeys = (s0.json?.plan?.inputs?.placements ?? []).map((p) => p.relationship);
+  check('short fixes: a relationship whose lines were all skipped is not placed, and the read-back never calls it steady', s0.status === 201 && JSON.stringify(placedKeys) === '["self"]' && !(s0.json?.readBack?.rows ?? []).some((r) => r.relationship === 'parent_child' || r.state === 'steady') && JSON.stringify(s0.json?.readBack?.needs) === '["self"]', [s0.status, s0.json?.error, placedKeys, s0.json?.readBack]);
+  const none0 = await api('POST', '/session/assessment', { sounds: { marks: { 'divine.1': 'often' } }, away: ['divine'] }, F2.token);
+  const f2Session = await api('GET', `/session?date=${today}`, undefined, F2.token);
+  check('short fixes: lines that place no relationship the person keeps are refused in words, and nothing is kept', none0.status === 400 && none0.json?.error === 'Mark at least one line for a relationship you keep.' && f2Session.json?.assessment === null, [none0.status, none0.json?.error]);
+  // #2 and #6: one area on this check says so (`areasFrom`); lines kept again before Your days carry the last onboard check's own day.
+  const checkA = s0.json?.plan?.inputs?.checkId;
+  const tapA = await api('PUT', '/session/check', { id: checkA, areas: { order: ['emotional'] }, date: today }, F.token);
+  check('short fixes: the plan says which check the areas came from', tapA.status === 200 && tapA.json?.plan?.inputs?.areasFrom === checkA, [tapA.status, tapA.json?.error, tapA.json?.plan?.inputs?.areasFrom]);
+  const again = await api('POST', '/session/assessment', { sounds: { weighing: [], marks: { 'self.1': 'not_really' } } }, F.token);
+  const afterAgain = await api('GET', `/session?date=${today}&plan=1`, undefined, F.token);
+  const checkB = again.json?.plan?.inputs?.checkId;
+  check('short fixes: Start again with no days sent keeps the last day as typed, never 8:30am and 12:30am', again.status === 201 && afterAgain.json?.assessment?.id === checkB && afterAgain.json?.assessment?.realDay?.wake === '07:30' && afterAgain.json?.assessment?.realDay?.sleep === '23:30', [again.status, again.json?.error, afterAgain.json?.assessment?.realDay]);
+  check('short fixes: after Start again the areas read are an older check’s, so Carry on asks what matters most again', afterAgain.json?.plan?.inputs?.areasFrom === checkA && checkB !== checkA, [afterAgain.json?.plan?.inputs?.areasFrom, checkA, checkB]);
+  // #4: a monthly check sets nothing new aside through PUT /session/check (only Part of your life? does, which trims the focus too).
+  const month = await api('POST', '/session/assessment', { kind: 'monthly', sounds: { weighing: [], marks: { 'self.1': 'often' } } }, F.token);
+  const monthAway = await api('PUT', '/session/check', { id: month.json?.plan?.inputs?.checkId, away: ['divine'], date: today }, F.token);
+  check('short fixes: a monthly check refuses a new pillar set aside here, in words', month.status === 201 && monthAway.status === 400 && monthAway.json?.error === 'To set a pillar aside, use Part of your life? on your life map.', [month.status, month.json?.error, monthAway.status, monthAway.json?.error]);
+  const oldOne = await api('PUT', '/session/check', { id: checkB, areas: { order: ['physical'] }, date: today }, F.token);
+  check('short fixes: an older check is never changed once a newer one is kept', oldOne.status === 409 && oldOne.json?.error === 'changed', [oldOne.status, oldOne.json]);
+
+  // The screens' side, read from their files.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const chatSrc = web('screens/SessionChat.tsx');
+  const sounds = web('components/session/SoundsCard.tsx');
+  const sign = web('components/session/SignCard.tsx');
+  const filled = web('components/LifePlanMap.tsx');
+  const route = siteReadFile(new URL('../../apps/api/src/routes/session.ts', import.meta.url), 'utf8');
+  const helpText = siteReadFile(new URL('../../packages/shared/src/help.ts', import.meta.url), 'utf8');
+  const termsText = siteReadFile(new URL('../../packages/shared/src/terms.ts', import.meta.url), 'utf8');
+  check('short fixes: PUT /session/check is guarded at the write on being the newest check and, for an onboard one, unsigned', route.includes('AND ${still.sql}') && route.includes('NOT EXISTS (SELECT 1 FROM assessments n WHERE n.user_id = ? AND n.id != ? AND n.created_at >= ?)') && route.includes('NOT EXISTS (SELECT 1 FROM contracts k WHERE k.assessment_id = ? AND k.user_id = ?)'), 'routes/session.ts');
+  check('short fixes: one tap keeps the rest of the earlier order, in the session and the monthly check', (chatSrc.match(/oneAreaTapped\(area, /g) ?? []).length === 1 && chatSrc.includes('saveAreas(d, tapped,') && chatSrc.includes('areas: tapped }') && !chatSrc.includes('{ order: [area], struggle: {} }'), 'SessionChat.tsx');
+  check('short fixes: every save in the session becomes the answer it resumes from, so Start over never keeps the lines twice', (chatSrc.match(/keepAnswer\(r\);/g) ?? []).length === 3, 'SessionChat.tsx');
+  check('short fixes: the lines send the last day, and Carry on asks the areas unless this check has them, then always the days', chatSrc.includes("saveSounds({ kind: 'onboard', sounds: data.sounds!, away: data.away, realDay: data.realDay })") && chatSrc.includes('d.plan?.inputs.areasFrom !== checkId.current') && !chatSrc.includes('if (!a?.idealDay) return goDays(d);'), 'SessionChat.tsx');
+  check('short fixes: a pillar set aside before can come back on the lines card, and the card says how', sounds.includes('part of my life again') && sounds.includes('bringBack(k)') && chatSrc.includes('Part of your life? on your life map.'), 'SoundsCard.tsx, SessionChat.tsx');
+  check('short fixes: Try again reads the words it just loaded; Change my last answer brings the ticks back', chatSrc.includes('wordsRef.current = r.data ?? null;') && chatSrc.includes("setMulti(prev.stage.part === 'weighing' ? now.weighing : prev.stage.part === 'refocus' ? now.focus : [])"), 'SessionChat.tsx');
+  check('short fixes: Change my focus never says a pyramid is built now', sign.includes('has no pyramid yet. You can build it once you save.'), 'SignCard.tsx');
+  check('short fixes: naming what holds you back reads the plan again (the one on screen kept in view, the rest dropped, the brief marked stale, the day’s session never read twice), and the life map words fit the lines', (() => { const qs = web('lib/queries.ts'); return filled.includes('const rereadPlan = useRereadLifePlan();') && (filled.match(/afterWay\(\);/g) ?? []).length === 2 && filled.includes('void rereadPlan();') && filled.includes("void qc.invalidateQueries({ queryKey: ['brief'], refetchType: 'none' });") && filled.includes("x.queryKey[0] === 'session' && !isLifePlanKey(x.queryKey) && !isSessionDayKey(x.queryKey, date)") && filled.includes("qc.setQueryData(['session', date], res);\n    afterWay();") && filled.includes("const res = await qc.fetchQuery({ queryKey: ['session', date], queryFn: () => api.session(date), staleTime: 0 });\n    afterWay();") && !filled.includes('forgetPlan') && !filled.includes('useForgetLifePlan') && qs.includes("qc.removeQueries({ predicate: (q) => isLifePlanKey(q.queryKey), type: 'inactive' });") && qs.includes("return qc.invalidateQueries({ predicate: (q) => isLifePlanKey(q.queryKey), refetchType: 'active' });") && qs.includes('export function useRereadLifePlan() {\n  const qc = useQueryClient();\n  return () => rereadLifePlan(qc);\n}') && qs.includes("export const isSessionDayKey = (k: readonly unknown[], date: string): boolean => k.length === 2 && k[0] === 'session' && k[1] === date;") && filled.includes("picks.map((p) => `${p}.`).join(' ')") && filled.includes('Change what holds you back here, or run the session again.'); })(), 'LifePlanMap.tsx, lib/queries.ts');
+  check('short fixes: a pillar set aside reads the plan again with its answer kept, and a failed plan reads again past its rest, never on being marked stale alone', (() => { const panel = web('components/LifeMapPanel.tsx'); const api2 = web('lib/lifePlanApi.ts'); return panel.includes("void qc.invalidateQueries({ predicate: (x) => !isLifePlanKey(x.queryKey) && !isSessionDayKey(x.queryKey, date) });") && panel.split('void rereadPlan();').length === 2 && panel.includes('const setAway = useMutation(') && panel.includes('const savePractices') && panel.indexOf('void rereadPlan();') > panel.indexOf('const setAway = useMutation(') && panel.indexOf('void rereadPlan();') < panel.indexOf('const savePractices') && !panel.slice(panel.indexOf('const savePractices'), panel.indexOf('const reloadPractices')).includes('rereadPlan') && !panel.includes('forgetPlan') && !panel.includes('useForgetLifePlan') && api2.includes("const readAgain = (q: { state: { status: string; dataUpdatedAt: number } }) => q.state.status === 'error' || rested(q);") && api2.includes('refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain });') && !api2.includes('refetchOnMount: rested') && !api2.includes('isInvalidated ||') && (api2.match(/refetchOn(Mount|WindowFocus|Reconnect):/g) ?? []).length === 3 && web('screens/SessionChat.tsx').includes('useForgetLifePlan()') && web('screens/VibeCheck.tsx').includes('useRefreshAll({ plan: true })'); })(), 'LifeMapPanel.tsx, lib/lifePlanApi.ts');
+  check('short fixes: Help and the glossary tell the short session, not the old areas card and walk', helpText.includes('Pick what weighs on you most, then tap how often a few everyday lines sound like you') && helpText.includes('sign it in one tap') && !helpText.includes('Then walk the map once') && termsText.includes("'strategy session': 'The setup for your pillars, in Pillars, whenever you want it: a few minutes on what weighs on you") && !termsText.includes('You walk them once'), 'help.ts, terms.ts');
+}
+
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).
 await admin('POST', `/admin/users/${A.user.id}/role`, { role: 'user' });
 // And every other account this run raised through the key and left raised.
 for (const id of [...raised]) await admin('POST', `/admin/users/${id}/role`, { role: 'user' });
+
+section('Round 11 verify: a map walk keeps what holds you back');
+{
+  const RD = { wake: '07:00', sleep: '23:00', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const W = await signup(`verify-walk-${stamp}@smoke.test`, `Verify-walk-${stamp}-Kept9`, 'Verify walk person');
+  const a1 = await api('POST', '/session/assessment', { sounds: { weighing: ['home'], marks: { 'parent_child.1': 'often', 'self.1': 'not_really' } }, away: [], realDay: RD }, W.token);
+  const focus = a1.json?.suggestedFocus ?? ['parent_child'];
+  const p1 = await api('POST', '/session/plan', { focus, practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Verify walk person' }, date: today }, W.token);
+  const way = await api('PUT', '/session/way', { fears: [{ text: 'Being judged', relationship: 'self', drives: 'yes' }], insecurities: [{ text: 'My voice', weight: 8, relationship: 'self' }], date: today }, W.token);
+  const walk = await api('POST', '/session/assessment', { kind: 'onboard', scale: { 100: ['parent_child'], 250: ['self', 'servant_leader'] }, away: [], examples: {}, realDay: RD }, W.token);
+  const wa = walk.json?.assessment;
+  check('verify: Walk the whole map (an onboard check that sends neither list) keeps the fears and what weighs', a1.status === 201 && p1.status === 201 && way.status === 200 && walk.status === 201 && wa?.fears?.[0]?.text === 'Being judged' && wa?.fears?.[0]?.drives === 'yes' && wa?.insecurities?.[0]?.weight === 8, [a1.status, p1.status, way.status, walk.status, wa?.fears, wa?.insecurities]);
+  const g = (await api('GET', `/session?plan=1&date=${today}`, undefined, W.token)).json?.assessment;
+  check('verify: the session read after the walk still holds one fear and one weight', g?.fears?.length === 1 && g?.insecurities?.length === 1, [g?.fears, g?.insecurities]);
+  const none = await api('POST', '/session/assessment', { kind: 'onboard', scale: { 100: ['parent_child'], 250: ['self'] }, away: [], examples: {}, realDay: RD, fears: [], insecurities: [] }, W.token);
+  check('verify: a walk that sends both lists empty is a real none', none.status === 201 && none.json?.assessment?.fears?.length === 0 && none.json?.assessment?.insecurities?.length === 0, [none.status, none.json?.assessment?.fears, none.json?.assessment?.insecurities]);
+}
+
+section('Round 11 verify: a stale tab, the session’s drafts and the brief’s fold');
+{
+  const RD = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const V = await signup(`verify-web-${stamp}@smoke.test`, `Verify-web-${stamp}-Kept9`, 'Verify web person');
+  const a0 = await api('POST', '/session/assessment', { sounds: { weighing: [], marks: { 'self.1': 'often' } }, realDay: RD }, V.token);
+  const p0 = await api('POST', '/session/plan', { focus: ['self'], practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'V' }, date: today }, V.token);
+  const read = (await api('GET', `/session?date=${today}`, undefined, V.token)).json?.routine?.practices;
+  const tabA = await api('PUT', '/session/practices', { practices: { ...read, mantra: 'om_namah_shivaya' }, from: read, date: today }, V.token);
+  const tabB = await api('PUT', '/session/practices', { practices: { ...read, reading: 'Chapter 9' }, from: read, date: today }, V.token);
+  const keptP = (await api('GET', `/session?date=${today}`, undefined, V.token)).json?.routine?.practices;
+  check('verify: a tab opened before another saved its practices answers 409 changed, and the first save stays', a0.status === 201 && p0.status === 201 && tabA.status === 200 && tabB.status === 409 && tabB.json?.error === 'changed' && keptP?.mantra === 'om_namah_shivaya' && keptP?.reading === '', [a0.status, p0.status, tabA.status, tabB.status, tabB.json, keptP]);
+  const again = await api('PUT', '/session/practices', { practices: { ...tabA.json?.routine?.practices, reading: 'Chapter 2' }, from: tabA.json?.routine?.practices, date: today }, V.token);
+  const older = await api('PUT', '/session/practices', { practices: { ...keptP, reading: 'Chapter 3' }, date: today }, V.token);
+  check('verify: saving again from its own last save is 200, and a body with no from (an older tab) still saves', again.status === 200 && older.status === 200, [again.status, again.json?.error, older.status]);
+  const w0 = (await api('GET', `/session?date=${today}`, undefined, V.token)).json?.assessment;
+  const from = { fears: w0?.fears ?? [], insecurities: w0?.insecurities ?? [] };
+  const wayA = await api('PUT', '/session/way', { fears: [{ text: 'Being seen', relationship: 'self', drives: 'yes' }], from, date: today }, V.token);
+  const wayB = await api('PUT', '/session/way', { fears: [{ text: 'Being alone', relationship: 'friendship', drives: 'no' }], from, date: today }, V.token);
+  const fearsNow = (await api('GET', `/session?date=${today}`, undefined, V.token)).json?.assessment?.fears ?? [];
+  check('verify: what holds you back, saved from a stale tab, answers 409 changed and the first save stays', wayA.status === 200 && wayB.status === 409 && wayB.json?.error === 'changed' && fearsNow.length === 1 && fearsNow[0].text === 'Being seen', [wayA.status, wayB.status, fearsNow]);
+  const wayBad = await api('PUT', '/session/way', { fears: [], from: { fears: [] }, date: today }, V.token);
+  check('verify: a from without both lists is a 400 in words', wayBad.status === 400 && typeof wayBad.json?.error === 'string', [wayBad.status, wayBad.json]);
+
+  // The screens' side, read from their files.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const chatSrc = web('screens/SessionChat.tsx');
+  const sounds = web('components/session/SoundsCard.tsx');
+  const api2 = web('lib/lifePlanApi.ts');
+  // REPLACES the old "a word asked mid-lines keeps every mark" check: the draft keeps the line by its key, and an open line before it comes first.
+  check('verify: the lines card keeps its draft by the line’s key, and an open line before it comes first', sounds.includes('key: linesToAsk({ weighing, away, last, previous, previousAway, marks })[pos] ?? null') && sounds.includes('if (at >= 0) return open >= 0 ? Math.min(at, open) : at;') && !sounds.includes('initial.pos') && chatSrc.includes('initial={soundsDraft.current ??') && chatSrc.includes('soundsDraft.current = null;'), 'SoundsCard.tsx, SessionChat.tsx');
+  check('verify: a word asked keeps the days, the plan, Change my focus, Change the order, the walk and the examples (a draft per card asked)', ['draftOf<DaysDraft>(n)', 'draftOf<SignDraft>(n)', 'draftOf<AreaDraft>(n)', 'draftOf<ScaleWalkDraft>(n)', 'draftOf<ExampleDraft>(n)'].every((w) => chatSrc.includes(w)) && (chatSrc.match(/onDraft=\{keepDraft\(n\)\}/g) ?? []).length === 7, 'SessionChat.tsx');
+  check('verify: Change the order comes back with its moves, ratings and the suggestions it used', (() => { const a = web('components/session/AreaCard.tsx'); return a.includes('draft ? draft.touched : Boolean(initial?.order?.length)') && a.includes('new Set(draft?.tapped ?? [])') && a.includes('onDraft?.({ order: [...v.order], struggle: { ...v.struggle }, touched, tapped: [...tapped] })'); })(), 'AreaCard.tsx');
+  check('verify: a failed save from Change the order asks the same card again with its draft (the number its stage carries); the one tap still goes back to the chips', chatSrc.includes("| { part: 'areaEdit'; card: number }") && chatSrc.includes('const n = again ?? nextCard();') && chatSrc.includes("stage: { part: 'areaEdit', card: n }") && chatSrc.includes('const card = s.card;') && (chatSrc.match(/\(\) => goAreaEdit\(d, card\)\)/g) ?? []).length === 1 && /if \(back\) back\(\);\s+else goArea\(data\);/.test(chatSrc) && chatSrc.includes("if (str === '__order') return goAreaEdit(d);") && /saveAreas\(d, tapped, \(n\) => `[^`]*`\);/.test(chatSrc), 'SessionChat.tsx');
+  check('verify: Change my last answer after a focus save sends the saved focus as the one read', chatSrc.includes('checkFocus: now.checkFocus ?? now.focus') && chatSrc.includes("prev.stage.part === 'focusEdit'") && chatSrc.includes('{ ...prev.data, focus: now.focus }'), 'SessionChat.tsx');
+  check('verify: the practices and what holds you back send what the form read, and reload on a 409', api2.includes('JSON.stringify({ practices, from, date })') && web('components/session/PracticesForm.tsx').includes('Changed somewhere else. Reloaded.') && web('components/session/WayForm.tsx').includes('Changed somewhere else. Reloaded.') && web('components/session/PracticesForm.tsx').includes('Saved. Your line shows on Daily’s routine card.'), 'lifePlanApi.ts, PracticesForm.tsx, WayForm.tsx');
+  check('verify: Home and the brief read one fold, kept in memory for the visit', web('screens/Home.tsx').includes('useBriefFolded(userId)') && web('components/DailyBrief.tsx').includes('setBriefFolded(userId, !briefFolded)') && !web('screens/Home.tsx').includes('localStorage'), 'Home.tsx, DailyBrief.tsx, lib/briefFold.ts');
+}
 
 // The guard: every route and tick this suite reached stays under the ceiling. On Workers Free the 51st D1 query of an invocation fails.
 section('D1 round trips');

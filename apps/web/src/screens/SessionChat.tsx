@@ -1,143 +1,101 @@
 import {
-  affirmationFor,
-  BREATHING,
   CONTRACT_MIN_DAYS_DEFAULT,
   DEFAULT_REAL_DAY,
-  DRIVES,
-  FEAR_OPTIONS,
-  firstQuestionId,
-  idealDayMoves,
-  KIND_META,
-  taskPaceLine,
   LIFE_AREA_ORDER,
   LIFE_AREAS,
-  MANTRAS,
-  mantraLine,
-  MODULES,
-  OWN_MANTRA_MAX,
-  INSECURITY_WEIGHTS,
-  weightWord,
-  MAX_FEARS,
-  MAX_INSECURITIES,
-  nextQuestionId,
-  PENALTIES,
-  pickFocus,
-  parseAway,
-  parseIdealDay,
-  priorityOrder,
-  QUESTION_BY_ID,
   RELATIONSHIP_BY_KEY,
   RELATIONSHIPS,
-  awayPlacement,
-  routineFor,
-  type Contract,
-  type Drives,
-  type Fear,
+  characterHello,
+  idealDayMoves,
+  LIVE_CALL_CENTS,
+  money,
+  PAYMENTS_LIVE,
+  PLAN_CURRENCY,
   type IdealDay,
-  type Insecurity,
-  type LadderPicks,
   type LifeAreaKey,
+  type Node as PillarNode,
   type NodeKind,
-  type OnboardingResponse,
   type Placement,
   type Practices,
   type RealDay,
   type RelationshipKey,
   type Host,
   type IconName,
-  type Question,
-  characterHello,
-  LIVE_CALL_CENTS,
-  money,
-  PAYMENTS_LIVE,
-  PLAN_CURRENCY,
+  type SessionResponse,
 } from '@kreators/shared';
 import {
-  applyExamples,
-  AREA_HOME,
-  areaSuggestions,
   examplesConfirm,
   examplesNeeded,
   movingOn,
   moveUpNotes,
-  levelAbove,
   parseAreaInputs,
   parseExamples,
   parseScale,
-  picksFromScale,
   placementsFromScale,
-  problemRelationships,
-  rankWord,
-  ranksInOrder,
-  scaleFromPlacements,
-  suggestedFocus,
-  workOrder,
   type AreaInputs,
   type ExampleAnswers,
   type ExampleLevelKey,
   type LifePlanView,
   type MovementEvent,
-  type ProblemRelationship,
   type ScaleAnswers,
 } from '@kreators/shared/lifePlan';
-import { levelLineFor } from '@kreators/shared/levelLines';
+import type { ExampleDraft } from '@kreators/shared/lifePlanCards';
 import { moveTag, moveWords, rankMovesLine } from '@kreators/shared/lifePlanMap';
-import { ladderOptions, projectTasks, type LadderChoice } from '@kreators/shared/ladderChoices';
+import { defaultFoundationAnswer, firstToBuild, oneAreaTapped, readBackWords, soundsSaid, USUAL_DAY, WEIGHING_MAX, type ReadBack, type SessionWords, type Sounds, type WeighingKey } from '@kreators/shared/sessionSounds';
+import { useQueryClient } from '@tanstack/react-query';
 import { useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { AccountForm } from '../components/AccountFormFull';
-import { ProfileCard } from '../components/ProfileCard';
-import { AppIcon } from '../components/AppIcon';
-import { Avatar } from '../components/Avatar';
-import { Button } from '../components/Button';
-import { ErrorLine } from '../components/ErrorLine';
-import { Fold } from '../components/Fold';
-import { Toggle } from '../components/Toggle';
-import { ConsciousnessMap, PlacementChart } from '../components/LifeMap';
 import { Pyramid } from '../components/Pyramid';
 import { payForCall } from '../components/LiveCall';
-import { ChatActions, ChatLinks, ChatScreen, ChoiceChips, ChoiceGroups, chip, typingTime } from '../components/Chat';
-import { AreaCard } from '../components/session/AreaCard';
-import { ScaleWalk } from '../components/session/ScaleWalk';
-import { ExampleCheck } from '../components/session/ExampleCheck';
-import { DaysForm } from '../components/session/DaysForm';
-import { api, ApiError, errorText } from '../lib/api';
-import { lifePlanApi } from '../lib/lifePlanApi';
 import { StatusTag } from '../components/StatusTag';
-import { FIELD } from '../lib/ui';
-import { todayLocal, clockOf, longDate } from '../lib/date';
+import { ChatLinks, ChatScreen, ChoiceChips, ChoiceGroups, typingTime } from '../components/Chat';
+import { AreaCard, type AreaDraft } from '../components/session/AreaCard';
+import { AreaOrderCard } from '../components/session/AreaOrderCard';
+import { DaysForm, type DaysDraft, type DaysValue } from '../components/session/DaysForm';
+import { ExampleCheck } from '../components/session/ExampleCheck';
+import { ReadBackCard } from '../components/session/ReadBack';
+import { ScaleWalk, type ScaleWalkDraft, type ScaleWalkValue } from '../components/session/ScaleWalk';
+import { SignCard, type Deal, type SignDraft, type SignValue } from '../components/session/SignCard';
+import { SoundsCard, type SoundsDraft, type SoundsValue } from '../components/session/SoundsCard';
+import { api, ApiError, errorText } from '../lib/api';
+import { lifePlanApi, useSessionWords, type CheckAnswer } from '../lib/lifePlanApi';
+import { clockOf, longDate, todayLocal } from '../lib/date';
 import { useAuthed, useForgetLifePlan, useMe, useRefreshAll } from '../lib/queries';
-import { useModules } from '../lib/modules';
 import { useSession } from '../lib/store';
 import { explainTyped } from '../lib/explain';
 import { forgetKept, useKept, useKeptRef } from '../lib/kept';
-import { evenGrid, evenTile } from '../lib/bento';
 
 // ---------------------------------------------------------------------------
-// The hosts. Bumling, the app's own guide, runs every part no one of the seven owns (the frame, the areas, the map and the plan);
-// Lumen, guide to faith, the practices; each focus pillar's own questions are asked by its character.
+// The short strategy session (2026-11-30, the founder: "the strategy session is too much work right now and too confusing, lets make it simpler
+// by asking the right questions ... I ask questions and then prompt them to see where they are stuck based on their response i suggest which
+// relationships need work"; he approved the six steps: "lets gooo"). Bumling hosts every step: what weighs on you, a few lines that may sound
+// like you, what I hear (the read-back on the pyramid), what matters most (one tap), your days, and your plan, signed in one tap with the
+// first pyramid built straight away. The rules are @kreators/shared/sessionSounds; the words of the choices and the lines are the Worker's
+// (GET /session/words), never in a chunk. The full map walk stays as the deep path (Walk the whole map instead, or ?walk=1).
 // ---------------------------------------------------------------------------
 
-/**
- * The parts the header names and the progress bar counts, in the new order of 2026-11-29 (the founder's life plan): the account when there
- * is none, the areas (the frame opens it), the map (the scale walked once, what needs work, the example checks and what gets in the way), the
- * two days (the last and the ideal), the focus, the routine and practices, the contract, the pillars and what comes next. The header shows a
- * name and a bar, never "part 3 of 9".
- */
-const PARTS = ['account', 'areas', 'map', 'day', 'focus', 'plan', 'contract', 'pillars', 'done'] as const;
-type Part = (typeof PARTS)[number];
-const PART_NAME: Record<Part, string> = {
+/** The parts the header names and the progress bar shows, never as "part 3 of 6". */
+type PartKey = 'account' | 'weighing' | 'sounds' | 'map' | 'readback' | 'area' | 'days' | 'plan' | 'done' | 'moved';
+const PART_NAME: Record<PartKey, string> = {
   account: 'Your account',
-  areas: 'Your areas',
+  weighing: 'What weighs on you',
+  sounds: 'Sounds like you',
   map: 'Your map',
-  day: 'Your days',
-  focus: 'Your focus',
-  plan: 'Routine and practices',
-  contract: 'Your plan',
-  pillars: 'Your pillars',
-  done: 'What comes next',
+  readback: 'What I hear',
+  area: 'What matters most',
+  days: 'Your days',
+  plan: 'Your plan',
+  done: 'Your first pyramid',
+  moved: 'What moved',
 };
+const PARTS: readonly PartKey[] = ['account', 'weighing', 'sounds', 'readback', 'area', 'days', 'plan', 'done'];
+/** The deep path: the whole map walked in place of the first two steps. */
+const WALK_PARTS: readonly PartKey[] = ['account', 'map', 'readback', 'area', 'days', 'plan', 'done'];
+/** The monthly check (2026-11-30, the life plan's step 5): what weighs, the lines, one tap, then what moved and the focus. */
+const CHECK_PARTS: readonly PartKey[] = ['weighing', 'sounds', 'area', 'moved', 'done'];
+const CHECK_WALK_PARTS: readonly PartKey[] = ['map', 'area', 'moved', 'done'];
 
 // ---------------------------------------------------------------------------
 // Messages, asks and the stage.
@@ -150,96 +108,113 @@ interface Msg {
   text?: string;
   node?: ReactNode;
 }
-/** A chip with a blurb is drawn as a card, the way the card flow drew it; without one it is a pill. */
+/** A chip with a blurb is drawn as a card; without one it is a full-width button. */
 type Chip = { label: string; value: string; icon?: IconName; blurb?: string };
-/** What a card sends: a few words of a form, or the typed value of one of the session cards (components/session), with your line for the chat. */
+/** What a card sends: its typed value, with your line for the chat. */
 type Send = (value: unknown, label: string) => void;
+/** A small link under the card that is an answer of its own (Walk the whole map instead, Change the order). */
+type Link = { label: string; value: string };
 type Ask =
-  | { kind: 'chips'; chips: Chip[]; more?: string }
-  | { kind: 'multi'; chips: Chip[]; min: number; max?: number; done: string; more?: string }
-  | { kind: 'form'; render: (send: Send) => ReactNode; more?: string }
+  | { kind: 'chips'; chips: Chip[]; more?: string; links?: Link[] }
+  | { kind: 'multi'; chips: Chip[]; min: number; max?: number; done: string; skip?: string; more?: string }
+  | { kind: 'form'; render: (send: Send) => ReactNode; more?: string; links?: Link[] }
   | { kind: 'wait'; text: string };
 
-/** One relationship placed high whose three examples the map asks about. */
+/** One relationship placed high whose three examples the whole map asks about. */
 type ExampleAsk = { relationship: RelationshipKey; key: ExampleLevelKey };
 type Stage =
   | { part: 'account' }
   | { part: 'hello' }
-  | { part: 'areas' }
+  | { part: 'weighing' }
+  | { part: 'sounds' }
   | { part: 'scale' }
-  | { part: 'needs' }
   | { part: 'examples'; checks: ExampleAsk[] }
-  | { part: 'way' }
-  | { part: 'day' }
-  | { part: 'focus' }
-  | { part: 'plan'; sub: 'routine' | 'practices' }
-  | { part: 'contract' }
-  | { part: 'pillars'; id: string; history: string[]; own?: boolean }
-  | { part: 'steps' }
+  | { part: 'readback' }
+  | { part: 'area' }
+  // Change the order carries its card's number, so a failed save of its own (`saveAreas`) asks that same card again with its draft (the
+  // verify pass, 2026-11-30); in the monthly check it saves with the check, whose failure goes back to the lines.
+  | { part: 'areaEdit'; card: number }
+  | { part: 'days' }
+  | { part: 'sign' }
+  | { part: 'focusEdit' }
   | { part: 'done' }
-  // The monthly check's own steps (2026-11-30, the life plan's step 5): what moved, and the focus after it.
+  // The monthly check's own steps: what moved, and the focus after it.
   | { part: 'moved' }
   | { part: 'refocus' };
-/** Which named part each stage belongs to. */
-const PART_OF: Record<Stage['part'], Part> = { account: 'account', hello: 'areas', areas: 'areas', scale: 'map', needs: 'map', examples: 'map', way: 'map', day: 'day', focus: 'focus', plan: 'plan', contract: 'contract', pillars: 'pillars', steps: 'pillars', done: 'done', moved: 'map', refocus: 'focus' };
-
-/**
- * The monthly check (2026-11-30, the life plan's step 5; `/session?check=monthly`): a short check in the same chat, its own conversation kept
- * apart from the full session's. The areas card and the map walked again, the examples only where a high claim needs them, then what moved
- * since the last check and, when a focus pillar now holds at Courage, the next one to work on. The routine, practices and contract are not
- * asked again.
- */
-const CHECK_PARTS = ['areas', 'map', 'moved', 'pillars', 'done'] as const;
-type CheckPart = (typeof CHECK_PARTS)[number];
-const CHECK_PART_NAME: Record<CheckPart, string> = { areas: 'Your areas', map: 'Your map', moved: 'What moved', pillars: 'Your next pillar', done: 'Your focus' };
-const CHECK_PART_OF: Record<Stage['part'], CheckPart> = { account: 'areas', hello: 'areas', areas: 'areas', scale: 'map', needs: 'map', examples: 'map', way: 'map', day: 'map', focus: 'done', plan: 'done', contract: 'done', pillars: 'pillars', steps: 'pillars', done: 'done', moved: 'moved', refocus: 'done' };
+const PART_OF: Record<Stage['part'], PartKey> = {
+  account: 'account',
+  hello: 'weighing',
+  weighing: 'weighing',
+  sounds: 'sounds',
+  scale: 'map',
+  examples: 'map',
+  readback: 'readback',
+  area: 'area',
+  areaEdit: 'area',
+  days: 'days',
+  sign: 'plan',
+  focusEdit: 'plan',
+  done: 'done',
+  moved: 'moved',
+  refocus: 'done',
+};
 
 interface Data {
-  /** What matters most and how hard each area is (`AreaInputs`), or null before the areas card. */
-  areas: AreaInputs | null;
-  /** The map walked once: each feeling with the relationships where it shows up. */
+  /** The deep path: the whole map walked instead of the lines. */
+  walk: boolean;
+  /** What weighs most, up to three picks. */
+  weighing: WeighingKey[];
+  /** The lines as last sent (Not quite and Change my last answer start from them). */
+  sounds: Sounds | null;
+  /** The deep path's walk and examples. */
   scale: ScaleAnswers;
-  /** Each relationship's core and floor, from the scale (a relationship with no tick has none), with the examples applied. */
-  placements: Partial<Record<RelationshipKey, Placement>>;
-  /** Love, teachers or faith set aside as not part of life right now: placed at Neutrality, left out of the focus. */
-  away: RelationshipKey[];
-  /** How often each high claim's three examples happen. */
   examples: ExampleAnswers;
-  fears: Fear[];
-  insecurities: Insecurity[];
-  /** The last day as it went: the routine starts from it. */
+  /** Love, teachers or faith set aside as not part of life right now. */
+  away: RelationshipKey[];
+  areas: AreaInputs | null;
   realDay: RealDay;
-  /** The day the person would like to keep: the weekly ramp moves toward it. */
   idealDay: IdealDay | null;
   focus: RelationshipKey[];
+  /** The practices as kept (a session run again keeps them); the session itself never asks. */
   practices: Practices;
-  contract: Pick<Contract, 'minDays' | 'checkinTime' | 'penalty' | 'signedName'>;
-  answers: Record<string, number>;
-  picks: LadderPicks;
-  result: OnboardingResponse | null;
-  /** The life plan the server answered with the check, or read again for What comes next (GET /session?plan=1). */
+  contract: Deal;
+  /** The plan and the read-back from the server's last answer (one source: the screen never works them out). */
   plan: LifePlanView | null;
-  /** The monthly check: the focus as it was read when the check began (sent back as `from`), and the next pillar the person chose to add. */
+  readBack: ReadBack | null;
+  /** The server's suggested focus from its last answer. */
+  suggested: RelationshipKey[];
+  /** The newest check before this one (Start again, the monthly check): its lines, placements and set-aside list, for which lines are asked. */
+  last: Sounds | null;
+  previous: Placement[];
+  previousAway: RelationshipKey[];
+  /** A routine exists: signing again starts it, and its streak, again. */
+  again: boolean;
+  /** The monthly check: the focus as read when it began (sent back as `from`), and the next pillar the person chose to add. */
   checkFocus?: RelationshipKey[];
   nextUp?: RelationshipKey | null;
 }
+const NO_PRACTICES: Practices = { mantra: 'none', breathing: 'box', affirmation: '', reading: '' };
 const EMPTY: Data = {
-  areas: null,
+  walk: false,
+  weighing: [],
+  sounds: null,
   scale: {},
-  placements: {},
-  away: [],
   examples: {},
-  fears: [],
-  insecurities: [],
-  realDay: DEFAULT_REAL_DAY,
+  away: [],
+  areas: null,
+  // Someone new starts from the starting Sleep block's times (USUAL_DAY) and the usual work hours.
+  realDay: { ...DEFAULT_REAL_DAY, wake: USUAL_DAY.wake, sleep: USUAL_DAY.sleep },
   idealDay: null,
   focus: [],
-  practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' },
+  practices: NO_PRACTICES,
   contract: { minDays: CONTRACT_MIN_DAYS_DEFAULT, checkinTime: '21:00', penalty: 'streak', signedName: '' },
-  answers: {},
-  picks: {},
-  result: null,
   plan: null,
+  readBack: null,
+  suggested: [],
+  last: null,
+  previous: [],
+  previousAway: [],
+  again: false,
 };
 interface Chat {
   log: Msg[];
@@ -248,532 +223,33 @@ interface Chat {
   ask: Ask | null;
 }
 /**
- * Whether a kept chat is one this version of the session can carry on. A chat kept in the tab from before the new order (its part gone, like
- * the old scorecard or the map walked one relationship at a time, or its answers in the old shape) is started again cleanly, never read half.
+ * Whether a kept chat is one this version of the session can carry on. A chat kept in the tab from before the short session (its part gone,
+ * or its answers in the old shape) starts again cleanly from what the server holds, never read half.
  */
 const KNOWN_PARTS = new Set<string>(Object.keys(PART_OF));
 function fitsNow(c: Chat | null | undefined): c is Chat {
   if (!c || !Array.isArray(c.log) || !c.stage || !KNOWN_PARTS.has(c.stage.part)) return false;
   const d = c.data as Partial<Data> | undefined;
-  return Boolean(d && typeof d === 'object' && d.scale && typeof d.scale === 'object' && 'plan' in d && 'idealDay' in d && Array.isArray(d.away));
+  return Boolean(d && typeof d === 'object' && typeof d.walk === 'boolean' && 'sounds' in d && 'readBack' in d && Array.isArray(d.weighing) && Array.isArray(d.away) && Array.isArray(d.previous));
 }
 const FRESH_CHAT: Chat = { log: [], stage: { part: 'hello' }, data: EMPTY, ask: null };
 
-const who = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].character;
-/** A pillar's name as it reads in a sentence, in quotes so a name like “With the divine” reads right. */
-const pillar = (k: RelationshipKey) => `“${RELATIONSHIP_BY_KEY[k].name}”`;
+const nameOf = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
 const listOf = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'] as const;
-const cap = (x: string) => (x ? x[0]!.toUpperCase() + x.slice(1) : x);
-/** The last step: open Pillars, or add your interests to your profile first. */
-const DONE_CHIPS: Chip[] = [
-  { label: 'Open my pillars', value: 'go' },
-  { label: 'Add my interests', value: 'profile' },
-];
-/** How a host introduces itself: its name and what it looks after. */
+const lower = (x: string) => (x ? x[0]!.toLowerCase() + x.slice(1) : x);
 const hello = characterHello;
-const placedOf = (d: Data) => RELATIONSHIPS.map((r) => d.placements[r.key]).filter((p): p is Placement => Boolean(p));
-/** The placements as the chat keeps them, by relationship. */
-const byRelationship = (list: readonly Placement[]) => Object.fromEntries(list.map((p) => [p.relationship, { relationship: p.relationship, core: p.core, floor: p.floor, evidence: p.evidence }])) as Partial<Record<RelationshipKey, Placement>>;
-/**
- * The placements a scale gives, with every pillar set aside at Neutrality and the examples applied by the server's own rule (`applyExamples`:
- * two of three happening keep a high placement's evidence line, fewer leave none, so `placementFlags` holds it at Acceptance). The server
- * works them out again from the same answers; these only draw the chat until its answer comes.
- */
-function placementsOf(scale: ScaleAnswers, away: readonly RelationshipKey[], examples: ExampleAnswers | null = null): Partial<Record<RelationshipKey, Placement>> {
-  const out: Partial<Record<RelationshipKey, Placement>> = {};
-  for (const p of applyExamples(placementsFromScale(scale).filter((x) => !away.includes(x.relationship)), examples)) out[p.relationship] = p;
-  for (const k of away) out[k] = awayPlacement(k);
+/** The pyramid's words from the nodes the build answered: the first of each layer for that relationship. */
+function wordsFrom(nodes: readonly PillarNode[], k: RelationshipKey): Partial<Record<NodeKind, string>> {
+  const out: Partial<Record<NodeKind, string>> = {};
+  for (const n of nodes) if (n.relationship === k && !out[n.kind]) out[n.kind] = n.title;
   return out;
 }
-/**
- * Every relationship below Courage on this map (any number), lowest first, before the server has the whole check. No area ranks here
- * (2026-11-29, the fixer's review): the server ranks the areas with what the person logged too (`liveSignals`), so a rank worked out on the
- * device could name another first area than What comes next does later in the same chat.
- */
-function problemsOf(d: Data): ProblemRelationship[] {
-  return problemRelationships(placedOf(d), { picks: picksFromScale(d.scale), insecurities: d.insecurities, away: d.away });
-}
-const card = (on: boolean) => `toy toy-flat w-full rounded-tile border-2 p-sm text-left ${on ? 'border-ink bg-card' : 'border-line bg-card'}`;
-
-// ---------------------------------------------------------------------------
-// The cards. Each is one part answered in one go, drawn the way the card flow drew it.
-// ---------------------------------------------------------------------------
-
-/** The frame: the five areas of life in their one order, each holding up the next, then the seven relationships. */
-function FrameCard() {
-  return (
-    <div>
-      <p className="m-0 text-eyebrow uppercase text-ink-soft">The five areas</p>
-      <ol className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-        {LIFE_AREA_ORDER.map((a) => (
-          <li key={a} data-pillar={LIFE_AREAS[a].relationship} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-            <span aria-hidden="true" className="flex size-[36px] shrink-0 items-center justify-center rounded-pill" style={{ background: `var(--soft-${LIFE_AREAS[a].relationship})` }}>
-              <AppIcon name={LIFE_AREAS[a].icon} size={20} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-card-title">{LIFE_AREAS[a].name}</span>
-              <span className="block text-card-note text-ink-soft">{LIFE_AREAS[a].blurb}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-md m-0 text-eyebrow uppercase text-ink-soft">The seven relationships</p>
-      <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-        {RELATIONSHIPS.map((r) => (
-          <li key={r.key} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-            <Avatar relationship={r.key} size={36} decorative still />
-            <span className="min-w-0 flex-1">
-              <span className="block text-card-title">
-                {r.name} <span className="text-ink-soft">· {r.character}</span>
-              </span>
-              <span className="block text-card-note text-ink-soft">{coversLine(r)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** The whole scale the map comes from, folded so the card stays light. Feelings are picked by name; the numbers only show the order. */
-function MapPicture() {
-  return (
-    <Fold title="See the whole map">
-      <p className="m-0 mb-xs text-subhead text-ink-soft">From Shame at the bottom to Full Consciousness at the top.</p>
-      <ConsciousnessMap />
-    </Fold>
-  );
-}
-
-/** An answer of your own: a short line, or back to the choices. */
-function OwnAnswerCard({ foundation, onSend }: { foundation: boolean; onSend: Send }) {
-  const [text, setText] = useState('');
-  return (
-    <div className="rounded-tile bg-card p-sm shadow-toy-soft">
-      <label className="block">
-        <span className="block text-subhead font-semibold">{foundation ? 'Your foundation' : 'Your answer'}</span>
-        <input value={text} onChange={(e) => setText(e.target.value)} maxLength={120} placeholder={foundation ? 'Like: Sunday lunch with family, every week' : 'In a few words'} className={FIELD} />
-      </label>
-      <ChatActions full skip="Go back" onSkip={() => onSend({ back: '1' }, 'Go back to the choices')} next="Use my words" ready={text.trim().length > 1} onNext={() => onSend({ text: text.trim() }, text.trim())} />
-    </div>
-  );
-}
-
-/** Your own answer to a question in the pillars part counts as the choice nearest the middle, two points. */
-const ownValue = (q: Question) => {
-  const opts = q.options ?? [];
-  let best = 0;
-  opts.forEach((o, i) => {
-    if (Math.abs((o.points ?? 0) - 2) < Math.abs((opts[best]?.points ?? 0) - 2)) best = i;
-  });
-  return best;
-};
-
-/** What a relationship covers, said under its name. */
-const coversLine = (r: (typeof RELATIONSHIPS)[number]) => (r.key === 'self' ? 'Your body, your health and your mind.' : r.key === 'servant_leader' ? 'Your work, your money and your time.' : r.question);
+/** A check's answer from the older call (lib/api.ts types it without the read-back the server sends). */
+const asCheck = (r: unknown) => r as CheckAnswer;
 
 /**
- * What needs work: every relationship below Courage (any number), why, and what the next step up looks like there, one feeling higher on the
- * map, in that relationship's own words (`LEVEL_LINES`).
- */
-function NeedsCard({ problems }: { problems: ProblemRelationship[] }) {
-  return (
-    <ul className="m-0 flex list-none flex-col gap-xs p-0">
-      {problems.map((p) => {
-        const up = levelAbove(p.floor);
-        return (
-          <li key={p.relationship} data-pillar={p.relationship} className="rounded-tile bg-card p-sm shadow-toy-soft">
-            <div className="flex items-start gap-sm">
-              <Avatar relationship={p.relationship} size={36} decorative still />
-              <span className="min-w-0 flex-1">
-                <span className="block text-card-title">{RELATIONSHIP_BY_KEY[p.relationship].name}</span>
-                <span className="block text-card-note text-ink-soft">{p.reason}</span>
-              </span>
-            </div>
-            {up && (
-              <p className="mt-xs m-0 rounded-tile bg-paper p-sm text-subhead">
-                <span className="font-semibold">Next step up: {up.name}.</span> <span className="text-ink-soft">“{levelLineFor(p.relationship, up.value) ?? up.sounds}”</span>
-              </p>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** Fears and insecurities in one card: pick, add your own, say where each sits and whether it drives you. */
-function WayForm({ onSend }: { onSend: Send }) {
-  const [fears, setFears] = useState<Fear[]>([]);
-  const [own, setOwn] = useState('');
-  const [ins, setIns] = useState<Insecurity[]>([{ text: '', weight: 5, relationship: 'self' }]);
-  const has = (t: string) => fears.some((f) => f.text === t);
-  const toggle = (t: string) => setFears((f) => (has(t) ? f.filter((x) => x.text !== t) : f.length < MAX_FEARS ? [...f, { text: t, relationship: 'self', drives: 'sometimes' }] : f));
-  const addOwn = () => {
-    const t = own.trim();
-    if (t && !has(t) && fears.length < MAX_FEARS) setFears([...fears, { text: t, relationship: 'self', drives: 'sometimes' }]);
-    setOwn('');
-  };
-  const pillarSelect = (value: RelationshipKey, onChange: (k: RelationshipKey) => void, label: string) => (
-    <label className="block text-caption text-ink-soft">
-      {label}
-      <select value={value} onChange={(e) => onChange(e.target.value as RelationshipKey)} className={FIELD}>
-        {RELATIONSHIPS.map((r) => (
-          <option key={r.key} value={r.key}>
-            {r.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  const kept = ins.filter((i) => i.text.trim());
-  return (
-    <div>
-      <p className="m-0 text-subhead">Fears. What shows up when you are about to act?</p>
-      <div className="mt-xs flex flex-wrap gap-xs">
-        {FEAR_OPTIONS.map((f) => (
-          <button key={f} type="button" aria-pressed={has(f)} className={chip(has(f))} onClick={() => toggle(f)}>
-            {f}
-          </button>
-        ))}
-      </div>
-      <div className="mt-xs flex gap-xs">
-        <input value={own} onChange={(e) => setOwn(e.target.value)} maxLength={120} placeholder="Or your own words" aria-label="A fear, in your own words" className="min-w-0 flex-1 rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); addOwn(); } }} />
-        <Button type="button" variant="outline" onClick={addOwn} disabled={!own.trim()}>
-          Add
-        </Button>
-      </div>
-      {fears.length > 0 && (
-        <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-          {fears.map((f, i) => (
-            <li key={f.text} className="rounded-tile bg-card p-sm shadow-toy-soft">
-              <p className="m-0 text-subhead">{f.text}</p>
-              <div className="grid gap-xs md:grid-cols-2">
-                {pillarSelect(f.relationship, (k) => setFears(fears.map((x, j) => (j === i ? { ...x, relationship: k } : x))), 'Pulls down')}
-                <label className="block text-caption text-ink-soft">
-                  Drives your decisions?
-                  <select value={f.drives} onChange={(e) => setFears(fears.map((x, j) => (j === i ? { ...x, drives: e.target.value as Drives } : x)))} className={FIELD}>
-                    {DRIVES.map((d) => (
-                      <option key={d} value={d}>
-                        {d === 'yes' ? 'Yes, often' : d === 'sometimes' ? 'Sometimes' : 'Not really'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-md m-0 text-subhead">Insecurities. What do you worry people see?</p>
-      <p className="mt-xs m-0 text-caption text-ink-soft">Common ones: being awkward around people, looks, little experience with relationships, overthinking. Leave it empty if nothing comes.</p>
-      <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
-        {ins.map((it, i) => (
-          <li key={i} className="rounded-tile bg-card p-sm shadow-toy-soft">
-            <input value={it.text} onChange={(e) => setIns(ins.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} maxLength={120} placeholder="In a few words" aria-label={`Insecurity ${i + 1}, in a few words`} className="w-full rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
-            {it.text.trim() && (
-              <div className="grid gap-xs md:grid-cols-2">
-                <div className="block text-caption text-ink-soft">
-                  How heavy does it feel?
-                  <span className="mt-xs flex flex-wrap gap-xs" role="group" aria-label="How heavy it feels">
-                    {INSECURITY_WEIGHTS.map((w) => (
-                      <button key={w.weight} type="button" aria-pressed={weightWord(it.weight) === w.name} className={chip(weightWord(it.weight) === w.name)} onClick={() => setIns(ins.map((x, j) => (j === i ? { ...x, weight: w.weight } : x)))}>
-                        {w.name}
-                      </button>
-                    ))}
-                  </span>
-                </div>
-                {pillarSelect(it.relationship, (k) => setIns(ins.map((x, j) => (j === i ? { ...x, relationship: k } : x))), 'Sits in')}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      {ins.length < MAX_INSECURITIES && kept.length === ins.length && (
-        <button type="button" onClick={() => setIns([...ins, { text: '', weight: 5, relationship: 'self' }])} className="mt-xs text-subhead text-ink-soft underline underline-offset-4">
-          Add one more
-        </button>
-      )}
-      <ChatActions full next="That is what gets in the way" onNext={() => onSend({ fears: JSON.stringify(fears), insecurities: JSON.stringify(kept.map((i) => ({ ...i, text: i.text.trim() }))) }, [fears.length ? `Fears: ${fears.map((f) => f.text).join(', ')}` : 'No fears named', kept.length ? `Insecurities: ${kept.map((i) => i.text.trim()).join(', ')}` : 'no insecurities named'].join('. '))} />
-    </div>
-  );
-}
-
-function RoutineCard({ data }: { data: Data }) {
-  const [dayType, setDayType] = useState<'general' | 'exceptional'>('general');
-  // Built from the last day as it went; the weekly ramp then moves it toward the ideal day.
-  const routine = routineFor(data.realDay, 0, data.focus, placedOf(data), data.idealDay);
-  const blocks = dayType === 'general' ? routine.general : routine.exceptional;
-  return (
-    <div>
-      <div className="flex gap-xs">
-        {(['general', 'exceptional'] as const).map((d) => (
-          <button key={d} type="button" aria-pressed={dayType === d} className={chip(dayType === d)} onClick={() => setDayType(d)}>
-            {d === 'general' ? 'A normal day' : 'An exceptional day'}
-          </button>
-        ))}
-      </div>
-      <ol className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
-        {blocks.map((b) => (
-          <li key={b.key} className="rounded-tile bg-card p-sm shadow-toy-soft">
-            <p className="m-0 flex items-center justify-between text-headline">
-              <span>{b.name}</span>
-              <span className="text-caption text-ink-soft">
-                {clockOf(b.start)} to {clockOf(b.end)}
-              </span>
-            </p>
-            {b.steps.length > 0 && (
-              <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0 text-subhead">
-                {b.steps.map((s) => (
-                  <li key={s}>• {s}</li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-xs m-0 text-caption text-ink-soft">{b.note}</p>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function PracticesForm({ focus, onSend }: { focus: RelationshipKey[]; onSend: Send }) {
-  const [p, setP] = useState<Practices>({ mantra: 'none', ownMantra: '', breathing: 'box', affirmation: affirmationFor(focus), reading: '' });
-  const option = (m: (typeof MANTRAS)[number]) => (
-    <button type="button" aria-pressed={p.mantra === m.key} onClick={() => setP({ ...p, mantra: m.key })} className={`${card(p.mantra === m.key)} h-full`}>
-      <span className="block text-card-title">{m.name}</span>
-      <span className="block text-card-note text-ink-soft">{m.blurb}</span>
-    </button>
-  );
-  const own = p.mantra === 'own';
-  return (
-    <div>
-      <p className="m-0 text-subhead font-semibold">Mantra, five to ten minutes</p>
-      <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-        {MANTRAS.filter((m) => m.key !== 'own' && m.key !== 'none').map((m) => (
-          <li key={m.key}>{option(m)}</li>
-        ))}
-        {/* Your own words on the left, none yet on the right. */}
-        <li className="grid grid-cols-2 gap-xs">
-          {MANTRAS.filter((m) => m.key === 'own' || m.key === 'none').map((m) => (
-            <span key={m.key}>{option(m)}</span>
-          ))}
-        </li>
-      </ul>
-      {own && (
-        <label className="mt-xs block">
-          <span className="block text-subhead font-semibold">Your mantra</span>
-          <input value={p.ownMantra ?? ''} onChange={(e) => setP({ ...p, ownMantra: e.target.value })} maxLength={OWN_MANTRA_MAX} placeholder="The words you want to repeat" className={FIELD} />
-        </label>
-      )}
-      <p className="mt-md m-0 text-subhead font-semibold">Breathing, three rounds</p>
-      <div className="mt-xs flex flex-wrap gap-xs">
-        {BREATHING.map((b) => (
-          <button key={b.key} type="button" aria-pressed={p.breathing === b.key} className={chip(p.breathing === b.key)} onClick={() => setP({ ...p, breathing: b.key })} title={b.blurb}>
-            {b.name}
-          </button>
-        ))}
-      </div>
-      <p className="mt-xs m-0 text-caption text-ink-soft">{BREATHING.find((b) => b.key === p.breathing)?.blurb}</p>
-      <label className="mt-md block">
-        <span className="block text-subhead">Your line, on waking and before sleep</span>
-        <textarea value={p.affirmation} onChange={(e) => setP({ ...p, affirmation: e.target.value })} rows={2} maxLength={240} className={FIELD} />
-      </label>
-      <label className="mt-xs block">
-        <span className="block text-subhead font-semibold">One page a morning, from</span>
-        <input value={p.reading} onChange={(e) => setP({ ...p, reading: e.target.value })} maxLength={120} placeholder="A book, a scripture, a long essay" className={FIELD} />
-      </label>
-      <ChatActions
-        full
-        next="Those are my practices"
-        ready={!own || Boolean(p.ownMantra?.trim())}
-        onNext={() => onSend({ ...p, ownMantra: own ? (p.ownMantra ?? '').trim() : '' }, `${mantraLine(p)}, ${BREATHING.find((b) => b.key === p.breathing)?.name?.toLowerCase()}, “${p.affirmation.trim() || affirmationFor(focus)}”${p.reading.trim() ? `, a page of ${p.reading.trim()}` : ''}`)}
-      />
-    </div>
-  );
-}
-
-function ContractForm({ initial, placeholder, onSend }: { initial: Data['contract']; placeholder: string; onSend: Send }) {
-  const [c, setC] = useState(initial);
-  const [call, setCall] = useState(false);
-  return (
-    <div>
-      <p className="m-0 text-subhead font-semibold">Days a week, at least</p>
-      <div className="mt-xs flex flex-wrap gap-xs" role="group" aria-label="Days a week, at least">
-        {[3, 4, 5, 6, 7].map((n) => (
-          <button key={n} type="button" aria-pressed={c.minDays === n} className={chip(c.minDays === n)} onClick={() => setC({ ...c, minDays: n })}>
-            {n}
-          </button>
-        ))}
-      </div>
-      <label className="mt-md block">
-        <span className="block text-subhead font-semibold">Daily check-in time</span>
-        <input type="time" value={c.checkinTime} onChange={(e) => setC({ ...c, checkinTime: e.target.value })} className={FIELD} />
-        <span className="mt-xs block text-caption text-ink-soft">A reminder lands in your inbox at this time on any day you have not checked in.</span>
-      </label>
-      <p className="mt-md m-0 text-subhead font-semibold">When a week falls short</p>
-      <p className="mt-xs m-0 text-caption text-ink-soft">A short week never moves your times. Pick what else it costs.</p>
-      <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-        {PENALTIES.map((p) => (
-          <li key={p.key}>
-            <button type="button" aria-pressed={c.penalty === p.key} onClick={() => setC({ ...c, penalty: p.key })} className={card(c.penalty === p.key)}>
-              <span className="block text-card-title">{p.name}</span>
-              <span className="block text-card-note text-ink-soft">{p.blurb}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-md m-0 text-subhead text-ink-soft">The app checks each week once your Sunday is over, Monday to Sunday. A monthly review comes in thirty days.</p>
-      <label className="mt-xs block">
-        <span className="block text-subhead font-semibold">Type your name to sign</span>
-        <input value={c.signedName} onChange={(e) => setC({ ...c, signedName: e.target.value })} maxLength={80} placeholder={placeholder} className={FIELD} />
-      </label>
-      {/* The live call, once and optional: a line in the plan rather than a step of its own. */}
-      <div className="mt-md">
-        <Toggle on={call} onChange={setCall} label="I would like a live call with a coach" hint={`A person goes through your answers with you, for ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}. ${PAYMENTS_LIVE ? 'You pay once you sign.' : 'Nothing is charged yet: the team writes to you to set a time.'} Saying no changes nothing.`} />
-      </div>
-      <ChatActions full next="Sign it" ready={Boolean(c.signedName.trim())} onNext={() => onSend({ minDays: String(c.minDays), checkinTime: c.checkinTime, penalty: c.penalty, signedName: c.signedName.trim(), call: call ? 'yes' : 'no' }, `${c.minDays} days a week, check-in at ${clockOf(c.checkinTime)}, ${PENALTIES.find((p) => p.key === c.penalty)?.name.toLowerCase()}. Signed ${c.signedName.trim()}.${call ? ' And I would like a live call.' : ''}`)} />
-    </div>
-  );
-}
-
-/** The value goal and project for every focus pillar, in one card. */
-function PicksForm({ focus, result, own: ownWords = {}, onSend }: { focus: RelationshipKey[]; result: OnboardingResponse; own?: LadderPicks; onSend: Send }) {
-  const [v, setV] = useState<LadderPicks>(Object.fromEntries(focus.map((k) => [k, { valueGoal: result.ladders[k].valueGoal, project: result.ladders[k].project }])));
-  const [own, setOwn] = useState<Record<string, boolean>>({});
-  const pick = (k: RelationshipKey, f: 'valueGoal' | 'project', list: LadderChoice[]) => {
-    const cur = v[k]?.[f] ?? '';
-    const isOwn = own[`${k}.${f}`] || (cur !== '' && !list.some((o) => o.title === cur));
-    // The picked option's why sits under the field, so each choice explains itself as it is picked.
-    const why = isOwn ? '' : (list.find((o) => o.title === cur)?.why ?? '');
-    const whyId = `why-${k}-${f}`;
-    return (
-      <div>
-        <label className="block text-caption text-ink-soft">
-          {f === 'valueGoal' ? KIND_META.value_goal.label : KIND_META.project.label}
-          <select value={isOwn ? '__own' : cur} aria-describedby={why ? whyId : undefined} onChange={(e) => { if (e.target.value === '__own') { setOwn({ ...own, [`${k}.${f}`]: true }); setV({ ...v, [k]: { ...v[k], [f]: '' } }); } else { setOwn({ ...own, [`${k}.${f}`]: false }); setV({ ...v, [k]: { ...v[k], [f]: e.target.value } }); } }} className={FIELD}>
-            {list.map((o) => (
-              <option key={o.title} value={o.title}>
-                {o.title}
-              </option>
-            ))}
-            <option value="__own">Write my own</option>
-          </select>
-          {isOwn && <input value={cur} onChange={(e) => setV({ ...v, [k]: { ...v[k], [f]: e.target.value } })} maxLength={120} placeholder="Your words" aria-label={`${f === 'valueGoal' ? KIND_META.value_goal.label : KIND_META.project.label}, in your own words`} className={FIELD} />}
-        </label>
-        {why && (
-          <p id={whyId} className="mt-xs m-0 text-card-note text-ink-soft">
-            {why}
-          </p>
-        )}
-      </div>
-    );
-  };
-  const ready = focus.every((k) => (v[k]?.valueGoal ?? '').trim() && (v[k]?.project ?? '').trim());
-  return (
-    <div>
-      <ul className="m-0 flex list-none flex-col gap-xs p-0">
-        {focus.map((k) => {
-          const l = result.ladders[k];
-          const o = ladderOptions(k);
-          return (
-            <li key={k} data-pillar={k} className="rounded-card p-md" style={{ background: `var(--soft-${k})` }}>
-              <div className="flex items-start gap-sm">
-                <Avatar relationship={k} size={44} decorative still />
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 text-subhead font-semibold" style={{ color: `var(--deep-${k})` }}>
-                    {taskPaceLine(k, result.scores[k], l.branch)}
-                  </p>
-                  <p className="mt-xs m-0 text-subhead">
-                    {KIND_META.pillar.label}: {ownWords[k]?.pillar || l.pillar}. {KIND_META.principle.label}: {l.principle}. {KIND_META.outcome.label}: {l.outcome}.
-                  </p>
-                </div>
-              </div>
-              <div className="mt-xs grid gap-xs md:grid-cols-2">
-                {pick(k, 'valueGoal', o.valueGoals)}
-                {pick(k, 'project', o.projects)}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <ChatActions full next="Build my pillars" ready={ready} onNext={() => onSend({ picks: JSON.stringify(v) }, focus.map((k) => `${RELATIONSHIP_BY_KEY[k].name}: ${v[k]?.valueGoal}, ${v[k]?.project}`).join('. '))} />
-    </div>
-  );
-}
-
-// One focus pillar takes the width; two sit side by side (lib/bento.ts).
-const PYRAMID_COLS = { base: 1, md: 2 } as const;
-
-/** The pyramids themselves, one per focus pillar, with the words the answers gave them. */
-function PyramidsCard({ focus, result, picks }: { focus: RelationshipKey[]; result: OnboardingResponse; picks: LadderPicks }) {
-  return (
-    <div className={`grid gap-sm ${evenGrid(focus.length, PYRAMID_COLS)}`}>
-      {focus.map((k, i) => {
-        const l = result.ladders[k];
-        const words: Partial<Record<NodeKind, string>> = { pillar: picks[k]?.pillar || l.pillar, principle: l.principle, value_goal: picks[k]?.valueGoal || l.valueGoal, outcome: l.outcome, project: picks[k]?.project || l.project, task: projectTasks(k, picks[k]?.project || l.project, l.branch)?.[0] ?? l.tasks[0] ?? 'Your first task' };
-        return (
-          <div key={k} className={`rounded-card bg-card p-md shadow-toy-soft ${evenTile(i, focus.length, PYRAMID_COLS)}`}>
-            <p className="m-0 flex items-center gap-xs text-subhead font-semibold" style={{ color: `var(--deep-${k})` }}>
-              <Avatar relationship={k} size={24} decorative still />
-              {RELATIONSHIP_BY_KEY[k].name}
-            </p>
-            <div className="mt-sm">
-              <Pyramid relationship={k} words={words} compact />
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function NextStepsCard({ order, focus }: { order: { key: RelationshipKey; why: string }[]; focus: RelationshipKey[] }) {
-  return (
-    <ol className="m-0 flex list-none flex-col gap-xs p-0">
-      {order.map((o, i) => (
-        <li key={o.key} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-          <span className="w-[24px] shrink-0 text-center text-headline text-ink-soft">{i + 1}</span>
-          <Avatar relationship={o.key} size={32} decorative still />
-          <span className="min-w-0 flex-1">
-            <span className="block text-card-title">
-              {RELATIONSHIP_BY_KEY[o.key].name}
-              {focus.includes(o.key) ? <span className="ml-xs rounded-pill bg-ink px-xs text-caption2 uppercase text-on-ink">month one</span> : null}
-            </span>
-            <span className="block text-card-note text-ink-soft">{o.why}</span>
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** The five areas in their one order (the founder's), each with where it ranks for this person now and the reason that says most about it (`lead`). */
-function AreasRankCard({ plan }: { plan: LifePlanView }) {
-  return (
-    <ol className="m-0 flex list-none flex-col gap-xs p-0">
-      {ranksInOrder(plan.areas).map((r) => (
-        <li key={r.area} data-pillar={LIFE_AREAS[r.area].relationship} className="flex items-start gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-          <span aria-hidden="true" className="flex size-[36px] shrink-0 items-center justify-center rounded-pill" style={{ background: `var(--soft-${LIFE_AREAS[r.area].relationship})` }}>
-            <AppIcon name={LIFE_AREAS[r.area].icon} size={20} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-baseline justify-between gap-x-sm">
-              <span className="text-card-title">{LIFE_AREAS[r.area].name}</span>
-              <span className="shrink-0 text-subhead font-semibold">{cap(rankWord(r.rank))} to work on</span>
-            </span>
-            {(r.lead || r.reasons[0]) && <span className="block text-card-note text-ink-soft">{r.lead || r.reasons[0]}</span>}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/**
- * What moved since the last check, for the monthly check (2026-11-30): each move as the life map lists it, its tag first (a move up is Up and
- * good, a move down says Down plainly), the words beside it (`moveWords`).
+ * What moved since the last check, for the monthly check: each move as the life map lists it, its tag first (a move up is Up and good, a move
+ * down says Down plainly), the words beside it (`moveWords`).
  */
 function MovedCard({ events }: { events: MovementEvent[] }) {
   return (
@@ -799,88 +275,16 @@ function mergeExamples(carried: ExampleAnswers, asked: ExampleAnswers): ExampleA
   }
   return out;
 }
-
-/** Which area an app looks after, by AREA_HOME. */
-const areaOfApp = (app: string): LifeAreaKey | null => LIFE_AREA_ORDER.find((a) => AREA_HOME[a].app === app) ?? null;
-/**
- * The apps that look after the areas, the top area's first (`suggestedApps`). Each one the person may switch shows an outline Show that calls
- * the ordinary module switch (`api.setModule`); nothing is switched on by itself. One already shown says so; one the team keeps closed is
- * left out, since it could not be opened. After Show, the keyboard's place moves to the row's "Shown", so it is never lost with the button.
- */
-function SuggestedAppsCard({ plan }: { plan: LifePlanView }) {
-  const { modules } = useModules();
-  const refresh = useRefreshAll();
-  const ids = useId();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ key: string; e: unknown } | null>(null);
-  const [said, setSaid] = useState('');
-  const rankOf = (a: LifeAreaKey) => plan.areas.find((r) => r.area === a)?.rank ?? null;
-  const show = async (key: string, name: string) => {
-    setBusy(key);
-    setFailed(null);
-    try {
-      await api.setModule(key, true);
-      await refresh();
-      setSaid(`${name} is shown. Find it under Apps.`);
-      requestAnimationFrame(() => document.getElementById(`${ids}-${key}`)?.focus({ preventScroll: true }));
-    } catch (e) {
-      setFailed({ key, e });
-    } finally {
-      setBusy(null);
-    }
-  };
-  const rows = [...new Set(plan.suggested.apps)]
-    .map((key) => ({ key, m: modules.find((x) => x.key === key) ?? null, meta: MODULES.find((x) => x.key === key) ?? null }))
-    .filter((x): x is { key: string; m: NonNullable<typeof x.m>; meta: NonNullable<typeof x.meta> } => Boolean(x.meta && x.m && (x.m.on || x.m.available)));
-  if (rows.length === 0) return null;
-  return (
-    <div>
-      <ul className="m-0 flex list-none flex-col gap-xs p-0">
-        {rows.map(({ key, m, meta }) => {
-          const area = areaOfApp(key);
-          const rank = area ? rankOf(area) : null;
-          return (
-            <li key={key} data-pillar={area ? LIFE_AREAS[area].relationship : undefined} className="rounded-tile bg-card p-sm shadow-toy-soft">
-              <div className="flex flex-wrap items-center gap-sm">
-                <AppIcon name={meta.icon} size={24} />
-                <span className="min-w-0 flex-[1_1_12rem]">
-                  <span className="block text-card-title">{meta.name}</span>
-                  {area && <span className="block text-card-note text-ink-soft">{rank ? `For ${LIFE_AREAS[area].name}, your ${rankWord(rank)} area.` : `For ${LIFE_AREAS[area].name}.`}</span>}
-                </span>
-                {m.on ? (
-                  <span id={`${ids}-${key}`} tabIndex={-1} className="shrink-0 text-subhead text-ink-soft">
-                    Shown
-                  </span>
-                ) : (
-                  <Button size="sm" variant="outline" disabled={busy !== null} aria-label={`Show ${meta.name}`} onClick={() => void show(key, meta.name)} className="shrink-0">
-                    {busy === key ? 'Showing' : 'Show'}
-                  </Button>
-                )}
-              </div>
-              {failed?.key === key && <ErrorLine e={failed.e} className="mt-xs" />}
-            </li>
-          );
-        })}
-      </ul>
-      <p className="sr-only" role="status">
-        {said}
-      </p>
-    </div>
-  );
-}
+/** The relationships a walk placed high, whose three examples are asked. */
+const highOf = (scale: ScaleAnswers, away: readonly RelationshipKey[]): ExampleAsk[] =>
+  examplesNeeded(placementsFromScale(scale).filter((p) => !away.includes(p.relationship)))
+    .filter((c) => c.why === 'high')
+    .map((c) => ({ relationship: c.relationship, key: c.key }));
 
 // ---------------------------------------------------------------------------
 // The screen.
 // ---------------------------------------------------------------------------
 
-/**
- * The strategy session as one conversation in a few named parts, hosted by Bumling (Lumen hosts the practices, and each focus pillar's
- * questions are asked by its character), each answered in one go on a single card. The new order (2026-11-29, the founder's life plan): the
- * frame, the five areas (what matters most and how hard each is, the setup chat's answers offered as suggestions), the map walked once as a
- * scale, what needs work (every relationship below Courage, any number), three examples for each high claim, what gets in the way, the last
- * day and the ideal day, the focus (every relationship that needs work starts ticked), the routine, practices and contract, the vibe check for
- * each focus pillar, and what comes next (the areas ranked, the apps to show, the order to work through and the next check).
- */
 export function SessionChat() {
   const nav = useNavigate();
   const me = useMe();
@@ -888,8 +292,19 @@ export function SessionChat() {
   const refresh = useRefreshAll({ plan: true });
   const forgetPlan = useForgetLifePlan();
   const reduce = useReducedMotion();
-  // The session reads its plan too (GET /session?plan=1): Place me again starts from the inputs given last time.
+  // The session reads its plan too (GET /session?plan=1): where it stopped, the last check's lines and map, the read-back.
   const saved = useAuthed(['session', todayLocal(), 'plan'], () => api.sessionPlan(todayLocal()));
+  const qc = useQueryClient();
+  /**
+   * A check saved or changed here answers the session and its plan as they stand now: that answer becomes the one the session resumes from
+   * (the round-11 review), with no round trip, so Start over or ?fresh never reads the answer from before the save, greets as new and keeps
+   * the lines again as a second check, whose move-up notes would be false.
+   */
+  const keepAnswer = (r: CheckAnswer) => qc.setQueryData(['session', todayLocal(), 'plan'], r);
+  // The words of the choices and the lines (GET /session/words), the Worker's only, kept for the tab.
+  const words = useSessionWords();
+  const wordsRef = useRef<SessionWords | null>(null);
+  wordsRef.current = words.data ?? null;
   // The session is the pillars' own setup: Close goes back to Pillars, to the life map once there is one.
   const closeTo = !me.data?.user.onboardedAt ? '/onboarding' : saved.data?.assessment ? '/tower#life-map' : '/tower';
   const setToken = useSession((st) => st.setToken);
@@ -897,13 +312,12 @@ export function SessionChat() {
   // The monthly check (2026-11-30, the life plan's step 5) is a mode of this chat, from its note, Home's brief or the life map.
   const monthly = params.get('check') === 'monthly';
 
-  // The conversation is kept for the tab, per person, so leaving for another screen and coming back
-  // picks up on the same line. Start over clears it; what was already saved stays on the server. The monthly check keeps its own, so a
-  // session half done and a check half done never cross.
+  // The conversation is kept for the tab, per person, so leaving for another screen and coming back picks up on the same line. Start over
+  // clears it; what was already saved stays on the server. The monthly check keeps its own.
   const scope = `session${monthly ? '-check' : ''}:${me.data?.user.id ?? 'none'}`;
   const [round, setRound] = useState(0);
   const [kept, setChat] = useKept<Chat>(scope, 'chat', () => FRESH_CHAT);
-  // A chat kept in this tab from before the new order is drawn as a fresh one until it starts again (the effect below).
+  // A chat kept in this tab from before the short session is drawn as a fresh one until it starts again (the effect below).
   const chat = fitsNow(kept) ? kept : FRESH_CHAT;
   const [history, setHistory] = useKept<Chat[]>(scope, 'history', []);
   const [typing, setTyping] = useKept<Host | null>(scope, 'typing', null);
@@ -914,21 +328,40 @@ export function SessionChat() {
   const started = useKeptRef(scope, 'started', false);
   const chatRef = useKeptRef<Chat>(scope, 'chatRef', chat);
   chatRef.current = chat;
-  const host: Host = (() => {
-    const s = chat.stage;
-    if (s.part === 'pillars') return QUESTION_BY_ID[s.id]?.relationship ?? 'bumling';
-    if (s.part === 'plan') return s.sub === 'routine' ? 'bumling' : 'divine';
-    return 'bumling';
-  })();
-  /** What the setup chat said, for the areas card's suggestions. */
-  const setupSaid = { goals: me.data?.user.intake?.goals ?? [], blockers: me.data?.user.intake?.blockers ?? [], identities: me.data?.user.identities ?? [] };
+  // The check this session saved: kept apart from the steps, so Change my last answer never sends the lines as a second check.
+  const checkId = useKeptRef<string | null>(scope, 'checkId', null);
+  // The lines as last sent, kept apart from the steps too, so Change my last answer brings the card back with every mark kept.
+  const sentSounds = useKeptRef<SoundsValue | null>(scope, 'sentSounds', null);
+  // The lines card as it stands before it is sent (the round-11 review): a word asked in the typing box, or a screen left and come back to,
+  // draws the card again, and it opens on the same line with every mark kept. Cleared when the card sends.
+  const soundsDraft = useKeptRef<SoundsDraft | null>(scope, 'soundsDraft', null);
+  const keepSoundsDraft = (d: SoundsDraft) => {
+    soundsDraft.current = d;
+  };
+  // The days card, the sign card (Your plan, Change my focus), Change the order, the walk and the examples as they stand (the verify pass,
+  // 2026-11-30): a word asked in the typing box draws a card again, and it keeps every time, tick, move, rating, the deal and a typed name.
+  // Each card asked has its own number, so a card asked anew starts from its own answers, and one Change my last answer brings back shows
+  // what was sent. Change the order whose own save failed (outside the monthly check) is asked again under its own number (its stage carries it), so
+  // it comes back as sent, and Change my last answer then brings back that same card as it stands.
+  const cardSeq = useKeptRef(scope, 'cardSeq', 0);
+  const cardDrafts = useKeptRef<Record<number, unknown>>(scope, 'cardDrafts', {});
+  const nextCard = () => (cardSeq.current += 1);
+  const draftOf = <T,>(n: number): T | null => (cardDrafts.current[n] as T | undefined) ?? null;
+  const keepDraft = (n: number) => (v: unknown) => {
+    cardDrafts.current = { ...cardDrafts.current, [n]: v };
+  };
+  // Walk the whole map (?walk=1 from the life map), read once as the session starts. Not kept: a start over must not drop it.
+  const wantWalk = useRef(false);
+  // A line to open the next start with (a change made somewhere else), never kept across a reload.
+  const greetNote = useRef<string | null>(null);
+  const host: Host = 'bumling';
 
   const clearTimers = () => {
     for (const t of timers.current) window.clearTimeout(t);
     timers.current = [];
   };
 
-  /** The host says a few lines, one after another at a typing pace, then the dock opens with the next ask. */
+  /** The guide says a few lines, one after another at a typing pace, then the next ask opens. */
   const say = useCallback(
     (h: Host, lines: (string | { node: ReactNode })[], next: { stage?: Stage; ask: Ask | null; data?: Partial<Data> }) => {
       clearTimers();
@@ -957,6 +390,7 @@ export function SessionChat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [reduce, scope],
   );
+  const wait = (text: string) => say(host, [], { ask: { kind: 'wait', text } });
 
   /** Every answer, tapped or sent from a card, is written into the chat as your line. */
   const you = (label: string) => {
@@ -965,444 +399,327 @@ export function SessionChat() {
     setMulti([]);
   };
 
-  const awayLine = (away: RelationshipKey[], tail: string) => (away.length ? [`${listOf(away.map(pillar))} ${away.length === 1 ? 'is' : 'are'} set aside, so ${away.length === 1 ? 'it is' : 'they are'} ${tail}`] : []);
-
-  // ---- the parts
-
-  /** The first card: the frame in a few lines, then the areas straight away. There is no "Let's start" to tap first. */
-  const goHello = (greet: string[]) =>
-    goAreas(chatRef.current.data, [
-      ...greet,
-      'This is your strategy session. By the end you will know which relationships need work, and you will have a routine and a plan you sign.',
-      'A good life rests on five areas, each holding up the next, and on your seven relationships.',
-      { node: <FrameCard /> },
-    ]);
-  const submitAccount = (rec: Record<string, string>) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Making your account' } });
-    api
-      .signup({ email: rec.email ?? '', password: rec.password ?? '', displayName: rec.name || undefined, phone: rec.phone ?? '', birthDate: rec.birthDate ?? '', acceptTerms: rec.acceptTerms === 'yes' })
-      .then(async (r) => {
-        setToken(r.token);
-        await refresh();
-        resumeRef.current(['Your account is made. Everything you tell me from now on is saved to it.']);
-      })
-      .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        say('bumling', ['That did not go through. The note below says why.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={rec.name ?? ''} initial={rec} onSend={send} /> } });
-      });
+  const builtKeys = (): RelationshipKey[] => (me.data?.relationships ?? []).filter((r) => r.pillars > 0).map((r) => r.key);
+  const isBuilt = (k: RelationshipKey) => builtKeys().includes(k);
+  /** The relationships on this map and not set aside, bottom up. */
+  const placedOf = (d: Data): RelationshipKey[] => {
+    const placements = d.plan?.inputs.placements ?? saved.data?.latestCheck?.placements ?? saved.data?.assessment?.placements ?? [];
+    const away = d.plan?.inputs.away ?? d.away;
+    return RELATIONSHIPS.map((r) => r.key).filter((k) => placements.some((p) => p.relationship === k) && !away.includes(k));
   };
 
-  const goAreas = (data: Data, lead: (string | { node: ReactNode })[] = []) => {
-    const hints = areaSuggestions(setupSaid).any;
-    say(
-      'bumling',
-      [
-        ...lead,
-        'First, your five areas. Move the one that matters most to you to the top with its arrows, then say how hard each one is right now.',
-        ...(hints ? ['I picked up a few things from your setup chat. They show as suggestions on the card. Tap one to use it.'] : []),
-      ],
-      {
-        stage: { part: 'areas' },
-        ask: {
-          kind: 'form',
-          render: (send) => <AreaCard initial={data.areas} intake={me.data?.user.intake ?? null} identities={me.data?.user.identities ?? []} onSend={send} />,
-          more: 'Your order and how hard each area is decide which area comes first in your plan. What you log in your apps counts too, and so do the relationships that drop below Courage, so the ranks change over time. The list starts in the usual order of the five: physical, financial, mental, emotional, spiritual, since each one holds up the next. Leave it as it is and the order counts for nothing. How hard each one is, and your plan, always keep that usual order.',
-        },
-      },
-    );
+  /** A change the server refused because another tab or a newer check moved it first: said in words, then the chat starts from what is kept. */
+  const changedElsewhere = (e: unknown) => {
+    if (!(e instanceof ApiError) || e.status !== 409 || (e.message !== 'changed' && e.data.error !== 'changed')) return false;
+    greetNote.current = 'Changed somewhere else. Reloaded.';
+    void saved.refetch().then(() => startOver());
+    return true;
   };
 
-  const goScale = (data: Data) =>
-    say(
-      'bumling',
-      ['Now your map. It is one walk down the feelings, from At ease at the top to Stuck at the bottom.', 'For each feeling, tap the relationships where it shows up for you, on good days and on bad ones. A feeling can show up in many, or in none.', { node: <MapPicture /> }, 'There are no wrong answers. An honest answer helps you more than an impressive one.'],
-      {
-        stage: { part: 'scale' },
-        ask: {
-          kind: 'form',
-          render: (send) => <ScaleWalk initial={{ scale: data.scale, away: data.away }} onSend={send} />,
-          more: 'The feelings come in three groups. Stuck, below Courage: fear, blame or shame are in charge. Owning it: you show up and keep your word. At ease: things flow and you give without keeping score. A relationship that drops below Courage needs work, and it gets its own pyramid. If love, teachers or faith are not part of your life right now, set them aside on the card. Made a mistake? Tap “Change my last answer” under any card. If you close the chat, everything you already sent is saved.',
-        },
-      },
-    );
+  // ---- the steps
 
-  /** What needs work: every relationship below Courage, why, and the next step up. Then the examples or what gets in the way. */
-  const goNeeds = (data: Data) => {
-    const problems = problemsOf(data);
-    const n = problems.length;
-    const unplaced = RELATIONSHIPS.map((r) => r.key).filter((k) => !data.placements[k]);
-    say(
-      'bumling',
-      [
-        ...(n
-          ? [`${COUNT_WORDS[n] ?? n} ${n === 1 ? 'relationship drops' : 'relationships drop'} below Courage under stress, so ${n === 1 ? 'it needs' : 'they need'} work. Here is why, and what the next step up looks like.`, { node: <NeedsCard problems={problems} /> }]
-          : ['Nothing drops below Courage, even under stress. That is a strong start.']),
-        ...(unplaced.length ? [`${listOf(unplaced.map(pillar))} ${unplaced.length === 1 ? 'has' : 'have'} no feeling ticked, so ${unplaced.length === 1 ? 'it is' : 'they are'} not on your map this time.`] : []),
-        ...awayLine(data.away, 'not in the list.'),
-      ],
-      { stage: { part: 'needs' }, ask: { kind: 'chips', chips: [{ label: n ? 'Got it' : 'Next', value: 'ok' }, { label: 'Change my map', value: 'map' }], more: 'A relationship needs work when it drops below Courage under stress. Any number can, not only one or two. The next step up is one feeling higher on the map. That is the aim for now, not a jump to the top.' } },
-    );
+  /** No words yet (a failed read): one line and a way to try again. */
+  const noWords = (lead: string[] = []) =>
+    say(host, [...lead, 'The questions did not load. Check your connection, then tap Try again.'], { stage: { part: 'hello' }, ask: { kind: 'chips', chips: [{ label: 'Try again', value: 'words' }] } });
+
+  /** Step 1: what weighs on you most, up to three. */
+  const goWeighing = (data: Data, lead: (string | { node: ReactNode })[] = [], intro = true) => {
+    const w = wordsRef.current;
+    if (!w) return noWords();
+    say(host, [...lead, ...(intro ? ['Let’s find where you’re stuck, and what to do about it. A few quick taps, and there are no wrong answers.'] : []), 'What’s weighing on you most right now? Pick up to three.'], {
+      stage: { part: 'weighing' },
+      data,
+      ask: {
+        kind: 'multi',
+        chips: w.weighing.map((c) => ({ label: c.label, value: c.key })),
+        min: 1,
+        max: WEIGHING_MAX,
+        done: 'That’s it',
+        skip: 'Nothing big right now',
+        more: 'Each choice points to one or two of your seven relationships. Next I check them with a few lines, so pick what feels heaviest, not everything.',
+      },
+    });
+    setMulti(data.weighing);
+  };
+
+  /** Step 2: a few lines, one at a time, each marked Often, Sometimes or Not really. */
+  const goSounds = (data: Data, lead: string[] = []) => {
+    const w = wordsRef.current;
+    if (!w) return noWords();
+    say(host, [...lead, data.weighing.length ? 'Thanks. Now a few things people often say. Tap how often each one sounds like you.' : 'No problem. Here are a few things people often say. Tap how often each one sounds like you.'], {
+      stage: { part: 'sounds' },
+      data: { ...data, walk: false },
+      ask: {
+        kind: 'form',
+        render: (send) => (
+          <SoundsCard
+            words={w}
+            weighing={data.weighing}
+            // The card's own draft first (a word asked in the typing box draws it again), then the lines as last sent, then what the server holds.
+            initial={soundsDraft.current ?? (sentSounds.current ? { marks: sentSounds.current.sounds.marks, skipped: sentSounds.current.sounds.skipped, away: sentSounds.current.away } : { marks: data.sounds?.marks, skipped: data.sounds?.skipped, away: data.away })}
+            onDraft={keepSoundsDraft}
+            last={data.last}
+            previous={data.previous}
+            previousAway={data.previousAway}
+            showLast={monthly}
+            said={soundsSaid}
+            onSend={send}
+          />
+        ),
+        more: `Often means most weeks. Sometimes means now and then. Not really means rarely or never. Skip any line you would rather not answer. You can change any of it at your next check.${data.away.length ? ` ${listOf(data.away.map(nameOf))} ${data.away.length === 1 && data.away[0] !== 'guru' ? 'is' : 'are'} set aside from before. To bring ${data.away.length === 1 && data.away[0] !== 'guru' ? 'it' : 'them'} back, tap the link on the first line, or use Part of your life? on your life map.` : ''}`,
+        links: [{ label: 'Walk the whole map instead', value: '__walk' }],
+      },
+    });
+  };
+
+  /** The deep path: the whole map walked once, as before (2026-11-29), its examples after it when a relationship is placed high. */
+  const goWalk = (data: Data, lead: string[] = []) => {
+    const n = nextCard();
+    say(host, [...lead, 'Here is the whole map: one walk down the feelings, from At ease at the top to Stuck at the bottom.', 'For each feeling, tap the relationships where it shows up for you, on good days and on bad ones. A feeling can show up in many, or in none.'], {
+      stage: { part: 'scale' },
+      data: { ...data, walk: true },
+      ask: {
+        kind: 'form',
+        render: (send) => <ScaleWalk initial={draftOf<ScaleWalkDraft>(n) ?? { scale: data.scale, away: data.away }} onDraft={keepDraft(n)} onSend={send} />,
+        more: 'The feelings come in three groups. Stuck, below Courage: fear, blame or shame are in charge. Owning it: you show up and keep your word. At ease: things flow and you give without keeping score. A relationship that drops below Courage needs work. If love, teachers or faith are not part of your life right now, set them aside on the card.',
+      },
+    });
   };
 
   const goExamples = (data: Data, checks: ExampleAsk[]) => {
-    const names = [...new Set(checks.map((c) => c.relationship))].map(pillar);
-    say('bumling', [`You placed ${listOf(names)} at Inner light or higher. That is great.`, 'To keep the map honest, here are three everyday examples for each. Mark how often each one happens for you. A pattern that keeps coming back counts, not only last week.'], {
+    const names = [...new Set(checks.map((c) => c.relationship))].map(nameOf);
+    const n = nextCard();
+    say(host, [`You placed ${listOf(names)} at Inner light or higher. That is great.`, 'To keep the map honest, here are three everyday examples for each. Mark how often each one happens for you. A pattern that keeps coming back counts, not only last week.'], {
       stage: { part: 'examples', checks },
-      ask: { kind: 'form', render: (send) => <ExampleCheck checks={checks} initial={data.examples} onSend={send} />, more: 'Two of the three happening, often or sometimes, keeps the placement. With fewer, I hold that relationship at Acceptance for now. Not a punishment: the plan is built from where you act, not where you hope.' },
-    });
-  };
-
-  /** After the map: the examples when a relationship is placed high, else what gets in the way. */
-  const afterNeeds = (data: Data) => {
-    const checks: ExampleAsk[] = examplesNeeded(placedOf(data).filter((p) => !data.away.includes(p.relationship)))
-      .filter((c) => c.why === 'high')
-      .map((c) => ({ relationship: c.relationship, key: c.key }));
-    return checks.length ? goExamples(data, checks) : goWay();
-  };
-
-  const goWay = () =>
-    say('bumling', ['Next: what gets in your way. Fears show up when you are about to act, and insecurities are what you worry other people notice.', 'Pick any that fit, or add your own words. If nothing fits, just send the card. That is a fine answer.'], { stage: { part: 'way' }, ask: { kind: 'form', render: (send) => <WayForm onSend={send} />, more: 'A fear is like the fear of being judged. For each fear, pick the relationship it holds back, and say how often it decides things for you. For each insecurity, pick how heavy it feels, from a little to very heavy, and the relationship it touches. The heavier it is, the more it moves that relationship up the order to work on.' } });
-
-  const goDay = () =>
-    say('bumling', ['Next, two days. First your last day, as it really went, not the day you wish you had.', 'Then your ideal day: the times you would like to keep. Your routine starts from the last day and moves toward the ideal one, half an hour a week.'], {
-      stage: { part: 'day' },
-      ask: { kind: 'form', render: (send) => <DaysForm initial={{ last: chatRef.current.data.realDay, ideal: chatRef.current.data.idealDay }} onSend={send} />, more: 'Nobody jumps from waking at 10:30 to waking at 6:30 on day one. Each week you keep your deal, wake-up and lights out move thirty minutes toward your ideal day, until you get there. Your ideal day needs 12 to 20 hours between waking up and lights out.' },
-    });
-
-  const goFocus = (suggested: RelationshipKey[], data: Data) => {
-    const placed = placedOf(data);
-    const choices = placed.filter((p) => !data.away.includes(p.relationship)).map((p) => p.relationship);
-    // Only relationships on this map can be a focus; with none suggested there, the first one placed starts ticked.
-    const offered = suggested.filter((k) => choices.includes(k));
-    const picks = offered.length ? offered : choices.slice(0, 1);
-    const problems = data.plan?.problems.filter((p) => choices.includes(p.relationship)) ?? problemsOf(data);
-    const n = problems.length;
-    // Every relationship that needs work starts ticked; coming back with a focus kept from before (or an older map's two) ticks that instead, and says so.
-    const allNeeds = n > 0 && problems.every((p) => picks.includes(p.relationship));
-    say(
-      'bumling',
-      [
-        'Here is your map: each relationship you placed, from where you drop under stress to where you usually are.',
-        { node: <PlacementChart placements={placed} focus={picks} away={data.away} /> },
-        allNeeds
-          ? `${COUNT_WORDS[n] ?? n} ${n === 1 ? 'relationship needs' : 'relationships need'} work, so ${n === 1 ? 'it starts' : 'they all start'} ticked. Each one you keep gets its own pyramid.`
-          : n
-            ? `I ticked ${listOf(picks.map(pillar))} to start. ${COUNT_WORDS[n] ?? n} ${n === 1 ? 'relationship needs' : 'relationships need'} work: ${listOf(problems.map((p) => pillar(p.relationship)))}.`
-            : `Nothing drops below Courage, so I picked where to start from what matters most to you: ${listOf(picks.map(pillar))}.`,
-        ...awayLine(data.away, 'not in the list.'),
-        'Untick any you want to leave for later, or tick more. Keep at least one.',
-      ],
-      {
-        stage: { part: 'focus' },
-        ask: { kind: 'multi', chips: choices.map((k) => ({ label: RELATIONSHIP_BY_KEY[k].name, value: k })), min: 1, done: 'Work on these', more: 'Every relationship that needs work starts ticked, and each one you keep gets its own pyramid after a few quick questions. More pillars means more small tasks each day, so untick any you want to leave for later. The others stay on your map, and you can set one up later from Pillars. In the first month, aim to stay at Courage or above in your focus relationships, even on hard days.' },
+      data,
+      ask: {
+        kind: 'form',
+        render: (send) => <ExampleCheck checks={checks} initial={data.examples} draft={draftOf<ExampleDraft>(n)} onDraft={keepDraft(n)} onSend={send} />,
+        more: 'Two of the three happening, often or sometimes, keeps the placement. With fewer, I hold that relationship at Acceptance for now.',
       },
-    );
-    setMulti(picks);
+    });
   };
 
-  const goRoutine = (data: Data) =>
-    say(
-      'bumling',
-      [
-        'Here is your routine. It is built from the day you described, not from a template.',
-        { node: <RoutineCard data={data} /> },
-        'The day has six blocks, and on Daily you tick each one as you do it. The morning also has its own short steps. A day counts toward your deal once every morning step is ticked.',
-        data.idealDay
-          ? idealDayMoves(data.realDay, data.idealDay)
-            ? `Each week you keep the routine on the days you promise, wake-up and lights out move thirty minutes toward your ideal day, ${clockOf(data.idealDay.wake)} and ${clockOf(data.idealDay.sleep)}, until you get there.`
-            : 'Your ideal day matches your last day, so wake-up and lights out stay where they are. To aim for new times, run the session again from your life map.'
-          : 'Each week you keep the routine on the days you promise, wake-up and lights-out move thirty minutes earlier, until half past six and half past eleven.',
-      ],
-      { stage: { part: 'plan', sub: 'routine' }, ask: { kind: 'chips', chips: [{ label: 'Looks right', value: 'ok' }], more: 'An exceptional day is a day you do not control, like travel, a crisis or a late night. Its morning is only twenty minutes, so one bad day does not break your week.' } },
-    );
-
-  const goPractices = (data: Data) =>
-    say('divine', [`${hello('divine')} Now your morning practices: a mantra to repeat, a breathing exercise, a line to say, and something to read.`, 'Pick one of each on the card below. You can also use a mantra of your own, or none for now.'], { stage: { part: 'plan', sub: 'practices' }, ask: { kind: 'form', render: (send) => <PracticesForm focus={data.focus} onSend={send} />, more: 'Om Namah Shivaya suits the material path: work, money and the body. Hare Krishna suits the spiritual path: practice, surrender and meaning. Neither one is a test of belief, and words of your own work just as well.' } });
-
-  const goContract = () =>
-    say('bumling', ['The last step of the plan is the contract. Signing it turns this plan into a promise to yourself.', 'Choose how many days a week you will keep the routine, when you want your daily check-in, and what happens if you miss. Then type your name to sign.'], { stage: { part: 'contract' }, ask: { kind: 'form', render: (send) => <ContractForm initial={chatRef.current.data.contract} placeholder={me.data?.user.displayName || 'Your name'} onSend={send} />, more: `The contract is counted by the week, Monday to Sunday. ${!chatRef.current.data.idealDay ? 'A week you keep moves your times.' : idealDayMoves(chatRef.current.data.realDay, chatRef.current.data.idealDay) ? 'A week you keep moves your times toward your ideal day.' : 'Your times stay as they are, since your ideal day matches your last day.'} A short week moves nothing and costs what you pick. The check runs once your Sunday is over, and a monthly review comes in thirty days.` } });
-
-  const goPillars = (data: Data, lead: string[] = []) => {
-    const first = data.focus[0];
-    if (!first) return goSteps(data);
-    const lines = [...lead, 'Last part: your pillars. Each relationship you chose gets its own pyramid: a foundation, a guiding principle, a value goal, a goal outcome, a project and a first task.', 'Answer a few quick questions for each one, and the pyramid is built from your answers.', `${who(first)}, ${RELATIONSHIP_BY_KEY[first].role}, asks first.`];
-    say('bumling', lines, { stage: { part: 'pillars', id: firstQuestionId(first), history: [] }, ask: null });
-    // The first question waits until every line above has been typed: asking sooner cleared their timers, so "Signed!" and the
-    // live call's line never showed (the founder's "the flow breaks", 2026-11-06).
-    const typed = 450 + lines.reduce((t, l) => t + typingTime(l), 0);
-    timers.current.push(window.setTimeout(() => askQuestion(firstQuestionId(first), [], true), reduce ? 0 : typed + 600));
-  };
-
-  const askQuestion = (id: string, history: string[], intro: boolean) => {
-    const q = QUESTION_BY_ID[id];
-    if (!q) return goSteps(chatRef.current.data);
-    const r = RELATIONSHIP_BY_KEY[q.relationship];
-    // A pick question can always be answered in your own words; a scale stays a scale.
-    const chips: Chip[] = q.format === 'pick' && q.options ? [...q.options.map((o, i) => ({ label: o.label, value: String(i) })), { label: 'Write my own', value: 'own', icon: 'PenLine' }] : q.format === 'scale' && q.scale ? q.scale.labels.map((l, i) => ({ label: l, value: String(i) })) : [{ label: 'Yes', value: '1' }, { label: 'Not yet', value: '0' }];
-    const lead = intro ? [r.greeting] : [];
-    const foundation = q.role === 'foundation' ? ['This one becomes the foundation of my pyramid, its first layer. The rest is built from it.'] : [];
-    say(q.relationship, [...lead, ...foundation, q.prompt], { stage: { part: 'pillars', id, history }, ask: { kind: 'chips', chips } });
-  };
-
-  /** Your own words for a pick question: a foundation in your words, or an answer of your own. */
-  const askOwn = (q: Question, history: string[]) =>
-    say(q.relationship, [q.role === 'foundation' ? 'Write the foundation in your own words: the one thing you will not let break in this relationship. Keep it short, like the choices above.' : 'Say it in your own words. A short line is plenty.'], { stage: { part: 'pillars', id: q.id, history, own: true }, ask: { kind: 'form', render: (send) => <OwnAnswerCard foundation={q.role === 'foundation'} onSend={send} /> } });
-
-  const goSteps = (data: Data) => {
-    if (!data.result) return monthly ? goRefocus(data) : goDone(data);
-    say('bumling', ['Here is what your answers built. For each pillar, pick a value goal (how you want to feel) and a project (what you will work on), or write your own.'], { stage: { part: 'steps' }, ask: { kind: 'form', render: (send) => <PicksForm focus={data.focus} result={data.result!} own={data.picks} onSend={send} />, more: 'The value goal is how you want to feel more often. The project is a few weeks of small tasks. Your first task shows up on Daily today.' } });
-  };
-
-  /** What comes next, from the plan read again now the pyramids stand (GET /session?plan=1), else the plan the check answered with. */
-  const goDone = (data: Data) => {
-    say('bumling', [], { stage: { part: 'done' }, ask: { kind: 'wait', text: 'Putting your plan together' } });
-    api
-      .sessionPlan(todayLocal())
-      .then((r) => r.plan)
-      .catch(() => data.plan)
-      .then((plan) => {
-        const next = { ...data, plan: plan ?? null };
-        setChat((c) => ({ ...c, data: { ...c.data, plan: plan ?? null } }));
-        sayDone(next);
-      });
-  };
-  const sayDone = (data: Data) => {
-    const plan = data.plan;
-    const placed = placedOf(data).filter((p) => !data.away.includes(p.relationship)).map((p) => p.relationship);
-    const order = plan ? workOrder(plan, placed).map((s) => ({ key: s.relationship, why: s.why })) : priorityOrder(placedOf(data), data.insecurities, data.away);
-    const lines: (string | { node: ReactNode })[] = ['Your pillars are ready. Each one is a pyramid: the foundation at the top, down to your first task at the point.'];
-    if (data.result) lines.push({ node: <PyramidsCard focus={data.focus} result={data.result} picks={data.picks} /> });
-    if (plan) lines.push('Here are your five areas, in their usual order, with where each one ranks for you now. The ranks move as you log and as your answers change.', { node: <AreasRankCard plan={plan} /> });
-    lines.push(`Here is the order to work through your pillars. Start with ${listOf(data.focus.map(pillar))} this month. When those hold at Courage, move on to the next one on the list.`, { node: <NextStepsCard order={order} focus={data.focus} /> }, ...awayLine(data.away, `out of the list. Turn ${data.away.length === 1 ? 'it' : 'them'} back on from your life map whenever you like.`));
-    if (plan?.suggested.apps.length) lines.push('These apps look after your areas, the top one first. Nothing is shown unless you tap Show.', { node: <SuggestedAppsCard plan={plan} /> });
-    lines.push(
-      'From tomorrow, tick your morning routine on Daily. On Sunday night, take a few minutes for your weekly review. It is in Reviews, under Apps. If it is hidden, show it there.',
-      plan?.nextCheck ? `Your next check is due on ${longDate(plan.nextCheck)}. A note lands in your inbox that morning, and the monthly check takes a few minutes.` : 'In thirty days, do your monthly review in Reviews.',
-      'Everything from this session is saved at the bottom of Pillars, as your life map.',
-      'What would you like to do now? You can open your pillars, or add your interests so people with the same interests can find you.',
-    );
-    say('bumling', lines, { stage: { part: 'done' }, ask: { kind: 'chips', chips: DONE_CHIPS } });
-  };
-
-  const goProfile = () =>
-    say('bumling', ['Pick what you are into, up to ten, and add your city. People with the same interests can then find you, for example in Circles.', 'You can add a short line about yourself too. All of it shows on your profile, and you can change it there anytime.'], { stage: { part: 'done' }, ask: { kind: 'form', render: (send) => <ProfileCard full onSend={send} /> } });
-
-  const saveProfile = (rec: Record<string, string>) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Saving your profile' } });
-    let interests: string[] = [];
-    try {
-      interests = JSON.parse(rec.interests ?? '[]') as string[];
-    } catch {
-      interests = [];
-    }
-    api
-      .updateMe({ interests, city: rec.city ?? '', bio: rec.bio ?? '' })
-      .then(async () => {
-        await refresh();
-        say('bumling', ['Saved to your profile! 🎉', 'Ready to see your pillars?'], { stage: { part: 'done' }, ask: { kind: 'chips', chips: DONE_CHIPS.filter((c) => c.value !== 'profile') } });
-      })
-      .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        goProfile();
-      });
-  };
-
-  // ---- the monthly check (2026-11-30, the life plan's step 5)
-
-  const pillarNames = (ks: readonly RelationshipKey[]) => listOf(ks.map((k) => RELATIONSHIP_BY_KEY[k].name));
-  const isBuilt = (k: RelationshipKey) => (me.data?.relationships.find((r) => r.key === k)?.pillars ?? 0) > 0;
-  const CHECK_DONE_CHIPS: Chip[] = [
-    { label: 'See how I have moved', value: 'moved' },
-    { label: 'Open my pillars', value: 'go' },
-  ];
-
-  /** After the walk: the examples only where a high claim needs them, and none for one the last check confirmed at the same level. */
-  const afterWalk = (data: Data) => {
-    const last = data.plan?.inputs.examples ?? {};
-    const carried: ExampleAnswers = {};
-    const checks: ExampleAsk[] = [];
-    for (const c of examplesNeeded(placedOf(data).filter((p) => !data.away.includes(p.relationship))).filter((x) => x.why === 'high')) {
-      const marks = last[c.relationship]?.[c.key];
-      if (marks && examplesConfirm(marks)) carried[c.relationship] = { ...carried[c.relationship], [c.key]: marks };
-      else checks.push({ relationship: c.relationship, key: c.key });
-    }
-    const next = { ...data, examples: carried, placements: placementsOf(data.scale, data.away, carried) };
-    setChat((c) => ({ ...c, data: next }));
-    return checks.length ? goExamples(next, checks) : submitCheck(next);
-  };
-
-  /** The check itself: kept as a monthly one, the areas and the map only, what weighs carried forward by the server. */
-  const submitCheck = (data: Data) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Bumling is looking at what moved' } });
-    api
-      .submitAssessment({ kind: 'monthly', scale: data.scale, away: data.away, examples: data.examples, areas: data.areas, realDay: data.realDay })
+  /** The lines, or the walk, saved as this session's check: once by POST, and changed in place after that (PUT /session/check). */
+  const saveMap = (data: Data) => {
+    wait('Bumling is listening');
+    const id = checkId.current;
+    const call = data.walk
+      ? id
+        ? lifePlanApi.changeCheck({ id, scale: data.scale, examples: data.examples, away: data.away, date: todayLocal() })
+        : api.submitAssessment({ kind: 'onboard', scale: data.scale, away: data.away, examples: data.examples, realDay: data.realDay }).then(asCheck)
+      : id
+        ? lifePlanApi.changeCheck({ id, sounds: data.sounds!, away: data.away, date: todayLocal() })
+        : // The last day rides along (as the walk's POST sends it), so a check kept before Your days never holds a day nobody typed.
+          lifePlanApi.saveSounds({ kind: 'onboard', sounds: data.sounds!, away: data.away, realDay: data.realDay });
+    call
       .then((r) => {
-        // A new check: the areas' parts, Life and Home read the new ranks at once, never the kept ones.
         void forgetPlan();
-        void refresh();
-        const plan = r.plan ?? null;
-        const placements = plan ? byRelationship(plan.inputs.placements) : data.placements;
-        // The focus as kept now: a pillar this check set aside has left it on the server, so the refocus is guarded on what is there.
-        const checkFocus = r.assessment?.focus ?? data.checkFocus;
-        const next: Data = { ...data, placements, plan, checkFocus };
-        setChat((c) => ({ ...c, data: { ...c.data, placements, plan, checkFocus } }));
-        // A kept check is a record: Change my last answer never reaches back across it, since sending it again would keep a second check a
-        // minute later and measure the month's moves against the first (the review of steps 5 and 6). The steps after it keep their own.
-        setHistory([]);
-        goMoved(next);
+        keepAnswer(r);
+        checkId.current = r.plan?.inputs.checkId ?? id;
+        const next: Data = { ...data, plan: r.plan ?? null, readBack: r.readBack ?? null, suggested: r.suggestedFocus ?? [] };
+        goReadBack(next);
       })
       .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        goScale(data);
+        if (changedElsewhere(e)) return;
+        setNotice(errorText(e, 'That did not save.'));
+        return data.walk ? goWalk(data) : goSounds(data);
       });
   };
 
-  /** What moved since the last check, the areas whose rank changed, and, when a focus pillar now holds at Courage, the next one to work on. */
-  const goMoved = (data: Data) => {
-    const plan = data.plan;
-    const events = plan?.movement?.events ?? [];
-    // The card shows the map's moves; the areas' new ranks are said once, in the line after it (`rankMovesLine`).
-    const onMap = events.filter((e) => e.kind !== 'rank');
-    const since = plan?.movement?.from ? longDate(plan.movement.from) : null;
-    // The relationships the server wrote a note for, by the same rule (`moveUpNotes`: a floor or core rose and neither fell).
-    const ups = new Set(moveUpNotes(plan?.movement).map((n) => n.relationship));
-    const lines: (string | { node: ReactNode })[] = onMap.length
-      ? [`Here is what moved since your last check${since ? `, on ${since}` : ''}. A step up says Up, and one that rises above the Courage line says Above Courage.`, { node: <MovedCard events={onMap} /> }]
-      : [`Nothing moved on your map since your last check${since ? `, on ${since}` : ''}.`];
-    if (ups.size) lines.push(`${pillarNames([...ups])} moved up. I noted each move up in your inbox too.`);
-    const ranks = rankMovesLine(events);
-    if (ranks) lines.push(ranks);
-    const focus = data.checkFocus ?? data.focus;
-    const on = plan ? movingOn(plan, focus) : { holding: [], next: null };
-    const holds = on.holding.length === 1 ? 'holds' : 'hold';
-    if (on.holding.length && on.next) {
-      const k = on.next.relationship;
-      lines.push(`${pillarNames(on.holding)} now ${holds} at Courage or above, even under stress. That means you can move on.`, `Next on your list: ${pillar(k)}. ${on.next.why}`);
-      const name = RELATIONSHIP_BY_KEY[k].name;
-      const chips: Chip[] = isBuilt(k) ? [{ label: `Add ${name} to my focus`, value: 'add' }] : [{ label: `Build the ${name} pyramid`, value: 'build' }];
-      say('bumling', lines, { stage: { part: 'moved' }, data: { nextUp: k }, ask: { kind: 'chips', chips: [...chips, { label: 'Not now', value: 'stay' }], more: 'Moving on is your choice. The pillar that holds keeps its pyramid and its tasks. You pick your focus on the next card, and you can keep that pillar in it too.' } });
-      return;
-    }
-    if (on.holding.length) lines.push(`${pillarNames(on.holding)} now ${holds} at Courage or above, even under stress. Nothing else on your map drops below Courage, so keep going with your pyramids.`);
-    goCheckDone(data, lines);
+  /** Step 3: what I hear, drawn from the server's answer. */
+  const goReadBack = (data: Data) => {
+    const rb = data.readBack;
+    const w = wordsRef.current;
+    if (!rb || !w) return goArea(data);
+    const said = readBackWords(rb);
+    say(host, [said.lead, { node: <ReadBackCard rb={rb} words={w} /> }, said.why, 'Does that sound right?'], {
+      stage: { part: 'readback' },
+      data,
+      ask: {
+        kind: 'chips',
+        chips: [
+          { label: 'Yes, that’s me', value: 'yes' },
+          { label: 'Not quite', value: 'no' },
+        ],
+        more: data.walk
+          ? 'I place each relationship from the feelings you ticked. One that drops below Courage under stress needs work: that is the line where fear, guilt or shame takes over.'
+          : 'I place each relationship from the lines you marked. Often or Sometimes drops it below Courage under stress, the line where fear, guilt or shame takes over. For more detail, walk the whole map from your life map, under Pillars.',
+      },
+    });
   };
 
-  /** The next pillar's few quick questions (the vibe check's own) and the ordinary build, then the focus. */
-  const goBuildNext = (k: RelationshipKey) => {
-    const lines = [`Let's set up ${pillar(k)}. Answer a few quick questions, and its pyramid is built from your answers.`, `${who(k)}, ${RELATIONSHIP_BY_KEY[k].role}, asks.`];
-    say('bumling', lines, { stage: { part: 'pillars', id: firstQuestionId(k), history: [] }, ask: null, data: { focus: [k], nextUp: k } });
-    const typed = 450 + lines.reduce((t, l) => t + typingTime(l), 0);
-    timers.current.push(window.setTimeout(() => askQuestion(firstQuestionId(k), [], true), reduce ? 0 : typed + 600));
+  /** Step 4: the one area that matters most, one tap (in the monthly check, last time's pick is marked). */
+  const goArea = (data: Data, lead: string[] = []) => {
+    const lastPick = monthly ? (data.plan?.inputs.areas?.order[0] ?? data.areas?.order[0] ?? null) : null;
+    say(host, [...lead, 'Which part of life matters most to you right now?'], {
+      stage: { part: 'area' },
+      data,
+      ask: {
+        kind: 'chips',
+        chips: LIFE_AREA_ORDER.map((a) => ({ label: LIFE_AREAS[a].name, value: a, icon: LIFE_AREAS[a].icon, blurb: a === lastPick ? `Your pick last time. ${LIFE_AREAS[a].blurb}` : LIFE_AREAS[a].blurb })),
+        more: 'The five hold each other up, from physical to spiritual. I suggest the order for the rest from what you told me, and what you log moves it later.',
+        ...(monthly ? { links: [{ label: 'Change the order', value: '__order' }] } : {}),
+      },
+    });
   };
 
-  /** The focus now: the pillars that still need work and the one just added ticked, the ones that hold left for the person to keep or not. */
-  const goRefocus = (data: Data, lead: string[] = []) => {
-    const plan = data.plan;
-    const from = data.checkFocus ?? [];
-    const placed = plan ? plan.inputs.placements.map((p) => p.relationship).filter((k) => !plan.inputs.away.includes(k)) : placedOf(data).map((p) => p.relationship);
-    const choices = RELATIONSHIPS.map((r) => r.key).filter((k) => placed.includes(k));
-    const holding = plan ? movingOn(plan, from).holding : [];
-    const picks = [...new Set([...from.filter((k) => choices.includes(k) && !holding.includes(k)), ...(data.nextUp && choices.includes(data.nextUp) ? [data.nextUp] : [])])];
-    const them = holding.length === 1 ? 'it' : 'them';
-    say(
-      'bumling',
-      [
-        ...lead,
-        'Now your focus for this month. I ticked the pillars to work on.',
-        ...(holding.length ? [`${pillarNames(holding)} ${holding.length === 1 ? 'holds' : 'hold'} at Courage now, so I left ${them} unticked. Tick ${them} to keep going there too.`] : []),
-        'Keep at least one.',
-      ],
-      { stage: { part: 'refocus' }, ask: { kind: 'multi', chips: choices.map((k) => ({ label: RELATIONSHIP_BY_KEY[k].name, value: k })), min: 1, done: 'Work on these', more: 'Your focus is where Daily and your plan put most of your tasks. Every pillar keeps its pyramid, focus or not.' } },
-    );
-    setMulti(picks.length ? picks : choices.slice(0, 1));
+  /**
+   * Change the order: all five, and how hard each is, in the full card (prefilled with the order suggested). `again` is the number of a card
+   * whose save failed: asked again under that number, it comes back with its draft (the moves, the ratings and the suggestions it used), as a
+   * failed days save and a failed signing bring theirs back. Any other ask is a new card that starts from its own answers.
+   */
+  const goAreaEdit = (data: Data, again?: number) => {
+    const order = data.plan ? [...data.plan.areas].sort((a, b) => a.rank - b.rank).map((r) => r.area) : (data.areas?.order ?? []);
+    const initial: AreaInputs = { order: order.length === 5 ? order : [...LIFE_AREA_ORDER], struggle: { ...(data.areas?.struggle ?? {}) } };
+    const n = again ?? nextCard();
+    say(host, ['Move the areas into your own order, and say how hard each one is right now, if you like.'], {
+      stage: { part: 'areaEdit', card: n },
+      data,
+      ask: {
+        kind: 'form',
+        render: (send) => (
+          <AreaCard initial={initial} intake={me.data?.user.intake ?? null} identities={me.data?.user.identities ?? []} draft={draftOf<AreaDraft>(n)} onDraft={keepDraft(n)} onSend={send} />
+        ),
+        more: 'Your order and how hard each area is decide which area comes first in your plan. What you log counts too, so the order moves over time.',
+      },
+    });
   };
 
-  /** Keep the new focus (guarded on the one read when the check began), then the last lines. */
-  const saveFocus = (data: Data, focus: RelationshipKey[]) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Saving your focus' } });
+  /**
+   * What matters most saved on this session's check, then the order suggested for all five and the days. A failed save goes `back` (Change
+   * the order asks its own card again) or, with none, to the one-tap areas.
+   */
+  const saveAreas = (data: Data, areas: AreaInputs, lead: (area: string) => string, back?: () => void) => {
+    const id = checkId.current;
+    if (!id) return goDays({ ...data, areas });
+    wait('Bumling is ordering your areas');
     lifePlanApi
-      .setFocus(focus, data.checkFocus ?? [], todayLocal())
-      .then(async () => {
-        await refresh();
-        const next = { ...data, focus, checkFocus: focus };
-        setChat((c) => ({ ...c, data: { ...c.data, focus, checkFocus: focus } }));
-        goCheckDone(next, [`Saved. This month your focus is ${pillarNames(focus)}.`]);
-      })
-      .catch(async (e) => {
-        // Changed somewhere else meanwhile (409): said in plain words, never the server's code word.
-        setNotice(e instanceof ApiError && e.status === 409 ? 'Your focus changed somewhere else. Here it is now.' : errorText(e, 'That did not save.'));
-        // Read the focus kept now and ask again from it.
-        const kept = await api.session(todayLocal()).catch(() => null);
-        goRefocus({ ...data, checkFocus: kept?.assessment?.focus ?? data.checkFocus ?? [] });
-      });
-  };
-
-  /** The check's last lines: the next check's day, and where it all is now. */
-  const goCheckDone = (data: Data, lead: (string | { node: ReactNode })[] = []) => {
-    const due = data.plan?.nextCheck;
-    say(
-      'bumling',
-      [...lead, due ? `Your next check is due on ${longDate(due)}. A note lands in your inbox that morning.` : 'Your next check is due in thirty days.', 'Your routine, practices and contract stay as they are. Everything from this check is on your life map, under Pillars.'],
-      { stage: { part: 'done' }, ask: { kind: 'chips', chips: CHECK_DONE_CHIPS } },
-    );
-  };
-
-  /** The monthly check from what the server holds: the last inputs start the areas card and the walk; with no map yet, the session first. */
-  const resumeCheck = (greet: string[]) => {
-    const sd = saved.data;
-    if (!sd) return;
-    const a = sd.assessment;
-    if (!a) {
-      say('bumling', [...greet, `${hello('bumling')} The monthly check walks your map again, so it needs a map first. Let's start with your strategy session.`], { stage: { part: 'done' }, ask: { kind: 'chips', chips: [{ label: 'Start the strategy session', value: 'session' }] } });
-      return;
-    }
-    const inputs = sd.plan?.inputs;
-    const placed = inputs?.placements?.length ? inputs.placements : a.placements;
-    const away = inputs?.away ?? a.away ?? [];
-    const data: Data = {
-      ...EMPTY,
-      areas: inputs?.areas ?? null,
-      scale: inputs?.scale ?? scaleFromPlacements(placed.filter((p) => !away.includes(p.relationship))),
-      examples: {},
-      placements: byRelationship(placed),
-      away,
-      fears: a.fears,
-      insecurities: a.insecurities,
-      realDay: a.realDay,
-      idealDay: a.idealDay ?? null,
-      focus: a.focus,
-      checkFocus: a.focus,
-      nextUp: null,
-      plan: sd.plan ?? null,
-    };
-    setChat((c) => ({ ...c, data }));
-    const last = sd.plan?.lastCheck ? longDate(sd.plan.lastCheck) : null;
-    goAreas(data, [
-      ...greet,
-      `${hello('bumling')} This is your monthly check.${last ? ` Your last check was on ${last}.` : ''}`,
-      'Two parts: your five areas, then your map. Each starts from your last answers, so change only what moved. Then I show you what moved.',
-    ]);
-  };
-
-  // ---- server calls
-
-  const submitAssessment = (data: Data) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Bumling is working out your plan' } });
-    api
-      .submitAssessment({ scale: data.scale, away: data.away, examples: data.examples, areas: data.areas, idealDay: data.idealDay, fears: data.fears, insecurities: data.insecurities, realDay: data.realDay })
+      .changeCheck({ id, areas, date: todayLocal() })
       .then((r) => {
-        // A new check: the areas' parts, Life and Home read the new ranks at once, never the kept ones.
         void forgetPlan();
-        // The server's placements are the ones kept (the examples applied by the same rule), and its plan ranks with what you log.
-        const placements = r.assessment ? byRelationship(r.assessment.placements) : data.placements;
-        const next: Data = { ...data, placements, plan: r.plan ?? null };
-        setChat((c) => ({ ...c, data: { ...c.data, placements, plan: r.plan ?? null } }));
-        goFocus(r.suggestedFocus, next);
+        keepAnswer(r);
+        const next: Data = { ...data, areas, plan: r.plan ?? data.plan, readBack: r.readBack ?? data.readBack, suggested: r.suggestedFocus ?? data.suggested };
+        const first = areas.order[0];
+        goDays(next, [lead(first ? LIFE_AREAS[first].name : ''), ...(r.plan ? [{ node: <AreaOrderCard areas={r.plan.areas} /> }] : [])]);
       })
       .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        goDay();
+        if (changedElsewhere(e)) return;
+        setNotice(errorText(e, 'That did not save.'));
+        if (back) back();
+        else goArea(data);
       });
+  };
+
+  /** Step 5: the last day and the day you would like. */
+  const goDays = (data: Data, lead: (string | { node: ReactNode })[] = []) => {
+    const n = nextCard();
+    say(host, [...lead, 'Last one: your days. On your last day, when did you wake up and turn the lights out? And when would you like to?'], {
+      stage: { part: 'days' },
+      data,
+      ask: {
+        kind: 'form',
+        render: (send) => <DaysForm lean initial={draftOf<DaysDraft>(n) ?? { last: data.realDay, ideal: data.idealDay }} onDraft={keepDraft(n)} onSend={send} />,
+        more: `Each week you keep your routine, wake-up and lights out move thirty minutes toward the times you’d like, until you get there. Work hours are optional; until you set them, your routine uses ${clockOf(DEFAULT_REAL_DAY.workStart)} to ${clockOf(DEFAULT_REAL_DAY.workEnd)}.`,
+        ...(data.plan ? { links: [{ label: 'Change the order', value: '__order' }] } : {}),
+      },
+    });
+  };
+
+  const saveDays = (data: Data, days: DaysValue) => {
+    const id = checkId.current;
+    const next: Data = { ...data, realDay: days.last, idealDay: days.ideal };
+    if (!id) return goSign(next);
+    wait('Bumling is working out your plan');
+    lifePlanApi
+      .changeCheck({ id, realDay: days.last, idealDay: days.ideal, date: todayLocal() })
+      .then((r) => {
+        void forgetPlan();
+        keepAnswer(r);
+        goSign({ ...next, plan: r.plan ?? data.plan, readBack: r.readBack ?? data.readBack, suggested: r.suggestedFocus ?? data.suggested });
+      })
+      .catch((e) => {
+        if (changedElsewhere(e)) return;
+        setNotice(errorText(e, 'That did not save.'));
+        goDays(next);
+      });
+  };
+
+  /** Step 6: the focus and the deal, signed in one tap. */
+  const goSign = (data: Data, lead: string[] = []) => {
+    const choices = placedOf(data);
+    const initial = (data.suggested.length ? data.suggested : data.focus).filter((k) => choices.includes(k));
+    const n = nextCard();
+    say(host, [...lead, 'Here’s your plan. Sign it, and your first pyramid is built straight away.'], {
+      stage: { part: 'sign' },
+      data,
+      ask: {
+        kind: 'form',
+        render: (send) => (
+          <SignCard choices={choices} initial={initial} built={builtKeys()} name={me.data?.user.displayName ?? ''} deal={data.contract} again={data.again} draft={draftOf<SignDraft>(n)} onDraft={keepDraft(n)} onSend={send} />
+        ),
+        more: 'Your focus is the relationships you work on first. Their pyramids hold your tasks, and Daily and Plan my week put them first. The deal is how many days a week you keep your morning routine. The app checks each week once your Sunday is over, and a short week costs only what you picked.',
+      },
+    });
+  };
+
+  /** A relationship's pyramid from its template, with no questions (the lead's call): its default foundation, then the ordinary build. */
+  const buildFrom = async (k: RelationshipKey): Promise<Partial<Record<NodeKind, string>>> => {
+    const answered = me.data?.relationships.find((r) => r.key === k)?.answered ?? false;
+    if (!answered) await api.onboard({ answers: [defaultFoundationAnswer(k)] });
+    const b = await api.build([k], todayLocal());
+    return wordsFrom(b.nodes, k);
+  };
+
+  const signAndBuild = (data: Data) => {
+    wait('Signing and building your first pyramid');
+    api
+      .submitPlan({ focus: data.focus, practices: data.practices, contract: data.contract, date: todayLocal() })
+      .then(async (res) => {
+        // A signed plan is a record: Change my last answer never reaches back across it, since signing again makes a new contract.
+        setHistory([]);
+        const first = firstToBuild(data.focus, builtKeys());
+        let built: Partial<Record<NodeKind, string>> | null = null;
+        let failed = false;
+        if (first) {
+          try {
+            built = await buildFrom(first);
+          } catch {
+            failed = true;
+          }
+        }
+        await refresh();
+        sayDone(data, { first, built, failed, next: res.contract?.nextMonthly ?? data.plan?.nextCheck ?? null });
+      })
+      .catch((e) => {
+        setNotice(errorText(e, 'That did not sign.'));
+        // The card comes back with the ticks just sent, never the suggestion again (the verify pass, 2026-11-30).
+        goSign({ ...data, suggested: data.focus });
+      });
+  };
+
+  const doneChips = (call: boolean): Chip[] => [{ label: 'Open my pillars', value: 'go' }, { label: 'Add my practices', value: 'practices' }, ...(call ? [{ label: 'Ask for a live call', value: 'call' }] : [])];
+  const callMore = `The live call is a person going through your plan with you, for ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}. ${PAYMENTS_LIVE ? 'You pay when you ask.' : 'Nothing is charged yet: the team writes to you to set a time.'} Saying no changes nothing.`;
+
+  /** The last lines: the first pyramid itself, where the rest wait, the first check, then the way on. */
+  const sayDone = (data: Data, r: { first: RelationshipKey | null; built: Partial<Record<NodeKind, string>> | null; failed: boolean; next: string | null }) => {
+    const lines: (string | { node: ReactNode })[] = [];
+    if (r.first && r.failed) lines.push('Your plan is saved, but the pyramid did not build. Build it from your life map, under Pillars.');
+    else if (r.first) lines.push(`Signed! Your ${nameOf(r.first)} pyramid is ready, and its first task is on Daily today.`, { node: <Pyramid relationship={r.first} words={r.built ?? {}} compact /> });
+    else lines.push('Signed! Your plan is saved, and your pyramids are already built.');
+    lines.push('Your routine starts tomorrow morning on Daily, built from your times.');
+    lines.push(
+      !data.idealDay
+        ? 'Each week you keep your deal, wake-up and lights out move thirty minutes earlier.'
+        : idealDayMoves(data.realDay, data.idealDay)
+          ? 'Each week you keep your deal, wake-up and lights out move thirty minutes toward the times you’d like.'
+          : 'The times you’d like match your last day, so wake-up and lights out stay where they are.',
+    );
+    const rest = data.focus.filter((k) => k !== r.first && !isBuilt(k));
+    if (rest.length) lines.push(`${listOf(rest.map(nameOf))} ${rest.length === 1 ? 'waits' : 'wait'} on your life map, under Pillars. Build each one when you’re ready.`);
+    if (r.next) lines.push(`Your ${data.again ? 'next' : 'first'} check is on ${longDate(r.next)}. A note lands in your inbox that morning.`);
+    lines.push('Add your practices on the life map whenever you like.');
+    say(host, lines, { stage: { part: 'done' }, data, ask: { kind: 'chips', chips: doneChips(true), more: callMore } });
   };
 
   /** Ask for the live call and, while payments are live, open the payment window. Answers the line the chat says next. */
@@ -1414,66 +731,305 @@ export function SessionChat() {
       if (paid === 'closed') return 'The payment window closed, so nothing was charged. You can ask again from the contract on your life map, under Pillars.';
       return a.note;
     } catch (e) {
-      return `Your plan is saved, but the ask for a live call did not go through (${errorText(e, 'it did not work')}). Nothing was charged. You can ask again from the contract on your life map, under Pillars.`;
+      return `The ask for a live call did not go through (${errorText(e, 'it did not work')}). Nothing was charged. You can ask again from the contract on your life map, under Pillars.`;
     }
   };
 
-  const submitPlan = (data: Data, call: boolean) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Filing the contract' } });
-    api
-      .submitPlan({ focus: data.focus, practices: { ...data.practices, affirmation: data.practices.affirmation || affirmationFor(data.focus) }, contract: data.contract, date: todayLocal() })
-      .then(async () => {
+  /** Build one pyramid from its template, outside the signing (a resumed session, a focus changed). */
+  const buildOne = (data: Data, k: RelationshipKey) => {
+    wait(`Building the ${nameOf(k)} pyramid`);
+    buildFrom(k)
+      .then(async (w) => {
         await refresh();
-        const signed = 'Signed! Your plan is saved, and Daily will show your routine from tomorrow morning.';
-        if (!call) return goPillars(data, [signed]);
-        // A yes to the live call is a paid service: the ask is kept and the team told (POST /session/call). The payment window
-        // opens only when the server sent an order, which it does only while payments are live. The chat goes on either way.
-        say('bumling', [], { ask: { kind: 'wait', text: 'Asking the team for your live call' } });
-        goPillars(data, [signed, await askForLiveCall()]);
+        const rest = data.focus.filter((x) => x !== k && !isBuilt(x));
+        say(
+          host,
+          [`Your ${nameOf(k)} pyramid is ready, and its first task is on Daily today.`, { node: <Pyramid relationship={k} words={w} compact /> }, ...(rest.length ? [`${listOf(rest.map(nameOf))} ${rest.length === 1 ? 'waits' : 'wait'} on your life map, under Pillars.`] : [])],
+          { stage: { part: 'done' }, data, ask: { kind: 'chips', chips: doneChips(false) } },
+        );
       })
       .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        goContract();
+        setNotice(errorText(e, 'That did not build.'));
+        say(host, ['The pyramid did not build. Build it from your life map, under Pillars.'], { stage: { part: 'done' }, data, ask: { kind: 'chips', chips: doneChips(false) } });
       });
   };
 
-  const submitVibe = (data: Data) => {
-    say('bumling', [], { ask: { kind: 'wait', text: 'Working out your pyramids' } });
-    api
-      .onboard({ answers: Object.entries(data.answers).map(([questionId, value]) => ({ questionId, value })), displayName: me.data?.user.displayName })
-      .then((result) => {
-        const next = { ...data, result };
-        setChat((c) => ({ ...c, data: { ...c.data, result } }));
-        goSteps(next);
+  /** Change my focus: the sign card's ticks only, saved without signing again. */
+  const goFocusEdit = (data: Data, lead: string[] = []) => {
+    const choices = placedOf(data);
+    const n = nextCard();
+    say(host, [...lead, 'Here’s your focus now. Tick or untick, and keep at least one.'], {
+      stage: { part: 'focusEdit' },
+      data,
+      ask: { kind: 'form', render: (send) => <SignCard focusOnly choices={choices} initial={data.focus} built={builtKeys()} name="" draft={draftOf<SignDraft>(n)} onDraft={keepDraft(n)} onSend={send} /> },
+    });
+  };
+  const saveFocusOnly = (data: Data, focus: RelationshipKey[]) => {
+    wait('Saving your focus');
+    lifePlanApi
+      .setFocus(focus, data.focus, todayLocal())
+      .then(async () => {
+        await refresh();
+        const next = { ...data, focus };
+        const k = firstToBuild(focus, builtKeys());
+        say(host, [`Saved. Your focus is ${listOf(focus.map(nameOf))}.`, ...(k ? [`The ${nameOf(k)} pyramid is not built yet.`] : [])], {
+          stage: { part: 'done' },
+          data: next,
+          ask: { kind: 'chips', chips: [...(k ? [{ label: `Build the ${nameOf(k)} pyramid`, value: `build:${k}` }] : []), { label: 'Open my pillars', value: 'go' }] },
+        });
       })
-      .catch((e) => {
-        setNotice(errorText(e, 'That did not work.'));
-        goPillars(data);
+      .catch(async (e) => {
+        setNotice(e instanceof ApiError && e.status === 409 ? 'Your focus changed somewhere else. Here it is now.' : errorText(e, 'That did not save.'));
+        const now = await api.session(todayLocal()).catch(() => null);
+        goFocusEdit({ ...data, focus: now?.assessment?.focus ?? data.focus });
       });
   };
 
-  const submitBuild = (data: Data) => {
-    say('bumling', [], { ask: { kind: 'wait', text: data.focus.length > 2 ? `Building your ${data.focus.length} pillars` : 'Building your pillars' } });
-    api
-      .build(data.focus, todayLocal(), data.picks)
-      .then(async () => {
-        await refresh();
-        // The monthly check built its next pillar: the focus is next.
-        if (monthly) return goRefocus(data, [`The ${pillarNames(data.focus)} pyramid is ready.`]);
-        goDone(data);
+  // ---- the monthly check (2026-11-30, the life plan's step 5)
+
+  const CHECK_DONE_CHIPS: Chip[] = [
+    { label: 'See how I have moved', value: 'moved' },
+    { label: 'Open my pillars', value: 'go' },
+  ];
+
+  /** After the walk in a monthly check: the examples only where a high claim needs them, and none for one the last check confirmed at the same level. */
+  const afterCheckWalk = (data: Data) => {
+    const last = data.plan?.inputs.examples ?? {};
+    const carried: ExampleAnswers = {};
+    const checks: ExampleAsk[] = [];
+    for (const c of highOf(data.scale, data.away)) {
+      const marks = last[c.relationship]?.[c.key];
+      if (marks && examplesConfirm(marks)) carried[c.relationship] = { ...carried[c.relationship], [c.key]: marks };
+      else checks.push(c);
+    }
+    const next = { ...data, examples: carried };
+    return checks.length ? goExamples(next, checks) : goArea(next);
+  };
+
+  /** The check itself: kept as a monthly one, what weighs carried forward by the server. */
+  const submitCheck = (data: Data) => {
+    wait('Bumling is looking at what moved');
+    const call = data.walk
+      ? api.submitAssessment({ kind: 'monthly', scale: data.scale, away: data.away, examples: data.examples, areas: data.areas, realDay: data.realDay }).then(asCheck)
+      : lifePlanApi.saveSounds({ kind: 'monthly', sounds: data.sounds!, away: data.away, areas: data.areas, realDay: data.realDay });
+    call
+      .then((r) => {
+        void forgetPlan();
+        void refresh();
+        const plan = r.plan ?? null;
+        // The focus as kept now: a pillar this check set aside has left it on the server, so the refocus is guarded on what is there.
+        const checkFocus = r.assessment?.focus ?? data.checkFocus;
+        const next: Data = { ...data, plan, checkFocus };
+        // A kept check is a record: Change my last answer never reaches back across it.
+        setHistory([]);
+        goMoved(next);
       })
       .catch((e) => {
         setNotice(errorText(e, 'That did not work.'));
-        goSteps(data);
+        return data.walk ? goWalk(data) : goSounds(data);
       });
   };
+
+  /** What moved since the last check, and, once a focus pillar holds at Courage two checks in a row, the next one to work on. */
+  const goMoved = (data: Data) => {
+    const plan = data.plan;
+    const events = plan?.movement?.events ?? [];
+    const onMap = events.filter((e) => e.kind !== 'rank');
+    const since = plan?.movement?.from ? longDate(plan.movement.from) : null;
+    const ups = new Set(moveUpNotes(plan?.movement).map((n) => n.relationship));
+    const lines: (string | { node: ReactNode })[] = onMap.length
+      ? [`Here is what moved since your last check${since ? `, on ${since}` : ''}. A step up says Up, and one that rises above the Courage line says Above Courage.`, { node: <MovedCard events={onMap} /> }]
+      : [`Nothing moved on your map since your last check${since ? `, on ${since}` : ''}.`];
+    if (ups.size) lines.push(`${listOf([...ups].map(nameOf))} moved up. I noted each move up in your inbox too.`);
+    const ranks = rankMovesLine(events);
+    if (ranks) lines.push(ranks);
+    const focus = data.checkFocus ?? data.focus;
+    const on = plan ? movingOn(plan, focus) : { holding: [], reached: [], next: null };
+    const holds = on.holding.length === 1 ? 'holds' : 'hold';
+    if (on.reached.length) {
+      const one = on.reached.length === 1;
+      lines.push(`${listOf(on.reached.map(nameOf))} reached Courage this time, even under stress. ${one ? 'It stays' : 'They stay'} in your focus until ${one ? 'it holds' : 'they hold'} there at a check three weeks or more from now too.`);
+    }
+    if (on.holding.length && on.next) {
+      const k = on.next.relationship;
+      lines.push(`${listOf(on.holding.map(nameOf))} ${holds} at Courage or above, even under stress, two checks in a row. That means you can move on.`, `Next on your list: ${nameOf(k)}. ${on.next.why}`);
+      const chips: Chip[] = isBuilt(k) ? [{ label: `Add ${nameOf(k)} to my focus`, value: 'add' }] : [{ label: `Build the ${nameOf(k)} pyramid`, value: 'build' }];
+      say(host, lines, { stage: { part: 'moved' }, data: { ...data, nextUp: k }, ask: { kind: 'chips', chips: [...chips, { label: 'Not now', value: 'stay' }], more: 'Moving on is your choice. The pillar that holds keeps its pyramid and its tasks. You pick your focus on the next card, and you can keep that pillar in it too.' } });
+      return;
+    }
+    if (on.holding.length) lines.push(`${listOf(on.holding.map(nameOf))} ${holds} at Courage or above, even under stress, two checks in a row. Nothing else on your map drops below Courage, so keep going with your pyramids.`);
+    goCheckDone(data, lines);
+  };
+
+  /** The next pillar's pyramid from its template, straight away (no questions), then the focus. */
+  const buildNext = (data: Data, k: RelationshipKey) => {
+    wait(`Building the ${nameOf(k)} pyramid`);
+    buildFrom(k)
+      .then(async () => {
+        await refresh();
+        goRefocus({ ...data, nextUp: k }, [`The ${nameOf(k)} pyramid is ready, and its first task is on Daily today.`]);
+      })
+      .catch((e) => {
+        setNotice(errorText(e, 'That did not build.'));
+        goRefocus(data);
+      });
+  };
+
+  /** The focus now: the pillars that still need work and the one just added ticked, the ones that hold left for the person to keep or not. */
+  const goRefocus = (data: Data, lead: string[] = []) => {
+    const plan = data.plan;
+    const from = data.checkFocus ?? [];
+    const choices = placedOf(data);
+    const holding = plan ? movingOn(plan, from).holding : [];
+    const picks = [...new Set([...from.filter((k) => choices.includes(k) && !holding.includes(k)), ...(data.nextUp && choices.includes(data.nextUp) ? [data.nextUp] : [])])];
+    const them = holding.length === 1 ? 'it' : 'them';
+    say(
+      host,
+      [
+        ...lead,
+        'Now your focus for this month. I ticked the pillars to work on.',
+        ...(holding.length ? [`${listOf(holding.map(nameOf))} ${holding.length === 1 ? 'holds' : 'hold'} at Courage two checks in a row, so I left ${them} unticked. Tick ${them} to keep going there too.`] : []),
+        'Keep at least one.',
+      ],
+      { stage: { part: 'refocus' }, data, ask: { kind: 'multi', chips: choices.map((k) => ({ label: nameOf(k), value: k })), min: 1, done: 'Work on these', more: 'Your focus pillars come first among your tasks on Daily and in Plan my week. Every pillar keeps its pyramid, focus or not.' } },
+    );
+    setMulti(picks.length ? picks : choices.slice(0, 1));
+  };
+
+  /** Keep the new focus (guarded on the one read when the check began), then the last lines. */
+  const saveFocus = (data: Data, focus: RelationshipKey[]) => {
+    wait('Saving your focus');
+    lifePlanApi
+      .setFocus(focus, data.checkFocus ?? [], todayLocal())
+      .then(async () => {
+        await refresh();
+        goCheckDone({ ...data, focus, checkFocus: focus }, [`Saved. This month your focus is ${listOf(focus.map(nameOf))}.`]);
+      })
+      .catch(async (e) => {
+        setNotice(e instanceof ApiError && e.status === 409 ? 'Your focus changed somewhere else. Here it is now.' : errorText(e, 'That did not save.'));
+        const now = await api.session(todayLocal()).catch(() => null);
+        goRefocus({ ...data, checkFocus: now?.assessment?.focus ?? data.checkFocus ?? [] });
+      });
+  };
+
+  /** The check's last lines: the next check's day, and where it all is now. */
+  const goCheckDone = (data: Data, lead: (string | { node: ReactNode })[] = []) => {
+    const due = data.plan?.nextCheck;
+    say(host, [...lead, due ? `Your next check is due on ${longDate(due)}. A note lands in your inbox that morning.` : 'Your next check is due in thirty days.', 'Your routine, practices and contract stay as they are. Everything from this check is on your life map, under Pillars.'], {
+      stage: { part: 'done' },
+      data,
+      ask: { kind: 'chips', chips: CHECK_DONE_CHIPS },
+    });
+  };
+
+  // ---- the account (a device session from Welcome), then the start
+
+  const submitAccount = (rec: Record<string, string>) => {
+    wait('Making your account');
+    api
+      .signup({ email: rec.email ?? '', password: rec.password ?? '', displayName: rec.name || undefined, phone: rec.phone ?? '', birthDate: rec.birthDate ?? '', acceptTerms: rec.acceptTerms === 'yes' })
+      .then(async (r) => {
+        setToken(r.token);
+        await refresh();
+        resumeRef.current(['Your account is made. Everything you tell me from now on is saved to it.']);
+      })
+      .catch((e) => {
+        setNotice(errorText(e, 'That did not work.'));
+        say(host, ['That did not go through. The note below says why.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={rec.name ?? ''} initial={rec} onSend={send} /> } });
+      });
+  };
+
+  /** What the server holds, as the chat's starting data: the last check's lines and map (for which lines are asked), the days, the deal. */
+  const fromServer = (sd: SessionResponse & { plan?: LifePlanView }): Data => {
+    const a = sd.assessment;
+    const inputs = sd.plan?.inputs;
+    return {
+      ...EMPTY,
+      away: inputs?.away ?? a?.away ?? [],
+      areas: inputs?.areas ?? null,
+      realDay: a?.realDay ?? EMPTY.realDay,
+      idealDay: a?.idealDay ?? null,
+      focus: a?.focus ?? [],
+      practices: sd.routine?.practices ?? NO_PRACTICES,
+      contract: sd.contract ? { minDays: sd.contract.minDays, checkinTime: sd.contract.checkinTime, penalty: sd.contract.penalty, signedName: sd.contract.signedName } : EMPTY.contract,
+      plan: sd.plan ?? null,
+      readBack: (sd as { readBack?: ReadBack }).readBack ?? null,
+      suggested: a?.focus ?? [],
+      last: inputs?.sounds ?? null,
+      previous: inputs?.placements ?? [],
+      previousAway: inputs?.away ?? [],
+      again: Boolean(sd.routine),
+      checkFocus: a?.focus ?? [],
+    };
+  };
+
+  /** The monthly check from what the server holds; with no map yet, the session first. */
+  const resumeCheck = (greet: string[]) => {
+    const sd = saved.data;
+    if (!sd) return;
+    if (!sd.assessment) {
+      say(host, [...greet, `${hello('bumling')} The monthly check reads your map again, so it needs a map first. Let's start with your strategy session.`], { stage: { part: 'done' }, ask: { kind: 'chips', chips: [{ label: 'Start the strategy session', value: 'session' }] } });
+      return;
+    }
+    const data = { ...fromServer(sd), nextUp: null };
+    const last = sd.plan?.lastCheck ? longDate(sd.plan.lastCheck) : null;
+    if (wantWalk.current) {
+      wantWalk.current = false;
+      return goWalk(data, [...greet, `${hello('bumling')} This is your monthly check, with the whole map.`]);
+    }
+    goWeighing(data, [...greet, `${hello('bumling')} This is your monthly check.${last ? ` Your last check was on ${last}.` : ''}`, 'A few quick taps: what weighs on you now, a few lines, and what matters most. Then I show you what moved.'], false);
+  };
+
+  /** Start, and resume from what the server holds. */
+  const resume = (greet: string[]) => {
+    if (monthly) return resumeCheck(greet);
+    const sd = saved.data;
+    if (!sd || !me.data?.user) return;
+    const data = fromServer(sd);
+    const a = sd.assessment;
+    const note = greetNote.current ? [greetNote.current] : [];
+    greetNote.current = null;
+    if (wantWalk.current) {
+      wantWalk.current = false;
+      return goWalk({ ...data, scale: sd.plan?.inputs.scale ?? {} }, [...note, ...greet, `${hello('bumling')} Let’s walk your whole map.`]);
+    }
+    if (!a) return goWeighing(data, [...note, ...greet, hello('bumling')]);
+    setChat((c) => ({ ...c, data }));
+    // Signed on this check: a contract signed after the check was kept (a check kept after it, Start again, is not signed yet).
+    const signedHere = Boolean(sd.contract && sd.contract.signedAt >= a.createdAt);
+    const again = { label: 'Start again', value: 'again' };
+    if (!signedHere) {
+      checkId.current = sd.plan?.inputs.checkId === a.id ? a.id : null;
+      say(host, [...note, ...greet, `${hello('bumling')} Welcome back! Your answers so far are saved.`], { stage: { part: 'hello' }, data, ask: { kind: 'chips', chips: [{ label: 'Carry on', value: 'carry' }, again] } });
+      return;
+    }
+    if (!a.focus.some((k) => isBuilt(k))) {
+      say(host, [...note, ...greet, `${hello('bumling')} Your plan is signed. The last step is building your first pyramid.`], { stage: { part: 'hello' }, data, ask: { kind: 'chips', chips: [{ label: 'Build my first pyramid', value: 'build' }, again] } });
+      return;
+    }
+    say(host, [...note, ...greet, `${hello('bumling')} You have done this session before. What would you like to do?`], {
+      stage: { part: 'hello' },
+      data,
+      ask: {
+        kind: 'chips',
+        chips: [
+          { label: 'Do my monthly check', value: 'check' },
+          { label: 'Change my focus', value: 'focus' },
+          { label: 'Change my deal', value: 'deal' },
+          again,
+        ],
+        more: 'Start again asks the few questions again and makes a new map; signing it again starts your routine and its streak again. Change my focus keeps your deal and your routine as they are.',
+      },
+    });
+  };
+  const resumeRef = useKeptRef(scope, 'resume', resume);
+  resumeRef.current = resume;
 
   // ---- one answer, routed by the stage
 
   const answer = (value: unknown, label: string) => {
     const c = chatRef.current;
-    // The monthly check is a chat of its own: leaving this one for it forgets this one, so a later plain /session in the tab starts again
-    // from what the server holds, never on a line with nothing to tap (the review of steps 5 and 6).
+    // The monthly check is a chat of its own: leaving this one for it forgets this one.
     if (c.stage.part === 'hello' && value === 'check') {
       forgetKept(scope);
       return nav('/session?check=monthly', { replace: true });
@@ -1486,145 +1042,148 @@ export function SessionChat() {
     const str = typeof value === 'string' ? value : '';
     const list = Array.isArray(value) ? (value as string[]) : [];
     const obj = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-    // The forms that send a few words (the account, fears, practices, the contract, the pillars' own answers, the profile).
-    const rec = obj as Record<string, string>;
     const keep = (data: Data) => setChat((x) => ({ ...x, data }));
 
-    if (s.part === 'account') return submitAccount(rec);
+    // The links under a card are answers too.
+    if (str === '__walk') return goWalk({ ...d, walk: true });
+    if (str === '__order') return goAreaEdit(d);
+
+    if (s.part === 'account') return submitAccount(obj as Record<string, string>);
 
     if (s.part === 'hello') {
-      if (str === 'keep') return goFocus(d.focus.length ? d.focus.filter((k) => !d.away.includes(k)) : d.plan ? suggestedFocus(d.plan, placedOf(d).map((p) => p.relationship).filter((k) => !d.away.includes(k))) : pickFocus(placedOf(d), d.insecurities, d.away), d);
-      if (str === 'pillars') return goPillars(d);
-      return goAreas(d);
+      if (str === 'words') {
+        // The ref is set on render, which a query tells only after a tick; the answer itself goes in first (the round-11 review), so one tap
+        // that reloads the words carries on.
+        return void words.refetch().then((r) => {
+          wordsRef.current = r.data ?? null;
+          resumeRef.current([]);
+        });
+      }
+      if (str === 'carry') {
+        if (!checkId.current) return goSign(d);
+        // What matters most again unless this check holds its own (the areas read may be an older check's, after Start again), then always
+        // Your days, prefilled and one tap: the ideal day read is the one in force from any check, never proof this one was asked (the
+        // round-11 review), so signing never builds a routine from a day nobody typed.
+        if (d.plan?.inputs.areasFrom !== checkId.current) return goArea(d);
+        return goDays(d);
+      }
+      if (str === 'build') {
+        const k = firstToBuild(d.focus, builtKeys());
+        return k ? buildOne(d, k) : nav('/tower', { replace: true });
+      }
+      if (str === 'focus') return goFocusEdit(d);
+      if (str === 'deal') return goSign({ ...d, suggested: d.focus });
+      // Start again: a fresh map, the lines asked from the last check's own.
+      checkId.current = null;
+      return goWeighing({ ...d, weighing: [], sounds: null });
     }
 
-    if (s.part === 'areas') {
-      // The card sends all five in order and the areas rated (AreaInputs); its one reader keeps nothing half read.
-      const data = { ...d, areas: parseAreaInputs(obj) };
+    if (s.part === 'weighing') {
+      const data: Data = { ...d, weighing: list as WeighingKey[] };
       keep(data);
-      return goScale(data);
+      return goSounds(data);
+    }
+
+    if (s.part === 'sounds') {
+      const v = obj as unknown as SoundsValue;
+      sentSounds.current = v;
+      soundsDraft.current = null;
+      const data: Data = { ...d, sounds: v.sounds, away: v.away, walk: false };
+      keep(data);
+      // The monthly check asks what matters most before it keeps the check; the session keeps the lines now.
+      return monthly ? goArea(data) : saveMap(data);
     }
 
     if (s.part === 'scale') {
-      const scale = parseScale(obj.scale) ?? {};
-      const away = parseAway(obj.away);
+      const v = obj as unknown as ScaleWalkValue;
+      const scale = parseScale(v.scale) ?? {};
+      const away = v.away ?? [];
       // A new walk asks its examples again, so the marks of an earlier walk never stand for this one.
-      const data = { ...d, scale, away, examples: {}, placements: placementsOf(scale, away), focus: d.focus.filter((k) => !away.includes(k)) };
+      const data: Data = { ...d, scale, away, examples: {}, walk: true };
       keep(data);
-      if (!placedOf(data).some((p) => !away.includes(p.relationship))) return say('bumling', ['Tick at least one feeling for one of the relationships, so the map has something to show.'], { stage: { part: 'scale' }, ask: { kind: 'form', render: (send) => <ScaleWalk initial={{ scale, away }} onSend={send} /> } });
-      // The monthly check goes straight on to the examples where they are needed, then what moved.
-      return monthly ? afterWalk(data) : goNeeds(data);
+      if (!placementsFromScale(scale).some((p) => !away.includes(p.relationship))) {
+        const n = nextCard();
+        return say(host, ['Tick at least one feeling for one of the relationships, so the map has something to show.'], {
+          stage: { part: 'scale' },
+          ask: { kind: 'form', render: (send) => <ScaleWalk initial={draftOf<ScaleWalkDraft>(n) ?? { scale, away }} onDraft={keepDraft(n)} onSend={send} /> },
+        });
+      }
+      if (monthly) return afterCheckWalk(data);
+      const checks = highOf(scale, away);
+      return checks.length ? goExamples(data, checks) : saveMap(data);
     }
-
-    if (s.part === 'needs') return str === 'map' ? goScale(d) : afterNeeds(d);
 
     if (s.part === 'examples') {
-      // Two of three happening keep a high placement's evidence line; fewer leave none, so the map holds it at Acceptance (the server does the same).
-      // The marks asked now, beside any the monthly check carried from the last one for a level it confirmed then.
       const examples = mergeExamples(d.examples, parseExamples(obj) ?? {});
-      const data = { ...d, examples, placements: placementsOf(d.scale, d.away, examples) };
+      const data: Data = { ...d, examples };
       keep(data);
-      return monthly ? submitCheck(data) : goWay();
+      return monthly ? goArea(data) : saveMap(data);
     }
 
-    if (s.part === 'way') {
-      const parse = <T,>(v: string | undefined, fb: T): T => {
-        try {
-          return v ? (JSON.parse(v) as T) : fb;
-        } catch {
-          return fb;
-        }
-      };
-      const data = { ...d, fears: parse<Fear[]>(rec.fears, []).slice(0, MAX_FEARS), insecurities: parse<Insecurity[]>(rec.insecurities, []).slice(0, MAX_INSECURITIES) };
-      keep(data);
-      return goDay();
+    if (s.part === 'readback') {
+      if (str === 'no') return d.walk ? goWalk(d, ['No problem. Change any of it.']) : goSounds(d, ['No problem. Change any answer, and I will look again.']);
+      return goArea(d);
     }
 
-    if (s.part === 'day') {
-      const last = (obj.last && typeof obj.last === 'object' ? obj.last : {}) as Partial<RealDay>;
-      const realDay: RealDay = { wake: last.wake ?? d.realDay.wake, sleep: last.sleep ?? d.realDay.sleep, workStart: last.workStart ?? d.realDay.workStart, workEnd: last.workEnd ?? d.realDay.workEnd, gym: last.gym ?? d.realDay.gym ?? '', evening: last.evening ?? d.realDay.evening ?? '' };
-      const data = { ...d, realDay, idealDay: parseIdealDay(obj.ideal) };
-      keep(data);
-      return submitAssessment(data);
-    }
-
-    if (s.part === 'focus') {
-      const data = { ...d, focus: list as RelationshipKey[] };
-      keep(data);
-      return goRoutine(data);
-    }
-
-    if (s.part === 'plan') {
-      if (s.sub === 'routine') return goPractices(d);
-      const mantra = (rec.mantra as Practices['mantra']) ?? 'none';
-      const ownMantra = (rec.ownMantra ?? '').trim();
-      const practices: Practices = { mantra: mantra === 'own' && !ownMantra ? 'none' : mantra, ...(mantra === 'own' && ownMantra ? { ownMantra } : {}), breathing: (rec.breathing as Practices['breathing']) ?? 'box', affirmation: (rec.affirmation ?? '').trim(), reading: (rec.reading ?? '').trim() };
-      const data = { ...d, practices };
-      keep(data);
-      return goContract();
-    }
-
-    if (s.part === 'contract') {
-      const data = { ...d, contract: { minDays: Number(rec.minDays ?? CONTRACT_MIN_DAYS_DEFAULT), checkinTime: rec.checkinTime ?? d.contract.checkinTime, penalty: (rec.penalty as Contract['penalty']) ?? 'streak', signedName: (rec.signedName ?? '').trim() } };
-      keep(data);
-      return submitPlan(data, rec.call === 'yes');
-    }
-
-    if (s.part === 'pillars') {
-      const q = QUESTION_BY_ID[s.id]!;
-      if (str === 'own') return askOwn(q, s.history);
-      if (s.own && rec.back) return askQuestion(q.id, s.history, false);
-      const words = s.own ? (rec.text ?? '').trim() : '';
-      // Your own words count as the first foundation, whose words they replace, or as a middle answer to a question.
-      const v = s.own ? (q.role === 'foundation' ? 0 : ownValue(q)) : Number(str);
-      const picks: LadderPicks = words && q.role === 'foundation' ? { ...d.picks, [q.relationship]: { ...d.picks[q.relationship], pillar: words } } : d.picks;
-      const data = { ...d, answers: { ...d.answers, [q.id]: v }, picks };
-      keep(data);
-      const nextId =
-        nextQuestionId(q, v) ??
-        (() => {
-          const k = d.focus[d.focus.indexOf(q.relationship) + 1];
-          return k ? firstQuestionId(k) : null;
-        })();
-      if (nextId) {
-        const nq = QUESTION_BY_ID[nextId]!;
-        return askQuestion(nextId, [...s.history, q.id], nq.relationship !== q.relationship);
+    if (s.part === 'area') {
+      const area = str as LifeAreaKey;
+      if (!LIFE_AREA_ORDER.includes(area)) return goArea(d);
+      // One tap keeps the rest of the earlier order behind it and carries the struggles (`oneAreaTapped`), so a tap of the same first area
+      // moves no rank and What moved never shows a rank change nobody made (the round-11 review). Someone new picks the one area.
+      const tapped = oneAreaTapped(area, d.plan?.inputs.areas ?? d.areas);
+      if (monthly) {
+        const data: Data = { ...d, areas: tapped };
+        keep(data);
+        return submitCheck(data);
       }
-      return submitVibe(data);
+      return saveAreas(d, tapped, (n) => `Got it: ${n} first. Here’s the order I suggest for all five, from what you told me.`);
     }
 
-    if (s.part === 'steps') {
-      let picks: LadderPicks = {};
-      try {
-        picks = rec.picks ? (JSON.parse(rec.picks) as LadderPicks) : {};
-      } catch {
-        picks = {};
+    if (s.part === 'areaEdit') {
+      const areas = parseAreaInputs(obj) ?? { order: [], struggle: {} };
+      if (monthly) {
+        const data: Data = { ...d, areas };
+        keep(data);
+        return submitCheck(data);
       }
-      // The foundation in your own words, from the pillars part, stays with the picks.
-      const merged: LadderPicks = Object.fromEntries(d.focus.map((k) => [k, { ...d.picks[k], ...picks[k] }]));
-      const data = { ...d, picks: merged };
-      keep(data);
-      return submitBuild(data);
+      // A failed save asks the same card again under its own number, so its moves, ratings and used suggestions come back as sent.
+      const card = s.card;
+      return saveAreas(d, areas, () => 'Saved. Here’s your order now.', () => goAreaEdit(d, card));
     }
+
+    if (s.part === 'days') return saveDays(d, obj as unknown as DaysValue);
+
+    if (s.part === 'sign') {
+      const v = obj as unknown as SignValue;
+      const data: Data = { ...d, focus: v.focus, contract: v.contract };
+      keep(data);
+      return signAndBuild(data);
+    }
+
+    if (s.part === 'focusEdit') return saveFocusOnly(d, (obj as unknown as SignValue).focus);
 
     if (s.part === 'moved') {
       const k = d.nextUp ?? null;
-      if (str === 'build' && k) return goBuildNext(k);
+      if (str === 'build' && k) return buildNext(d, k);
       if (str === 'add' && k) return goRefocus(d);
       return goCheckDone(d, ['No problem. Your focus stays as it is.']);
     }
 
     if (s.part === 'refocus') return saveFocus(d, list as RelationshipKey[]);
 
-    if (s.part === 'done' && monthly) {
-      if (str === 'session') return nav('/session?fresh=1', { replace: true });
-      return nav(str === 'moved' ? '/tower#life-map-moved' : '/tower', { replace: true });
-    }
-
     if (s.part === 'done') {
-      if (str === 'profile') return goProfile();
-      if (rec.skip) return say('bumling', ['No problem. You can add your interests anytime in Profile.'], { stage: { part: 'done' }, ask: { kind: 'chips', chips: DONE_CHIPS.filter((c) => c.value !== 'profile') } });
-      if (rec.interests !== undefined) return saveProfile(rec);
+      if (str === 'session') return nav('/session?fresh=1', { replace: true });
+      if (str === 'moved') return nav('/tower#life-map-moved', { replace: true });
+      if (str === 'practices') return nav('/tower#practices', { replace: true });
+      if (str.startsWith('build:')) {
+        const k = str.slice('build:'.length) as RelationshipKey;
+        return RELATIONSHIP_BY_KEY[k] ? buildOne(d, k) : nav('/tower', { replace: true });
+      }
+      if (str === 'call') {
+        wait('Asking the team for your live call');
+        void askForLiveCall().then((line) => say(host, [line], { stage: { part: 'done' }, ask: { kind: 'chips', chips: doneChips(false) } }));
+        return;
+      }
       nav('/tower', { replace: true });
     }
   };
@@ -1640,11 +1199,22 @@ export function SessionChat() {
     if (!prev) return;
     clearTimers();
     setTyping(null);
-    // A step kept from before the new order cannot be carried on: the chat starts again from what the server holds.
+    // A step kept from before the short session cannot be carried on: the chat starts again from what the server holds.
     if (!fitsNow(prev)) return startOver();
+    // The picks live in `multi`, not in the chat kept before the answer, so they come back from the chat being left, which holds them (the
+    // round-11 review): the weighing picks, or the focus just saved.
+    const now = chatRef.current.data;
     setHistory((h) => h.slice(0, -1));
-    setChat(prev);
-    setMulti([]);
+    // A focus saved since is the focus the server holds now, so the card brought back sends it as the one it read (`from`), and saving again
+    // is never read as a change made somewhere else (the verify pass, 2026-11-30). Its ticks are the card's own draft: what was saved.
+    const back: Chat =
+      prev.stage.part === 'refocus'
+        ? { ...prev, data: { ...prev.data, checkFocus: now.checkFocus ?? now.focus } }
+        : prev.stage.part === 'focusEdit'
+          ? { ...prev, data: { ...prev.data, focus: now.focus } }
+          : prev;
+    setChat(back);
+    setMulti(prev.stage.part === 'weighing' ? now.weighing : prev.stage.part === 'refocus' ? now.focus : []);
   };
 
   const tellMore = (more: string) => {
@@ -1652,92 +1222,44 @@ export function SessionChat() {
     setChat((c) => ({ ...c, log: [...c.log, { id, from: 'bot', host, text: more }], ask: c.ask && 'more' in c.ask ? { ...c.ask, more: undefined } : c.ask }));
   };
 
-  // ---- start, and resume from what the server holds. An account without an email makes one first.
-  const resume = (greet: string[]) => {
-    if (monthly) return resumeCheck(greet);
-    const sd = saved.data;
-    const u = me.data?.user;
-    if (!sd || !u) return;
-    const a = sd.assessment;
-    if (a) {
-      const placements = byRelationship(a.placements);
-      const away = a.away ?? [];
-      const inputs = sd.plan?.inputs;
-      const data: Data = {
-        ...EMPTY,
-        // The inputs given last time start Place me again: the areas, the scale (else one walked from the saved map), the examples.
-        areas: inputs?.areas ?? null,
-        scale: inputs?.scale ?? scaleFromPlacements(a.placements.filter((p) => !away.includes(p.relationship))),
-        examples: inputs?.examples ?? {},
-        placements,
-        away,
-        fears: a.fears,
-        insecurities: a.insecurities,
-        realDay: a.realDay,
-        idealDay: a.idealDay ?? null,
-        focus: a.focus,
-        practices: sd.routine?.practices ?? EMPTY.practices,
-        contract: sd.contract ? { minDays: sd.contract.minDays, checkinTime: sd.contract.checkinTime, penalty: sd.contract.penalty, signedName: sd.contract.signedName } : EMPTY.contract,
-        plan: sd.plan ?? null,
-      };
-      setChat((c) => ({ ...c, data }));
-      // Where it stopped, from what the server holds: a contract without the focus pyramids means the vibe
-      // check is next; no contract yet means the focus is.
-      const built = a.focus.length > 0 && a.focus.every((k) => (me.data?.relationships.find((r) => r.key === k)?.pillars ?? 0) > 0);
-      // The next step comes first, and walking the map again is always there.
-      const again = { label: 'Place me again', value: 'again' };
-      if (sd.contract && !built) {
-        say('bumling', [...greet, `${hello('bumling')} Your plan is signed. The last step is building the pyramids for ${listOf(a.focus.map(pillar))}.`], { stage: { part: 'hello' }, ask: { kind: 'chips', chips: [{ label: 'Build my pillars', value: 'pillars' }, again] } });
-        return;
-      }
-      if (!sd.contract) {
-        say('bumling', [...greet, `${hello('bumling')} Welcome back! Your map is saved. You can carry on from the focus step, or walk the map again from your areas.`], { stage: { part: 'hello' }, ask: { kind: 'chips', chips: [{ label: 'Keep my map, go to the focus', value: 'keep' }, again] } });
-        return;
-      }
-      // A finished session also offers the monthly check (2026-11-30, step 5): the areas and the map again, then what moved.
-      say('bumling', [...greet, `${hello('bumling')} You have done this session before. You can do your monthly check, keep your map and go straight to the focus, or walk the map again from your areas.`], { stage: { part: 'hello' }, ask: { kind: 'chips', chips: [{ label: 'Do my monthly check', value: 'check' }, { label: 'Keep my map, go to the focus', value: 'keep' }, again] } });
-      return;
-    }
-    goHello([...greet, hello('bumling')]);
-  };
-  const resumeRef = useKeptRef(scope, 'resume', resume);
-  resumeRef.current = resume;
-
-  // A chat kept in this tab from before the new order starts again cleanly, from what the server holds.
+  // A chat kept in this tab from before the short session starts again cleanly, from what the server holds.
   useEffect(() => {
     if (kept !== chat) startOver();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kept, chat]);
 
-  // A monthly check finished on an earlier day, kept in this tab (an installed app left open for weeks), starts again on arrival, so its
-  // inbox note, the life map's button or Home's brief opens a new check, never last month's last card (the review of steps 5 and 6). A check
-  // finished today stays as it ended, and one half done still resumes where it stopped.
+  // A monthly check finished on an earlier day, kept in this tab, starts again on arrival, so its note opens a new check, never last month's
+  // last card. A check finished today stays as it ended, and one half done still resumes where it stopped.
   useEffect(() => {
     if (monthly && chat.stage.part === 'done' && chat.data.plan?.lastCheck !== todayLocal()) startOver();
-    // Once each arrival: on opening the screen, or when the account (and so the kept chat) changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
   useEffect(() => {
-    // A kept chat from before the new order waits for the start-over above, so the greeting is said once.
+    // A kept chat from before waits for the start-over above, so the greeting is said once; the words come first for an account with an email.
     if (kept !== chat || started.current || !saved.data || !me.data) return;
+    if (me.data.user.email && !words.data && !words.isError) return;
     started.current = true;
     const first = me.data.user.displayName ? `Hi ${me.data.user.displayName}.` : 'Hi.';
     if (!me.data.user.email) {
       // A device session, from Welcome or from inside the app: the account is the first card, so nothing is lost.
-      say('bumling', [`${first} ${hello('bumling')}`, 'Before we start, let’s make your account, so everything you tell me is saved. Fill in the card below. Your phone number and date of birth are never shown to anyone.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={me.data?.user.displayName ?? ''} onSend={send} />, more: 'You need to be 18 or older to join. Your password needs eight or more letters, numbers or signs, and it cannot be your email or a common one. You can change your phone number later in Profile, but not your date of birth.' } });
+      say(host, [`${first} ${hello('bumling')}`, 'Before we start, let’s make your account, so everything you tell me is saved. Fill in the card below. Your phone number and date of birth are never shown to anyone.'], { stage: { part: 'account' }, ask: { kind: 'form', render: (send) => <AccountForm initialName={me.data?.user.displayName ?? ''} onSend={send} />, more: 'You need to be 18 or older to join. Your password needs eight or more letters, numbers or signs, and it cannot be your email or a common one. You can change your phone number later in Profile, but not your date of birth.' } });
       return;
     }
     resume([first]);
-  }, [saved.data, me.data, say, reduce, round, kept, chat]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved.data, me.data, words.data, words.isError, say, reduce, round, kept, chat]);
 
-  // Arriving with ?fresh (Run the session again) always starts a new conversation. Only `fresh` leaves the address, so a monthly check
-  // stays one.
+  // Arriving with ?fresh (Run the session again) always starts a new conversation; ?walk (Walk the whole map) starts it on the whole map.
+  // Only those leave the address, so a monthly check stays one.
   useEffect(() => {
-    if (!params.has('fresh') || !me.data) return;
+    if ((!params.has('fresh') && !params.has('walk')) || !me.data) return;
+    const walk = params.has('walk');
     const rest = new URLSearchParams(params);
     rest.delete('fresh');
+    rest.delete('walk');
     setParams(rest, { replace: true });
+    wantWalk.current = walk;
     startOver();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, me.data]);
@@ -1748,11 +1270,14 @@ export function SessionChat() {
     const id = (ids.current += 1);
     setChat((x) => ({ ...x, log: [...x.log, { id, from: 'you', text }] }));
     const lines = explainTyped(text);
-    say(host, lines.length ? [...lines, 'Anything else? If not, carry on below.'] : ['I can explain any word you see here, like core, floor, Courage or any of the seven. To answer, use the card below.'], { ask: c.ask });
+    say(host, lines.length ? [...lines, 'Anything else? If not, carry on below.'] : ['I can explain any word you see here, like Courage, floor or any of the seven. To answer, use the card below.'], { ask: c.ask });
   };
 
   // ---- what shows under the last lines: the choices or the card, then the small links.
-  const part = monthly ? CHECK_PARTS.indexOf(CHECK_PART_OF[chat.stage.part]) : PARTS.indexOf(PART_OF[chat.stage.part]);
+  const parts = monthly ? (chat.data.walk ? CHECK_WALK_PARTS : CHECK_PARTS) : chat.data.walk ? WALK_PARTS : PARTS;
+  const partNow = PART_OF[chat.stage.part];
+  const at = Math.max(0, parts.indexOf(partNow));
+  const stepName = monthly && chat.stage.part === 'refocus' ? 'Your focus' : monthly && partNow === 'done' ? 'Your focus' : PART_NAME[partNow];
   const ask = chat.ask;
   const answerNode = (() => {
     if (!ask) return null;
@@ -1774,13 +1299,19 @@ export function SessionChat() {
           min={ask.min}
           max={ask.max}
           done={ask.done}
-          onDone={(v, l) => answer(v, l.length ? listOf(l) : 'None')}
+          skip={ask.skip}
+          // The person's line: the picks as one sentence (the first as it is, the rest in lower case after it), or the skip's own words.
+          onDone={(v, l) => answer(v, l.length ? (chat.stage.part === 'weighing' ? [l[0]!, ...l.slice(1).map(lower)] : l).reduce((s, x, i, all) => (i === 0 ? x : i === all.length - 1 ? `${s} and ${x}` : `${s}, ${x}`), '') : (ask.skip ?? 'None'))}
           full
         />
       ) : (
         ask.render((v, label) => answer(v, label))
       );
-    const links = [...(ask.more ? [{ label: 'Tell me more', onClick: () => tellMore(ask.more!) }] : []), ...(history.length > 0 ? [{ label: 'Change my last answer', onClick: undo }] : [])];
+    const links = [
+      ...('links' in ask && ask.links ? ask.links.map((l) => ({ label: l.label, onClick: () => answer(l.value, l.label), own: true })) : []),
+      ...(ask.more ? [{ label: 'Tell me more', onClick: () => tellMore(ask.more!) }] : []),
+      ...(history.length > 0 ? [{ label: 'Change my last answer', onClick: undo }] : []),
+    ];
     return (
       <>
         {body}
@@ -1790,20 +1321,18 @@ export function SessionChat() {
   })();
 
   return (
-    <>
-      <ChatScreen
-        title={monthly ? 'Monthly check' : 'Strategy session'}
-        step={monthly ? CHECK_PART_NAME[CHECK_PART_OF[chat.stage.part]] : PART_NAME[PART_OF[chat.stage.part]]}
-        progress={(part + 1) / (monthly ? CHECK_PARTS.length : PARTS.length)}
-        closeTo={closeTo}
-        onStartOver={startOver}
-        log={chat.log}
-        typing={typing}
-        answer={answerNode}
-        answerKey={`${chat.stage.part}:${chat.log.filter((m) => m.from === 'you').length}`}
-        notice={notice}
-        composer={{ placeholder: 'Ask about any word', onSend: askAbout, disabled: Boolean(typing) || chat.stage.part === 'account' }}
-      />
-    </>
+    <ChatScreen
+      title={monthly ? 'Monthly check' : 'Strategy session'}
+      step={stepName}
+      progress={(at + 1) / parts.length}
+      closeTo={closeTo}
+      onStartOver={startOver}
+      log={chat.log}
+      typing={typing}
+      answer={answerNode}
+      answerKey={`${chat.stage.part}:${chat.log.filter((m) => m.from === 'you').length}`}
+      notice={notice}
+      composer={{ placeholder: 'Ask about any word', onSend: askAbout, disabled: Boolean(typing) || chat.stage.part === 'account' }}
+    />
   );
 }

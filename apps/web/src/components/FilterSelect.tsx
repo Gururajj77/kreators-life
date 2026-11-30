@@ -23,10 +23,14 @@ export function FilterSelect<K extends string>({ label, value, items, onChange }
   );
 }
 
-/** Filters in one line from the tablet width up (as many columns as filters, three at most; exactly four take two rows of two on a tablet and one line from `lg`, 2026-11-29), one per line on a phone. */
+/**
+ * Filters in one line from the tablet width up (as many columns as filters, three at most; exactly four take two rows of two on a tablet and
+ * one line from `lg`, 2026-11-29), one per line on a phone. Five or more take two columns on a tablet and three from `lg` (the round-10
+ * review, 2026-11-30: three in a tablet's 464px column left each picked value two or three letters).
+ */
 export function FilterBar({ children, label = 'Filters', count }: { children: React.ReactNode; label?: string; count: number }) {
   return (
-    <div role="group" aria-label={label} className={`grid gap-xs md:gap-md ${count === 4 ? 'md:grid-cols-2 lg:grid-cols-4' : count >= 3 ? 'md:grid-cols-3' : count === 2 ? 'md:grid-cols-2' : ''}`}>
+    <div role="group" aria-label={label} className={`grid gap-xs md:gap-md ${count === 4 ? 'md:grid-cols-2 lg:grid-cols-4' : count >= 5 ? 'md:grid-cols-2 lg:grid-cols-3' : count === 3 ? 'md:grid-cols-3' : count === 2 ? 'md:grid-cols-2' : ''}`}>
       {children}
     </div>
   );

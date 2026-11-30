@@ -6,7 +6,7 @@ describe('app prefs', () => {
     expect(MODULE_GROUP_ORDER.filter((g) => GROUP_OPEN_DEFAULT[g])).toEqual(['earn', 'core']);
     expect(groupStartsOpen(parseAppPrefs(null), 'earn')).toBe(true);
     expect(groupStartsOpen(parseAppPrefs(null), 'community')).toBe(false);
-    // Profile opens every group unless the person picked.
+    // A caller may pass its own fallback (true opens every group unless the person picked); no list does since 2026-11-30, Profile included.
     expect(groupStartsOpen(parseAppPrefs(null), 'community', true)).toBe(true);
     expect(groupStartsOpen(parseAppPrefs({ open: { community: false } }), 'community', true)).toBe(false);
     expect(groupStartsOpen(parseAppPrefs({ open: { earn: false } }), 'earn')).toBe(false);

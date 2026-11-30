@@ -54,9 +54,9 @@ export function Section({ id, title, lede, action, tools, span = false, classNam
 }
 
 /** The quiet link on a section heading: "See all", "Open finance". */
-export function SeeAll({ to, children }: { to: string; children: ReactNode }) {
+export function SeeAll({ to, children, tight = false }: { to: string; children: ReactNode; /** Its box as tall as its words, the 44px hit area a `::before` (`tap-pad`), for one that ends a section, so it adds no empty band under it. */ tight?: boolean }) {
   return (
-    <Link to={to} className="inline-flex min-h-[44px] items-center gap-xs text-subhead font-medium text-ink-mute underline-offset-4 hover:text-ink hover:underline">
+    <Link to={to} className={`inline-flex ${tight ? 'tap-pad' : 'min-h-[44px]'} items-center gap-xs text-subhead font-medium text-ink-mute underline-offset-4 hover:text-ink hover:underline`}>
       {children}
       <Icon icon={ArrowUpRight} size={16} />
     </Link>

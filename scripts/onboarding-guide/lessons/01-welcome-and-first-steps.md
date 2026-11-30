@@ -91,7 +91,7 @@ Your first answers are not set in stone. As you change, your apps can change too
 - Under **Profile**, then **Features**, every app can be hidden or unhidden. Apps that suit your answers say "Fits you".
 - On the **Apps** tab, open a group to see its apps, hide one, or show one again under **Hidden apps**.
 
-Your tags mark the apps that fit you. Tap a tile under **Who you are** to change one. They never show on your public page.
+Your tags mark the apps that fit you. To change one, open **Change your tags** under **Who you are** and tap a tile. They never show on your public page.
 
 > **Result:** you have an account, a few apps that fit you, and a clear way around. Home is open.
 

@@ -43,7 +43,7 @@ To change several at once, tap **Select** beside the count. Each eye becomes a t
 
 ## Profile, Features
 
-The **Features** part of the Profile tab shows the same groups, all open. It adds three things the Apps page does not have.
+The **Features** part of the Profile tab shows the same groups, each starting open or closed as it does on Apps. It adds three things the Apps page does not have.
 
 - **Fits you:** an app that matches your setup answers says so, with the reason. It is a hint, never a push.
 - **Starts open on Apps and in the menu:** each group has this switch. Turn it on for the groups you use most. By default, Contribution and Essentials start open, and the rest start closed. It never changes **All tables**, where every group starts closed.
@@ -92,7 +92,7 @@ A change never shows or hides an app by itself. Once it saves, **These apps fit 
 
 The Apps page has a list like it at the top, **These apps fit your answers**, while one is waiting. It leaves out the apps the setup chat already offered you, so one you turned down stays down until a new answer gives it a new reason. Once your strategy session has ranked your five areas, the app for the one that comes first can show there too, like Finance for Financial. It shows only when a reason of yours is behind that rank: something you said, logged or placed on your map.
 
-Your strategy session reads your new answers as well. They show as suggestions on its card for your five areas, and nothing is used until you tap it.
+Your strategy session reads your new answers as well. When you tap **Change the order** there, they show as suggestions on the card for your five areas, and nothing is used until you tap it.
 
 Some apps also show by themselves when you earn them. Unlock a card game in Rewards, for example, and **Games** appears.
 

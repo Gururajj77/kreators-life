@@ -53,7 +53,13 @@ export function PeriodPanel({ id, parts, title = 'By period', span = false, keep
     <Section
       id={id}
       title={title}
-      lede="The same numbers by day, week, month, quarter or half year, next to the one before."
+      // One short line on a phone, the whole one from sm (2026-11-30, light text on a phone); the filter under it names the periods.
+      lede={
+        <>
+          <span className="sm:hidden">Each period beside the one before.</span>
+          <span className="hidden sm:inline">The same numbers by day, week, month, quarter or half year, next to the one before.</span>
+        </>
+      }
       span={span}
       action={!keep || keep('/reviews') ? <SeeAll to="/reviews">Review it</SeeAll> : undefined}
     >

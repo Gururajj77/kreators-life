@@ -22,8 +22,8 @@ import { TAG_FILTER_HINT_ID, useTagFilter } from '../lib/taskTagFilter';
 interface Props {
   task: Node;
   today: string;
-  /** Small line under the title, e.g. the relationship or the project. */
-  subtitle?: string;
+  /** Small line under the title, e.g. the relationship or the project (the Done tasks page sends its parts as inline blocks). */
+  subtitle?: ReactNode;
   busy?: boolean;
   hint?: string | null;
   /** Ticks or unticks the task: the box in front of the row. */
@@ -42,9 +42,18 @@ interface Props {
   editControls?: string;
   /** Show the task's pillar as a tag (on a pillar's own page every task is that pillar, so it is left off). */
   pillarTag?: boolean;
+  /** A done task whose tick cannot be undone here (the Done tasks page keeps undo to today's ticks, as Done today does): a tap on its box
+   *  shows these words instead of unticking it. */
+  doneLock?: string | null;
+  /** One more mark among the row's tags (the Done tasks page: the xp the tick paid). A done row has no time chip, so the mark takes the time's
+   *  place, directly left of the pillar: the two wrap as one pair, and the pillar never stands alone on a phone's last line (round 10's
+   *  browser pass, 2026-11-30). */
+  mark?: ReactNode;
+  /** Beside the card, outside it (the Done tasks page: a link to the task's pillar). */
+  aside?: ReactNode;
 }
 
-export function TaskRow({ task, today, subtitle, busy = false, hint = null, onToggle, onEdit, panel, editLabel, editOpen, editControls, pillarTag = true }: Props) {
+export function TaskRow({ task, today, subtitle, busy = false, hint = null, onToggle, onEdit, panel, editLabel, editOpen, editControls, pillarTag = true, doneLock = null, mark, aside }: Props) {
   const reduce = useReducedMotion();
   const now = useNow();
   const rel = RELATIONSHIP_BY_KEY[task.relationship];
@@ -99,7 +108,9 @@ export function TaskRow({ task, today, subtitle, busy = false, hint = null, onTo
   const pillarPress = tags?.filter.pillar ? tags.press(`pillar:${rel.key}`, rel.name) : null;
   const pillarClass = 'inline-flex min-h-[24px] items-center rounded-pill px-xs text-caption font-medium whitespace-nowrap';
   // A task a life coach added says so; it ticks and pays like any other.
-  const hasMarks = task.remind || Boolean(task.repeat && taskIsHabit(task)) || Boolean(task.fromPillar) || Boolean(task.fromCoach) || Boolean(task.forReview) || Boolean(task.lifeArea) || Boolean(task.openKind) || hasBlock;
+  // The extra mark beside the pillar where there is no time chip (a done row), else among the other marks.
+  const pairMark = timeChip ? null : (mark ?? null);
+  const hasMarks = task.remind || Boolean(task.repeat && taskIsHabit(task)) || Boolean(task.fromPillar) || Boolean(task.fromCoach) || Boolean(task.forReview) || Boolean(task.lifeArea) || Boolean(task.openKind) || hasBlock || Boolean(mark && !pairMark);
   const badge =
     wait > 0 ? (
       <IconTag tone="neutral" icon="Hourglass">{`Ready in ${wait} min`}</IconTag>
@@ -160,18 +171,19 @@ export function TaskRow({ task, today, subtitle, busy = false, hint = null, onTo
             </>
           ) : null
         }
-        lockedMessage={early ? `For ${dueLabel(task.doDate, today)?.text.toLowerCase() ?? task.doDate}. Tick it on the day.` : wait > 0 ? `Ready in ${wait} ${wait === 1 ? 'minute' : 'minutes'}. Do it first, then tick it.` : null}
+        lockedMessage={done && doneLock ? doneLock : early ? `For ${dueLabel(task.doDate, today)?.text.toLowerCase() ?? task.doDate}. Tick it on the day.` : wait > 0 ? `Ready in ${wait} ${wait === 1 ? 'minute' : 'minutes'}. Do it first, then tick it.` : null}
         marks={
           hasMarks || badge || steps ? (
             <>
               {badge}
               {steps}
+              {pairMark ? null : mark}
               <TaskTags task={task} priority={false} />
             </>
           ) : null
         }
         // The time sits directly left of the pillar (2026-11-13, the founder), and the two wrap together.
-        time={timeChip}
+        time={timeChip ?? pairMark}
         corner={<PriorityChip priority={task.priority} filter />}
         foot={
           pillarTag ? (
@@ -187,6 +199,7 @@ export function TaskRow({ task, today, subtitle, busy = false, hint = null, onTo
           ) : null
         }
         open={onEdit ? { onOpen: onEdit, label: editLabel ?? 'Edit', expanded: editOpen, controls: editControls, outside: true } : undefined}
+        aside={aside}
       />
       {/* While the plan is open in place, its close stands outside the card and stays in view down the plan (RowClose, 2026-11-13); it
           comes right after the card in the page's order, so the keyboard meets it before the plan's fields. */}

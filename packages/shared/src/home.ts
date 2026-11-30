@@ -393,7 +393,7 @@ export function briefFor(f: BriefFacts): { signals: BriefLine[]; actions: BriefL
   if (on('fitness') && f.eatToday === false && f.hour >= 18) act(47, 'eat', 'Do your eating check-in: how did you eat today?', '/fitness#eat-heading');
   if (on('journal') && f.gratitudeToday === false && f.hour >= 12) act(46, 'gratitude', 'Write three things you are grateful for today.', '/journal#gratitude-heading');
   // The life plan (2026-11-30, step 6): the monthly check once it is due, and the first area's next step where Start here does not show.
-  if (f.lifePlan?.checkDue) act(85, 'plan-check', 'Your monthly check is due. Walk your map again to see what moved.', '/session?check=monthly');
+  if (f.lifePlan?.checkDue) act(85, 'plan-check', 'Your monthly check is due. A few quick taps show what moved.', '/session?check=monthly');
   if (f.lifePlan?.next) act(64, 'plan-next', f.lifePlan.next.text, f.lifePlan.next.to);
   act(20, 'pillar', 'Add a task to the pillar you want to grow.', '/tower');
   if (on('journal')) act(15, 'journal', 'Write one line in your journal about today.', '/journal');

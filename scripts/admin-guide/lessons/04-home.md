@@ -51,7 +51,7 @@ Riya picks Pomodoro, sets 50 minutes on the ruler and taps **Start**. The clock 
 
 After her strategy session, **Start here** sits under the next steps. It is one line for the area of life she works on first, like "Start with Emotional. Next for Family: Call Mum". She taps it to go where that step is done. It shows while Life or that area's own app is on.
 
-Her life plan adds two next steps. **Your monthly check is due** shows once the day of her check has come, and opens the check. And when Life and that area's app are both hidden, Start here cannot show, so its line joins her next steps instead.
+Her life plan adds two next steps. **Your monthly check is due** shows once the day of her check has come, and opens the check: a few quick taps on the same lines as last time. And when Life and that area's app are both hidden, Start here cannot show, so its line joins her next steps instead.
 
 Under it, a new account sees **Getting started**. It lists seven first steps:
 
@@ -78,6 +78,8 @@ Below that, Home shows her numbers before any actions:
 
 Everything on Home that belongs to an app shows only while that app is not hidden.
 
+On her phone, Home keeps it short. **Your numbers**, **By period**, **This week** and the xp chart wait in **More on Home**, a fold near the foot, since the cover and the Daily card say the same at a glance. Her laptop shows them in place.
+
 > **Result:** in one scroll, Riya drinks a glass, starts a 50-minute focus part, reads her brief and ticks her check-in. She never left Home.
 
 ## What an admin checks
@@ -91,7 +93,8 @@ Home is core and always on. What shows on it follows the apps that are on.
 5. **Your own reminders:** these notes are sent by the server's timer. Every timer run that did something shows under **Logs**, which only a super admin reads.
 6. **The line of the day:** it lives in the app's code. It cannot be changed from Admin.
 7. **Start here:** it reads her own plan apart from Home's numbers, and lands just after them. If it is missing, check that she has done the strategy session and that Life or that area's app is on. It also stays away when nothing she said, logged or placed on her map sets one area apart.
-8. **The monthly check step:** it reads her contract's monthly review, else thirty days after her last check, and stays until she does the check. The brief shows only three next steps, so it can wait behind more urgent ones, like the day's check-in.
+8. **Where her numbers went on a phone:** if a member says Your numbers or This week is gone from Home on a phone, it waits in **More on Home**. Nothing was switched off.
+9. **The monthly check step:** it reads her contract's monthly review, else thirty days after her last check, and stays until she does the check. The brief shows only three next steps, so it can wait behind more urgent ones, like the day's check-in.
 
 > **Pro tip for admins:** before you switch an app off for everyone, open **Dev Tools**. It shows who is here and which apps are on.
 

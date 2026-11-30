@@ -8,6 +8,8 @@ import { COURAGE, idealDayProblem, levelByValue, MAP_LEVELS, parseIdealDay, pick
 import type { IdealDay, Insecurity, MapLevel, Placement } from './session.ts';
 import { IDENTITY_BY_KEY, matchSetup, SETUP_BLOCKER_BY_KEY, SETUP_GOAL_BY_KEY } from './setup.ts';
 import type { SetupAnswers } from './setup.ts';
+// A type only: sessionSounds.ts reads this file at run time, so the two must never import each other's values (no cycle).
+import type { Sounds } from './sessionSounds.ts';
 
 // ---------------------------------------------------------------------------
 // The life plan (2026-11-29, the founder): the engine under the strategy session, the monthly check, Home and Life. One subpath export,
@@ -102,15 +104,19 @@ export const STRUGGLE_LEVELS = [
 ] as const;
 export const struggleWord = (v: number): string => STRUGGLE_LEVELS.find((s) => s.value === v)?.name ?? '';
 export interface AreaInputs {
-  /** What matters most: the five areas in the person's order, most first. Empty when they did not say. */
+  /**
+   * What matters most: the five areas in the person's order, most first, or (2026-11-30, the short strategy session) the one area that
+   * matters most, tapped once. Empty when they did not say.
+   */
   order: LifeAreaKey[];
   /** How much each area is a struggle, 1 (not at all) to 5 (the biggest). An area left out was not said. */
   struggle: Partial<Record<LifeAreaKey, number>>;
 }
 /**
- * Why the area inputs cannot be kept, in words, or null. The one check, for the route and the screen: `order` is empty or all five areas,
- * each once; `struggle` holds only areas, each a whole number from 1 to 5. Keys are looked up through an object with no prototype, so
- * "constructor" is no area.
+ * Why the area inputs cannot be kept, in words, or null. The one check, for the route and the screen: `order` is empty, the one area that
+ * matters most (2026-11-30, the short strategy session's one tap; `areaPriority` gives it the first place's points and the rest none), or all
+ * five areas, each once; two to four are refused. `struggle` holds only areas, each a whole number from 1 to 5. Keys are looked up through an
+ * object with no prototype, so "constructor" is no area.
  */
 export function areaInputsProblem(raw: unknown): string | null {
   const v = jsonOf(raw);
@@ -125,7 +131,7 @@ export function areaInputsProblem(raw: unknown): string | null {
         if (seen.has(a)) return 'Put each area in the order once.';
         seen.add(a);
       }
-      if (seen.size !== LIFE_AREA_ORDER.length) return 'Put all five areas in order, most important first.';
+      if (seen.size !== 1 && seen.size !== LIFE_AREA_ORDER.length) return 'Pick the one area that matters most, or put all five in order.';
     }
   }
   if (v.struggle !== undefined && v.struggle !== null) {
@@ -674,7 +680,7 @@ export const checkRemindAt = (day: string, zone: string): string => zonedToUtc(d
 /** The note itself, the same for everyone: it names no relationship and no level. */
 export const CHECK_NOTE = {
   title: 'Your monthly check is due',
-  body: 'Walk your five areas and your map again, then see what moved since last time. It takes a few minutes.',
+  body: 'A few quick taps and a few lines, then see what moved since last time.',
   link: '/session?check=monthly',
 } as const;
 export interface CheckReminderStep {
@@ -732,26 +738,71 @@ export function moveUpNotes(movement: Pick<Movement, 'events'> | null | undefine
 
 /** What the monthly check offers once it is kept: the focus pillars that hold at Courage now, and the next one to work on. */
 export interface MovingOn {
-  /** Focus pillars whose floor is at Courage or above on the newest check (placed, not set aside). */
+  /**
+   * Focus pillars whose floor held at Courage or above on both of the last two checks (placed, not set aside on either): the ones that
+   * hold, so the focus card leaves them unticked and the next one is offered.
+   */
   holding: RelationshipKey[];
+  /**
+   * Focus pillars at Courage or above on the newest check but not on the one before (or with no check before it, or one less than
+   * HOLD_GAP_DAYS earlier): they reached Courage this time, so they stay in the focus, with one line saying so, until a second check in a row,
+   * three weeks or more on, finds them there.
+   */
+  reached: RelationshipKey[];
   /** The next relationship that needs work in the work order and is not in the focus, offered only while a focus pillar holds; else null. */
   next: WorkStep | null;
 }
+/** How many checks in a row a focus pillar's floor must sit at Courage or above before moving on is offered (2026-11-30, the founder). */
+export const HOLD_CHECKS = 2;
 /**
- * Moving on after a check (2026-11-30, the founder accepted "a monthly re-check that moves you to the next pillar or area"): when a focus
- * pillar now holds at Courage or above even under stress, the next relationship that needs work in the order to work through (`workOrder`)
- * that is not in the focus yet. It only offers; the person picks, and nothing moves by itself.
+ * How many days apart the last two checks must be for the floor to count as holding (the round-10 review, 2026-11-30): the founder's reason
+ * for two checks is "one good month can be luck, two in a row means it holds", and the life map offers Do your monthly check at any time,
+ * so a second check minutes after the first would otherwise count. Three weeks is the review's suggestion, the founder's call to change.
  */
-export function movingOn(view: Pick<LifePlanView, 'problems' | 'areas' | 'suggested' | 'inputs'>, focus: readonly RelationshipKey[]): MovingOn {
+export const HOLD_GAP_DAYS = 21;
+/** Whole days between two checks' instants (their UTC days), or null when either is not a stamp. */
+function daysApart(from: string, to: string): number | null {
+  const a = Date.parse(`${from.slice(0, 10)}T00:00:00.000Z`);
+  const b = Date.parse(`${to.slice(0, 10)}T00:00:00.000Z`);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86_400_000) : null;
+}
+/**
+ * Whether a relationship's floor was at Courage or above on the check before the newest, read from what moved between the two (`movement`,
+ * the view's last two checks, after `placementFlags` like the newest): a floor that moved says where it was, one placed this time or set
+ * aside on either check was not there, and one with no move at all sat where it sits now. No check before (no movement) is not there either,
+ * and neither is a check before that came less than HOLD_GAP_DAYS earlier: two checks a minute apart are one look, not two months.
+ */
+function heldBefore(movement: Movement | null | undefined, k: RelationshipKey, floorNow: number): boolean {
+  if (!movement) return false;
+  const gap = daysApart(movement.from, movement.to);
+  if (gap === null || gap < HOLD_GAP_DAYS) return false;
+  const mine = movement.events.filter((e) => e.relationship === k);
+  if (mine.some((e) => e.kind === 'placed' || e.kind === 'unplaced')) return false;
+  const floor = mine.find((e) => e.kind === 'floor');
+  const before = floor ? floor.from : floorNow;
+  return typeof before === 'number' && before >= COURAGE;
+}
+/**
+ * Moving on after a check (2026-11-30, the founder accepted "a monthly re-check that moves you to the next pillar or area", then said yes to
+ * "wait for two checks in a row at Courage before suggesting you move on": one good month can be luck, two in a row means it holds): once a
+ * focus pillar's floor has held at Courage or above even under stress on the last HOLD_CHECKS checks, the next relationship that needs work
+ * in the order to work through (`workOrder`) that is not in the focus yet. A focus pillar that reached Courage only this time is `reached`:
+ * it stays in the focus. It only offers; the person picks, and nothing moves by itself.
+ */
+export function movingOn(view: Pick<LifePlanView, 'problems' | 'areas' | 'suggested' | 'inputs' | 'movement'>, focus: readonly RelationshipKey[]): MovingOn {
   const away = view.inputs.away ?? [];
   const placed = (view.inputs.placements ?? []).filter((p) => !away.includes(p.relationship));
-  const holding = focus.filter((k) => {
+  const holding: RelationshipKey[] = [];
+  const reached: RelationshipKey[] = [];
+  for (const k of focus) {
     const p = placed.find((x) => x.relationship === k);
-    return Boolean(p && placementFlags(p).floor >= COURAGE);
-  });
-  if (!holding.length) return { holding, next: null };
+    const floor = p ? placementFlags(p).floor : null;
+    if (floor === null || floor < COURAGE) continue;
+    (heldBefore(view.movement, k, floor) ? holding : reached).push(k);
+  }
+  if (!holding.length) return { holding, reached, next: null };
   const next = workOrder(view, placed.map((p) => p.relationship)).find((s) => s.needsWork && !focus.includes(s.relationship)) ?? null;
-  return { holding, next };
+  return { holding, reached, next };
 }
 
 /** How many pillars the focus suggests when nothing drops below Courage: the plan's own first ones. */
@@ -981,9 +1032,20 @@ export interface LifePlanInputs {
   checkId: string | null;
   at: string | null;
   areas: AreaInputs | null;
+  /**
+   * The check the area inputs came from (they may be an older check's), so the short session's Carry on asks what matters most again unless
+   * this check holds its own (the round-11 review). Null with none.
+   */
+  areasFrom?: string | null;
   idealDay: IdealDay | null;
   scale: ScaleAnswers | null;
   examples: ExampleAnswers | null;
+  /**
+   * What the newest check said in the short strategy session (2026-11-30): its weighing picks and how often each line sounded like the person,
+   * by key, never the words (those are the Worker's, GET /session/words). Null for a check made by walking the map. Only to the owner: GET
+   * /session leaves it out for a call AI chat makes, and the coach's and AI chat's readings never carry `inputs`.
+   */
+  sounds: Sounds | null;
   /**
    * The newest check's placements and the pillars it set aside: what `problems` was read from, so the life map's other parts (each one's
    * core, the steady and set-aside lists, the walk's spans) say the same as the plan once a later check exists (2026-11-29, the review of
@@ -1037,7 +1099,7 @@ export const PROGRESS_CHECKS = 12;
  * monthly check, the one the life map shows; without a contract the next check is RECHECK_DAYS after the last one's day.
  */
 export function lifePlanView(input: {
-  checks: readonly (PlanCheck & { id: string; scale?: ScaleAnswers | null; examples?: ExampleAnswers | null; idealDay?: IdealDay | null; insecurities?: readonly Insecurity[]; away?: readonly RelationshipKey[] })[];
+  checks: readonly (PlanCheck & { id: string; scale?: ScaleAnswers | null; examples?: ExampleAnswers | null; sounds?: Sounds | null; idealDay?: IdealDay | null; insecurities?: readonly Insecurity[]; away?: readonly RelationshipKey[] })[];
   areas: { checkId: string; at: string; inputs: AreaInputs } | null;
   summary: Pick<LifeSummary, 'areas'> | null;
   fallback?: { insecurities?: readonly Insecurity[]; idealDay?: IdealDay | null; away?: readonly RelationshipKey[] };
@@ -1066,9 +1128,11 @@ export function lifePlanView(input: {
       checkId: latest?.id ?? null,
       at: latest?.at ?? null,
       areas: input.areas?.inputs ?? null,
+      areasFrom: input.areas?.checkId ?? null,
       idealDay: latest?.idealDay ?? input.fallback?.idealDay ?? null,
       scale: latest?.scale ?? null,
       examples: latest?.examples ?? null,
+      sounds: latest?.sounds ?? null,
       placements: [...placements],
       away: [...away],
     },

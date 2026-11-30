@@ -11,6 +11,8 @@ import {
   monthlyOnOrAfter,
   movementBetween,
   moveUpNotes,
+  HOLD_CHECKS,
+  HOLD_GAP_DAYS,
   movingOn,
   RECHECK_DAYS,
   type PlanCheck,
@@ -105,27 +107,61 @@ describe('a move up is noted once, a move down never', () => {
 
 describe('moving on after a check', () => {
   const onboard: PlanCheck = { id: 'a', at: '2026-11-01T06:00:00.000Z', placements: [P('parent_child', 100, 250), P('friendship', 150, 310), P('servant_leader', 175, 250)] };
-  it('offers the next relationship that needs work once a focus pillar holds at Courage', () => {
-    const later: PlanCheck = { id: 'b', at: '2026-12-01T06:00:00.000Z', placements: [P('parent_child', 200, 250), P('friendship', 150, 310), P('servant_leader', 175, 250)] };
-    const view = lifePlanView({ checks: [later, onboard], areas: null, summary: null, checkCount: 2, dayOf: day });
+  // Family came up to Courage on the second check, and held there on the third (2026-11-30, the founder's yes: two checks in a row).
+  const second: PlanCheck = { id: 'b', at: '2026-12-01T06:00:00.000Z', placements: [P('parent_child', 200, 250), P('friendship', 150, 310), P('servant_leader', 175, 250)] };
+  const third: PlanCheck = { id: 'c', at: '2026-12-31T06:00:00.000Z', placements: [P('parent_child', 200, 310), P('friendship', 150, 310), P('servant_leader', 175, 250)] };
+  it('waits for two checks in a row at Courage: the first time it only reached Courage, and stays in the focus', () => {
+    expect(HOLD_CHECKS).toBe(2);
+    const view = lifePlanView({ checks: [second, onboard], areas: null, summary: null, checkCount: 2, dayOf: day });
+    expect(movingOn(view, ['parent_child'])).toEqual({ holding: [], reached: ['parent_child'], next: null });
+  });
+  it('offers the next relationship that needs work once a focus pillar held at Courage on the last two checks', () => {
+    const view = lifePlanView({ checks: [third, second, onboard], areas: null, summary: null, checkCount: 3, dayOf: day });
     const on = movingOn(view, ['parent_child']);
     expect(on.holding).toEqual(['parent_child']);
+    expect(on.reached).toEqual([]);
     expect(on.next?.relationship).toBe(view.problems[0]!.relationship);
     expect(on.next?.needsWork).toBe(true);
     // Never one already in the focus.
     expect(movingOn(view, ['parent_child', view.problems[0]!.relationship]).next?.relationship).toBe(view.problems[1]!.relationship);
   });
-  it('offers nothing while no focus pillar holds, or when nothing else needs work', () => {
-    const view = lifePlanView({ checks: [onboard], areas: null, summary: null, checkCount: 1, dayOf: day });
-    expect(movingOn(view, ['parent_child'])).toEqual({ holding: [], next: null });
-    const steady: PlanCheck = { id: 'b', at: '2026-12-01T06:00:00.000Z', placements: [P('parent_child', 200, 250)] };
-    const all = lifePlanView({ checks: [steady, onboard], areas: null, summary: null, checkCount: 2, dayOf: day });
-    expect(movingOn(all, ['parent_child'])).toEqual({ holding: ['parent_child'], next: null });
+  it('two checks too close together are one look: a second check minutes, or under three weeks, after the first only reaches Courage', () => {
+    // The round-10 review (2026-11-30): the life map offers Do your monthly check at any time, so the same map walked again a minute later
+    // must not count as two checks in a row.
+    expect(HOLD_GAP_DAYS).toBe(21);
+    const again: PlanCheck = { ...second, id: 'c', at: '2026-12-01T06:01:00.000Z' };
+    expect(movingOn(lifePlanView({ checks: [again, second, onboard], areas: null, summary: null, checkCount: 3, dayOf: day }), ['parent_child'])).toEqual({ holding: [], reached: ['parent_child'], next: null });
+    const soon: PlanCheck = { ...second, id: 'c', at: '2026-12-21T06:00:00.000Z' };
+    expect(movingOn(lifePlanView({ checks: [soon, second, onboard], areas: null, summary: null, checkCount: 3, dayOf: day }), ['parent_child']).holding).toEqual([]);
+    const threeWeeks: PlanCheck = { ...second, id: 'c', at: '2026-12-22T06:00:00.000Z' };
+    expect(movingOn(lifePlanView({ checks: [threeWeeks, second, onboard], areas: null, summary: null, checkCount: 3, dayOf: day }), ['parent_child']).holding).toEqual(['parent_child']);
   });
-  it('a pillar set aside or not on the newest map never holds', () => {
+  it('a floor that held but moved inside Courage or above still holds; one that dipped under it in between starts again', () => {
+    const higher: PlanCheck = { id: 'c', at: '2026-12-31T06:00:00.000Z', placements: [P('parent_child', 250, 310), P('friendship', 150, 310)] };
+    expect(movingOn(lifePlanView({ checks: [higher, second], areas: null, summary: null, checkCount: 3, dayOf: day }), ['parent_child']).holding).toEqual(['parent_child']);
+    const dipped: PlanCheck = { id: 'c', at: '2026-12-31T06:00:00.000Z', placements: [P('parent_child', 175, 250), P('friendship', 150, 310)] };
+    const back: PlanCheck = { id: 'd', at: '2027-01-30T06:00:00.000Z', placements: [P('parent_child', 200, 250), P('friendship', 150, 310)] };
+    expect(movingOn(lifePlanView({ checks: [back, dipped, second], areas: null, summary: null, checkCount: 4, dayOf: day }), ['parent_child'])).toEqual({ holding: [], reached: ['parent_child'], next: null });
+  });
+  it('one check alone, at Courage or not, never offers moving on', () => {
+    const view = lifePlanView({ checks: [onboard], areas: null, summary: null, checkCount: 1, dayOf: day });
+    expect(movingOn(view, ['parent_child'])).toEqual({ holding: [], reached: [], next: null });
+    const steadyFirst: PlanCheck = { id: 'a', at: '2026-11-01T06:00:00.000Z', placements: [P('parent_child', 200, 250)] };
+    expect(movingOn(lifePlanView({ checks: [steadyFirst], areas: null, summary: null, checkCount: 1, dayOf: day }), ['parent_child'])).toEqual({ holding: [], reached: ['parent_child'], next: null });
+  });
+  it('holds with nothing offered when nothing else needs work', () => {
+    const steady: PlanCheck = { id: 'b', at: '2026-12-01T06:00:00.000Z', placements: [P('parent_child', 200, 250)] };
+    const steadier: PlanCheck = { id: 'c', at: '2026-12-31T06:00:00.000Z', placements: [P('parent_child', 200, 250)] };
+    const all = lifePlanView({ checks: [steadier, steady, onboard], areas: null, summary: null, checkCount: 3, dayOf: day });
+    expect(movingOn(all, ['parent_child'])).toEqual({ holding: ['parent_child'], reached: [], next: null });
+  });
+  it('a pillar set aside, or placed for the first time on the newest map, never holds', () => {
     const later: PlanCheck = { id: 'b', at: '2026-12-01T06:00:00.000Z', placements: [P('friendship', 150, 310), awayPlacement('lover_partner')], away: ['lover_partner'] };
     const view = lifePlanView({ checks: [later, onboard], areas: null, summary: null, checkCount: 2, dayOf: day });
     expect(movingOn(view, ['lover_partner', 'parent_child']).holding).toEqual([]);
+    // Love was set aside before and is back at Courage now: it reached Courage this time, not two checks in a row.
+    const backNow: PlanCheck = { id: 'c', at: '2026-12-31T06:00:00.000Z', placements: [P('friendship', 150, 310), P('lover_partner', 250, 310)] };
+    expect(movingOn(lifePlanView({ checks: [backNow, later], areas: null, summary: null, checkCount: 3, dayOf: day }), ['lover_partner'])).toEqual({ holding: [], reached: ['lover_partner'], next: null });
   });
 });
 

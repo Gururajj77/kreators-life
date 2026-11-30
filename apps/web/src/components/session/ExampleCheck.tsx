@@ -14,6 +14,9 @@ export interface ExampleCheckProps {
   checks: readonly { relationship: RelationshipKey; key: ExampleLevelKey }[];
   /** A kept answer (Change my last answer). */
   initial?: ExampleAnswers | null;
+  /** The card's own draft (`onDraft`), when a word asked in the typing box draws it again: every mark kept (the verify pass, 2026-11-30). */
+  draft?: ExampleDraft | null;
+  onDraft?: (draft: ExampleDraft) => void;
   /** The marks in the shape `parseExamples` reads (only sets with all three marked; the button waits until every line is), and the person's line. */
   onSend: (value: ExampleAnswers, label: string) => void;
 }
@@ -43,9 +46,14 @@ const where = (key: ExampleLevelKey) => (key === 'courage' ? 'When it takes cour
  * just last week, it can be a recurring pattern too"): for each relationship placed high, its three everyday situations, each marked Often,
  * Sometimes or Not really in a real radio group, so the arrow keys move inside it.
  */
-export function ExampleCheck({ checks, initial, onSend }: ExampleCheckProps) {
+export function ExampleCheck({ checks, initial, draft: kept = null, onDraft, onSend }: ExampleCheckProps) {
   const asks = cleanAsks(checks);
-  const [draft, setDraft] = useState<ExampleDraft>(() => exampleDraftFrom(asks, initial));
+  const [draft, setDraft] = useState<ExampleDraft>(() => kept ?? exampleDraftFrom(asks, initial));
+  useEffect(() => {
+    onDraft?.(draft);
+    // The draft follows the card's own state; onDraft is the chat's steady writer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft]);
   const [lines, setLines] = useState<ExamplesModule | null>(loaded);
   const [failed, setFailed] = useState(false);
   const [tries, setTries] = useState(0);

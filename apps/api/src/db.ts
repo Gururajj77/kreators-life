@@ -218,6 +218,7 @@ export function toUser(r: UserRow): User {
     datePrefs: parseDatePrefs(r.date_prefs_json ?? null),
     dailyView: parseDailyView(r.daily_view_json ?? null),
     aiTables: parseAiTables(r.ai_tables_json ?? null),
+    aiLifePlan: r.ai_life_plan === 1,
     avatarUrl: r.avatar_url ?? '',
     socials: parseSocials(r.socials_json),
     links: linksOf(r),

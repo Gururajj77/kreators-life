@@ -73,14 +73,15 @@ import {
   type ScaleAnswers,
 } from '@kreators/shared/lifePlan';
 import { pillarWays, type PillarWay, type WayLayerRow, type WayTaskRow } from '@kreators/shared/lifePlanMap';
-import { LIFE_PLAN_AI_TABLES } from '@kreators/shared/lifePlanWords';
+import { parseSounds, placementsFromSounds, readBack, soundsPlaceNothing, soundsProblem, WEIGHING_KEYS, type Sounds } from '@kreators/shared/sessionSounds';
+import { HOLDS_UP, RELATIONSHIP_ABOUT, SOUND_LINE_TEXT, WEIGHING_LABELS, type SessionWords } from '../sessionWords';
 import type { AppEnv, UserRow } from '../env';
 import { BEFORE_JOINED, beforeStart, currencyOf, DATE_RE, dayInZone, newId, noteStmt, nowIso, num, oneOf, personDay, shiftDate, startDay, str, objectBody } from '../db';
 import { localDay } from '../coaching';
 import { askForCall, callPaymentsLive, openCall, withdrawCall } from '../liveCall';
 import { rampAtFor } from '../routineWeeks';
 import { lifeSummary } from './life';
-import { aiMayRead, viaAssistant } from '../aiOpen';
+import { aiMayRead, aiMayReadLifePlan, viaAssistant } from '../aiOpen';
 
 /** The strategy session: the assessment, the plan it produces, and the morning routine day by day. */
 export const session = new Hono<AppEnv>();
@@ -100,6 +101,8 @@ interface ARow {
   examples_json?: string | null;
   ideal_day_json?: string | null;
   area_rank_json?: string | null;
+  /** The short strategy session's answers (migration 0220, 2026-11-30): the weighing picks and the lines' marks, by key. NULL for a map walk. */
+  sounds_json?: string | null;
   created_at: string;
 }
 interface PRow { relationship: RelationshipKey; core_level: number; floor_level: number; evidence: string }
@@ -171,9 +174,10 @@ export function nextReviews(weekly: string, monthly: string, date: string): { we
 /**
  * latest, with the routine's repair to keep when it needed one (GET /session keeps it; a coach's read never writes). With `newest` (the
  * owner's own read, never a coach's or a call the assistant makes) it also answers `latestCheck`, the newest check's map, in the same first
- * batch, so it costs no round trip (2026-11-30, the life plan's step 5).
+ * batch, so it costs no round trip (2026-11-30, the life plan's step 5). `newest` needs the account's zone, the one its `day` is read in, so a
+ * caller that forgets it is a type error rather than India's day said quietly (round 11).
  */
-async function latestRead(db: D1Database, userId: string, date: string, opts: { newest?: boolean } = {}): Promise<{ res: SessionResponse; fix: RoutineFix | null; storedMonthly: string | null }> {
+async function latestRead(db: D1Database, userId: string, date: string, opts: { newest: true; zone: string } | { newest?: false; zone?: string } = {}): Promise<{ res: SessionResponse; fix: RoutineFix | null; storedMonthly: string | null }> {
   // Independent reads go out together, so the assistant's get_routine and the screens cost one trip here, not four.
   const [a, r, c, days, ideal, newest] = await Promise.all([
     db.prepare("SELECT * FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(userId).first<ARow>(),
@@ -182,7 +186,7 @@ async function latestRead(db: D1Database, userId: string, date: string, opts: { 
     db.prepare('SELECT day, day_type, steps_json, blocks_json, done FROM routine_days WHERE user_id = ? AND day > ? AND day <= ?').bind(userId, shiftDate(date, -7), date).all<DRow>(),
     // The ideal day in force: the newest any check gave (a monthly one may change it), the one the weekly ramp aims at (routineWeeks.ts).
     db.prepare(IDEAL_DAY_IN_FORCE).bind(userId).first<{ ideal_day_json: string | null }>(),
-    opts.newest ? newestCheckRead(db, userId) : null,
+    opts.newest ? newestCheckRead(db, userId, opts.zone) : null,
   ]);
   let assessment: Assessment | null = null;
   if (a) {
@@ -213,7 +217,7 @@ async function latestRead(db: D1Database, userId: string, date: string, opts: { 
     assessment,
     routine: r && blocks ? { id: r.id, rampStep: r.ramp_step, general: blocks.general, exceptional: blocks.exceptional, practices: json<Practices>(r.practices_json, { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }), createdAt: r.created_at } : null,
     // The weekly check's streak and its last week (routineWeeks.ts), for Daily's routine card and the life map.
-    contract: c ? { minDays: c.min_days, checkinTime: c.checkin_time, penalty: c.penalty, nextWeekly: reviews?.weekly ?? c.next_weekly, nextMonthly: reviews?.monthly ?? c.next_monthly, signedName: c.signed_name, signedAt: c.signed_at, weeksKept: c.weeks_kept ?? 0, lastWeek: parseRoutineWeek(c.last_week_json ?? null) } : null,
+    contract: c ? { minDays: c.min_days, checkinTime: c.checkin_time, penalty: c.penalty, nextWeekly: reviews?.weekly ?? c.next_weekly, nextMonthly: reviews?.monthly ?? c.next_monthly, monthlyDue: c.next_monthly, signedName: c.signed_name, signedAt: c.signed_at, weeksKept: c.weeks_kept ?? 0, lastWeek: parseRoutineWeek(c.last_week_json ?? null) } : null,
     today: today ? { day: today.day, dayType: today.day_type, steps: json<string[]>(today.steps_json, []), blocks: json<BlockKey[]>(today.blocks_json, []), done: today.done === 1 } : null,
     week: { done: week.filter((d) => d === true).length, days: week },
     ...(opts.newest ? { latestCheck: newest } : {}),
@@ -221,8 +225,11 @@ async function latestRead(db: D1Database, userId: string, date: string, opts: { 
   // The monthly review as stored, never stepped on: the day a missed check fell due (`dueOn`, checkIsDue's one rule).
   return { res, fix: blocks?.fix ?? null, storedMonthly: c?.next_monthly ?? null };
 }
-/** The owner's own read of the session, with the newest check's map (`latestCheck`), for every route the person calls themselves. */
-const ownLatest = async (db: D1Database, userId: string, date: string, newest: boolean): Promise<SessionResponse> => (await latestRead(db, userId, date, { newest })).res;
+/**
+ * The owner's own read of the session, with the newest check's map (`latestCheck`, its own day in the account's zone), for every route the
+ * person calls themselves.
+ */
+const ownLatest = async (db: D1Database, user: Pick<UserRow, 'id' | 'timezone'>, date: string, newest: boolean): Promise<SessionResponse> => (await latestRead(db, user.id, date, { newest, zone: user.timezone })).res;
 
 /**
  * The person's day: the one the device sent when it is a real day no further ahead than tomorrow in their zone, else today in
@@ -252,8 +259,10 @@ function routineDayProblem(date: unknown, today: unknown, zone: string, joined?:
 // first by created_at then rowid, which the assessments_user index (user_id, created_at) serves. Owner only in every statement.
 // ---------------------------------------------------------------------------
 
-const CHECK_COLUMNS = 'id, kind, created_at, insecurities_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json';
-type CheckRow = Pick<ARow, 'id' | 'kind' | 'created_at' | 'insecurities_json' | 'away_json' | 'areas_json' | 'scale_json' | 'examples_json' | 'ideal_day_json' | 'area_rank_json'>;
+// `sounds_json` (2026-11-30, the short strategy session) rides every reading of the checks; the coach's (`coachPlanReads`, `lifePlanForCoach`)
+// and AI chat's (`lifePlanForAi`) builders return only their own fields, never `inputs`, so it never reaches either (sessionSounds.test.ts).
+const CHECK_COLUMNS = 'id, kind, created_at, insecurities_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, sounds_json';
+type CheckRow = Pick<ARow, 'id' | 'kind' | 'created_at' | 'insecurities_json' | 'away_json' | 'areas_json' | 'scale_json' | 'examples_json' | 'ideal_day_json' | 'area_rank_json' | 'sounds_json'>;
 /**
  * The placements of the newest checks. `+user_id` keeps the owner filter off the planner's index choice, so SQLite reads through the
  * (assessment_id, relationship) unique index, seven rows a check, instead of every placement the person ever made through idx_placements_user.
@@ -272,6 +281,7 @@ function checksOf(rows: readonly CheckRow[], ps: readonly CheckPRow[]) {
     ranks: parseStoredRanks(a.area_rank_json ?? null),
     scale: parseScale(a.scale_json ?? null),
     examples: parseExamples(a.examples_json ?? null),
+    sounds: parseSounds(a.sounds_json ?? null),
     idealDay: parseIdealDay(a.ideal_day_json ?? null),
     insecurities: json<Insecurity[]>(a.insecurities_json ?? '[]', []),
     away: parseAway(json<unknown>(a.away_json ?? '[]', [])),
@@ -280,9 +290,12 @@ function checksOf(rows: readonly CheckRow[], ps: readonly CheckPRow[]) {
 /**
  * The newest check's map (2026-11-30, the life plan's step 5): its placements after the evidence rule and the pillars it set aside, the ones the
  * plan's `inputs` carry, so a pillar page, Pillars and the life map read one map with no plan read. Two reads through assessments_user and the
- * placements' (assessment_id, relationship) index, sent in the session's first batch.
+ * placements' (assessment_id, relationship) index, sent in the session's first batch. `day` is the check's own day in the account's zone
+ * (`dayInZone`, the plan's own `dayOf`), and the check is the newest of any kind in the plan's own order, so it is the day the plan's
+ * `lastCheck` and `dueOn` count from (`nextCheckFrom`): Pillars' card with no contract names the server's due day, not the device's guess
+ * (round 11). The zone is the session user's, already read, so it costs no trip.
  */
-async function newestCheckRead(db: D1Database, userId: string): Promise<NonNullable<SessionResponse['latestCheck']> | null> {
+async function newestCheckRead(db: D1Database, userId: string, zone: string): Promise<NonNullable<SessionResponse['latestCheck']> | null> {
   const [row, ps] = await Promise.all([
     db.prepare('SELECT id, kind, created_at, away_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(userId).first<{ id: string; kind: Assessment['kind']; created_at: string; away_json: string | null }>(),
     db.prepare(PLACEMENTS_OF_CHECKS).bind(userId, 1).all<CheckPRow>(),
@@ -292,6 +305,7 @@ async function newestCheckRead(db: D1Database, userId: string): Promise<NonNulla
     id: row.id,
     kind: row.kind,
     at: row.created_at,
+    day: dayInZone(zone, new Date(row.created_at)),
     placements: ps.results
       .filter((p) => p.assessment_id === row.id)
       .map((p) => {
@@ -367,18 +381,35 @@ session.get('/', async (c) => {
   const user = c.get('user');
   const db = c.env.DB;
   const date = dateOf(c.req.query('date'), user.timezone);
-  // A call the assistant makes gets the plan only through read_life_plan's door (2026-11-30, step 6): while the person has shown Life map
-  // answers and Life map to AI chat (Show to AI chat; Life map too since the review of steps 5 and 6, for the placements the words name) and
-  // only for a model that keeps nothing (`ai=private`), the rule read_journal follows, since the plan holds Life's area scores, which come
-  // from mood, sleep and stress. Then the journal's tagged feelings count in its ranking only while Journal entries is shown too. Otherwise it
-  // is left out, as before. Never the ways: AI chat reads the plan's words, never the way through a pyramid.
-  const wantPlan = c.req.query('plan') === '1' && LIFE_PLAN_AI_TABLES.every((k) => aiMayRead(c, k));
+  // A call the assistant makes gets the plan only through read_life_plan's door (2026-11-30, step 6): while the person has said Let AI chat
+  // read my life plan (`users.ai_life_plan`, the founder's yes of 2026-11-30, in place of the two tables' switches) and only for a model that
+  // keeps nothing (`ai=private`), the rule read_journal follows, since the plan holds Life's area scores, which come from mood, sleep and
+  // stress. Then the journal's tagged feelings count in its ranking only while Journal entries is shown too. Otherwise it is left out, as
+  // before. Never the ways: AI chat reads the plan's words, never the way through a pyramid.
+  const wantPlan = c.req.query('plan') === '1' && aiMayReadLifePlan(c);
   const wantWays = wantPlan && c.req.query('ways') === '1' && !viaAssistant(c);
   // The newest check's map rides the first batch for the owner (`latestCheck`, 2026-11-30, step 5), never for a call the assistant makes.
-  const [{ res, fix, storedMonthly }, plan, ways] = await Promise.all([latestRead(db, user.id, date, { newest: !viaAssistant(c) }), wantPlan ? planReads(db, user, date, 2, { journal: aiMayRead(c, 'journal') }) : null, wantWays ? waysRead(db, user.id, date) : null]);
+  const [{ res, fix, storedMonthly }, plan, ways] = await Promise.all([latestRead(db, user.id, date, { newest: !viaAssistant(c), zone: user.timezone }), wantPlan ? planReads(db, user, date, 2, { journal: aiMayRead(c, 'journal') }) : null, wantWays ? waysRead(db, user.id, date) : null]);
   // A routine that needed putting right is kept once, so Daily, the life map, the assistant and the Companion all read it.
   if (fix) await keepRoutineFix(db, user.id, fix);
-  return c.json(plan ? { ...res, plan: planOf(plan, res, user.timezone, storedMonthly), ...(ways ? { ways } : {}) } : res);
+  if (!plan) return c.json(res);
+  const view = planOf(plan, res, user.timezone, storedMonthly);
+  // What the short session said (`inputs.sounds`, 2026-11-30) and the read-back drawn from it stay with the owner: a call AI chat makes gets
+  // the plan without them (its read_life_plan words never carry them either), and the read-back is the server's, never the device's.
+  if (viaAssistant(c)) return c.json({ ...res, plan: { ...view, inputs: { ...view.inputs, sounds: null } } });
+  return c.json({ ...res, plan: view, readBack: readBack(view.inputs.placements, view.inputs.sounds, view.inputs.away), ...(ways ? { ways } : {}) });
+});
+
+/**
+ * The short strategy session's words (2026-11-30): the first step's choices, the lines, what each relationship is about and what it holds up.
+ * They are written from the founder's own table, which says "Do not Share elsewhere", so they live in the Worker (sessionWords.ts) and reach
+ * only a signed-in person here: never a web chunk, the public site, an email, a log line or AI chat (refused). No database trip; no limit,
+ * like GET /session, since the words are the same for everyone and a limit would write a row on every read.
+ */
+session.get('/words', (c) => {
+  if (viaAssistant(c)) return c.json({ error: 'AI chat cannot read these words.' }, 403);
+  const words: SessionWords = { weighing: WEIGHING_KEYS.map((key) => ({ key, label: WEIGHING_LABELS[key] })), lines: SOUND_LINE_TEXT, about: RELATIONSHIP_ABOUT, holdsUp: HOLDS_UP };
+  return c.json(words);
 });
 
 /**
@@ -405,6 +436,29 @@ export async function progressRead(db: D1Database, userId: string) {
     db.prepare(PLACEMENTS_OF_CHECKS).bind(userId, n).all<CheckPRow>(),
   ]);
   return lifePlanProgress(checksOf(rows.results, ps.results));
+}
+
+/**
+ * What a life coach's view of the plan reads (2026-11-30, the founder's yes: behind the student's Life map answers switch for that coach;
+ * `lifePlanForCoach` builds it): the newest PROGRESS_CHECKS checks and one more (for the moves between them), the newest area inputs and how
+ * many checks there are. Never Life's summary, so the ranks come from what the student said and placed alone. Four reads in one turn, so
+ * they ride the coach page's own batch beside `latest`; owner only in every statement (the student's id), through assessments_user and the
+ * placements' (assessment_id, relationship) unique index.
+ */
+export async function coachPlanReads(db: D1Database, studentId: string) {
+  const n = PROGRESS_CHECKS + 1;
+  const [rows, ps, inputs, count] = await Promise.all([
+    db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(studentId, n).all<CheckRow>(),
+    db.prepare(PLACEMENTS_OF_CHECKS).bind(studentId, n).all<CheckPRow>(),
+    db.prepare('SELECT id, created_at, areas_json FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(studentId).first<{ id: string; created_at: string; areas_json: string }>(),
+    db.prepare('SELECT COUNT(*) AS n FROM assessments WHERE user_id = ?').bind(studentId).first<{ n: number }>(),
+  ]);
+  const areas = inputs ? parseAreaInputs(inputs.areas_json) : null;
+  return {
+    checks: checksOf(rows.results, ps.results),
+    areas: inputs && areas ? { checkId: inputs.id, at: inputs.created_at, inputs: areas } : null,
+    count: Number(count?.n) || 0,
+  };
 }
 
 /**
@@ -465,7 +519,77 @@ session.post('/call/:id/withdraw', async (c) => {
   return c.json({ ok: true });
 });
 
-/** The assessment: seven placements, fears, insecurities, the scorecard, the real day. The rules run here, not in the browser. */
+/** The last day as it went, read kindly: real times or the defaults, a line about the evening and an optional gym time. */
+function realDayOf(raw: unknown): RealDay {
+  const rd = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return { wake: time(rd.wake, DEFAULT_REAL_DAY.wake), sleep: time(rd.sleep, DEFAULT_REAL_DAY.sleep), workStart: time(rd.workStart, DEFAULT_REAL_DAY.workStart), workEnd: time(rd.workEnd, DEFAULT_REAL_DAY.workEnd), evening: str(rd.evening, 200), gym: time(rd.gym, '') };
+}
+/** Fears as kept: each with words and a relationship, how much it drives decisions (sometimes unless said), at most MAX_FEARS. Read kindly. */
+function readFears(raw: unknown): Fear[] {
+  return (Array.isArray(raw) ? raw : [])
+    .map((f) => (f && typeof f === 'object' ? (f as Record<string, unknown>) : {}))
+    .filter((f) => isRelationshipKey(f.relationship) && str(f.text, 120))
+    .map((f) => ({ text: str(f.text, 120), relationship: f.relationship as RelationshipKey, drives: oneOf(f.drives, DRIVES, 'sometimes') }))
+    .slice(0, MAX_FEARS);
+}
+/** What weighs as kept: each with words, a relationship and a weight out of ten (five unless said), at most MAX_INSECURITIES. Read kindly. */
+function readInsecurities(raw: unknown): Insecurity[] {
+  return (Array.isArray(raw) ? raw : [])
+    .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
+    .filter((i) => isRelationshipKey(i.relationship) && str(i.text, 120))
+    .map((i) => ({ text: str(i.text, 120), weight: num(i.weight, 5, 0, 10) ?? 5, relationship: i.relationship as RelationshipKey }))
+    .slice(0, MAX_INSECURITIES);
+}
+/**
+ * Why a list of fears or of what weighs cannot be kept from the life map's editor (PUT /session/way, 2026-11-30), in words, or null: a list,
+ * at most its MAX, each with words of up to 120 letters and one of the seven, a fear's drive yes, sometimes or no, a weight a whole number from
+ * 0 to 10. The older readers above stay kind for the session's own body; this route refuses out loud.
+ */
+function wayProblem(raw: unknown, kind: 'fears' | 'insecurities'): string | null {
+  const max = kind === 'fears' ? MAX_FEARS : MAX_INSECURITIES;
+  if (!Array.isArray(raw)) return kind === 'fears' ? 'Send what holds you back as a list.' : 'Send what weighs on you as a list.';
+  if (raw.length > max) return `Name up to ${max}.`;
+  for (const x of raw) {
+    const o = (x && typeof x === 'object' && !Array.isArray(x) ? x : null) as Record<string, unknown> | null;
+    if (!o || typeof o.text !== 'string' || !o.text.trim()) return 'Say each one in a few words.';
+    if (o.text.trim().length > 120) return 'Keep each one under 120 letters.';
+    if (!isRelationshipKey(o.relationship)) return 'Pick the relationship each one touches.';
+    if (kind === 'fears' && o.drives !== undefined && !(typeof o.drives === 'string' && (DRIVES as readonly string[]).includes(o.drives))) return 'Say yes, sometimes or no for how much it drives your choices.';
+    if (kind === 'insecurities' && o.weight !== undefined && !(typeof o.weight === 'number' && Number.isInteger(o.weight) && o.weight >= 0 && o.weight <= 10)) return 'Pick how much it weighs.';
+  }
+  return null;
+}
+/** The practices as kept, from the session's plan or the life map's editor: a known mantra (your own needs its words), a breathing, the line, the page. */
+function readPractices(raw: unknown, focus: RelationshipKey[]): Practices {
+  const pr = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const mantra = oneOf(pr.mantra, MANTRAS.map((m) => m.key) as unknown as readonly Practices['mantra'][], 'none');
+  const ownMantra = str(pr.ownMantra, OWN_MANTRA_MAX);
+  return {
+    // A mantra of your own needs its words; without them it is no mantra yet.
+    mantra: mantra === 'own' && !ownMantra ? 'none' : mantra,
+    ...(mantra === 'own' && ownMantra ? { ownMantra } : {}),
+    breathing: oneOf(pr.breathing, BREATHING.map((b) => b.key) as unknown as readonly Practices['breathing'][], 'box'),
+    affirmation: str(pr.affirmation, 240) || affirmationFor(focus),
+    reading: str(pr.reading, 120),
+  };
+}
+/** Why practices from the life map's editor cannot be kept (PUT /session/practices), in words, or null. Each part may be left out. */
+function practicesProblem(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'Send your practices.';
+  const pr = raw as Record<string, unknown>;
+  const text = (v: unknown, max: number) => v === undefined || (typeof v === 'string' && v.trim().length <= max);
+  if (pr.mantra !== undefined && !(typeof pr.mantra === 'string' && MANTRAS.some((m) => m.key === pr.mantra))) return 'Pick one of the mantras, your own, or none yet.';
+  if (pr.breathing !== undefined && !(typeof pr.breathing === 'string' && BREATHING.some((b) => b.key === pr.breathing))) return 'Pick one of the ways to breathe.';
+  if (!text(pr.ownMantra, OWN_MANTRA_MAX)) return `Keep your mantra under ${OWN_MANTRA_MAX} letters.`;
+  if (!text(pr.affirmation, 240)) return 'Keep the line under 240 letters.';
+  if (!text(pr.reading, 120)) return 'Keep the page to read under 120 letters.';
+  return null;
+}
+
+/**
+ * The assessment: the map (the short session's lines, the scale walked once, or an older client's seven placements), what weighs, the areas,
+ * the days. The rules run here, not in the browser, and the answer carries the read-back the screen draws (`readBack`, never the device's own).
+ */
 session.post('/assessment', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
@@ -473,19 +597,24 @@ session.post('/assessment', async (c) => {
   const kind = oneOf(body.kind, ['onboard', 'monthly', 'quarterly', 'biannual'] as const, 'onboard');
   // The life plan's inputs (2026-11-29), each optional so an older client keeps working: the scale (the sixteen feelings, each with the
   // relationships where it shows up), the three examples, what matters most and how hard each area is, and the ideal day. Each is checked by
-  // its one reader and refused out loud; nothing half-read is kept.
+  // its one reader and refused out loud; nothing half-read is kept. Since 2026-11-30 the short session sends `sounds` instead of a map: what
+  // weighs (up to three picks) and how often each line sounded like the person; the server turns them into the same placements.
   const sent = (v: unknown) => v !== undefined && v !== null;
-  const problem = (sent(body.scale) && scaleProblem(body.scale)) || (sent(body.examples) && examplesProblem(body.examples)) || (sent(body.areas) && areaInputsProblem(body.areas)) || null;
+  if (sent(body.sounds) && (sent(body.scale) || sent(body.examples) || (Array.isArray(body.placements) && body.placements.length > 0))) return c.json({ error: 'Send the lines or the map walk, not both.' }, 400);
+  const problem = (sent(body.sounds) && soundsProblem(body.sounds)) || (sent(body.scale) && scaleProblem(body.scale)) || (sent(body.examples) && examplesProblem(body.examples)) || (sent(body.areas) && areaInputsProblem(body.areas)) || null;
   if (problem) return c.json({ error: problem }, 400);
   // An ideal day needs real times and 12 to 20 hours awake, so lights out typed as 11:00 for 11pm is refused, never ramped into the morning.
   const idealWhy = sent(body.idealDay) ? idealDayProblem(body.idealDay) : null;
   if (idealWhy) return c.json({ error: idealWhy }, 400);
   const idealDay = sent(body.idealDay) ? parseIdealDay(body.idealDay) : null;
+  const sounds: Sounds | null = sent(body.sounds) ? parseSounds(body.sounds) : null;
   const scale: ScaleAnswers | null = sent(body.scale) ? parseScale(body.scale) : null;
   const examples: ExampleAnswers | null = sent(body.examples) ? parseExamples(body.examples) : null;
   const areas: AreaInputs | null = sent(body.areas) ? parseAreaInputs(body.areas) : null;
   let placements: Placement[] = [];
-  if (scale) {
+  if (sounds) {
+    // Placed below, once the check before this one is read: the lines carry its placements forward where they say nothing new.
+  } else if (scale) {
     // The scale: a relationship with no tick has no placement; the ticks become a core and a floor through placementFromPicks, the one rule.
     placements = placementsFromScale(scale);
   } else {
@@ -505,7 +634,9 @@ session.post('/assessment', async (c) => {
     if (at >= 0) placements[at] = awayPlacement(k);
     else placements.push(awayPlacement(k));
   }
-  if (scale) {
+  if (sounds) {
+    // The lines place each relationship they say something of (placementsFromSounds), checked once the check before this one is read.
+  } else if (scale) {
     if (!placements.some((p) => !away.includes(p.relationship))) return c.json({ error: 'Tick at least one feeling for one of the seven relationships.' }, 400);
   } else if (new Set(placements.map((p) => p.relationship)).size !== RELATIONSHIPS.length) return c.json({ error: 'place every one of the seven relationships' }, 400);
   // A placement at Inner light or higher whose three examples were marked keeps an evidence line only when two or more happen, so the
@@ -517,27 +648,35 @@ session.post('/assessment', async (c) => {
   // same turn, so still one round trip.
   // And, for a later check that sets a pillar aside, the onboard map's focus, which Daily's By context and Plan my week read (the review of
   // steps 5 and 6): the pillar leaves it in the same batch as the check, as PUT /away does. Still one round trip.
+  // A check made with the lines (2026-11-30) reads the latest onboard row too, for the fears it carries forward; still the same turn. So does
+  // any check that leaves the fears out (the round-11 verify pass: the deep path's map walk sends none, since they are named on the life map).
+  const carryFears = sounds !== null || body.fears === undefined;
   const [before, deal, onboard] = await Promise.all([
     planReads(db, user, date, 1),
     db.prepare('SELECT id, next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; next_monthly: string }>(),
-    kind !== 'onboard' && away.length ? db.prepare("SELECT id, focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string }>() : null,
+    (kind !== 'onboard' && away.length) || carryFears ? db.prepare("SELECT id, focus_json, fears_json, real_day_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; fears_json: string; real_day_json: string }>() : null,
   ]);
-  const onboardFocus = onboard ? json<RelationshipKey[]>(onboard.focus_json, []) : [];
+  // The lines place each relationship not set aside that they say something of, carrying the check before this one forward where they say
+  // nothing new (and never a false Up, placementsFromSounds): the same placements every reader of the map already reads.
+  if (sounds) placements = placementsFromSounds(sounds, away, before.checks[0]?.placements ?? [], before.checks[0]?.away ?? []);
+  // A relationship whose lines were all skipped, with no placement before, is not placed (the round-11 review); a check that places none the
+  // person keeps (only a set-aside pillar's lines marked) is refused in words, so the map always holds one.
+  const nothing = sounds ? soundsPlaceNothing(placements, away) : null;
+  if (nothing) return c.json({ error: nothing }, 400);
+  // A later check that sets a pillar aside takes it out of the onboard map's focus (never a new onboard check: its own focus is set below).
+  const trimFocus = kind !== 'onboard' && away.length > 0 && onboard !== null;
+  const onboardFocus = trimFocus ? json<RelationshipKey[]>(onboard?.focus_json ?? '[]', []) : [];
   const focusLeft = onboardFocus.filter((k) => !away.includes(k));
-  const fears: Fear[] = (Array.isArray(body.fears) ? body.fears : [])
-    .map((f) => (f && typeof f === 'object' ? (f as Record<string, unknown>) : {}))
-    .filter((f) => isRelationshipKey(f.relationship) && str(f.text, 120))
-    .map((f) => ({ text: str(f.text, 120), relationship: f.relationship as RelationshipKey, drives: oneOf(f.drives, DRIVES, 'sometimes') }))
-    .slice(0, MAX_FEARS);
-  // What weighs, as the person named it. A later check that did not ask (no `insecurities` in the body) carries the newest check's list
-  // forward, so an empty list on a check is always a real "none" and the plan reads the newest check's own answer.
-  const carried = kind !== 'onboard' && body.insecurities === undefined;
+  // Fears and what weighs are named on the life map now (PUT /session/way), never in the session: a check made with the lines, or one that
+  // leaves the fears out (Walk the whole map, onboard or monthly), carries the fears of the latest onboard check forward, so "Start again" and
+  // the deep path never empty what the person named. Fears sent with a map walk (an older client) are kept as sent, an empty list as "none".
+  const fears: Fear[] = readFears(carryFears ? json<unknown>(onboard?.fears_json ?? '[]', []) : body.fears);
+  // What weighs, as the person named it. Any check that did not send it (no `insecurities` in the body), onboard or later, carries the newest
+  // check's list forward (the round-11 verify pass: the walk's onboard check had emptied it), so an empty list on a check is always a real
+  // "none" and the plan reads the newest check's own answer.
+  const carried = body.insecurities === undefined;
   const named: unknown = carried ? before.checks[0]?.insecurities : body.insecurities;
-  const insecurities: Insecurity[] = (Array.isArray(named) ? named : [])
-    .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
-    .filter((i) => isRelationshipKey(i.relationship) && str(i.text, 120))
-    .map((i) => ({ text: str(i.text, 120), weight: num(i.weight, 5, 0, 10) ?? 5, relationship: i.relationship as RelationshipKey }))
-    .slice(0, MAX_INSECURITIES);
+  const insecurities: Insecurity[] = readInsecurities(named);
   // Scores: every slider is 0 to 10; a high relationship score over a low floor is settled by its three Courage examples when they were
   // marked, else by the older behaviour answer.
   const rawScores = (body.scores && typeof body.scores === 'object' ? body.scores : {}) as Record<string, unknown>;
@@ -550,8 +689,9 @@ session.post('/assessment', async (c) => {
     const floor = flagged.get(k as RelationshipKey)?.floor;
     scores[k] = floor === undefined ? v : settleWithExamples(v, floor, examples?.[k as RelationshipKey]?.courage, num(behaviour[k], null, 0, 7));
   }
-  const rd = (body.realDay && typeof body.realDay === 'object' ? body.realDay : {}) as Record<string, unknown>;
-  const realDay: RealDay = { wake: time(rd.wake, DEFAULT_REAL_DAY.wake), sleep: time(rd.sleep, DEFAULT_REAL_DAY.sleep), workStart: time(rd.workStart, DEFAULT_REAL_DAY.workStart), workEnd: time(rd.workEnd, DEFAULT_REAL_DAY.workEnd), evening: str(rd.evening, 200), gym: time(rd.gym, '') };
+  // A check made with the lines and no days sent (the round-11 review: "Start again" saves the lines before Your days) carries the last onboard
+  // check's own day, never the default 8:30am and 12:30am the person never typed, which signing would build their routine from.
+  const realDay = realDayOf(!sent(body.realDay) && sounds && onboard ? json<unknown>(onboard.real_day_json, null) : body.realDay);
   // The ranking at this moment, kept with the check (numbers only), so the history shows how it moved: the newest area inputs (this check's,
   // else an earlier one's), Life's live signals and this map's problem relationships.
   const inputs = areas ?? before.areas?.inputs ?? null;
@@ -560,7 +700,7 @@ session.post('/assessment', async (c) => {
   const id = newId();
   const now = nowIso();
   const kept = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
-  const check = { id, kind, at: now, placements, ranks: storedRanks(ranks), scale, examples, idealDay, insecurities, away };
+  const check = { id, kind, at: now, placements, ranks: storedRanks(ranks), scale, examples, sounds, idealDay, insecurities, away };
   // The plan as it stands with this check, worked out from what was read before the write, so it costs no more trips.
   const planWith = (res: SessionResponse | null) =>
     lifePlanView({
@@ -575,7 +715,7 @@ session.post('/assessment', async (c) => {
   // One suggestion, one rule (suggestedFocus): a check with the new inputs (the scale or the areas) suggests every relationship that needs
   // work, any number (2026-11-29, the founder: "can be more than 2"), or the plan's own first pillars when none is below Courage; an older
   // client's seven placements keep pickFocus, floors under Courage first, two at most as that client always showed.
-  const focus = scale || areas ? suggestedFocus(planWith(null), placements.map((p) => p.relationship).filter((k) => !away.includes(k))) : pickFocus(placements, insecurities, away);
+  const focus = scale || areas || sounds ? suggestedFocus(planWith(null), placements.map((p) => p.relationship).filter((k) => !away.includes(k))) : pickFocus(placements, insecurities, away);
   // The monthly check (2026-11-30, step 5): the next one is due thirty days after this check's own day, in the person's zone. The contract's
   // monthly review moves there, guarded on the date read so two checks at once move it once, and the reminder wakes at nine that day.
   const zone = user.timezone || DEFAULT_ZONE;
@@ -584,17 +724,17 @@ session.post('/assessment', async (c) => {
   const ups = before.checks[0] ? moveUpNotes(movementBetween(before.checks[0], check)) : [];
   await db.batch([
     db
-      .prepare('INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, user.id, kind, JSON.stringify(fears), JSON.stringify(insecurities), JSON.stringify(scores), JSON.stringify(realDay), JSON.stringify(focus), JSON.stringify(away), kept(areas), kept(scale), kept(examples), kept(idealDay), JSON.stringify(storedRanks(ranks)), now),
+      .prepare('INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, sounds_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, user.id, kind, JSON.stringify(fears), JSON.stringify(insecurities), JSON.stringify(scores), JSON.stringify(realDay), JSON.stringify(focus), JSON.stringify(away), kept(areas), kept(scale), kept(examples), kept(idealDay), JSON.stringify(storedRanks(ranks)), kept(sounds), now),
     ...placements.map((p) => db.prepare('INSERT INTO placements (id, assessment_id, user_id, relationship, core_level, floor_level, core_band, floor_band, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), id, user.id, p.relationship, p.core, p.floor, levelByValue(p.core)!.band, levelByValue(p.floor)!.band, p.evidence, now)),
     ...(deal ? [db.prepare('UPDATE contracts SET next_monthly = ? WHERE id = ? AND user_id = ? AND next_monthly = ?').bind(nextMonthly, deal.id, user.id, deal.next_monthly)] : []),
     // Guarded on the focus read, so a focus changed in another tab meanwhile is never written over.
-    ...(onboard && focusLeft.length !== onboardFocus.length ? [db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ? AND user_id = ? AND focus_json = ?').bind(JSON.stringify(focusLeft), onboard.id, user.id, onboard.focus_json)] : []),
+    ...(trimFocus && onboard && focusLeft.length !== onboardFocus.length ? [db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ? AND user_id = ? AND focus_json = ?').bind(JSON.stringify(focusLeft), onboard.id, user.id, onboard.focus_json)] : []),
     db.prepare('UPDATE users SET check_remind_at = ? WHERE id = ?').bind(checkRemindAt(nextMonthly, zone), user.id),
     ...ups.map((u) => noteStmt(db, { id: `life-up-${id}-${u.relationship}`, userId: user.id, kind: 'reminder', title: u.title, body: u.body, link: '/tower#life-map-moved' }, 'once')),
   ]);
-  const res = await ownLatest(db, user.id, date, !viaAssistant(c));
-  return c.json({ ...res, suggestedFocus: focus, plan: planWith(res) }, 201);
+  const res = await ownLatest(db, user, date, !viaAssistant(c));
+  return c.json({ ...res, suggestedFocus: focus, plan: planWith(res), readBack: readBack(placements, sounds, away) }, 201);
 });
 
 /**
@@ -636,7 +776,7 @@ session.put('/away', async (c) => {
       : []),
     ...(newest && newest.id !== a.id ? [db.prepare('UPDATE assessments SET away_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(toggled(newest.away_json)), newest.id, user.id)] : []),
   ]);
-  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+  return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
 /**
@@ -654,7 +794,7 @@ session.put('/focus', async (c) => {
   if (!Array.isArray(body.from)) return c.json({ error: 'Send the focus you read.' }, 400);
   const [a, newest] = await Promise.all([
     db.prepare("SELECT id, focus_json, away_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; away_json: string | null }>(),
-    newestCheckRead(db, user.id),
+    newestCheckRead(db, user.id, user.timezone),
   ]);
   if (!a || !newest) return c.json({ error: 'do the assessment first' }, 400);
   const placed = new Set(newest.placements.map((p) => p.relationship).filter((k) => !newest.away.includes(k)));
@@ -666,7 +806,210 @@ session.put('/focus', async (c) => {
   if (!same(read, kept)) return c.json({ error: 'changed', focus: kept }, 409);
   const wrote = await db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ? AND user_id = ? AND focus_json = ?').bind(JSON.stringify(focus), a.id, user.id, a.focus_json).run();
   if (!wrote.meta.changes) return c.json({ error: 'changed', focus: kept }, 409);
-  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+  return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+});
+
+/**
+ * Change the newest check (2026-11-30, the short strategy session). The short session saves the lines first (POST /session/assessment) and
+ * draws the read-back from that answer (the lead's call: one source, never the device's own reading), so what comes after it (what matters
+ * most, the days) and an answer said again ("Not quite", "Change my last answer") amend that same check here instead of making a second one.
+ * Only the newest check and only the person's own; never an onboard check whose plan is signed (409: run the session again). Each part is
+ * optional and refused out loud as POST does; one left out keeps what the check holds, and sending the lines replaces a walk and the other way
+ * round. The placements are worked out again from the check before it, with the ranking, the suggested focus and the move-up notes (a stale
+ * one goes, in the same batch). The write is guarded on every column it read, and each statement after it on the state it wrote, so two tabs
+ * change it once (409 `changed`). Four round trips, as POST. Limit `setup`.
+ */
+session.put('/check', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  const id = typeof body.id === 'string' ? body.id : '';
+  if (!/^[\w-]{1,64}$/.test(id)) return c.json({ error: 'Send the check you are changing.' }, 400);
+  const sent = (v: unknown) => v !== undefined && v !== null;
+  if (sent(body.placements)) return c.json({ error: 'Run the session again to place each relationship.' }, 400);
+  if (sent(body.sounds) && (sent(body.scale) || sent(body.examples))) return c.json({ error: 'Send the lines or the map walk, not both.' }, 400);
+  if (body.away !== undefined && !Array.isArray(body.away)) return c.json({ error: 'Send the pillars set aside as a list.' }, 400);
+  const problem =
+    (sent(body.sounds) && soundsProblem(body.sounds)) ||
+    (sent(body.scale) && scaleProblem(body.scale)) ||
+    (sent(body.examples) && examplesProblem(body.examples)) ||
+    (sent(body.areas) && areaInputsProblem(body.areas)) ||
+    (sent(body.idealDay) && idealDayProblem(body.idealDay)) ||
+    null;
+  if (problem) return c.json({ error: problem }, 400);
+  const mapSent = sent(body.sounds) || sent(body.scale) || sent(body.examples) || body.away !== undefined;
+  if (!mapSent && !sent(body.areas) && !sent(body.idealDay) && !sent(body.realDay)) return c.json({ error: 'Send what you are changing.' }, 400);
+  const date = dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone);
+  // One turn, so one round trip: the newest two checks with Life's signals, the check itself, and whether a plan was signed on it.
+  const [read, row, signed] = await Promise.all([
+    planReads(db, user, date, 2),
+    db.prepare('SELECT * FROM assessments WHERE id = ? AND user_id = ?').bind(id, user.id).first<ARow>(),
+    db.prepare('SELECT id FROM contracts WHERE assessment_id = ? AND user_id = ? LIMIT 1').bind(id, user.id).first<{ id: string }>(),
+  ]);
+  if (!row) return c.json({ error: 'not found' }, 404);
+  // Only the newest check changes: one kept since (another tab, a monthly check) reads as a change somewhere else.
+  const stored = read.checks[0];
+  if (!stored || stored.id !== row.id) return c.json({ error: 'changed' }, 409);
+  if (row.kind === 'onboard' && signed) return c.json({ error: 'Your plan is signed. Run the session again from your life map to change it.' }, 409);
+  const before = read.checks[1] ?? null;
+  const sounds: Sounds | null = sent(body.sounds) ? parseSounds(body.sounds) : sent(body.scale) ? null : (stored.sounds ?? null);
+  const scale: ScaleAnswers | null = sent(body.scale) ? parseScale(body.scale) : sent(body.sounds) ? null : (stored.scale ?? null);
+  const examples: ExampleAnswers | null = sent(body.sounds) ? null : sent(body.examples) ? parseExamples(body.examples) : sent(body.scale) ? null : (stored.examples ?? null);
+  if (sent(body.examples) && !scale) return c.json({ error: 'Send the examples with the map walk.' }, 400);
+  if (body.away !== undefined && !sounds && !scale) return c.json({ error: 'Run the session again to change this map.' }, 400);
+  const away = Array.isArray(body.away) ? parseAway(body.away) : [...(stored.away ?? [])];
+  // A pillar set aside on a later check leaves the onboard focus in the same batch (POST's trimFocus, PUT /away); this route keeps no such
+  // trim, so it sets nothing new aside on a monthly check (the round-11 review): the life map's Part of your life? does that.
+  if (row.kind !== 'onboard' && away.some((k) => !(stored.away ?? []).includes(k))) return c.json({ error: 'To set a pillar aside, use Part of your life? on your life map.' }, 400);
+  let placements: Placement[] = stored.placements.map((p) => ({ ...p }));
+  if (mapSent && sounds) {
+    placements = placementsFromSounds(sounds, away, before?.placements ?? [], before?.away ?? []);
+    const nothing = soundsPlaceNothing(placements, away);
+    if (nothing) return c.json({ error: nothing }, 400);
+  } else if (mapSent && scale) {
+    placements = placementsFromScale(scale);
+    for (const k of away) {
+      const at = placements.findIndex((p) => p.relationship === k);
+      if (at >= 0) placements[at] = awayPlacement(k);
+      else placements.push(awayPlacement(k));
+    }
+    if (!placements.some((p) => !away.includes(p.relationship))) return c.json({ error: 'Tick at least one feeling for one of the seven relationships.' }, 400);
+    placements = applyExamples(placements, examples);
+  }
+  const areas: AreaInputs | null = sent(body.areas) ? parseAreaInputs(body.areas) : parseAreaInputs(row.areas_json ?? null);
+  const olderAreas = read.areas && read.areas.checkId !== row.id ? read.areas : null;
+  const idealDay = sent(body.idealDay) ? parseIdealDay(body.idealDay) : parseIdealDay(row.ideal_day_json ?? null);
+  const realDay = sent(body.realDay) ? realDayOf(body.realDay) : json<RealDay>(row.real_day_json, DEFAULT_REAL_DAY);
+  const insecurities = stored.insecurities ?? [];
+  const problems = problemRelationships(placements, { picks: scale ? picksFromScale(scale) : undefined, insecurities, away });
+  const ranks = areaPriority(areas ?? olderAreas?.inputs ?? null, { live: liveSignals(read.summary), problems });
+  const check = { id: row.id, kind: row.kind, at: row.created_at, placements, ranks: storedRanks(ranks), scale, examples, sounds, idealDay, insecurities, away };
+  const planWith = (res: SessionResponse | null) =>
+    lifePlanView({
+      checks: before ? [check, before] : [check],
+      areas: areas ? { checkId: row.id, at: row.created_at, inputs: areas } : olderAreas,
+      summary: read.summary,
+      fallback: res?.assessment ? { insecurities: res.assessment.insecurities, idealDay: res.assessment.idealDay ?? null, away: res.assessment.away ?? [] } : undefined,
+      checkCount: read.count,
+      dayOf: (at) => dayInZone(user.timezone, new Date(at)),
+      monthly: res?.contract?.nextMonthly ?? null,
+    });
+  const placed = placements.map((p) => p.relationship).filter((k) => !away.includes(k));
+  const focus = sounds || scale || areas ? suggestedFocus(planWith(null), placed) : json<RelationshipKey[]>(row.focus_json, []);
+  // The move-up notes follow the check as it is now: a move up it no longer shows goes, one it shows now is written or its words renewed.
+  const ups = before ? moveUpNotes(movementBetween(before, check)) : [];
+  const was = before ? moveUpNotes(movementBetween(before, stored)) : [];
+  const stale = was.filter((w) => !ups.some((u) => u.relationship === w.relationship));
+  const fresh = ups.filter((u) => !was.some((w) => w.relationship === u.relationship && w.title === u.title && w.body === u.body));
+  const kept = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
+  const next = { away: JSON.stringify(away), areas: kept(areas), scale: kept(scale), examples: kept(examples), sounds: kept(sounds), ideal: kept(idealDay), real: JSON.stringify(realDay), focus: JSON.stringify(focus), ranks: JSON.stringify(storedRanks(ranks)) };
+  // 'Newest' and 'not signed' were checked when read; they hold at the write too (the round-11 review): a check kept in another tab, or a plan
+  // signed on this onboard check, between the read and the batch leaves this one as it is (409), never rewritten with its notes. Read through
+  // assessments_user (user_id, created_at) and the person's few contracts.
+  const still = {
+    sql: `NOT EXISTS (SELECT 1 FROM assessments n WHERE n.user_id = ? AND n.id != ? AND n.created_at >= ?)${row.kind === 'onboard' ? ' AND NOT EXISTS (SELECT 1 FROM contracts k WHERE k.assessment_id = ? AND k.user_id = ?)' : ''}`,
+    bind: [user.id, row.id, row.created_at, ...(row.kind === 'onboard' ? [row.id, user.id] : [])],
+  };
+  // Each statement after the guarded update runs only while the check holds what this request wrote, and is still the newest and unsigned.
+  const wrote = { sql: `EXISTS (SELECT 1 FROM assessments WHERE id = ? AND user_id = ? AND area_rank_json IS ? AND focus_json IS ? AND sounds_json IS ? AND scale_json IS ? AND examples_json IS ? AND away_json IS ?) AND ${still.sql}`, bind: [row.id, user.id, next.ranks, next.focus, next.sounds, next.scale, next.examples, next.away, ...still.bind] };
+  const now = nowIso();
+  const out = await db.batch([
+    db
+      .prepare(
+        `UPDATE assessments SET away_json = ?, areas_json = ?, scale_json = ?, examples_json = ?, sounds_json = ?, ideal_day_json = ?, real_day_json = ?, focus_json = ?, area_rank_json = ? WHERE id = ? AND user_id = ? AND away_json IS ? AND areas_json IS ? AND scale_json IS ? AND examples_json IS ? AND sounds_json IS ? AND ideal_day_json IS ? AND real_day_json IS ? AND focus_json IS ? AND area_rank_json IS ? AND ${still.sql}`,
+      )
+      .bind(next.away, next.areas, next.scale, next.examples, next.sounds, next.ideal, next.real, next.focus, next.ranks, row.id, user.id, row.away_json ?? null, row.areas_json ?? null, row.scale_json ?? null, row.examples_json ?? null, row.sounds_json ?? null, row.ideal_day_json ?? null, row.real_day_json, row.focus_json, row.area_rank_json ?? null, ...still.bind),
+    ...(mapSent
+      ? placements.map((p) =>
+          db
+            .prepare(
+              `INSERT INTO placements (id, assessment_id, user_id, relationship, core_level, floor_level, core_band, floor_band, evidence, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${wrote.sql} ON CONFLICT (assessment_id, relationship) DO UPDATE SET core_level = excluded.core_level, floor_level = excluded.floor_level, core_band = excluded.core_band, floor_band = excluded.floor_band, evidence = excluded.evidence WHERE placements.user_id = excluded.user_id`,
+            )
+            .bind(newId(), row.id, user.id, p.relationship, p.core, p.floor, levelByValue(p.core)!.band, levelByValue(p.floor)!.band, p.evidence, now, ...wrote.bind),
+        )
+      : []),
+    // A walk said again may leave a relationship with no tick: its old placement goes with the old ticks.
+    ...(mapSent && placements.length < RELATIONSHIPS.length
+      ? [db.prepare(`DELETE FROM placements WHERE assessment_id = ? AND user_id = ? AND relationship NOT IN (${placements.map(() => '?').join(', ')}) AND ${wrote.sql}`).bind(row.id, user.id, ...placements.map((p) => p.relationship), ...wrote.bind)]
+      : []),
+    ...stale.map((u) => db.prepare(`DELETE FROM notifications WHERE id = ? AND user_id = ? AND ${wrote.sql}`).bind(`life-up-${row.id}-${u.relationship}`, user.id, ...wrote.bind)),
+    ...fresh.map((u) => noteStmt(db, { id: `life-up-${row.id}-${u.relationship}`, userId: user.id, kind: 'reminder', title: u.title, body: u.body, link: '/tower#life-map-moved' }, 'renew', wrote)),
+  ]);
+  if (!out[0]?.meta.changes) return c.json({ error: 'changed' }, 409);
+  const res = await ownLatest(db, user, date, !viaAssistant(c));
+  return c.json({ ...res, suggestedFocus: focus, plan: planWith(res), readBack: readBack(placements, sounds, away) });
+});
+
+/**
+ * Change the practices from the life map (2026-11-30, the short strategy session: they left the session for "Change my practices" under Your
+ * routine): the latest routine's mantra, breathing, line and page, read by the same reader as POST /session/plan and refused out loud
+ * (`practicesProblem`). Owner only in every statement; guarded on the practices the form read (`from`) and on the read here, so a tab opened
+ * before another tab saved answers 409 `changed`. Limit `prefs`.
+ */
+session.put('/practices', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  const problem = practicesProblem(body.practices);
+  if (problem) return c.json({ error: problem }, 400);
+  const [r, a] = await Promise.all([
+    db.prepare('SELECT id, practices_json FROM routines WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(user.id).first<{ id: string; practices_json: string }>(),
+    db.prepare("SELECT focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ focus_json: string }>(),
+  ]);
+  if (!r) return c.json({ error: 'Run the strategy session first.' }, 400);
+  const focus = json<RelationshipKey[]>(a?.focus_json ?? '[]', []);
+  // What the form read (`from`, the verify pass of 2026-11-30): a tab opened before another tab saved sends older practices, so it answers
+  // 409 and reads them again instead of writing over that save. Both sides go through the one reader, so a key's order never counts. A body
+  // without `from` (an older tab) is guarded only on the read below.
+  if (body.from !== undefined) {
+    if (practicesProblem(body.from)) return c.json({ error: 'Send the practices you read.' }, 400);
+    if (JSON.stringify(readPractices(body.from, focus)) !== JSON.stringify(readPractices(json<unknown>(r.practices_json, {}), focus))) return c.json({ error: 'changed' }, 409);
+  }
+  const practices = readPractices(body.practices, focus);
+  const wrote = await db.prepare('UPDATE routines SET practices_json = ? WHERE id = ? AND user_id = ? AND practices_json = ?').bind(JSON.stringify(practices), r.id, user.id, r.practices_json).run();
+  if (!wrote.meta.changes) return c.json({ error: 'changed' }, 409);
+  return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+});
+
+/**
+ * Name what holds you back, from the life map (2026-11-30, the short strategy session: fears and what weighs left the session for the life
+ * map's What gets in the way). The onboard check's fears and what weighs, and the newest check's what weighs when it is a later one (the plan
+ * reads the newest), in one batch. Each list is optional (one left out stays as it is) and refused out loud (`wayProblem`). Owner only in
+ * every statement; guarded on both lists as the form read them (`from`) and on the read here, so a tab opened before another tab saved
+ * answers 409 `changed`. Limit `prefs`.
+ */
+session.put('/way', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  if (body.fears === undefined && body.insecurities === undefined) return c.json({ error: 'Send what holds you back, what weighs on you, or both.' }, 400);
+  const problem = (body.fears !== undefined && wayProblem(body.fears, 'fears')) || (body.insecurities !== undefined && wayProblem(body.insecurities, 'insecurities')) || null;
+  if (problem) return c.json({ error: problem }, 400);
+  const [a, newest] = await Promise.all([
+    db.prepare("SELECT id, fears_json, insecurities_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; fears_json: string; insecurities_json: string }>(),
+    db.prepare('SELECT id, insecurities_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; insecurities_json: string }>(),
+  ]);
+  if (!a) return c.json({ error: 'Do the strategy session first.' }, 400);
+  // Both lists as the form read them (`from`, the verify pass of 2026-11-30): a tab opened before another tab saved answers 409 and reads
+  // them again. Compared through the readers, so a key's order never counts; a body without `from` is guarded only on the read above.
+  if (body.from !== undefined) {
+    const f = (body.from && typeof body.from === 'object' && !Array.isArray(body.from) ? body.from : {}) as Record<string, unknown>;
+    if (!Array.isArray(f.fears) || !Array.isArray(f.insecurities)) return c.json({ error: 'Send both lists as you read them.' }, 400);
+    const same =
+      JSON.stringify(readFears(f.fears)) === JSON.stringify(readFears(json<unknown>(a.fears_json, []))) &&
+      JSON.stringify(readInsecurities(f.insecurities)) === JSON.stringify(readInsecurities(json<unknown>(a.insecurities_json, [])));
+    if (!same) return c.json({ error: 'changed' }, 409);
+  }
+  const fears = body.fears !== undefined ? JSON.stringify(readFears(body.fears)) : a.fears_json;
+  const insecurities = body.insecurities !== undefined ? JSON.stringify(readInsecurities(body.insecurities)) : a.insecurities_json;
+  const out = await db.batch([
+    db.prepare('UPDATE assessments SET fears_json = ?, insecurities_json = ? WHERE id = ? AND user_id = ? AND fears_json = ? AND insecurities_json = ?').bind(fears, insecurities, a.id, user.id, a.fears_json, a.insecurities_json),
+    ...(body.insecurities !== undefined && newest && newest.id !== a.id
+      ? [db.prepare('UPDATE assessments SET insecurities_json = ? WHERE id = ? AND user_id = ? AND insecurities_json = ? AND changes() = 1').bind(insecurities, newest.id, user.id, newest.insecurities_json)]
+      : []),
+  ]);
+  if (!out[0]?.meta.changes) return c.json({ error: 'changed' }, 409);
+  return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
 /** The plan: the focus the person settled on, the routine ramped from their day, the practices, and the signed contract. */
@@ -688,17 +1031,7 @@ session.post('/plan', async (c) => {
   const realDay = json<RealDay>(a.real_day_json, DEFAULT_REAL_DAY);
   // Built from the last day as it went; the weekly check later moves it toward the person's own ideal day when they gave one.
   const routine: Routine = routineFor(realDay, 0, focus, placements, parseIdealDay(a.ideal_day_json ?? null));
-  const pr = (body.practices && typeof body.practices === 'object' ? body.practices : {}) as Record<string, unknown>;
-  const mantra = oneOf(pr.mantra, MANTRAS.map((m) => m.key) as unknown as readonly Practices['mantra'][], 'none');
-  const ownMantra = str(pr.ownMantra, OWN_MANTRA_MAX);
-  const practices: Practices = {
-    // A mantra of your own needs its words; without them it is no mantra yet.
-    mantra: mantra === 'own' && !ownMantra ? 'none' : mantra,
-    ...(mantra === 'own' && ownMantra ? { ownMantra } : {}),
-    breathing: oneOf(pr.breathing, BREATHING.map((b) => b.key) as unknown as readonly Practices['breathing'][], 'box'),
-    affirmation: str(pr.affirmation, 240) || affirmationFor(focus),
-    reading: str(pr.reading, 120),
-  };
+  const practices = readPractices(body.practices, focus);
   const ct = (body.contract && typeof body.contract === 'object' ? body.contract : {}) as Record<string, unknown>;
   const signedName = str(ct.signedName, 80);
   if (!signedName) return c.json({ error: 'type your name to sign' }, 400);
@@ -718,7 +1051,7 @@ session.post('/plan', async (c) => {
     // wakes, at nine that day in the person's zone (2026-11-30, step 5).
     db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, checkRemindAt(nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
   ]);
-  return c.json(await ownLatest(db, user.id, today, !viaAssistant(c)), 201);
+  return c.json(await ownLatest(db, user, today, !viaAssistant(c)), 201);
 });
 
 /** A day of the routine: which morning steps were done. Done only when every step of that day type is ticked. */
@@ -739,7 +1072,7 @@ session.patch('/routine', async (c) => {
   const problem = (body.general !== undefined && routineTimesProblem(next.general)) || (body.exceptional !== undefined && routineTimesProblem(next.exceptional)) || null;
   if (problem) return c.json({ error: problem }, 400);
   await db.prepare('UPDATE routines SET general_json = ?, exceptional_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(next.general), JSON.stringify(next.exceptional), r.id, user.id).run();
-  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+  return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
 session.post('/day', async (c) => {
@@ -770,7 +1103,7 @@ session.post('/day', async (c) => {
     )
     .bind(user.id, day, dayType, JSON.stringify(steps), JSON.stringify(sentBlocks ?? []), done, nowIso())
     .run();
-  return c.json(await ownLatest(db, user.id, day, !viaAssistant(c)));
+  return c.json(await ownLatest(db, user, day, !viaAssistant(c)));
 });
 
 /**

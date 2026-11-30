@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { WeekDots } from '../components/Charts';
 import { CoachFold, ShowOnThisPage, useCoachSections } from '../components/CoachSections';
+import { CoachLifePlan } from '../components/CoachLifePlan';
 import { CoachPatterns } from '../components/CoachPatterns';
 import { ReportCharts, ReportNumbers, ReportPillars } from '../components/CoachReportParts';
 import { TaskLine } from '../components/CoachTaskLine';
@@ -185,6 +186,8 @@ function MapPart({ map }: { map: NonNullable<CoachStudentView['lifeMap']> }) {
   return (
     <>
       <PlacementChart placements={map.placements} focus={map.focus} />
+      {/* The life plan read from their checks (2026-11-30, the founder's yes), behind this same Life map answers switch. */}
+      {map.plan && <CoachLifePlan plan={map.plan} />}
       <h3 className="mt-md text-headline">Scores</h3>
       <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
         {[...SCORECARD.health, ...SCORECARD.wealth].map((k) => (

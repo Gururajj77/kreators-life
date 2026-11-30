@@ -7,7 +7,8 @@ import { addDays, DATE_PATTERN, isoWeekday } from './dates.ts';
 // relationship (where you live, where you drop), fears and insecurities asked early, a scorecard, the
 // person's real day, the focus pillars, a routine ramped from that day, practices and a contract. Since 2026-11-29 the session walks
 // the map once as a scale and the focus is every relationship that needs work, any number (lifePlan.ts); the older shape still reads.
-// The map builds on Hawkins' Map of Consciousness: a shared order of levels, never a measurement.
+// The map builds on David Hawkins' scale of levels (its chart's name is a registered trademark, so the app says "the scale"): a
+// shared order of levels, never a measurement.
 // ---------------------------------------------------------------------------
 
 export const MAP_BANDS = ['victim', 'empowerment', 'realization'] as const;
@@ -778,6 +779,11 @@ export interface Contract {
   penalty: PenaltyKey;
   nextWeekly: string;
   nextMonthly: string;
+  /**
+   * The monthly review as stored, never stepped on (2026-11-30, round 11): the day checkIsDue's `dueOn` names, so Pillars' check card says
+   * due on the same days the life map does, whatever zone the device is in. The session's own routes send it; a coach's view does not.
+   */
+  monthlyDue?: string;
   signedName: string;
   signedAt: string;
   /** The routine streak: weeks kept since signing; with the `streak` choice a short week puts it back to zero (so it counts weeks in a row). */
@@ -1001,8 +1007,11 @@ export interface SessionResponse {
   /**
    * The newest check, onboard or monthly (2026-11-30, the life plan's step 5): its placements after the evidence rule and the pillars it set
    * aside, the map the plan's `inputs` read. Only to the owner (never a coach or a call the assistant makes); null with no check.
+   * `day` is that check's own calendar day in the account's zone (`users.timezone`, YYYY-MM-DD), the day the plan's `lastCheck` and `dueOn`
+   * count from (`nextCheckFrom`), so Pillars' Do your monthly check card names the same due day as the server with no contract, whatever zone
+   * the device is in (2026-11-30, round 11). An answer from before it has none.
    */
-  latestCheck?: { id: string; kind: Assessment['kind']; at: string; placements: (Placement & PlacementFlags)[]; away: RelationshipKey[] } | null;
+  latestCheck?: { id: string; kind: Assessment['kind']; at: string; day?: string; placements: (Placement & PlacementFlags)[]; away: RelationshipKey[] } | null;
 }
 /**
  * The map as it stands now: the newest check's placements and set-aside list, else the onboard assessment's (an answer from before they rode

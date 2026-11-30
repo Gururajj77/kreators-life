@@ -43,7 +43,10 @@ export function Life() {
       <header className="pt-lg">
         <BackLink to="/apps">Apps</BackLink>
         <h1 className="text-large-title">Life</h1>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">Physical, financial, mental, emotional and spiritual, scored from what you already log. Tap any part to go where you act on it. Only you see this.</p>
+        {/* The middle sentence from sm only (2026-11-30, light text on a phone); the promise stays at every width. */}
+        <p className="mt-xs m-0 text-subhead text-ink-soft">
+          Physical, financial, mental, emotional and spiritual, scored from what you already log.<span className="hidden sm:inline"> Tap any part to go where you act on it.</span> Only you see this.
+        </p>
         {/* While the score loads, blocks of the hero's and the five areas card's heights hold their places, so nothing under them jumps
             when it lands (the hero is 301px stacked on a phone and 184px side by side from sm). */}
         {q.isPending && (
@@ -96,7 +99,9 @@ export function Life() {
       {wb.data && (
         <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-label="Sleep, calm and mood this week">
           <p className="m-0 text-headline">This week, day by day</p>
-          <p className="mt-xs m-0 text-caption text-ink-soft">Sleep, calm and mood as scores out of a hundred. The physical, mental and emotional areas are built from these.</p>
+          <p className="mt-xs m-0 text-caption text-ink-soft">
+            Sleep, calm and mood as scores out of a hundred.<span className="hidden sm:inline"> The physical, mental and emotional areas are built from these.</span>
+          </p>
           <div className="mt-sm">
             <MultiLine
               series={[
@@ -132,7 +137,9 @@ export function Life() {
         <h2 id="move-heading" className="text-title2">
           Log movement
         </h2>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">A walk, a run, a class. Minutes count toward the physical area, a hundred and fifty a week for full marks.</p>
+        <p className="mt-xs m-0 text-subhead text-ink-soft">
+          A walk, a run, a class.<span className="hidden sm:inline"> Minutes count toward the physical area, a hundred and fifty a week for full marks.</span>
+        </p>
         <form
           className="mt-sm flex gap-xs"
           onSubmit={(e) => {

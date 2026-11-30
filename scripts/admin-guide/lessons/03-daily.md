@@ -6,6 +6,7 @@ In this lesson you'll learn:
 - How Riya checks in and does her small act.
 - How she plans a task: do date, due date, repeat, priority and area of life.
 - How the month calendar, the Brain dump, Plan my week and time blocks help.
+- How Done tasks shows every task she ticked, by period.
 - How the not to do list, Habits and Today in your apps work, and what an admin can do.
 
 ## Step one: show up
@@ -52,7 +53,7 @@ Riya plans "Edit the brand reel": do date Thursday, due Friday, P1, Financial, 9
 
 1. **Month calendar** opens a month grid. Each day shows how many tasks are left. She taps a day to see its tasks, or to **Add a task on this day**. Each day wears its kind of day's colour, and in a day's sheet she can set that date's Kind of day, past or future, or pick Follow your week to clear it. A day gone by ends its sheet with **This day in your apps**, whose cards open that day in her Journal, Mood and Fitness. **Print this month** gives a clean paper page.
 2. **Add a task**, under the list, asks "What is the task?" and "Which project does it hold up?".
-3. **Brain dump**, right under Add a task, is for a task with no home yet. Riya types "Call the printer about the poster" and presses Enter. It saves at once, with no pillar or project, and waits in the **Brain dump** fold with the count beside it. Later she taps it, picks a **Project** and a **Do date**, and taps **Make it a task**. A dumped task she just ticks off pays no xp, and the trash removes one on a second tap. **Done**, inside the fold, keeps the ticked ones with **Bring back**. On Home, the Daily card shows **Brain dump** with how many wait to sort.
+3. **Brain dump**, right under Add a task, is for a task with no home yet. Riya types "Call the printer about the poster" and presses Enter. It saves at once, with no pillar or project, and waits in the **Brain dump** fold with the count beside it. Later she taps it, picks a **Project** and a **Do date**, and taps **Make it a task**. A dumped task she just ticks off pays no xp, and the trash removes one on a second tap. **Done**, inside the fold, keeps the ticked ones for 90 days after each tick, then deletes them. **Bring back** puts one back to sort before then, and it stays. On Home, the Daily card shows **Brain dump** with how many wait to sort.
 4. **Plan my week**, beside the Tasks heading, gives each task with no day a suggested day in the next seven, and a time block. She sets **Hours of planned work a day**. Higher priority comes first, then tasks in her focus pillars, then tasks made from a pillar. A task placed for her focus says "in your focus", and one line under **Suggested days** names her focus. **Worth a look** lists problems, each with a **Fix**. **Add your own** finds any open task. While her Brain dump holds anything, **From your brain dump** comes first: she picks a project, and a day if she likes, for the ones to plan. Nothing changes until she taps **Keep what fits**, which also makes those dumped tasks into tasks.
 5. **Time blocks**, beside Plan my week, opens the page where she shapes her days. On Daily, the **Your day** fold shows each block of her day as a band, with its tasks inside, the free time left and any block that runs over.
 
@@ -60,7 +61,16 @@ Riya plans "Edit the brand reel": do date Thursday, due Friday, P1, Financial, 9
 
 - **To remember:** Remember tasks with no day yet. She picks a day to move one into Tasks.
 - **Not scheduled yet:** tasks with no do date and no due date. They never join the main list until she picks a day.
-- **Done today:** what she ticked, struck through with the time. It starts folded, with the day's count beside it. Tapping one unticks it and takes back its xp. It shows ten at a time, with 25 or 50 and the next page under it, so a long day never makes a long page. A pillar's done tasks and a coach's view of her day page the same way.
+- **Done today:** what she ticked, struck through with the time. It starts folded, with the day's count beside it. Tapping one unticks it and takes back its xp. It shows ten at a time, with 25 or 50 and the next page under it, so a long day never makes a long page. A pillar's done tasks and a coach's view of her day page the same way. **See all done tasks** sits under it.
+
+On Friday Riya taps **See all done tasks**. It opens **Done tasks**, every task she ever ticked.
+
+1. She picks **Week**. The top card shows how many she ticked, how many the week before, and the pillar she ticked most for.
+2. **How it went** shows the xp they paid, how many she ticked by the due day, her P0 and P1 tasks and her habit ticks. Bars show them by pillar and by area of life.
+3. **Look back** counts the tasks she marked For review. While Reviews is on, **Write your weekly review** opens Reviews on the same week.
+4. Under **Tasks you ticked** she picks **By project** and the Financial area, and sees what her money work came to. A tap on a task's tag filters by it, as on Daily.
+
+The period can be a day, a week, a month, a quarter, a half year, a year or **All time**. A pillar's page has the same link under its done tasks, and opens on that pillar over all time. Only today's ticks can be undone on Done tasks.
 
 ## Step seven: close the unfinished
 
@@ -78,7 +88,7 @@ The kind is a tag like the area: it never changes what a tick pays, and **By con
 
 **Habits** sits under it. When a task she ticked on three or more days in eight weeks lines up with better or worse days, it shows as a **Good habit** or a **Bad habit**. A line says what went together, never what caused what. A bad one can go to the not to do list.
 
-**Today in your apps** comes next: one card for each app she has not hidden, Journal among them, with one fact about today, like "Slept 7 h 30 m". A tap opens that app. The cards hold numbers and counts only, never her words, and **View** can hide them.
+**Today in your apps** comes next: one card for each app she has not hidden, Journal among them, with one fact about today, like "Slept 7 h 30 m". A tap opens that app. The cards hold numbers and counts only, never her words, and **View** can hide them. On her phone, Today in your apps, her patterns and **Who you are becoming** wait in one closed fold near the foot, **More for today**, so Daily stays short. Her laptop shows them as before.
 
 > **Result:** Riya opens Daily, ticks the check-in, her routine, her small act and her edit task. Her week is planned, and her phone stays out of bed.
 
@@ -91,7 +101,9 @@ Daily is core and always on. You cannot switch it off for anyone.
 3. **XP by hand:** in **Admin**, **People**, tap her row. Under **XP**, add or take away xp with a note. The note and your name go to the audit log.
 4. **Reviews:** Reviews starts hidden. Riya unhides it herself under **Apps** (Reflection). **What does this person see?** only allows or blocks an app; it never unhides one for her.
 5. **Wait and cap:** after her first three ticks, a task must be ten minutes old and ten minutes after her last tick, and only six ticks a day pay xp. These guard against people gaming the boxes.
-6. **Her focus sets the order:** By context and Plan my week bring her focus pillars forward, but never ahead of a higher priority. Her focus changes only on her own focus card, in the strategy session or the monthly check. If a member asks why a task moved up, that may be why.
+6. **Where her old ticks are:** if a member asks where last week's ticked tasks went, point her to **See all done tasks** under Done today. Done tasks only unticks today's, while a pillar's page still unticks any. A ticked Brain dump task is not there: it stays in the Brain dump's **Done** fold for 90 days after the tick, then it is deleted. **Bring back** keeps one.
+7. **Her focus sets the order:** By context and Plan my week bring her focus pillars forward, but never ahead of a higher priority. Her focus changes only on her own focus card, in the strategy session or the monthly check. If a member asks why a task moved up, that may be why.
+8. **Where a part went on a phone:** if a member says Today in your apps or their patterns are gone from Daily on a phone, they wait in **More for today**. A link to one of them opens the fold. Nothing was hidden or switched off.
 
 ## The bottom line
 

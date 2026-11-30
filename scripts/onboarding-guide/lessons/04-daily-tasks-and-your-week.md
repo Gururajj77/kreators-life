@@ -7,6 +7,7 @@ In this lesson you'll learn:
 - How to plan a task with a do date, a due date, a priority and an area of life.
 - How to sort the list, add a task, and use the month calendar.
 - How the Brain dump holds a task before you know where it belongs.
+- How Done tasks lets you look back at every task you ticked.
 - How Plan my week spreads your tasks so no day is too full, and gives each one a block.
 
 ## The top of Daily
@@ -68,15 +69,29 @@ A dumped task has no pillar and no project yet. It waits in the **Brain dump** f
 - **Tick the box** when it is done. It pays no xp, since xp belongs to a pillar. For about ten seconds, **Undo** brings it back.
 - **Tap the task** to sort it. Pick a **Project** and, if you like, a **Do date**, then tap **Make it a task**. It takes the project's pillar and becomes a task like any other. With no do date, it waits under Not scheduled yet.
 - **The trash** removes it on a second tap.
-- **Done**, a fold inside, holds the ones you ticked off. **Bring back** puts one back to sort.
+- **Done**, a fold inside, holds the ones you ticked off. Each one stays for 90 days after you tick it off, then it is deleted. **Bring back** puts one back to sort, and then it stays.
 
 Nothing picks a project for you. A dumped task stays out of the tabs above and sends no reminder. On Home, the Daily card shows **Brain dump** with how many wait to sort, and opens it here. In **All tables**, the Brain dump table sits under Daily.
 
 ## The lists below
 
 - **Not scheduled yet:** tasks with no do date and no due date. They stay out of Tasks until you pick a day. Then they move up.
-- **Done today:** what you ticked, struck through, with the time. It starts folded, with the day's count beside it; tap it to open. Tap one to untick it. That takes back its xp. It shows ten at a time. Pick 25 or 50 under it, or go to the next page.
+- **Done today:** what you ticked, struck through, with the time. It starts folded, with the day's count beside it; tap it to open. Tap one to untick it. That takes back its xp. It shows ten at a time. Pick 25 or 50 under it, or go to the next page. **See all done tasks** sits under it, even on a day you have not ticked anything yet.
 - **Hidden tasks:** tasks you hid from your lists. In a task's plan, tap **Hide this task**, then **Until tomorrow** or **Until I unhide it**. A hidden task sends no reminder and keeps its days. It waits in this fold, last under Tasks, with **Unhide** under it. A tick there still counts.
+
+## Done tasks
+
+Done today shows only today. To look further back, tap **See all done tasks**. It opens **Done tasks**, a page of every task you ticked. A pillar's page has the same link under its done tasks, and it opens on that pillar alone.
+
+1. **Pick a period:** Day, Week, Month, Quarter, Half year, Year or **All time**. It starts on this week. The arrows step to the one before or after.
+2. **The top card:** how many tasks you ticked, and the pillar you ticked most for. A period also shows the one before it.
+3. **How it went:** the xp your ticks paid, how many you ticked by the due day, your P0 and P1 tasks, and your habit ticks. Bars show your ticks by pillar and by area of life.
+4. **Look back:** how many tasks you marked For review, with **Show them**. While Reviews is on, a link opens that period's review, like **Write your weekly review**.
+5. **Tasks you ticked:** pick **By day**, **By pillar** or **By project**, and search by title. Filters for Pillar, Project, Priority, Area, Block and Sort sit under it. The chips Habit, For review, From pillar, From your coach and Remember narrow it more.
+
+Tap a tag on a task to show only tasks with it, as on Daily. Ten show at a time. Each row has its time, its tags and the xp it paid. Only today's ticks can be undone here, as in Done today.
+
+> **Pro tip:** at the end of a week, open Done tasks before your weekly review. Seeing what you did makes the review easy to write.
 
 ## Close the unfinished
 
@@ -126,7 +141,7 @@ After a few weeks, Daily starts to reflect you back. Your streak grows and your 
 
 What develops is a skill: planning a day you can actually finish. That small skill, kept up, is what moves the bigger things in your life.
 
-> **Result:** you check in, do your small act, plan your tasks with clear dates, and lay out a week that fits.
+> **Result:** you check in, do your small act, plan your tasks with clear dates, lay out a week that fits, and look back at what you did.
 
 ## The bottom line
 

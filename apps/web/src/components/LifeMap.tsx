@@ -180,7 +180,7 @@ export function LevelTags({ value, on = false, stack = false, className = '' }: 
     <span className={`${stack ? 'flex flex-wrap items-center justify-end gap-xs @sm:flex-col @sm:flex-nowrap @sm:items-end @xl:flex-row @xl:flex-wrap @xl:items-center' : 'flex flex-wrap items-center justify-end gap-xs'} ${className}`}>
       {/* Each tag holds its widest value's width (the numbers 20 to 540, the dimensions), so on a list of levels the dots and words line
           up in two columns whatever the row says. */}
-      <span className={`${tag} type-figure min-w-[64px]`} style={{ background: wash(scaleColor(value)) }} title={`Level ${value} on the map of consciousness`}>
+      <span className={`${tag} type-figure min-w-[64px]`} style={{ background: wash(scaleColor(value)) }} title={`Level ${value} on the scale`}>
         {dot(scaleColor(value))}
         <span className="sr-only">Level </span>
         {value}

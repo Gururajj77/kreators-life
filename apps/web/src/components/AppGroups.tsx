@@ -52,14 +52,15 @@ import { Toggle } from "./Toggle";
  * The apps, grouped, each group one big accordion in its pillar's colour. Opening a group shows the apps that are shown, each name
  * opening the app and a Hide button at its right; the hidden ones sit at the end in a short, full-width "Hidden apps" fold, each with
  * Show (the founder, 2026-11-06: hide and show, never an on and off switch, and a hidden app leaves the list). The fold starts closed
- * on Apps and open under Profile, Features. Hiding is the same per-person module switch as before (`api.setModule`).
+ * on Apps and under Profile, Features (2026-11-30, the founder's ask for less on every screen; it started open under Profile before).
+ * Hiding is the same per-person module switch as before (`api.setModule`).
  *
  * Select on Apps (2026-11-07): `pick` turns every eye into a checkbox and the whole row into its label. Apps.tsx owns what is ticked and draws
  * Hide, Show and Select all beside Select, on its count's line; the groups only show the ticks and hold themselves open.
  *
  * How a group starts is the person's own pick, saved on the account (`appPrefs`): on Apps (and in the sidebar and the phone menu)
- * Contribution and Essentials start open and the rest closed until they pick (`GROUP_OPEN_DEFAULT`); Profile, Features opens every
- * group unless they picked. Profile, Features is also where they pick: each group carries a "Starts open" switch, and "Arrange apps"
+ * Contribution and Essentials start open and the rest closed until they pick (`GROUP_OPEN_DEFAULT`); Profile, Features starts each
+ * group the same way (2026-11-30, the founder's ask for less on every screen; it opened every group before). Profile, Features is also where they pick: each group carries a "Starts open" switch, and "Arrange apps"
  * lets them drag the apps of a group into their own order (or use Move up and Move down), never into another group. Every list then
  * shows the placed apps first, in that order, and the rest in the default order (`orderInGroup`).
  */
@@ -74,7 +75,7 @@ export function AppGroups({
   groups: readonly ModuleGroup[];
   unread?: number;
   fits?: Map<string, string>;
-  /** Where the person has not picked: every group starts open (Profile, Features); otherwise `GROUP_OPEN_DEFAULT`. */ open?: boolean;
+  /** Where the person has not picked: every group starts open when true; otherwise `GROUP_OPEN_DEFAULT` (Apps and Profile, Features alike). */ open?: boolean;
   /** Which list this is, so each remembers its own open groups. */ where:
     "apps" | "profile";
   /** Select on Apps is on: what is ticked, from the page that owns it. */ pick?: AppPicks | null;
@@ -125,7 +126,8 @@ export function AppGroups({
         );
         if (list.length === 0) return null;
         const startOpen = groupStartsOpen(prefs, g, open);
-        // The switch says how the group starts on Apps, in the sidebar and in the phone menu (the defaults there, not Profile's own).
+        // The switch says how the group starts on Apps, in the sidebar, in the phone menu and on Profile, Features too (2026-11-30: Profile
+        // passes no `open`, so `startOpen` is this same pick; the verify pass corrected the words).
         const startsOpenThere = groupStartsOpen(prefs, g);
         const name = MODULE_GROUPS[g];
         const setStart = (v: boolean) =>
@@ -159,7 +161,6 @@ export function AppGroups({
             failed={failed}
             scope={scope}
             startOpen={startOpen}
-            hiddenOpen={editing}
             onToggle={(key, on) =>
               toggle.mutate({ key, on, name: nameIn(list, key) })
             }
@@ -365,7 +366,6 @@ function Group({
   failed,
   scope,
   startOpen,
-  hiddenOpen,
   onToggle,
   controls,
   arrange,
@@ -379,7 +379,6 @@ function Group({
   failed: string | null;
   scope: string;
   startOpen: boolean;
-  /** The Hidden apps fold starts open (Profile, Features) or closed (Apps). */ hiddenOpen: boolean;
   onToggle: (key: string, on: boolean) => void;
   /** Profile, Features: the "Starts open" switch and the group's More menu, under its header. */ controls: ReactNode;
   /** Arranging (Profile, Features): rows get a drag handle and Move up and Move down, and this moves one. */ arrange:
@@ -485,7 +484,6 @@ function Group({
               className="mx-sm mb-sm"
               title="Hidden apps"
               hint={String(hidden.length)}
-              defaultOpen={hiddenOpen}
               open={selecting ? heldFold : undefined}
               onOpenChange={selecting ? setHeldFold : undefined}
             >

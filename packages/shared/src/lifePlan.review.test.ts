@@ -79,7 +79,8 @@ describe('the rank card says the reason that decided the rank', () => {
     expect(quiet.lead).toBe(quiet.reasons[0]);
   });
   it('the rank card shows the lead', () => {
-    expect(chat()).toMatch(/r\.lead \|\| r\.reasons\[0\]/);
+    // Since the short session (2026-11-30) the order suggested for all five shows each area's lead, only when it says something about this person.
+    expect(read(`${SESSION}AreaOrderCard.tsx`)).toMatch(/rankSaysWhy\(r\) && r\.lead/);
   });
 });
 
@@ -95,10 +96,11 @@ describe('the chat says what the cards do', () => {
   it('promises no view of what moved until a screen shows it', () => {
     expect(chat()).not.toMatch(/you will see what moved/);
   });
-  it('the Needs card ranks no area on the device, so its reasons never name a first area the server may not', () => {
-    const fn = chat().match(/function problemsOf\(d: Data\): ProblemRelationship\[\] \{[\s\S]*?\n\}/)?.[0] ?? '';
-    expect(fn).toMatch(/problemRelationships\(/);
-    expect(fn).not.toMatch(/ranks|areaPriority/);
+  it('the read-back ranks nothing on the device, so what it says never differs from what the server kept', () => {
+    // Since the short session (2026-11-30, the lead's call: one source) the chat draws what needs work only from the server's answer.
+    const words = chat();
+    expect(words).not.toMatch(/problemRelationships\(|areaPriority\(|placementsFromSounds\(/);
+    expect(words).toMatch(/<ReadBackCard rb=\{rb\}/);
   });
 });
 
@@ -115,7 +117,7 @@ describe('the ideal day', () => {
     expect(r.general.find((b) => b.key === 'morning')!.start).toBe('08:30');
     const words = chat();
     expect(words).toMatch(/idealDayMoves\(data\.realDay, data\.idealDay\)/);
-    expect(words).toMatch(/Your ideal day matches your last day/);
+    expect(words).toMatch(/The times you’d like match your last day/);
   });
   it('asks only wake-up and lights out, and the last day keeps its gym time and last hour', () => {
     const days = read(`${SESSION}DaysForm.tsx`);

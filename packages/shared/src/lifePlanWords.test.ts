@@ -1,10 +1,11 @@
+import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { briefFor, LIFE_AREA_ORDER, planWeek, sortTasks, type BriefFacts, type PlanTask, type Placement, type RelationshipKey } from './index';
-import { checkIsDue, lifePlanProgress, lifePlanView, nextCheckFrom, placementsFromScale, type AreaInputs, type PlanCheck } from './lifePlan';
+import { briefFor, COACH_SHARE_META, type CoachPlanMove, LIFE_AREA_ORDER, LIFE_PLAN_AI_HINT, LIFE_PLAN_AI_OFF, LIFE_PLAN_AI_READ, LIFE_PLAN_AI_SWITCH, planWeek, sortTasks, type BriefFacts, type PlanTask, type Placement, type RelationshipKey } from './index';
+import { areaPriority, checkIsDue, lifePlanProgress, lifePlanView, nextCheckFrom, placementsFromScale, type AreaInputs, type MovementEvent, type PlanCheck } from './lifePlan';
 import { dataTableByKey } from './dataTables';
 import { EXAMPLES } from './levelExamples';
-import { LIFE_PLAN_AI_TABLE, LIFE_PLAN_AI_TABLES, lifePlanForAi, reviewPlanFor } from './lifePlanWords';
+import { aboutThem, lifePlanForAi, lifePlanForCoach, reviewPlanFor } from './lifePlanWords';
 
 // The life plan's step 6 (2026-11-30): the one plan read across the app, by the person and by data: AI chat's words, Home's brief, Plan my
 // week, Daily's By context and a review's own part. These are its rules.
@@ -76,18 +77,92 @@ describe('AI chat’s words for the life plan', () => {
     for (const line of words.areas) expect(line).not.toMatch(/of 100|logged/);
     expect(JSON.stringify(words)).not.toMatch(/\b25\b/);
   });
-  it('is opened by the Life map and Life map answers tables’ Show to AI chat switches together, and both switches say so', () => {
-    expect(LIFE_PLAN_AI_TABLE).toBe('lifeMapAnswers');
-    expect([...LIFE_PLAN_AI_TABLES].sort()).toEqual(['lifeMap', 'lifeMapAnswers']);
-    for (const key of LIFE_PLAN_AI_TABLES) {
-      expect(dataTableByKey[key]?.aiAlso).toMatch(/life plan/);
-      expect(dataTableByKey[key]?.aiAlso).toMatch(/keeps nothing/);
-    }
+  it('is opened by its own switch, Let AI chat read my life plan, and the two tables say so beside theirs (2026-11-30)', () => {
+    expect(LIFE_PLAN_AI_SWITCH).toBe('Let AI chat read my life plan');
+    expect(LIFE_PLAN_AI_HINT).toMatch(/Off until you turn it on/);
+    expect(LIFE_PLAN_AI_HINT).toMatch(/keeps nothing/);
+    expect(LIFE_PLAN_AI_OFF).toMatch(/Let AI chat read my life plan/);
+    for (const key of ['lifeMap', 'lifeMapAnswers']) expect(dataTableByKey[key]?.aiAlso).toMatch(/switch of its own, on your life map/);
+    // The server reads the one switch everywhere the plan goes to AI chat, and never the two tables' switches for it.
+    const tools = readFileSync(new URL('../../../apps/api/src/assistant/tools.ts', import.meta.url), 'utf8');
+    const session = readFileSync(new URL('../../../apps/api/src/routes/session.ts', import.meta.url), 'utf8');
+    const run = readFileSync(new URL('../../../apps/api/src/assistant/run.ts', import.meta.url), 'utf8');
+    const ai = readFileSync(new URL('../../../apps/api/src/aiOpen.ts', import.meta.url), 'utf8');
+    expect(tools).toMatch(/aiSwitch: 'lifePlan'/);
+    expect(tools).toMatch(/const reads = \[LIFE_PLAN_AI_READ, 'tool:read_life_plan'\]/);
+    expect(run).toMatch(/t\.aiSwitch !== 'lifePlan' \|\| lifePlanOpenToAi\(c\)/);
+    expect(session).toMatch(/c\.req\.query\('plan'\) === '1' && aiMayReadLifePlan\(c\)/);
+    expect(ai).toMatch(/k === LIFE_PLAN_AI_READ \|\| k === LIFE_PLAN_TOOL_READ \? !lifePlanOpenToAi\(c\)/);
+    expect(`${tools}${session}${run}`).not.toMatch(/LIFE_PLAN_AI_TABLES/);
+    // Nobody who had allowed it loses it: the migration turns it on for whoever had both tables shown.
+    const mig = readFileSync(new URL('../../../apps/api/migrations/0216_ai_life_plan.sql', import.meta.url), 'utf8');
+    expect(mig).toMatch(/ADD COLUMN ai_life_plan INTEGER NOT NULL DEFAULT 0/);
+    expect(mig).toMatch(/LIKE '%"lifeMap"%' AND ai_tables_json LIKE '%"lifeMapAnswers"%'/);
   });
   it('is a subpath export read by the API only, never through the barrel', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, string> };
     expect(pkg.exports['./lifePlanWords']).toBe('./src/lifePlanWords.ts');
     expect(readFileSync(new URL('./index.ts', import.meta.url), 'utf8')).not.toMatch(/lifePlanWords/);
+  });
+});
+
+// The coach's move shape (in the barrel) and the engine's (a subpath the barrel never imports) are one shape, both ways, for the typecheck.
+const _moveOut: CoachPlanMove = {} as MovementEvent;
+const _moveIn: MovementEvent = {} as CoachPlanMove;
+void _moveOut;
+void _moveIn;
+
+// The founder's yes of 2026-11-30: a coach sees the new life plan parts behind the student's Life map answers switch for that coach.
+describe('a coach’s view of the life plan', () => {
+  const withEx = { ...monthly, scale, examples: { parent_child: { courage: ['often', 'often', 'sometimes'] } }, idealDay: { wake: '06:30', sleep: '22:30' } } as never;
+  const coach = lifePlanForCoach({ checks: [withEx, onboard], areas: { checkId: 'a1', at: onboard.at, inputs }, checkCount: 2, dayOf: day })!;
+  it('ranks the five areas in their one order from what the student said and placed, each with its reason', () => {
+    expect(coach.tied).toBe(false);
+    expect(coach.areas.map((a) => a.area)).toEqual([...LIFE_AREA_ORDER]);
+    // Said of the student, since "you" on the coach's page is the coach (the round-10 review, 2026-11-30).
+    expect(coach.areas.find((a) => a.area === 'emotional')).toEqual({ area: 'emotional', rank: 1, lead: 'They rated it the biggest struggle.' });
+    for (const a of coach.areas) expect(a.lead, a.area).not.toMatch(/\b(you|your)\b/i);
+    // Never a reason or a number made from what was logged: the reading has no summary to take one from.
+    expect(JSON.stringify(coach.areas)).not.toMatch(/of 100|logged/);
+  });
+  it('names every relationship below Courage on the newest check with its next feeling up, and none at Courage', () => {
+    expect(coach.needsWork).toEqual([{ relationship: 'friendship', floor: 150, core: 250, next: expect.any(Number) }]);
+    expect(coach.needsWork[0]!.next).toBeGreaterThan(150);
+  });
+  it('lists what moved between checks with the check’s instant, never a rank’s move', () => {
+    expect(coach.moves.some((m) => m.at === monthly.at && m.event.kind === 'floor' && m.event.relationship === 'parent_child' && m.event.crossedCourage === true)).toBe(true);
+    expect(coach.moves.some((m) => m.event.kind === 'rank')).toBe(false);
+    expect(coach.checks).toBe(2);
+    expect(coach.lastCheck).toBe('2026-11-02');
+    expect(coach.more).toBe(false);
+  });
+  it('never holds the scale’s ticks, an example line or mark, the ideal day or a placement’s evidence', () => {
+    const json = JSON.stringify(coach);
+    expect(json).not.toMatch(/"scale"|"examples"|"idealDay"|"evidence"|often|sometimes|06:30/);
+    for (const line of Object.values(EXAMPLES).flatMap((byKey) => Object.values(byKey).flat())) expect(json.includes(line)).toBe(false);
+  });
+  it('turns every reason areaPriority writes for the person into words about the student', () => {
+    expect(aboutThem('You rated it the biggest struggle.')).toBe('They rated it the biggest struggle.');
+    expect(aboutThem('You did not rate how hard it is, so it counts as some struggle.')).toBe('They did not rate how hard it is, so it counts as some struggle.');
+    expect(aboutThem('First on what matters most to you.')).toBe('First on what matters most to them.');
+    expect(aboutThem('On your map, Family and Friends drop below Courage.')).toBe('On their map, Family and Friends drop below Courage.');
+    // Every reason a ranking can lead with, with nothing logged (the coach's reading has no summary), reads with no "you" or "your".
+    const ranks = areaPriority({ order: ['emotional', 'financial'], struggle: { emotional: 5, physical: 2 } }, { problems: [{ relationship: 'parent_child', floor: 100 } as never] });
+    for (const line of ranks.flatMap((r) => r.reasons).filter((x) => !x.startsWith('Nothing logged for '))) expect(aboutThem(line), line).not.toMatch(/\b(you|your)\b/i);
+  });
+  it('says the areas tie when nothing told them apart, and is null with no check', () => {
+    const plain = lifePlanForCoach({ checks: [{ id: 'x', kind: 'onboard', at: '2026-10-01T05:00:00Z', placements: [P('self', 310, 310)] }], areas: null, checkCount: 1, dayOf: day })!;
+    expect(plain.tied).toBe(true);
+    expect(plain.areas).toEqual([]);
+    expect(plain.needsWork).toEqual([]);
+    expect(plain.moves).toEqual([]);
+    expect(lifePlanForCoach({ checks: [], areas: null, checkCount: 0, dayOf: day })).toBeNull();
+  });
+  it('is said under the coach’s Life map answers switch, and read only behind it', () => {
+    expect(COACH_SHARE_META.lifeMap.blurb).toMatch(/life plan/);
+    expect(COACH_SHARE_META.lifeMap.blurb).toMatch(/Never the feelings you ticked, your examples or your ideal day\./);
+    const coaching = readFileSync(new URL('../../../apps/api/src/coaching.ts', import.meta.url), 'utf8');
+    expect(coaching).toMatch(/share\.lifeMap \? coachPlanReads\(db, id\) : null/);
   });
 });
 
@@ -117,7 +192,7 @@ describe('the monthly check, due', () => {
     expect(checkIsDue(none, '2026-12-01')).toBe(true);
     // A missed review says since when, and how: the monthly check, never the whole session.
     const missed = lifePlanView({ checks: [{ id: 'a', at: '2026-11-01T06:00:00.000Z', placements: [] }], areas: null, summary: null, checkCount: 1, dayOf: day, monthly: '2026-12-31', dueMonthly: '2026-12-01' });
-    expect(lifePlanForAi(missed, [], '2026-12-02')!.nextCheck).toBe('The monthly check is due now, since 2026-12-01. They do it with Do your monthly check on the life map, under Pillars.');
+    expect(lifePlanForAi(missed, [], '2026-12-02')!.nextCheck).toBe('The monthly check is due now, since 2026-12-01. They do it with Do your monthly check, above their pillar cards on Pillars.');
   });
 });
 
@@ -128,7 +203,7 @@ describe('Home’s brief and the life plan', () => {
   };
   it('adds the monthly check once it is due, linking to the check', () => {
     const b = briefFor({ ...base, lifePlan: { checkDue: true } });
-    expect(b.actions[0]).toEqual({ key: 'plan-check', tone: 'neutral', text: 'Your monthly check is due. Walk your map again to see what moved.', to: '/session?check=monthly' });
+    expect(b.actions[0]).toEqual({ key: 'plan-check', tone: 'neutral', text: 'Your monthly check is due. A few quick taps show what moved.', to: '/session?check=monthly' });
     expect(briefFor({ ...base, lifePlan: { checkDue: false } }).actions.some((a) => a.key === 'plan-check')).toBe(false);
   });
   it('adds the first area’s next step only when it is given, which the server does only where Start here cannot show', () => {
@@ -226,5 +301,68 @@ describe('a review’s part of the life plan', () => {
     // A told end beside a tied start says only where the area ended.
     const mixed = reviewPlanFor(lifePlanProgress([c2, tied('t1', '2026-10-01T10:00:00Z')]), { start: '2026-11-01', end: '2026-11-30' }, day)!;
     expect(mixed.areas.find((a) => a.area === 'emotional')!.text).toBe('Emotional: first after your check.');
+  });
+});
+
+// Migration 0216 run on node:sqlite (2026-11-30): whoever had both plan tables shown to AI chat gets the new switch on; nobody else does, and a
+// list that is not valid JSON never stops the migration.
+describe('the life plan’s switch, kept from the old door', () => {
+  it('is on for whoever had Life map and Life map answers both shown, off for everyone else', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE users (id TEXT PRIMARY KEY, ai_tables_json TEXT);');
+    const add = db.prepare('INSERT INTO users (id, ai_tables_json) VALUES (?, ?)');
+    add.run('both', JSON.stringify(['tasks', 'lifeMap', 'lifeMapAnswers']));
+    add.run('answers', JSON.stringify(['lifeMapAnswers']));
+    add.run('map', JSON.stringify(['lifeMap']));
+    add.run('none', null);
+    add.run('odd', 'not json "lifeMap');
+    db.exec(readFileSync(new URL('../../../apps/api/migrations/0216_ai_life_plan.sql', import.meta.url), 'utf8'));
+    const on = (db.prepare('SELECT id FROM users WHERE ai_life_plan = 1 ORDER BY id').all() as { id: string }[]).map((r) => r.id);
+    expect(on).toEqual(['both']);
+  });
+});
+
+// The round-10 review (2026-11-30): an answer kept from before the plan's own switch (beta 10.2) read the plan with the two tables and the
+// tool's own mark, never `switch:lifePlan`. Switched off, the plan's switch holds it back even while the two tables stay shown.
+describe('an answer that read the plan is held back once the plan’s switch is off', () => {
+  it('whichever mark it kept, the new one or the old tables with the tool’s', async () => {
+    const { heldBack, LIFE_PLAN_TOOL_READ } = await import('../../../apps/api/src/aiOpen');
+    const ctx = (aiLifePlan: 0 | 1) => ({ get: (k: string) => (k === 'user' ? { ai_life_plan: aiLifePlan, ai_tables_json: JSON.stringify(['lifeMap', 'lifeMapAnswers']) } : undefined) }) as never;
+    const oldReads = ['lifeMap', 'lifeMapAnswers', LIFE_PLAN_TOOL_READ];
+    const newReads = [LIFE_PLAN_AI_READ, LIFE_PLAN_TOOL_READ];
+    expect(LIFE_PLAN_TOOL_READ).toBe('tool:read_life_plan');
+    expect(heldBack(ctx(0), oldReads, true)).toBe(true);
+    expect(heldBack(ctx(0), newReads, true)).toBe(true);
+    expect(heldBack(ctx(1), oldReads, true)).toBe(false);
+    expect(heldBack(ctx(1), newReads, true)).toBe(false);
+    // An answer that never read the plan is untouched by its switch.
+    expect(heldBack(ctx(0), ['lifeMap'], true)).toBe(false);
+  });
+});
+
+// The round-10 review (2026-11-30): the lessons teach the decisions of that day, so the course never says the older rules.
+describe('the onboarding and Admin guide lessons teach the life plan as it works now', () => {
+  const lesson = (path: string) => readFileSync(new URL(`../../../scripts/${path}`, import.meta.url), 'utf8');
+  const files = [
+    'onboarding-guide/lessons/03-strategy-session-and-life-map.md',
+    'onboarding-guide/lessons/14-assistant-and-companion.md',
+    'onboarding-guide/lessons/15-privacy-and-your-data.md',
+    'onboarding-guide/lessons/17-how-to-keep-going.md',
+    'onboarding-guide/lessons/20-working-with-a-life-coach.md',
+    'admin-guide/lessons/02-pillars-and-session.md',
+    'admin-guide/lessons/20-assistant-plans-credits.md',
+  ];
+  it('the plan opens to AI chat by its own switch, never by the two tables', () => {
+    for (const f of files) expect(lesson(f), f).not.toMatch(/both \*\*Life map\*\* and \*\*Life map answers\*\*|two switches|never her moves/);
+    for (const f of [files[1]!, files[2]!, files[6]!]) expect(lesson(f), f).toMatch(new RegExp(LIFE_PLAN_AI_SWITCH));
+  });
+  it('moving on waits for two checks in a row at Courage', () => {
+    for (const f of files) {
+      for (const line of lesson(f).split('\n').filter((l) => /holds? at Courage/.test(l))) expect(line, f).toMatch(/two checks in a row|reached Courage|Now it holds|keep going there/);
+    }
+    // And the lessons in the migration that brings them to the app are these words.
+    const mig = readFileSync(new URL('../../../apps/api/migrations/0217_guides_life_plan_decisions.sql', import.meta.url), 'utf8');
+    expect(mig).toMatch(/two checks in a row/);
+    expect(mig).toMatch(new RegExp(LIFE_PLAN_AI_SWITCH));
   });
 });

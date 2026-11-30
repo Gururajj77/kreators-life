@@ -44,10 +44,16 @@ await click(`${QC} button`, 'Close'); await s(300);
 console.log('closed, panel gone:', !(await page.$(QC)));
 await page.click('button[aria-label="Open the assistant"]'); await page.waitForSelector(`${QC} [data-msg]`, { timeout: 10000 }); await s(400);
 console.log('reopened with the same chat:', JSON.stringify(kept) === JSON.stringify(await lines(QC)));
-// The session: Keep my map, leave with Back, come back with Forward.
+// The session: tap the first choice under the question (What weighs on you for a new account, Carry on for one that has
+// started), leave with Close, come back with Back. (Keep my map went with the short session, 2026-11-30.) What weighs on you is a pick of
+// up to three that only marks a chip, so its That’s it is tapped too: the person's line and the next question are then in the chat, and
+// the check below compares more than the greeting (2026-11-30, round 11's verify pass).
 await page.goto(`${ORIGIN}/session`, { waitUntil: 'networkidle0' }); await s(1500);
-console.log('keep map tapped:', await click('button', 'Keep my map')); await s(2500);
+const sLoaded = (await lines('main')).length;
+console.log('first choice tapped:', await page.evaluate(() => { const b = document.querySelector('main [data-answer] button'); b?.click(); return b?.textContent?.trim() ?? false; })); await s(600);
+console.log('sent with That’s it:', await click('main [data-answer] button', 'That’s it')); await s(2500);
 const sBefore = await lines('main');
+console.log('session grew:', sBefore.length > sLoaded, `${sLoaded} to ${sBefore.length} lines`);
 await click('a', 'Close'); await s(1200);
 console.log('left to', new URL(page.url()).pathname);
 await page.goBack(); await s(1500);

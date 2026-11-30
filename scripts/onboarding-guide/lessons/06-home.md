@@ -45,7 +45,7 @@ After your strategy session, **Start here** sits under the next steps. It is one
 
 Your life plan also adds two next steps:
 
-- **Your monthly check is due.** It shows once the day of your check has come. Tap it to walk your map again and see what moved.
+- **Your monthly check is due.** It shows once the day of your check has come. Tap it to open the check: a few quick taps on the same lines as last time, then what moved.
 - **Start here's line,** when Life and that area's app are both hidden. Start here cannot show then, so its line joins the next steps instead.
 
 The brief runs on plain rules, not AI, so it never costs credits. It never points at an app you have hidden. If you take the Discover quiz and allow it, the steps start to fit how you work.
@@ -68,7 +68,7 @@ You cannot tick them by hand. Each one ticks itself when you do the thing. Tap t
 
 ## Your numbers
 
-Below the brief, Home shows numbers before actions. Results come first, and everything below is what moves them.
+Below the brief, Home shows numbers before actions. Results come first, and everything below is what moves them. On a phone, **Your numbers**, **By period**, **This week** and the xp chart wait in **More on Home**, a fold near the foot of the page, since the cover and the Daily card say the same at a glance.
 
 - **Your metrics:** your Life score, your mood and your wellbeing. Tap one for the detail.
 - **Your numbers:** your day streak, xp today, your points and your level, with a bar for how far you are into it.
@@ -83,7 +83,7 @@ Everything on Home that belongs to an app shows only while that app is not hidde
 
 ## Xp and levels
 
-Xp is how the app counts what you do. A check-in pays 10 xp. A small act pays 15. A ticked task pays 20. A line under Your numbers says how much xp you need for the next level. Levels get further apart as you climb, so each one means a little more.
+Xp is how the app counts what you do. A check-in pays 10 xp. A small act pays 15. A ticked task pays 20. The Level tile under Your numbers says how much xp you need for the next level. Levels get further apart as you climb, so each one means a little more.
 
 ## The Life score
 

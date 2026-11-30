@@ -48,6 +48,7 @@ import { Check } from 'lucide-react';
 import { Fold } from '../components/Fold';
 import { EmergenceSlot } from '../components/EmergenceSlot';
 import { Pager, usePage } from '../components/Pager';
+import { SeeAll } from '../components/Section';
 import { SkeletonList } from '../components/Skeleton';
 import { DONE_PAGE_SIZE, DONE_PAGE_SIZES, formatCount, HIDDEN_ALWAYS, matchesTaskTags, parseLifeArea, parseTaskTags, taskHiddenOn, taskTagOn, taskTagsKey, toggleTaskTag, type Node as TaskNode } from '@kreators/shared';
 import { TagChips } from '../components/TagChips';
@@ -65,6 +66,8 @@ import { useTapTwice } from '../lib/useTapTwice';
 const AddTaskForm = lazyNamed(() => import('../components/TaskMonth'), 'AddTaskForm');
 // The next step up and the newest move under the placement line (2026-11-29, the life plan's step 3), its own small chunk.
 const PillarPlanLine = lazyNamed(() => import('../components/PillarPlanLine'), 'PillarPlanLine');
+// The 7RP reference (2026-11-30): its own small chunk, fetched the first time its fold opens; the words come from the Worker.
+const PillarReference = lazyNamed(() => import('../components/PillarReference'), 'PillarReference');
 
 /** The layers above the tasks, top down like the pyramid: the foundation first, projects last. */
 const RUNGS = KINDS.filter((k) => k !== 'task');
@@ -99,6 +102,10 @@ function DoneTasks({ relationship, today, queue, onToggle, onEdit }: { relations
         </AnimatePresence>
       </ul>
       <Pager page={q.data.page} prefix="dn" label="done tasks" only={DONE_PAGES} />
+      {/* The Done tasks page, cut to this pillar over all time, for its periods, filters, sorts and views (2026-11-30). */}
+      <div className="mt-xs flex justify-end">
+        <SeeAll to={`/today/done?kind=all&tags=${encodeURIComponent(`pillar:${relationship}`)}`}>See all done tasks</SeeAll>
+      </div>
     </div>
   );
 }
@@ -527,6 +534,13 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
             </section>
           </>
         )}
+        {/* The 7RP reference (2026-11-30, the founder's table): on every pillar page, set up or not, closed, its card read from the Worker
+            only once it opens (components/PillarReference.tsx, lazy). A tradition to reflect with, never advice. */}
+        <Fold id="pillar-reference" className="mt-lg" title="7RP reference" hint="Chakra, element, sound, archetypes and more">
+          <Suspense fallback={<SkeletonList count={2} lines={3} label="Loading the 7RP reference" />}>
+            <PillarReference relationship={relationship} />
+          </Suspense>
+        </Fold>
         <EmergenceSlot app="pillar" rel={relationship} max={2} />
       </Screen>
 

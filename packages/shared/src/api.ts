@@ -75,6 +75,8 @@ export interface User {
   dailyView?: DailyView;
   /** The tables AI chat may read (All tables, `users.ai_tables_json`, `parseAiTables` in dataTables.ts); optional so an older answer still reads. */
   aiTables?: string[];
+  /** Let AI chat read my life plan (2026-11-30, `users.ai_life_plan`): the person's own yes, off by default; optional so an older answer still reads. */
+  aiLifePlan?: boolean;
   /** The settings inside an app that are on for them and that a table needs (`TableSwitch` in dataTables.ts: 'businessMetrics'), so the screen's
    * lists of tables follow them as the server does; optional so an older answer still reads. */
   tableSwitches?: string[];

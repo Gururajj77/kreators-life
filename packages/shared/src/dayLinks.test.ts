@@ -136,6 +136,14 @@ describe('the day in your apps', () => {
     }
   });
 
+  // The founder's yes of 2026-11-30: Journal keeps the supplements card for its owner, a count and never a name.
+  it('shows the supplements card on Journal, today and on a day gone by, as a count with no name', () => {
+    const fact: DayFact = { app: 'supplements', taken: 2, due: 3, onDaily: false };
+    for (const isToday of [true, false]) expect(dayFactsFor([fact], 'journal', isToday)).toEqual([fact]);
+    expect(Object.keys(fact).sort()).toEqual(['app', 'due', 'onDaily', 'taken']);
+    expect(dayFactLine(fact, false)).toBe('2 of 3 taken');
+  });
+
   it('leaves today’s water to the page’s own Water and reminders, and keeps a past day’s as a plain fact', () => {
     for (const place of ['daily', 'journal'] as const) {
       expect(dayFactsFor(all, place, true).some((f) => f.app === 'water')).toBe(false);

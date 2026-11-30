@@ -19,6 +19,15 @@ export const toDump = (r: DumpRow): TaskDump => ({ id: r.id, title: r.title, cre
 export const DUMPS_OPEN = 'task_dumps INDEXED BY idx_task_dumps_open WHERE user_id = ?1 AND done_at IS NULL AND sorted_at IS NULL';
 /** The person's done dumps, ticked off without being sorted. */
 export const DUMPS_DONE = 'task_dumps INDEXED BY idx_task_dumps_done WHERE user_id = ?1 AND done_at IS NOT NULL AND sorted_at IS NULL';
+/**
+ * The cron's tidy-up of done dumps (2026-11-30, the founder's yes: deleted ninety days after they were ticked off, RETENTION_DAYS.doneDumps).
+ * ?1 the cut (an ISO instant), ?2 how many at most in one hour. Across every person by the day each was ticked, through the done-only index
+ * of migration 0215, oldest first, so a quiet hour reads none and a backlog goes DUMP_TIDY_MAX an hour. A dump brought back (done_at NULL)
+ * or sorted is never touched. A DELETE, so running it twice changes nothing more.
+ */
+export const DUMPS_DONE_TIDY = 'DELETE FROM task_dumps WHERE id IN (SELECT id FROM task_dumps INDEXED BY idx_task_dumps_done_at WHERE done_at IS NOT NULL AND sorted_at IS NULL AND done_at < ?1 ORDER BY done_at LIMIT ?2)';
+/** The most done dumps one tidy-up deletes (one an hour): 24,000 a day, well past what people tick off, and a small write each hour. */
+export const DUMP_TIDY_MAX = 1000;
 
 /** How many open dumps wait (at most DUMP_OPEN_MAX, by the cap), for an add's answer. */
 export const DUMP_OPEN_COUNT = `SELECT COUNT(*) AS open FROM ${DUMPS_OPEN}`;

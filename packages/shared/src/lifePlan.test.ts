@@ -114,7 +114,8 @@ describe('what the person says about the five areas', () => {
     expect(areaInputsProblem({ struggle: { physical: 2.5 } })).toMatch(/1 to 5/);
     expect(areaInputsProblem({ order: 'physical' })).toBeTruthy();
     expect(areaInputsProblem([])).toBeTruthy();
-    expect(parseAreaInputs({ order: ['physical'] })).toBeNull();
+    // One area tapped is what matters most (2026-11-30, the short strategy session); two to four stay refused.
+    expect(parseAreaInputs({ order: ['physical'] })).toEqual({ order: ['physical'], struggle: {} });
     expect(parseAreaInputs({})).toBeNull();
     expect(parseAreaInputs('not json')).toBeNull();
   });

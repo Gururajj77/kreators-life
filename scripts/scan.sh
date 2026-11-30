@@ -98,6 +98,11 @@ out=$(node --experimental-strip-types --no-warnings "$ROOT/scripts/changelog/che
 if [ "$?" != "0" ] && [ -z "$out" ]; then out="scripts/changelog/check.mjs did not run"; fi
 if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi
 
+echo "pillars: the 7RP reference claims nothing, reads plainly and stays in the Worker (scripts/reference/check.mjs; 2026-11-30)"
+out=$(node --experimental-strip-types --no-warnings "$ROOT/scripts/reference/check.mjs" 2>/dev/null)
+if [ "$?" != "0" ] && [ -z "$out" ]; then out="scripts/reference/check.mjs did not run"; fi
+if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi
+
 echo "dates: an instant is never cut to its UTC day before a date helper shows it, or the day is wrong ahead of UTC (lib/date.ts takes an instant; 2026-11-07)"
 out=$(grep -rnE "\b(prettyDate|shortDay|shortDate|longDate|dayLabel|fullDay|monthYear)\([^()]*[A-Za-z]+(At|Until)\.slice\(0, 10\)\)" "$ROOT/apps/web/src" 2>/dev/null)
 if [ -n "$out" ]; then echo "$out"; hits=$((hits + $(echo "$out" | wc -l | tr -d ' '))); fi

@@ -111,7 +111,26 @@ describe('where the parts sit and read', () => {
     expect(q).toMatch(/q\.queryKey\[0\] !== 'insights' && !isLifePlanKey\(q\.queryKey\)/);
     expect(q).toMatch(/isLifePlanKey\(q\.queryKey\), refetchType: 'none'/);
     const api = web('lib/lifePlanApi.ts');
-    expect(api).toMatch(/refetchOnMount: rested, refetchOnWindowFocus: rested/);
+    // Where the reader is `useLifePlan` (the areas' parts), a mount, the tab's focus and a reconnect read the plan again only past its rest or
+    // after a read that failed (round 11), never on being marked stale alone: the rule never tests `isInvalidated`, and none of the three is
+    // left at its default or at `rested` alone. (The life map's own parts on Pillars read the same key through `usePlan`, with the defaults.)
+    expect(api).toMatch(/const readAgain = \(q: \{ state: \{ status: string; dataUpdatedAt: number \} \}\) => q\.state\.status === 'error' \|\| rested\(q\);/);
+    expect(api).toMatch(/refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain \}\)/);
+    expect(api).not.toMatch(/refetchOnMount: rested|refetchOnWindowFocus: rested|refetchOnReconnect: rested|isInvalidated \|\|/);
+    expect(api.match(/refetchOn(Mount|WindowFocus|Reconnect):/g)).toHaveLength(3);
+    // A change on the life map that moves the plan reads the plan on screen again with its answer kept, and drops the kept ones no switched-on
+    // read holds; the set-aside switch uses it and never forgets the plan, so the parts above never drop to a skeleton.
+    expect(q).toMatch(/export function useRereadLifePlan\(\) \{\n\s*const qc = useQueryClient\(\);\n\s*return \(\) => rereadLifePlan\(qc\);\n\}/);
+    expect(q).toMatch(/qc\.removeQueries\(\{ predicate: \(q\) => isLifePlanKey\(q\.queryKey\), type: 'inactive' \}\);\n\s*return qc\.invalidateQueries\(\{ predicate: \(q\) => isLifePlanKey\(q\.queryKey\), refetchType: 'active' \}\);/);
+    const panel = web('components/LifeMapPanel.tsx');
+    expect(panel).toMatch(/const rereadPlan = useRereadLifePlan\(\);/);
+    expect(panel.split('void rereadPlan();')).toHaveLength(2);
+    expect(panel).toMatch(/const setAway = useMutation\(/);
+    expect(panel).toMatch(/const savePractices/);
+    expect(panel.indexOf('void rereadPlan();')).toBeGreaterThan(panel.indexOf('const setAway = useMutation('));
+    expect(panel.indexOf('void rereadPlan();')).toBeLessThan(panel.indexOf('const savePractices'));
+    expect(panel).not.toMatch(/forgetPlan|useForgetLifePlan/);
+    // A write that makes a new plan still forgets the kept one, so the next screen reads the new ranks at once.
     expect(web('screens/SessionChat.tsx')).toMatch(/useRefreshAll\(\{ plan: true \}\)/);
     expect(web('screens/SessionChat.tsx')).toMatch(/void forgetPlan\(\);/);
   });

@@ -547,8 +547,9 @@ export interface DataTable {
    * that keeps nothing (`tableReach`). */
   audience?: TableAudience;
   /**
-   * What else its Show to AI chat switch opens to AI chat, said beside the switch (2026-11-30, the life plan's step 6): Life map answers and
-   * Life map, both shown, open the life plan (`LIFE_PLAN_AI_TABLES` in `@kreators/shared/lifePlanWords`), read only by a model that keeps nothing.
+   * A line said beside its Show to AI chat switch about what that switch does not open (2026-11-30): Life map and Life map answers open only
+   * their own rows, and say that the life plan in words has a switch of its own, Let AI chat read my life plan (`users.ai_life_plan`, the
+   * founder's yes of 2026-11-30, in place of the two tables' switches together).
    */
   aiAlso?: string;
   /** The apps (module keys) its records belong to: it lists and opens only while one of them is on for the person whose tables these are
@@ -1471,8 +1472,8 @@ const LIFE_MAP: DataTable = {
   idSql: 't.id',
   defaultSort: { key: 'createdAt', dir: 'desc' },
   read: 'sql',
-  // With Life map answers, the two switches the life plan needs (2026-11-30, the review of steps 5 and 6: its words name the placements).
-  aiAlso: 'With Life map answers shown too, AI chat can read your life plan: your five areas, what needs work and what moved. Only a model that keeps nothing reads that.',
+  // The life plan in words has its own switch since 2026-11-30 (the founder's yes); this one opens only these rows.
+  aiAlso: 'Your life plan in words has a switch of its own, on your life map.',
   readOnlyWhy: 'Place your pillars again in the strategy session.',
   noEditWhy: 'Place your pillars again in the strategy session.',
   noRemoveWhy: 'Each placement says where you stood then, so it stays.',
@@ -1499,9 +1500,8 @@ const LIFE_MAP_ANSWERS: DataTable = {
   defaultSort: { key: 'createdAt', dir: 'desc' },
   read: 'sql',
   privateSelect: { focus: 't.focus_json', away: 't.away_json', fears: 't.fears_json', insecurities: 't.insecurities_json', scores: 't.scores_json', realDay: 't.real_day_json' },
-  // The life plan's switch too (2026-11-30, step 6), with Life map's since the review of steps 5 and 6: both shown to AI chat, the
-  // assistant's and the Companion's read_life_plan may read it.
-  aiAlso: 'With Life map shown too, AI chat can read your life plan: your five areas, what needs work and what moved. Only a model that keeps nothing reads that.',
+  // The life plan in words has its own switch since 2026-11-30 (the founder's yes); this one opens only these rows.
+  aiAlso: 'Your life plan in words has a switch of its own, on your life map.',
   readOnlyWhy: 'Run the strategy session again to change these.',
   noEditWhy: 'Run the strategy session again to change these.',
   noRemoveWhy: 'A session’s answers made your plan, so they stay.',

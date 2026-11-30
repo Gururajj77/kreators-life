@@ -6,6 +6,7 @@ In this lesson you'll learn:
 - What the seven pillars are, and who guides each one.
 - How every pillar is built as a pyramid with six layers.
 - What happens when you tick a task.
+- What each pillar page holds, including its 7RP reference.
 - How a pillar grows over weeks and months.
 
 ## The seven pillars
@@ -47,7 +48,7 @@ Seven pillars, each a pyramid: together they have a short name, **7RP**, the 7 R
 
 There are two ways in.
 
-- **The strategy session**, on the dark card at the top of Pillars. It sets up the pillars you most need to work on, along with a routine and a plan. The next lesson covers it.
+- **The strategy session**, on the dark card at the top of Pillars. A few quick taps find the relationships that need work, and your first pyramid is built when you sign your plan. The next lesson covers it.
 - **One pillar at a time.** Tap a pillar card that says "Not asked yet". Its guide asks you three short questions. Then you see what was built from your answers, and you tap **Set up 1 pillar**. You get a foundation, a guiding principle, a value goal, a goal outcome, a project and three tasks.
 
 If you answered the questions but did not set it up, the pillar's page offers the same pyramid again. It also has **Or start by hand with a foundation**, so you can write each layer yourself.
@@ -61,6 +62,21 @@ Tap a set-up pillar to open its page.
 - A project with a due day shows its pace: **On track**, **Slipping** or **Behind**. That comes from how many of its tasks are done, set against how much time has gone. Tap **Add a due day to see the pace.** to set one.
 
 Tap any item to change or remove it. Removing asks first, since it takes everything under it too.
+
+## The 7RP reference
+
+Every pillar page has a closed fold called **7RP reference**, under the pyramid, set up or not. Open it to read what the 7RP table pairs with that relationship, drawn from old traditions, in four closed parts. Open one part at a time.
+
+It is a tradition to reflect with. It is not advice, and it is not science. Read it as a mirror, then come back to your own pyramid. If something in your body hurts or keeps coming back, see a doctor. The reference shows only while you are signed in, and AI chat never reads it.
+
+## Lower on the Pillars tab
+
+Under the seven pillar cards, a few parts wait in closed folds, so the tab stays short.
+
+- **Not to do:** the same list as on Daily, with how many you kept today beside it.
+- **The scale:** the chart your map is drawn on.
+
+When your monthly check is due, a card above the pillar cards says **Do your monthly check**. The next lesson covers it.
 
 ## What happens when you tick a task
 

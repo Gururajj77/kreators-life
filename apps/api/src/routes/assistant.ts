@@ -8,6 +8,7 @@ import {
   ASSISTANT_MODELS,
   creditsFor,
   isPaidPlan,
+  LIFE_PLAN_AI_OFF,
   MODULES,
   PLANS,
   type AssistantCall,
@@ -25,7 +26,7 @@ import { ToolError, type Req } from '../assistant/dispatch';
 import { closeRun, dateFrom, fit, ioFor as ioWith, markStop, openRun, parseToolArgs, runIdOf, stopAsked as stopMarked, toolsOn, zoneFrom, type AppFetch } from '../assistant/run';
 import { latestExtras, latestProfile, settingsOf } from './discover';
 import { checkArgs, TOOL_BY_NAME, type Args, type Tool } from '../assistant/tools';
-import { HELD_BACK, heldBack, notOpenToAi, openToAi } from '../aiOpen';
+import { HELD_BACK, heldBack, lifePlanOpenToAi } from '../aiOpen';
 import { chat, CUT_NOTE, MAX_OUT, ModelError, modelKeepsNothing, modelOf, tokensOf, tokensOfMessages, type Message, type ToolCall, type ToolSpec } from '../assistant/model';
 
 /**
@@ -229,10 +230,10 @@ export function assistantRoutes(appFetch: AppFetch) {
       const name = tc.function.name;
       const tool = byName.get(name);
       if (!tool) {
-        // A tool behind a table's Show to AI chat (read_life_plan, 2026-11-30) says which switch is off, never that an app is.
+        // A tool behind a switch of its own (read_life_plan behind Let AI chat read my life plan, 2026-11-30) says that switch is off, never
+        // that an app is.
         const known = TOOL_BY_NAME[name];
-        const shut = known?.opens?.filter((k) => !openToAi(c, k)) ?? [];
-        const error = shut.length ? notOpenToAi(shut) : known ? 'That app is switched off on this account.' : 'There is no such tool.';
+        const error = known?.aiSwitch === 'lifePlan' && !lifePlanOpenToAi(c) ? LIFE_PLAN_AI_OFF : known ? 'That app is switched off on this account.' : 'There is no such tool.';
         calls.push({ tool: name, args: {}, ok: false, error });
         return JSON.stringify({ error });
       }

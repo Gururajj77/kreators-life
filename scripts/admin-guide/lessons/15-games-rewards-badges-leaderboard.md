@@ -65,13 +65,13 @@ Badges are medals the app gives by its own count. Riya finds them on the **Profi
 
 Tapping a badge opens a sheet with its next step and a bar. A badge pays nothing. Some products, store items, tools and games ask for a badge before they open.
 
-Honors are different. The team gives them, or time in the app unlocks them. They show under **Awarded**.
+Honors are different. The team gives them, or time in the app unlocks them. They show under **Awarded**, a closed fold under her badges.
 
 ## The Leaderboard
 
 The Leaderboard is on for everyone, but nobody shows on it until they say so.
 
-1. On the **Profile** tab, under **Profile**, Riya ticks **Show me on the leaderboard**.
+1. On the **Profile** tab, under **Settings**, Riya opens **Your details** and ticks **Show me on the leaderboard**.
 2. She taps **Save profile**, or uses **Show me on the boards** on the Leaderboard itself.
 3. She opens **Leaderboard** (or **Rank** under Points).
 4. Under **Board** she picks Everyone, By goal, By pillar, By city, By who they are or By experience.

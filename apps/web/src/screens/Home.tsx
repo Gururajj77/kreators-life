@@ -2,7 +2,7 @@ import { QuoteOfTheDay } from '../components/QuoteOfTheDay';
 import { RemindersSection } from '../components/Reminders';
 import { badgeRoleOf, greetingFor, knowledgeKindIcon, LIFE_AREAS, MODULE_BY_KEY, MODULE_GROUP_ACCENT, MODULE_GROUPS, money, MOODS, orderInGroup, RELATIONSHIP_BY_KEY, STRESS_LEVELS, type HomeResponse, type ModuleGroup, type RelationshipKey, formatCount } from '@kreators/shared';
 import type { CSSProperties, ReactNode } from 'react';
-import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useCallback, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
@@ -27,6 +27,7 @@ import { Screen } from '../components/Screen';
 import { SearchBox } from '../components/SearchBox';
 import { AppCover } from '../components/AppCover';
 import { DailyBrief } from '../components/DailyBrief';
+import { useBriefFolded } from '../lib/briefFold';
 import { EmergenceSlot } from '../components/EmergenceSlot';
 import { Section, SeeAll } from '../components/Section';
 import { SectionHead } from '../components/SectionHead';
@@ -71,21 +72,15 @@ const tagLabel = (t: string) => RELATIONSHIP_BY_KEY[t as keyof typeof RELATIONSH
  * sections render exactly as they always did, with no toggle and no extra wrapper in the way of that pairing.
  * On the phone the toggle and what it opened sit in one plain block (a phone's Home is one column, so it changes nothing), the root of a
  * close that stays in view beside them while they run past the window (StickyClose, 2026-11-14, the founder), where the chevron was.
+ * Since 2026-11-30 (the founder's ask for less on every screen) a phone is the `md` test, width and height, as Home's own layout reads it
+ * (`useWide`), so a phone on its side folds them too; and Your numbers, By period and This week join the xp chart in here on a phone.
  */
-function MoreOnHome({ children }: { children: ReactNode }) {
-  const [isPhone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+function MoreOnHome({ phone, children }: { phone: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const railOn = useTallOpen(root, open, isPhone);
+  const railOn = useTallOpen(root, open, phone);
   const id = useId();
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)');
-    const sync = () => setIsPhone(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
-  if (!isPhone) return <div className="contents">{children}</div>;
+  if (!phone) return <div className="contents">{children}</div>;
   return (
     <div ref={root} data-sticky-close-root="">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className="toy toy-flat col-span-full mt-lg flex min-h-[44px] w-full items-center justify-between gap-sm rounded-tile bg-paper px-sm text-left text-headline aria-expanded:bg-line">
@@ -127,10 +122,20 @@ const WHITE_TRACK = 'rgba(255,255,255,0.3)';
 export function Home() {
   // Home's metrics lay out as a bento (a large Life score beside two cards) from the tablet width up; below it they are a sideways row.
   const wideMetrics = useWide();
+  const phone = !wideMetrics;
   const me = useMe();
   const date = todayLocal();
   const hour = new Date().getHours();
   const q = useAuthed(['home', date], () => api.home(date, hour));
+  // The brief's own read (the same key DailyBrief reads, so nothing more is fetched) and whether it is folded here: the Daily card's nudge
+  // is a fourth "what next", so it shows only while the brief is folded, failed or has no next step (2026-11-30, the founder's ask for less
+  // on every screen).
+  const briefQ = useAuthed(['brief', date, hour], () => api.brief(date, hour));
+  const userId = me.data?.user.id;
+  // The brief's own fold (lib/briefFold.ts, which DailyBrief writes): kept in memory for the visit, so it holds even where the device refuses
+  // storage, and Home draws again the moment it changes (the verify pass, 2026-11-30).
+  const briefFolded = useBriefFolded(userId);
+  const nudgeShows = briefFolded || briefQ.isError || (briefQ.data ? briefQ.data.brief.actions.length === 0 : false);
   const { modules } = useModules();
   // A widget on Home belongs to its app: it shows only while that app is on for the person (the founder, 2026-11-06: "when apps are
   // toggled off then widget should go off in home"). Home's own numbers, Daily, the pillars and xp are core and always show.
@@ -204,6 +209,55 @@ export function Home() {
   const myPage = user ? (user.handle ? `/u/${user.handle}` : `/people/${user.id}`) : '/profile';
   const moodToday = d ? (MOODS.find((m) => m.value === d.trackers.mood.today) ?? null) : null;
   const recentMoods = d ? d.trackers.mood.week.filter((m): m is number => m !== null).slice(-3) : [];
+  // Your numbers, By period and This week (2026-11-30, the founder's ask for less on every screen): above the Daily card on a laptop, as always,
+  // and on a phone inside More on Home with the xp chart, since the cover's pills, the Daily card and Trackers say the same at a glance.
+  const numbersBlock = d ? (
+        <>
+          <Section id="home-stats" title="Your numbers" lede={phone ? 'Your results so far.' : 'Results first. Everything below is what moves them.'} span>
+            <div className="grid grid-cols-2 gap-xs md:grid-cols-4">
+              <KitTile to="/today#show-heading" tone="bg-r4" icon={Flame} value={String(d.today.streak)} label="day streak" hint={d.today.checkedIn ? 'checked in today' : 'not yet today'} />
+              <KitTile to="/today#tasks-heading" tone="bg-r2" icon={Sparkles} value={`+${d.xp.today}`} label="xp today" hint={`${d.xp.week} this week`} />
+              <KitTile to="/rewards" tone="bg-r3" yellow icon={Coins} value={formatCount(d.points)} label="points" hint="trade for rewards" />
+              <KitTile to="/tower" tone="bg-ink" icon={Star} value={`Level ${d.xp.level}`} label={`${d.xp.into} of ${d.xp.span} xp`} hint={`${d.xp.span - d.xp.into} to level ${d.xp.level + 1}`}>
+                <span className="mt-xs block h-[6px] overflow-hidden rounded-pill bg-on-ink/20" aria-hidden="true">
+                  <span className="block h-full rounded-pill bg-on-ink" style={{ width: `${Math.round((d.xp.into / Math.max(1, d.xp.span)) * 100)}%` }} />
+                </span>
+              </KitTile>
+            </div>
+            {/* Not on a phone, a phone on its side too (it sits in More on Home there): the Level tile's own line already says what is left. */}
+            {!phone && <Nudge className="mt-sm" text={`${d.xp.span - d.xp.into} xp to level ${d.xp.level + 1}. A ticked task is 20, a check-in 10.`} />}
+          </Section>
+
+          <PeriodPanel id="home-period" parts={['daily', 'wellbeing', 'water', 'finance', 'shop']} keep={keepTile} whole="Home's By period: one small even block, no headings (the founder, 2026-11-07)" span />
+          {trendKeys.length > 0 && (
+          <Section id="home-trends" title="This week" lede={
+              <>
+                {`${trendWords} as ${trendKeys.length === 1 ? 'a score' : 'scores'} out of a hundred, day by day.`}
+                <span className="hidden sm:inline">{` Where ${trendKeys.length === 1 ? 'the line dips' : 'the lines dip'} is where to look.`}</span>
+              </>
+            } action={isOn('wellbeing') ? <SeeAll to="/wellbeing">Wellbeing</SeeAll> : undefined} span>
+            <div className="rounded-card bg-card p-md shadow-toy-soft">
+              {/* Physical, mental, emotional: the order of the five areas, the same as Life's chart. */}
+              <MultiLine
+                series={[
+                  { key: 'sleep', values: d.trackers.sleep.week.map((h) => (h === null ? null : (Math.max(4, Math.min(8, h)) - 4) * 25)), color: 'var(--color-r6)', label: 'Sleep' },
+                  { key: 'stress', values: d.trackers.stress.week.map((st) => (st === null ? null : ((5 - st) / 4) * 100)), color: 'var(--color-r2)', label: 'Calm' },
+                  { key: 'mood', values: d.trackers.mood.week.map((m) => (m === null ? null : ((m - 1) / 4) * 100)), color: 'var(--color-r3)', label: 'Mood' },
+                ]
+                  .filter((x) => trendKeys.includes(x.key))
+                  .map(({ key: _k, ...x }) => x)}
+                max={100}
+                labels={d.days.slice(-7).map((x) => weekday(x.date))}
+                allLabels
+                height={180}
+                label={`${trendWords} as scores out of a hundred for the last seven days`}
+                empty={`Log ${trendLog} and the ${trendKeys.length === 1 ? 'line appears' : 'lines appear'}.`}
+              />
+            </div>
+          </Section>
+          )}
+        </>
+      ) : null;
 
   return (
     <Screen columns className="screen-even">
@@ -301,7 +355,7 @@ export function Home() {
       {d && (
         <>
           {metricKeys.length > 0 && (
-          <Section id="home-metrics" title="Your metrics" lede="Where you stand today. Tap one for the detail." action={lifeOn ? <SeeAll to="/life">Life</SeeAll> : undefined} span>
+          <Section id="home-metrics" title="Your metrics" lede={<>Where you stand today.<span className="hidden sm:inline"> Tap one for the detail.</span></>} action={lifeOn ? <SeeAll to="/life">Life</SeeAll> : undefined} span>
             <ul className="bento-md -mx-md flex snap-x scroll-px-md list-none gap-xs overflow-x-auto px-md pb-xs scrollbar-none m-0 md:mx-0 md:overflow-visible md:px-0">
               {lifeOn && (
               <li data-pillar="lover_partner" className={`w-[168px] shrink-0 snap-start md:w-auto md:[&>a]:h-full ${metricSize('life')}`}>
@@ -350,43 +404,7 @@ export function Home() {
           </Section>
           )}
 
-          <Section id="home-stats" title="Your numbers" lede="Results first. Everything below is what moves them." span>
-            <div className="grid grid-cols-2 gap-xs md:grid-cols-4">
-              <KitTile to="/today#show-heading" tone="bg-r4" icon={Flame} value={String(d.today.streak)} label="day streak" hint={d.today.checkedIn ? 'checked in today' : 'not yet today'} />
-              <KitTile to="/today#tasks-heading" tone="bg-r2" icon={Sparkles} value={`+${d.xp.today}`} label="xp today" hint={`${d.xp.week} this week`} />
-              <KitTile to="/rewards" tone="bg-r3" yellow icon={Coins} value={formatCount(d.points)} label="points" hint="trade for rewards" />
-              <KitTile to="/tower" tone="bg-ink" icon={Star} value={`Level ${d.xp.level}`} label={`${d.xp.into} of ${d.xp.span} xp`} hint={`${d.xp.span - d.xp.into} to level ${d.xp.level + 1}`}>
-                <span className="mt-xs block h-[6px] overflow-hidden rounded-pill bg-on-ink/20" aria-hidden="true">
-                  <span className="block h-full rounded-pill bg-on-ink" style={{ width: `${Math.round((d.xp.into / Math.max(1, d.xp.span)) * 100)}%` }} />
-                </span>
-              </KitTile>
-            </div>
-                      <Nudge className="mt-sm" text={`${d.xp.span - d.xp.into} xp to level ${d.xp.level + 1}. A ticked task is 20, a check-in 10.`} />
-          </Section>
-
-          <PeriodPanel id="home-period" parts={['daily', 'wellbeing', 'water', 'finance', 'shop']} keep={keepTile} whole="Home's By period: one small even block, no headings (the founder, 2026-11-07)" span />
-          {trendKeys.length > 0 && (
-          <Section id="home-trends" title="This week" lede={`${trendWords} as ${trendKeys.length === 1 ? 'a score' : 'scores'} out of a hundred, day by day. Where ${trendKeys.length === 1 ? 'the line dips' : 'the lines dip'} is where to look.`} action={isOn('wellbeing') ? <SeeAll to="/wellbeing">Wellbeing</SeeAll> : undefined} span>
-            <div className="rounded-card bg-card p-md shadow-toy-soft">
-              {/* Physical, mental, emotional: the order of the five areas, the same as Life's chart. */}
-              <MultiLine
-                series={[
-                  { key: 'sleep', values: d.trackers.sleep.week.map((h) => (h === null ? null : (Math.max(4, Math.min(8, h)) - 4) * 25)), color: 'var(--color-r6)', label: 'Sleep' },
-                  { key: 'stress', values: d.trackers.stress.week.map((st) => (st === null ? null : ((5 - st) / 4) * 100)), color: 'var(--color-r2)', label: 'Calm' },
-                  { key: 'mood', values: d.trackers.mood.week.map((m) => (m === null ? null : ((m - 1) / 4) * 100)), color: 'var(--color-r3)', label: 'Mood' },
-                ]
-                  .filter((x) => trendKeys.includes(x.key))
-                  .map(({ key: _k, ...x }) => x)}
-                max={100}
-                labels={d.days.slice(-7).map((x) => weekday(x.date))}
-                allLabels
-                height={180}
-                label={`${trendWords} as scores out of a hundred for the last seven days`}
-                empty={`Log ${trendLog} and the ${trendKeys.length === 1 ? 'line appears' : 'lines appear'}.`}
-              />
-            </div>
-          </Section>
-          )}
+          {!phone && numbersBlock}
 
           <Section id="home-today" title="Daily" lede="Tick each box when you have done it." action={<SeeAll to="/today">Open</SeeAll>} span={lastHalf === 'today'}>
             <div data-pillar="lover_partner" className="relative flex flex-col overflow-hidden rounded-card bg-r4 p-md text-on-fill">
@@ -423,10 +441,13 @@ export function Home() {
                     </li>
                   ))}
                 </ul>
-                <div className="mt-sm rounded-tile bg-ink-fixed/20 p-sm">
-                  <p className="m-0 text-title3">{d.nudge.lead}</p>
-                  <p className="mt-xs m-0 text-subhead opacity-95">{d.nudge.body}</p>
-                </div>
+                {/* A fourth "what next" beside the brief's next steps and Start here, so only while the brief is folded, failed or has none. */}
+                {nudgeShows && (
+                  <div className="mt-sm rounded-tile bg-ink-fixed/20 p-sm">
+                    <p className="m-0 text-title3">{d.nudge.lead}</p>
+                    <p className="mt-xs m-0 text-subhead opacity-95">{d.nudge.body}</p>
+                  </div>
+                )}
                 <div className="mt-auto flex items-stretch gap-xs pt-sm">
                   <Link to={d.nudge.path} className="toy inline-flex min-h-[40px] md:min-h-[48px] tap-pad min-w-0 flex-1 items-center justify-center rounded-pill bg-card px-md text-headline text-ink">
                     {d.nudge.action}
@@ -652,7 +673,8 @@ export function Home() {
           </Section>
           )}
 
-          <MoreOnHome>
+          <MoreOnHome phone={phone}>
+          {phone && numbersBlock}
           {/* One question, one box: how much xp came in over the last two weeks, by day or by what earned it. The tab lives in the URL. */}
           <Section id="home-trend" title="Xp, last 14 days" lede={xpView === 'source' ? 'The last two weeks, by what you did.' : 'Xp a day. A green dot is a task ticked.'} action={<SeeAll to="/today">Daily</SeeAll>} span className="col-span-full">
             <div className="rounded-card bg-card p-md shadow-toy-soft">
@@ -790,7 +812,7 @@ export function Home() {
               holds its half while it loads (`paired`); only when it draws nothing at all do the pillars take the whole row. */}
           <div className="home-pair span-all">
             <EmergenceSlot app="home" max={3} always paired />
-            <Section id="home-tower" title="Your pillars" lede="Seven pillars of your life. The bar shows how far each one has come." action={<SeeAll to="/tower">Open</SeeAll>}>
+            <Section id="home-tower" title="Your pillars" lede={<>Seven pillars of your life.<span className="hidden sm:inline"> The bar shows how far each one has come.</span></>} action={<SeeAll to="/tower">Open</SeeAll>}>
               {/* Its bars sit in the middle of the card when Emerging beside it is the taller half. */}
               <Link to="/tower" className="toy toy-soft flex flex-col justify-center rounded-card bg-card p-md text-ink">
                 <HBars

@@ -184,9 +184,24 @@ export function StickyAction({ children, className = '', label, role = 'group' }
       }
       return true;
     };
+    // The line it is held at, from its own `bottom` while it is sticky, kept for the moments it waits in its place (`data-low`).
+    let floorPx = 0;
+    // Its form starts so low on the screen that sticky could only pin the row to the form's top, half under the floor and over the form's
+    // first fields (round 11: a chat card whose question lands at the screen's foot): the row waits in its place (`data-low`, static like
+    // `data-idle`) until the form's top has risen a row's height above the line, where sticky holds it exactly as before. The form's place
+    // does not move with the row, so this never flickers.
+    const lowNow = () => {
+      const parent = el.parentElement;
+      if (!parent || !phoneNow()) return false;
+      const ps = getComputedStyle(parent);
+      const top = parent.getBoundingClientRect().top + (parseFloat(ps.borderTopWidth) || 0) + (parseFloat(ps.paddingTop) || 0);
+      return top + el.offsetHeight > viewBottom(root) - floorPx + 0.5;
+    };
     const check = () => {
       frame = 0;
       el.toggleAttribute('data-idle', idleNow());
+      if (!el.hasAttribute('data-low') && getComputedStyle(el).position === 'sticky') floorPx = parseFloat(getComputedStyle(el).bottom) || 0;
+      el.toggleAttribute('data-low', !el.hasAttribute('data-idle') && lowNow());
       let now = false;
       const cs = getComputedStyle(el);
       // Held wherever it is sticky now: on a phone by app.css, and from `md` where the row asks for it itself (the Public page's Save bar),

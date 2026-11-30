@@ -114,6 +114,8 @@ export interface UserRow {
   daily_view_json?: string | null;
   /** The tables AI chat may read (migration 0153), a JSON list of table keys; NULL is none. */
   ai_tables_json?: string | null;
+  /** Let AI chat read my life plan (migration 0216, 2026-11-30): 1 while the assistant and the Companion may read the plan's words, else 0. */
+  ai_life_plan?: number | null;
   fee_bps: number;
   streak: number;
   best_streak: number;

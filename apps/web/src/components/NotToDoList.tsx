@@ -24,6 +24,8 @@ interface Props {
   items: NotToDo[];
   date: string;
   queue: Queue;
+  /** Inside a fold whose own title and hint already say "Not to do" and the count (Pillars, 2026-11-30): the heading is said, not drawn. */
+  inFold?: boolean;
 }
 
 
@@ -31,11 +33,11 @@ interface Props {
  * The not-to-do block, the same one on Daily (under Tasks) and on Pillars (under the seven pillars). It reads
  * the same data as Daily, so a tick in one place shows in the other.
  */
-export function NotToDoBlock() {
+export function NotToDoBlock({ inFold = false }: { inFold?: boolean } = {}) {
   const { date, data } = useToday();
   const queue = useActionQueue(useRefreshAll());
   if (!data) return null;
-  return <NotToDoList items={data.notToDo} date={date} queue={queue} />;
+  return <NotToDoList items={data.notToDo} date={date} queue={queue} inFold={inFold} />;
 }
 
 /**
@@ -43,7 +45,7 @@ export function NotToDoBlock() {
  * today. The three-dot button opens the row in place (2026-11-06, no sheet): the streak line, "I slipped" and "Remove", and
  * Remove asks first in a sheet with a red yes.
  */
-export function NotToDoList({ items, date, queue }: Props) {
+export function NotToDoList({ items, date, queue, inFold = false }: Props) {
   const celebrate = useCelebrate();
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
@@ -96,8 +98,8 @@ export function NotToDoList({ items, date, queue }: Props) {
     });
 
   return (
-    <section className="mt-lg" aria-labelledby="ntd-heading">
-      <div className="flex items-baseline justify-between gap-sm">
+    <section className={inFold ? '' : 'mt-lg'} aria-labelledby="ntd-heading">
+      <div className={inFold ? 'sr-only' : 'flex items-baseline justify-between gap-sm'}>
         <h2 id="ntd-heading" className="text-title2">
           Not to do
         </h2>
@@ -107,7 +109,11 @@ export function NotToDoList({ items, date, queue }: Props) {
           </span>
         )}
       </div>
-      <p className="mt-xs m-0 text-subhead text-ink-soft">Things you are staying away from. Tick each one you kept today. Every day in a row grows its streak; a slip or a missed day starts it over.</p>
+      {/* One line on a phone, the streak rule from sm (2026-11-30, light text on a phone; How it works says it too). */}
+      <p className={`${inFold ? '' : 'mt-xs '}m-0 text-subhead text-ink-soft`}>
+        Things you are staying away from. Tick each one you kept today.
+        <span className="hidden sm:inline"> Every day in a row grows its streak; a slip or a missed day starts it over.</span>
+      </p>
 
       {items.length > 0 && (
         <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">

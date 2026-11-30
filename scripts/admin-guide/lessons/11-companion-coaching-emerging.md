@@ -29,7 +29,7 @@ Coaching starts hidden too. Riya unhides it in the **Reflection** group.
 1. Riya opens **Coaching** and scrolls to **Find a life coach**. It lists coaches the team chose who are taking new students.
 2. She taps **Ask to be coached** on one. The coach says yes or no.
 3. Once the coach says yes, her coach shows under **Your life coach**, here and on her **Profile** tab.
-4. Under **What they see**, she picks from six switches: Daily and streaks, Pillars and pyramids, Routine and contract, Life map answers, Reflection and Patterns. Patterns is on for a link she says yes to, and off on older links.
+4. Under **What they see**, she picks from six switches: Daily and streaks, Pillars and pyramids, Routine and contract, Life map answers, Reflection and Patterns. Patterns is on for a link she says yes to, and off on older links. Life map answers also shares her life plan: where she is now, her five areas ranked from what she said and placed, and how she moved between checks. Never her map walk, the lines she marked, her examples or her ideal day.
 5. She can tap **End coaching** at any time. A sheet asks first.
 
 A coach can also ask her, by email, @username or friend code. She then taps **Say yes** or **Say no**. She can have up to three coaches. After a no, the same coach can ask again in thirty days.
@@ -72,6 +72,7 @@ On Daily, a **Habits** section sits under Not to do with her good and bad habits
 
 - **Companion plans:** in Admin, **People**, the Plan column starts or ends a plan, and the Credits column shows what is left. Plans are only started by an admin until payments go live.
 - **Life coaches:** in Admin, **Life coaches**, the table **Asked to be a life coach** lists asks. Tick rows and tap **Make life coach**, or **Say no**. The person is told.
+- **A coach's ranks differ from hers:** a coach sees her areas ranked only from what she said and placed. Her own life map also counts what she logged, so the two orders can differ. That is on purpose, and nothing needs fixing.
 - **Taking the badge:** in the **Life coaches** table, **Take the badge** ends every link that coach has, and their students are told. It asks first.
 - **Linking:** open **Connect people** in Admin, pick **Life coach and student**, enter both and choose **Ask them** or **Link now**. Use Link now only if the student already agreed.
 - **Emerging:** it is computed when read and stored nowhere. No staff screen shows it. It reaches a coach only through the student's own Patterns switch, and never the assistant or the leaderboard.

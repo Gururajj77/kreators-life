@@ -1,9 +1,10 @@
 import { GETTING_STARTED_DAYS, type BriefLine } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Link } from 'react-router';
 import { Check } from 'lucide-react';
 import { api } from '../lib/api';
+import { setBriefFolded, useBriefFolded } from '../lib/briefFold';
 import { HomeStartHereSlot } from './AreaPanelSlot';
 import { Icon } from './Icon';
 import { Skeleton } from './Skeleton';
@@ -47,29 +48,8 @@ function Lines({ title, lines, label }: { title: string; lines: BriefLine[]; lab
   );
 }
 
-// Whether the brief is folded, on this device only and per person (a viewer's convenience, like the set-aside Emerging cards in
-// lib/insightsHidden.ts): open unless this person folded it here. Storage that refuses (a private window) leaves it open, folding still
-// works for the visit.
-const foldKey = (userId: string | undefined) => (userId ? `kreators.briefFolded:${userId}` : null);
-function readFolded(userId: string | undefined): boolean {
-  const key = foldKey(userId);
-  if (!key) return false;
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch {
-    return false;
-  }
-}
-function writeFolded(userId: string | undefined, folded: boolean) {
-  const key = foldKey(userId);
-  if (!key) return;
-  try {
-    if (folded) localStorage.setItem(key, '1');
-    else localStorage.removeItem(key);
-  } catch {
-    // Kept for this visit only.
-  }
-}
+// Whether the brief is folded, per person, kept in memory for the visit and on the device when it allows (lib/briefFold.ts, shared with Home,
+// whose Daily card follows it): open unless this person folded it. Storage that refuses (a private window) leaves it open on a new visit.
 
 /**
  * The daily brief, then the first-week checklist while it is open. Both are worked out on the server from the
@@ -84,13 +64,8 @@ export function DailyBrief({ date, hour }: { date: string; hour: number }) {
   const fold = useMutation({ mutationFn: (folded: boolean) => api.foldGettingStarted(folded), onSuccess: () => void q.refetch() });
   const userId = useMe().data?.user.id;
   // The brief is a toggle (the founder, 2026-11-13): open by default, its folded state kept on the device for this person.
-  const [briefFold, setBriefFold] = useState<boolean | null>(null);
-  const briefFolded = briefFold ?? readFolded(userId);
-  const toggleBrief = () => {
-    const next = !briefFolded;
-    setBriefFold(next);
-    writeFolded(userId, next);
-  };
+  const briefFolded = useBriefFolded(userId);
+  const toggleBrief = () => setBriefFolded(userId, !briefFolded);
   const d = q.data;
   // The cards are drawn only once the brief and the account are in, so each is measured from then on (the skeleton has no toggle).
   const drawn = !q.isPending && Boolean(userId) && Boolean(d);

@@ -4,9 +4,10 @@ import { LIFE_AREA_ORDER, LIFE_AREAS } from './life.ts';
 import type { LifeAreaKey } from './life.ts';
 import { levelByValue, placementFlags } from './session.ts';
 import type { ReviewPlanPart } from './periods.ts';
-import { checkIsDue, levelAbove, rankSaysWhy, rankWord } from './lifePlan.ts';
+import { checkIsDue, levelAbove, lifePlanProgress, lifePlanView, rankSaysWhy, rankWord } from './lifePlan.ts';
 import type { LifePlanProgress, LifePlanView } from './lifePlan.ts';
-import { moveTag, moveWords } from './lifePlanMap.ts';
+import { movesOf, moveTag, moveWords } from './lifePlanMap.ts';
+import type { CoachLifePlan } from './coaching.ts';
 import { levelLineFor } from './levelLines.ts';
 
 // ---------------------------------------------------------------------------
@@ -18,18 +19,11 @@ import { levelLineFor } from './levelLines.ts';
 // chunk of the web app); it reads the engine and the life map's view, and nothing in the barrel imports it, so no cycle.
 // ---------------------------------------------------------------------------
 
-/**
- * The All tables table whose Show to AI chat switch also opens the life plan to AI chat: Life map answers, the strategy session's answers the
- * plan is read from (2026-11-30). The same yes as the table's, kept in `users.ai_tables_json`; the plan is still read only by a model that
- * keeps nothing, since its ranks lean on Life's scores from mood, sleep and stress.
- */
-export const LIFE_PLAN_AI_TABLE = 'lifeMapAnswers';
-/**
- * Every table the plan's words hold something of, each of which must be shown to AI chat before the plan opens (2026-11-30, the review of
- * steps 5 and 6): Life map answers (the focus) and Life map (the placements, "Fear under stress, Courage most days"), so a person who shut
- * the Life map table never has its rows reach the model through the plan.
- */
-export const LIFE_PLAN_AI_TABLES: readonly string[] = ['lifeMap', LIFE_PLAN_AI_TABLE];
+// Who opens the plan to AI chat (2026-11-30, the founder's yes to "one clear switch on the life map itself, Let AI chat read my life plan,
+// off by default"): `users.ai_life_plan` alone (migration 0216; LIFE_PLAN_AI_SWITCH and LIFE_PLAN_AI_READ in the barrel's assistant.ts), read
+// by the assistant's toolsOn and GET /session's door. It replaced the rule that both the Life map and the Life map answers tables be shown
+// to AI chat; those two switches open only their own rows. The plan is still read only by a model that keeps nothing, since its ranks lean
+// on Life's scores from mood, sleep and stress. Who already had both tables shown got the new switch on in the migration.
 
 /**
  * A reason line from the live part of an area's rank (what was logged this week, or that nothing was): built from Life's summary, which reads
@@ -37,6 +31,16 @@ export const LIFE_PLAN_AI_TABLES: readonly string[] = ['lifeMap', LIFE_PLAN_AI_T
  * review of steps 5 and 6). The words are areaPriority's own.
  */
 const liveReason = (line: string): boolean => (line.startsWith('From ') && / score is \d+ of 100\.$/.test(line)) || line.startsWith('Nothing logged for ');
+/**
+ * An area's reason as its coach reads it (the round-10 review, 2026-11-30): `areaPriority` words each reason for the person ("You rated it
+ * the biggest struggle."), and on the coach's page "you" is the coach, so the student is "they": "They rated it the biggest struggle.",
+ * "First on what matters most to them.", "On their map, Family drops below Courage."
+ */
+export const aboutThem = (line: string): string =>
+  line
+    .replace(/^You /, 'They ')
+    .replace(/ to you\.$/, ' to them.')
+    .replace(/^On your map\b/, 'On their map');
 
 const relName = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
 const areaName = (a: LifeAreaKey) => LIFE_AREAS[a].name;
@@ -90,7 +94,7 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
     : [view.checks <= 1 ? 'Moves show after the next check.' : 'Nothing moved between the last two checks.'];
   const due = checkIsDue(view, today);
   const nextCheck = due
-    ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check on the life map, under Pillars.`
+    ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check, above their pillar cards on Pillars.`
     : view.nextCheck
       ? `The next monthly check is on ${view.nextCheck}.`
       : 'No next check is set yet.';
@@ -102,6 +106,44 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
     moves,
     nextCheck,
   };
+}
+
+/**
+ * The life plan as a coach reads it (2026-11-30, the founder's yes to "let a coach see them behind that same switch": the Life map answers
+ * part a student shares with one coach). Built here from the checks themselves, never from Life's summary (`summary: null`), so a rank and
+ * its reason come only from what the student said (what matters most, how hard each area is) and placed on the map: Life's scores read mood,
+ * sleep, stress, money and the journal's tagged feelings, which this part does not share. A reason made from what was logged is left out
+ * as for AI chat (`liveReason`), and so is a rank's move, since a check kept its ranks with the scores of that day. Every relationship below
+ * Courage on the newest check with its floor, its core and the next feeling up; and every other move between the checks, newest first.
+ * Never the scale's ticks, the example lines or their marks, the ideal day, or the fears' and weights' words. `checks` newest first (one more
+ * than PROGRESS_CHECKS when there are more), `dayOf` the student's own day of an instant, `monthly` the contract's next review. Null with
+ * no check yet.
+ */
+export function lifePlanForCoach(input: {
+  checks: Parameters<typeof lifePlanView>[0]['checks'];
+  areas: Parameters<typeof lifePlanView>[0]['areas'];
+  checkCount: number;
+  dayOf: (at: string) => string;
+  monthly?: string | null;
+}): CoachLifePlan | null {
+  const view = lifePlanView({ checks: input.checks, areas: input.areas, summary: null, checkCount: input.checkCount, dayOf: input.dayOf, monthly: input.monthly ?? null });
+  if (view.checks < 1 || input.checks.length < 1) return null;
+  const tied = !view.areas.some(rankSaysWhy);
+  const areas = tied
+    ? []
+    : LIFE_AREA_ORDER.map((a) => view.areas.find((r) => r.area === a))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r))
+        .map((r) => ({ area: r.area, rank: r.rank, lead: aboutThem([r.lead, ...r.reasons].find((x) => x && !liveReason(x)) ?? '') }));
+  const needsWork = view.problems.map((p) => {
+    const placed = view.inputs.placements.find((x) => x.relationship === p.relationship);
+    const f = placed ? placementFlags(placed) : { floor: p.floor, core: p.floor };
+    return { relationship: p.relationship, floor: f.floor, core: Math.max(f.floor, f.core), next: levelAbove(f.floor)?.value ?? null };
+  });
+  const progress = lifePlanProgress(input.checks.map((c) => ({ ...c, kind: c.kind ?? '' })));
+  const moves = movesOf(progress)
+    .filter((m) => m.event.kind !== 'rank')
+    .map((m) => ({ at: m.at, event: m.event }));
+  return { checks: view.checks, lastCheck: view.lastCheck, nextCheck: view.nextCheck, tied, areas, needsWork, moves, more: progress.more };
 }
 
 /**

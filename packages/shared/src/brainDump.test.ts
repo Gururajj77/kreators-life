@@ -1,10 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DUMP_COUNTS, DUMP_OPEN_COUNT } from '../../../apps/api/src/brainDumpRead';
+import { DUMP_COUNTS, DUMP_OPEN_COUNT, DUMP_TIDY_MAX, DUMPS_DONE_TIDY } from '../../../apps/api/src/brainDumpRead';
 import { cleanDumpLine, DUMP_DONE_COUNT_MAX, DUMP_OPEN_MAX, DUMP_PASTE_MAX, DUMP_TITLE_MAX, DUMP_WORDS, dumpAddedLine, dumpCountLine, dumpDoneCount, dumpLines, dumpTitle } from './brainDump';
 import { dataTableByKey, parseTableQuery, tableSql } from './dataTables';
-import { DAILY_SECTIONS, dailySectionOfAnchor } from './index';
+import { DAILY_SECTIONS, dailySectionOfAnchor, RETENTION, RETENTION_DAYS } from './index';
 
 // The Brain dump (2026-11-29, the founder: "when a task is added, allow dumping task that can later be pulled up by the weekly planner and
 // assigned to a particular project ... these are just dumps"). One reader for a title, one for a paste, the caps, and the reads through their
@@ -169,5 +169,54 @@ describe('Brain dump: the screen keeps typed words, focus and its reads (review 
   it('reads the list again when another tab already sorted, ticked or removed a dump, and Keep counts one sorted elsewhere as sorted', () => {
     expect(screen.match(/changedElsewhere\(e\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
     expect(plan).toMatch(/e instanceof ApiError && e\.status === 409 && e\.data\.node/);
+  });
+});
+
+// The founder's yes of 2026-11-30: a done dump is deleted ninety days after it was ticked off, by the cron's hourly tidy-up, through the
+// done-only index of migration 0215, bounded, and never one brought back or sorted. The statement itself runs here on node:sqlite.
+describe('Brain dump: done ones go after ninety days (2026-11-30)', () => {
+  const sql = (n: string) => readFileSync(new URL(`../../../apps/api/migrations/${n}`, import.meta.url), 'utf8');
+  const cron = readFileSync(new URL('../../../apps/api/src/cron.ts', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../../../apps/web/src/components/BrainDump.tsx', import.meta.url), 'utf8');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE users (id TEXT PRIMARY KEY);');
+  db.exec(sql('0194_brain_dump.sql'));
+  db.exec(sql('0215_brain_dump_done_tidy.sql'));
+  const named = (s: string) => s.replace(/\?(\d+)/g, '@p$1');
+  const tidy = (cut: string, max: number) => db.prepare(named(DUMPS_DONE_TIDY)).run({ p1: cut, p2: max });
+
+  it('keeps ninety days, from one list, and the tidy-up reads it', () => {
+    expect(RETENTION_DAYS.doneDumps).toBe(90);
+    expect(RETENTION.some((r) => /Brain dump/.test(r.category) && /Ninety days/.test(r.keep))).toBe(true);
+    expect(cron).toMatch(/db\.prepare\(DUMPS_DONE_TIDY\)\.bind\(ago\(RETENTION_DAYS\.doneDumps\), DUMP_TIDY_MAX\)/);
+    // The Done fold says so in one quiet line, from the same number.
+    expect(screen).toMatch(/RETENTION_DAYS\.doneDumps/);
+  });
+
+  it('deletes only done dumps ticked before the cut, oldest first and bounded, never an open, brought back or sorted one', () => {
+    db.exec("INSERT INTO users (id) VALUES ('u1'), ('u2');");
+    const add = db.prepare('INSERT INTO task_dumps (id, user_id, title, created_at, updated_at, done_at, sorted_at, sorted_node_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    const at = '2026-01-01T00:00:00.000Z';
+    add.run('old1', 'u1', 'Old one', at, at, '2026-07-01T00:00:00.000Z', null, null);
+    add.run('old2', 'u2', 'Old two', at, at, '2026-07-02T00:00:00.000Z', null, null);
+    add.run('old3', 'u2', 'Old three', at, at, '2026-07-03T00:00:00.000Z', null, null);
+    add.run('recent', 'u1', 'Ticked last week', at, at, '2026-11-25T00:00:00.000Z', null, null);
+    add.run('open', 'u1', 'Still open', at, at, null, null, null);
+    add.run('sorted', 'u1', '', at, at, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z', 'n1');
+    const cut = '2026-09-01T00:00:00.000Z';
+    expect(Number(tidy(cut, 2).changes)).toBe(2);
+    const left = () => (db.prepare('SELECT id FROM task_dumps ORDER BY id').all() as { id: string }[]).map((r) => r.id);
+    expect(left()).toEqual(['old3', 'open', 'recent', 'sorted']);
+    expect(Number(tidy(cut, 1000).changes)).toBe(1);
+    // Safe to run again: nothing more goes.
+    expect(Number(tidy(cut, 1000).changes)).toBe(0);
+    expect(left()).toEqual(['open', 'recent', 'sorted']);
+  });
+
+  it('finds them through the done-only index, never the table or another index', () => {
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${named(DUMPS_DONE_TIDY)}`).all({ p1: '2026-09-01', p2: 10 }) as { detail: string }[]).map((r) => r.detail).join(' | ');
+    expect(plan).toMatch(/idx_task_dumps_done_at/);
+    expect(plan).not.toMatch(/SCAN task_dumps(?! USING)/);
+    expect(DUMP_TIDY_MAX).toBeGreaterThan(0);
   });
 });

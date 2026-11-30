@@ -16,7 +16,8 @@ import { Icon } from './Icon';
 /**
  * Profile's "Who you are" tags as tiles to pick (the founder, 2026-11-06: "make the set my tags bento style options to select"): every known
  * tag, in the setup chat's own groups (who you are on top, as the chat's first card; then what you make, what you do for clients, the stage
- * and the rest of life, each a Fold, closed on load with the count it holds). A tap saves at once through the ordinary PATCH /me {identities},
+ * and the rest of life, each a Fold, closed on load with the count it holds), all inside one closed "Change your tags" fold since 2026-11-30
+ * (the founder's ask for less on every screen; the line above it says the tags). A tap saves at once through the ordinary PATCH /me {identities},
  * written to the cached account first and put back on a refusal, like hiding an app. Tags in the person's own words stay, listed above.
  */
 
@@ -48,6 +49,8 @@ export function TagPicker({ identities, action, actionClass = '' }: { identities
   const refresh = useRefreshAll();
   const [said, setSaid] = useState('');
   const own = identities.filter((k) => !IDENTITY_BY_KEY[k]);
+  /** The tiles picked, said beside the fold that holds them. */
+  const known = identities.length - own.length;
   const atMax = identities.length >= MAX_IDENTITIES;
 
   const save = useMutation({
@@ -101,7 +104,7 @@ export function TagPicker({ identities, action, actionClass = '' }: { identities
       return true;
     }
     if (IDENTITY_BY_KEY[k]) {
-      toggle(k, `That is the ${IDENTITY_BY_KEY[k]!.label} tag, so it is picked below.`);
+      toggle(k, `That is the ${IDENTITY_BY_KEY[k]!.label} tag, so its tile is picked under Change your tags.`);
       return true;
     }
     save.mutate({ next: [...now, k], note: '' });
@@ -138,19 +141,25 @@ export function TagPicker({ identities, action, actionClass = '' }: { identities
         {/* actionClass: where the screen draws it here (Profile: a laptop only; a phone and a tablet draw it beside the title). */}
         {action && <div className={`ml-auto shrink-0 ${actionClass}`}>{action}</div>}
       </div>
-      {GROUPS.map((g) => {
-        const count = g.keys.filter((k) => identities.includes(k)).length;
-        const grid = <Tiles group={g} identities={identities} atMax={atMax} onToggle={toggle} />;
-        return g.fold ? (
-          // Closed on load even with a pick, so the section stays short on a phone; the count says what it holds.
-          <Fold key={g.label} title={g.label} hint={count ? `${count} picked` : undefined}>
-            {g.note && <p className="m-0 mb-xs text-caption text-ink-soft">{g.note}</p>}
-            {grid}
-          </Fold>
-        ) : (
-          <div key={g.label}>{grid}</div>
-        );
-      })}
+      {/* Every tile behind one closed fold (2026-11-30, the founder's ask for less on every screen): the line above the picker already says
+          the tags, so the twelve role tiles and the four groups wait one tap away; a tile picked from the field above opens nothing. */}
+      <Fold title="Change your tags" hint={known ? `${known} picked` : undefined}>
+        <div className="flex flex-col gap-md">
+          {GROUPS.map((g) => {
+            const count = g.keys.filter((k) => identities.includes(k)).length;
+            const grid = <Tiles group={g} identities={identities} atMax={atMax} onToggle={toggle} />;
+            return g.fold ? (
+              // Closed on load even with a pick, so the section stays short on a phone; the count says what it holds.
+              <Fold key={g.label} title={g.label} hint={count ? `${count} picked` : undefined}>
+                {g.note && <p className="m-0 mb-xs text-caption text-ink-soft">{g.note}</p>}
+                {grid}
+              </Fold>
+            ) : (
+              <div key={g.label}>{grid}</div>
+            );
+          })}
+        </div>
+      </Fold>
       <p role="status" aria-live="polite" className="m-0 text-caption text-ink-soft">
         {atMax && !save.isPending ? `That's ${MAX_IDENTITIES}, the most. Untick one to swap it. ` : ''}
         {said}

@@ -1,4 +1,4 @@
-import { LIFE_AREAS, levelByValue, MAP_BAND_META, MODULES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, SCORE_LABEL, SCORECARD, weightWord, type Assessment, type RelationshipKey } from '@kreators/shared';
+import { LIFE_AREAS, levelByValue, MAP_BAND_META, MODULES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, SCORE_LABEL, SCORECARD, weightWord, type Assessment, type Fear, type Insecurity, type RelationshipKey, type SessionResponse } from '@kreators/shared';
 import { areaHome, checkIsDue, EXAMPLE_MARKS, rankWord, ranksInOrder, type ExampleMark, type LifePlanProgress } from '@kreators/shared/lifePlan';
 import { idealMoves } from '@kreators/shared/lifePlanCards';
 import {
@@ -27,19 +27,23 @@ import {
   walkRows,
   wayHint,
   wayTaskLink,
+  type DatedMove,
   type ExampleSet,
   type PillarWay,
   type StepUp,
 } from '@kreators/shared/lifePlanMap';
 import { levelLineFor } from '@kreators/shared/levelLines';
+import { soundsHint, SOUND_LINE_BY_KEY, SOUND_LINE_KEYS, SOUND_MARKS, type SessionWords, type Sounds } from '@kreators/shared/sessionSounds';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Star } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { lifePlanApi } from '../lib/lifePlanApi';
+import { api } from '../lib/api';
+import { lifePlanApi, useSessionWords } from '../lib/lifePlanApi';
 import { evenGrid, evenTile } from '../lib/bento';
 import { clockOf, longDate } from '../lib/date';
 import { useModules } from '../lib/modules';
-import { useAuthed } from '../lib/queries';
+import { isLifePlanKey, isSessionDayKey, useAuthed, useRereadLifePlan } from '../lib/queries';
 import { AppIcon } from './AppIcon';
 import { Avatar } from './Avatar';
 import { Sparkline } from './Charts';
@@ -53,6 +57,7 @@ import { RowCard } from './RowCard';
 import { Section } from './Section';
 import { Busy, Skeleton } from './Skeleton';
 import { StatusTag } from './StatusTag';
+import { WayForm } from './session/WayForm';
 
 // ---------------------------------------------------------------------------
 // The life map's three new parts (2026-11-29, the life plan's step 3; the rules are @kreators/shared/lifePlanMap): where you are now and the
@@ -242,9 +247,16 @@ export function LifePlanNow({ date, assessment }: { date: string; assessment: As
 const MOVES_SHOWN = 6;
 
 function MoveList({ progress }: { progress: LifePlanProgress }) {
+  return <MovesShown moves={movesOf(progress)} empty="Nothing moved between your checks yet." />;
+}
+
+/**
+ * Moves between checks, newest first, each with its tag and date, six then Show N more: the life map's list, and (2026-11-30) a coach's view
+ * of a student's plan, which hands in its own moves and its own empty line.
+ */
+export function MovesShown({ moves, empty }: { moves: readonly DatedMove[]; empty: string }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const moves = movesOf(progress);
-  if (moves.length === 0) return <p className="m-0 text-subhead text-ink-soft">Nothing moved between your checks yet.</p>;
+  if (moves.length === 0) return <p className="m-0 text-subhead text-ink-soft">{empty}</p>;
   const row = (m: (typeof moves)[number], i: number) => {
     const tag = moveTag(m.event);
     return (
@@ -474,9 +486,59 @@ const avg = (vals: (number | undefined)[]) => {
 };
 
 /**
+ * What you said in the short strategy session (2026-11-30): what weighed most, then each line asked with how often it sounded like you (or
+ * Skipped), bottom up. Read from the newest check's own answers (`plan.inputs.sounds`, by key) and the Worker's words (GET /session/words).
+ * The owner's alone: a coach's and AI chat's readings of the plan never carry it.
+ */
+function SaidSounds({ sounds, words }: { sounds: Sounds; words: SessionWords | null }) {
+  if (!words) {
+    return (
+      <Busy label="Loading what you said" className="flex flex-col gap-xs">
+        {[0, 1].map((i) => (
+          <Skeleton key={i} className="h-[44px] w-full" />
+        ))}
+      </Busy>
+    );
+  }
+  const picks = words.weighing.filter((w) => sounds.weighing.includes(w.key)).map((w) => w.label);
+  const asked = SOUND_LINE_KEYS.filter((k) => sounds.marks[k] || (sounds.skipped ?? []).includes(k));
+  const groups = RELATIONSHIPS.map((r) => ({ k: r.key, lines: asked.filter((x) => SOUND_LINE_BY_KEY[x]?.relationship === r.key) })).filter((g) => g.lines.length > 0);
+  return (
+    <div className="flex flex-col gap-xs">
+      <div className="rounded-tile bg-card p-sm shadow-toy-soft">
+        <p className="m-0 text-eyebrow uppercase text-ink-soft">What weighed most</p>
+        <p className="mt-xs m-0 text-subhead">{picks.length ? picks.map((p) => `${p}.`).join(' ') : 'Nothing big right then.'}</p>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-xs p-0">
+        {groups.map((g) => (
+          <li key={g.k} data-pillar={g.k} className="rounded-tile bg-card p-sm shadow-toy-soft">
+            <div className="flex items-center gap-sm">
+              <Avatar relationship={g.k} size={28} decorative still />
+              <span className="text-headline">{relName(g.k)}</span>
+            </div>
+            <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
+              {g.lines.map((x) => {
+                const m = sounds.marks[x];
+                return (
+                  <li key={x} className="flex flex-wrap items-start justify-between gap-x-sm gap-y-xs">
+                    <span className="min-w-0 flex-[1_1_14rem] text-subhead">“{words.lines[x] ?? ''}”</span>
+                    <StatusTag tone={m === 'often' ? 'info' : m === 'sometimes' ? 'calm' : 'neutral'}>{m ? (SOUND_MARKS.find((y) => y.key === m)?.name ?? '') : 'Skipped'}</StatusTag>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
  * What you filled (2026-11-29, the founder: "in your map show the data that was filled so that awareness is maintained by view"): each group
  * of answers as it was given, in a closed fold with a one-line summary beside its title, so the page stays short on a phone. A map placed one
- * by one (before the walk) shows what it has: where each was placed and its star ratings. Read only; Run the session again changes them.
+ * by one (before the walk) shows what it has: where each was placed and its star ratings. What holds you back is changed here (Name what
+ * holds you back, 2026-11-30); everything else only by running the session again.
  */
 export function LifePlanFilled({ date, assessment: a }: { date: string; assessment: Assessment }) {
   const [ref, near] = useNear<HTMLDivElement>();
@@ -485,6 +547,33 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
   // The walk's spans from the newest check, the one its ticks came from (the onboard assessment's while the plan has not loaded or failed).
   const away = inputs?.away ?? a.away ?? [];
   const walked = Boolean(inputs?.scale);
+  // A check made with the short session's lines (2026-11-30): What you said shows what was said, in place of a walk worked out from it.
+  const said = inputs?.sounds ?? null;
+  const words = useSessionWords(Boolean(said));
+  const qc = useQueryClient();
+  const rereadPlan = useRereadLifePlan();
+  // Name what holds you back (2026-11-30): fears and what weighs, changed here through PUT /session/way, whose answer is the session kept now.
+  // Guarded on both lists as the form read them (`from`), so a tab opened earlier answers 409 and reads them again (the verify pass, 2026-11-30).
+  const wayOf = (res: SessionResponse) => (res.assessment ? { fears: res.assessment.fears, insecurities: res.assessment.insecurities } : null);
+  // What weighs orders what needs work (`problemRelationships`), so after a save, or another tab's (a 409), the other session reads are read
+  // again (never the day's own, just set or fetched), the plan is read again with its answer kept on screen (a reset folded this form away
+  // with its Saved line and the keyboard's place; lib/queries.ts), and Home's brief, whose next step reads the plan, is marked stale.
+  const afterWay = () => {
+    void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] === 'session' && !isLifePlanKey(x.queryKey) && !isSessionDayKey(x.queryKey, date) });
+    void rereadPlan();
+    void qc.invalidateQueries({ queryKey: ['brief'], refetchType: 'none' });
+  };
+  const saveWay = async (v: { fears: Fear[]; insecurities: Insecurity[] }, from: { fears: readonly Fear[]; insecurities: readonly Insecurity[] }) => {
+    const res = await lifePlanApi.setWay({ ...v, from, date });
+    qc.setQueryData(['session', date], res);
+    afterWay();
+    return wayOf(res);
+  };
+  const reloadWay = async () => {
+    const res = await qc.fetchQuery({ queryKey: ['session', date], queryFn: () => api.session(date), staleTime: 0 });
+    afterWay();
+    return wayOf(res);
+  };
   const walk = walkRows(inputs?.scale ?? null, away, inputs?.placements ?? a.placements);
   const sets = exampleSets(inputs?.examples);
   const days = [
@@ -515,7 +604,7 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
   const dayCols = { base: 1, '@lg': 2 } as const;
   return (
     <div ref={ref}>
-      <Section id="life-map-filled-heading" title="What you filled" lede="Your answers, as you gave them. To change them, run the session again.">
+      <Section id="life-map-filled-heading" title="What you filled" lede="Your answers, as you gave them. Change what holds you back here, or run the session again.">
         {!q.data && !q.isError ? (
           <Busy label="Loading what you filled" className="flex flex-col gap-xs">
             {[0, 1, 2, 3].map((i) => (
@@ -525,7 +614,7 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
         ) : (
           <div className="flex flex-col gap-xs">
             {q.isError && <ErrorLine e="Some of your answers did not load. Try again in a moment." />}
-            {walked && (
+            {(walked || said) && (
               <Fold title="What matters most" hint={areasHint(inputs?.areas)}>
                 <ul className="m-0 flex list-none flex-col gap-xs p-0" aria-label="The five areas, each with where you put it on what matters most">
                   {areasFilled(inputs?.areas).map((r) => (
@@ -542,6 +631,13 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
                 </ul>
               </Fold>
             )}
+            {said && (
+              <Fold title="What you said" hint={soundsHint(said)}>
+                <SaidSounds sounds={said} words={words.data ?? null} />
+                {words.isError && <ErrorLine e="The lines did not load. Try again in a moment." className="mt-xs" />}
+              </Fold>
+            )}
+            {!said && (
             <Fold title={walked ? 'Your map walk' : 'Your map'} hint={walkHint(walk)}>
               <ul className="m-0 flex list-none flex-col gap-xs p-0">
                 {walk.map((w) => (
@@ -566,6 +662,7 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
                 ))}
               </ul>
             </Fold>
+            )}
             {walked && (
               <Fold title="The examples" hint={examplesHint(sets)}>
                 {sets.length ? <ExampleSets sets={sets} /> : <p className="m-0 text-subhead text-ink-soft">Nothing was placed at Inner light or higher, so no examples were asked.</p>}
@@ -597,6 +694,9 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
                   ))}
                 </ul>
               )}
+              <Fold title="Name what holds you back" adds className="mt-sm">
+                <WayForm key={a.id} initial={{ fears: a.fears, insecurities: a.insecurities }} onSave={saveWay} onReload={reloadWay} />
+              </Fold>
             </Fold>
             <Fold title="Your two days" hint={daysHint(a.realDay, a.idealDay)}>
               <div className="@container">

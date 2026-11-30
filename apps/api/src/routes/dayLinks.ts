@@ -81,7 +81,8 @@ dayLinks.get('/', async (c) => {
   if (on.journal) add('journal', db.prepare(JOURNAL_DAY_SQL).bind(uid, fromTs, toTs, date));
   if (on.reviews) add('reviews', db.prepare("SELECT EXISTS (SELECT 1 FROM reviews WHERE user_id = ? AND kind = 'day' AND period_start = ?) AS written").bind(uid, date));
   // Supplements: only while Fitness and Track supplements are on (the list is read only then), and counts only, never a name. Journal's
-  // strip shows them; Daily's leaves them out (`dayFactsFor`), since Daily shows supplements only in its own fold, behind Show on Daily.
+  // strip shows them to their owner (the founder's yes of 2026-11-30); Daily's leaves them out (`dayFactsFor`), since Daily shows
+  // supplements only in its own fold, behind Show on Daily.
   if (on.fitness) {
     add('suppPrefs', db.prepare('SELECT supplements_on, supplements_daily FROM fitness_prefs WHERE user_id = ?').bind(uid));
     add(

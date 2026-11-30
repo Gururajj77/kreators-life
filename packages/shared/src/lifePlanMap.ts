@@ -39,6 +39,8 @@ export interface AreaFilled {
   area: LifeAreaKey;
   /** Where the person put it in what matters most, from 1, or null when they gave no order. */
   at: number | null;
+  /** How many areas they put in order: 5, 1 (the one that matters most, tapped once, 2026-11-30) or 0. */
+  of?: number;
   /** How hard they said it is, 1 to 5, or null. */
   struggle: number | null;
 }
@@ -47,7 +49,7 @@ export const areasFilled = (inputs: AreaInputs | null | undefined): AreaFilled[]
   LIFE_AREA_ORDER.map((area) => {
     const i = inputs?.order.indexOf(area) ?? -1;
     const s = inputs?.struggle[area];
-    return { area, at: i >= 0 ? i + 1 : null, struggle: typeof s === 'number' && s >= 1 && s <= 5 ? s : null };
+    return { area, at: i >= 0 ? i + 1 : null, of: inputs?.order.length ?? 0, struggle: typeof s === 'number' && s >= 1 && s <= 5 ? s : null };
   });
 /** The line beside the fold's title: "Financial first, Emotional hardest". */
 export function areasHint(inputs: AreaInputs | null | undefined): string {
@@ -59,6 +61,8 @@ export function areasHint(inputs: AreaInputs | null | undefined): string {
 }
 /** The line under an area: "3rd on what matters. A big struggle." */
 export function areaFilledLine(row: AreaFilled): string {
+  // One area tapped (2026-11-30, the short strategy session): it matters most, the other four were not picked, and nothing was rated.
+  if (row.of === 1) return [row.at ? 'Matters most.' : 'Not picked.', row.struggle ? `${struggleWord(row.struggle)}.` : ''].filter(Boolean).join(' ');
   const bits = [row.at ? `${ordinal(row.at)} on what matters.` : 'Not put in order.', row.struggle ? `${struggleWord(row.struggle)}.` : 'Not rated.'];
   return bits.join(' ');
 }

@@ -331,9 +331,10 @@ export const BUILD_SECTIONS: readonly BuildSection[] = [
           ['Place my day: a start for each loose task, saved in one tap', 'ok'],
           ['Tick box outside the card; tap the task to open its plan', 'ok'],
           ['Hide a task until tomorrow or until you unhide it, under Hidden tasks', 'ok', 'no reminders while hidden; a tick still counts'],
+          ['Done tasks page: every tick by period, with numbers, filters, tags, sorts and views', 'ok', '/today/done, from Done today and a pillar page'],
         ],
-        files: ['apps/web/src/screens/Today.tsx', 'apps/api/src/routes/today.ts', 'apps/web/src/components/TaskGroups.tsx', 'apps/web/src/components/WeekPlan.tsx', 'apps/web/src/components/TaskTabList.tsx', 'apps/web/src/components/DailyView.tsx', 'apps/web/src/components/PlaceMyDay.tsx', 'apps/web/src/components/HiddenTasks.tsx', 'apps/web/src/components/CheckRow.tsx', 'packages/shared/src/dailyTabs.test.ts', 'packages/shared/src/autoPlace.test.ts'],
-        checks: ['smoke: Daily', 'smoke: Task plan', 'smoke: Close the unfinished and done pages', 'smoke: Month calendar', 'smoke: Daily tabs, View, Place my day and content days', 'smoke: Hidden tasks', 'scripts/smoke/drive-plan.mjs'],
+        files: ['apps/web/src/screens/Today.tsx', 'apps/api/src/routes/today.ts', 'apps/web/src/components/TaskGroups.tsx', 'apps/web/src/components/WeekPlan.tsx', 'apps/web/src/components/TaskTabList.tsx', 'apps/web/src/components/DailyView.tsx', 'apps/web/src/components/PlaceMyDay.tsx', 'apps/web/src/components/HiddenTasks.tsx', 'apps/web/src/components/CheckRow.tsx', 'packages/shared/src/dailyTabs.test.ts', 'packages/shared/src/autoPlace.test.ts', 'apps/web/src/screens/DoneTasks.tsx', 'apps/api/src/routes/doneList.ts', 'packages/shared/src/doneList.test.ts'],
+        checks: ['smoke: Daily', 'smoke: Task plan', 'smoke: Close the unfinished and done pages', 'smoke: Month calendar', 'smoke: Daily tabs, View, Place my day and content days', 'smoke: Hidden tasks', 'smoke: Done tasks page: periods, filters, tags, sorts and views', 'scripts/smoke/drive-plan.mjs'],
       },
       {
         title: 'Time blocks and kinds of day',

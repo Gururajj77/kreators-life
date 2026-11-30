@@ -59,7 +59,7 @@ The assistant reads your journal and gratitude only when you ask it about them, 
 
 A whole table from **All tables** reaches the assistant and the Companion only if you switch on **Show to AI chat** for it, at the top of the table or under **AI chat** on the Profile tab. Each one starts off. They can read it, but never change it. The journal, gratitude, the body and mind tables and any table with other people's details still go only to a model that keeps nothing.
 
-Your life plan reaches them only while both **Life map** and **Life map answers** are on, and only on a model that keeps nothing. They read it in words: how your areas rank, what needs work and what moved. They never get your map walk, your examples or a score made from what you logged.
+Your life plan reaches them only while **Let AI chat read my life plan** is on, on your life map or under **AI chat** on the Profile tab, and only on a model that keeps nothing. They read it in words: how your areas rank, what needs work and what moved. They never get your map walk, the lines you marked, your examples or a score made from what you logged.
 
 ### People you talk to
 
@@ -86,7 +86,7 @@ The first time you visit, a small card called **Your privacy** asks about three 
 - **Sign out everywhere:** beside **Change password**. It signs out every other device at once, and this one too if you switch on **Sign out this device too**.
 - **Ninety days away:** with an email on your account, a device you have not opened for 90 days is signed out, and it says why. An account kept only on its device is never signed out this way.
 - **Forgot it:** the sign-in screen has **Forgot your password?** It mails you a link that works for thirty minutes.
-- **Your clock:** on the Profile tab, **Dates and times** sets your time zone and how dates and clocks read. Every screen and every reminder follows it, and printed paper keeps its own. If your device is on another clock, **Use this zone** moves you to it.
+- **Your clock:** on the Profile tab, under **Settings**, **Your details** holds **Dates and times**. It sets your time zone and how dates and clocks read. Every screen and every reminder follows it, and printed paper keeps its own. If your device is on another clock, **Use this zone** moves you to it.
 - **Your calendar:** under **Calendar**, **Show my tasks in my calendar** starts off. It shows task titles, pillars, priorities and times, never your notes or journal. **Make a fresh link** stops the old one.
 
 > **Pro tip:** if you lose a phone, tap **Sign out everywhere** from any other device. If someone may know your password, change it too.
@@ -105,7 +105,7 @@ You can change your own rows there too, and only you can.
 
 Every change goes through the app's own screen, so its rules and waits still apply. A coach, AI chat and a super admin can only read the tables the rules above let them see, and never change a row.
 
-On the Profile tab, the **Your data** card has three buttons. If your account has a password, each one asks for it first, so nobody else holding your phone can do these.
+On the Profile tab, open **Account** under Settings. The **Your data** card inside it has three buttons. If your account has a password, each one asks for it first, so nobody else holding your phone can do these.
 
 1. **Export my data:** everything we hold about you, as one file you can keep.
 2. **Erase everything:** your pillars, xp, streak and badges go, and you start over. A sheet asks first, with a red **Yes, erase everything** and **Keep my progress**. After it, the setup chat opens again. Your journal, gratitude, trackers and Fitness logs stay.

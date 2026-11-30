@@ -1,6 +1,6 @@
 import { LIFE_AREA_ORDER, LIFE_AREAS, RELATIONSHIP_BY_KEY, TASK_SORTS, matchesTaskTags, parseTaskTags, taskTagOn, taskTagsKey, toggleTaskTag, type TaskTagCut, TASK_TAB_SORTS, TASK_TABS, addDays, formatCount, openDay, isTaskSort, parseLifeArea, parseTaskTab, sortTasks, taskTabOf, taskTabSort, type LifeAreaKey, type Node, type TaskTab } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { WATER_LANE } from '../lib/ui';
 import { ON_FILL, pillarTick } from '../lib/relFill';
 import { AnimatePresence } from 'motion/react';
@@ -28,6 +28,7 @@ import { WeekPlanButton } from '../components/WeekPlan';
 import { api } from '../lib/api';
 import { dayLabel, prettyDate } from '../lib/date';
 import { lazyNamed } from '../lib/lazy';
+import { useWide } from '../lib/useWide';
 import { keys, useAuthed, useMe, useRefreshAll, useToday } from '../lib/queries';
 import { Segmented } from '../components/fx/Segmented';
 import { DailyTask } from '../components/DailyTask';
@@ -159,6 +160,27 @@ function BacklogTask({ t, date, queue }: { t: Node; date: string; queue: ReturnT
         </>
       }
     />
+  );
+}
+
+/** The sections More for today holds, by the ids a link may name, so a link to one opens the fold. */
+const MORE_TODAY_LANDS = ['day-apps', 'emerging-today', 'kinds-of-day', 'evo-heading'] as const;
+/**
+ * On a phone, after the day's own lists (tasks, not to do, habits, supplements), one closed "More for today" fold holds Today in your apps,
+ * the patterns and Who you are becoming, as More on Home does (2026-11-30, the founder's ask for less on every screen). A laptop draws
+ * them as before. A link that names one of them opens it: the fold starts open when the address does, and while it is closed its wrapper
+ * lists them (`data-land`), so the landing opens it; once open, the landing finds the section's own id.
+ */
+function MoreForToday({ phone, children }: { phone: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(() => typeof window !== 'undefined' && (MORE_TODAY_LANDS as readonly string[]).includes(window.location.hash.slice(1)));
+  if (!phone) return <>{children}</>;
+  return (
+    <div data-land={open ? undefined : MORE_TODAY_LANDS.join(' ')} className="mt-lg">
+      <Fold id="more-today" title="More for today" open={open} onOpenChange={setOpen}>
+        {/* The first section's own top margin goes, so it sits a fold's small gap under the button. */}
+        <div className="[&>*:first-child]:mt-0">{children}</div>
+      </Fold>
+    </div>
   );
 }
 
@@ -390,11 +412,40 @@ export function Today() {
   const taskDone = Boolean(data && data.doneRecently > 0);
   const doneCount = data ? Number(data.checkedIn) + Number(data.spark.done) + Number(taskDone) : 0;
   const identity = me.data?.identity ?? null;
+  const phone = !useWide();
 
   // The streak pill opens the Leaderboard only while the person has it on (it is on for everyone unless switched off).
   const lb = useModule('leaderboard');
   const fitnessOn = useModule('fitness')?.on ?? false;
   const leaderboardOn = Boolean(lb?.available && lb.on);
+  const evolution =
+    identity && !isPending ? (
+      <section className="mt-lg" aria-labelledby="evo-heading">
+        <h2 id="evo-heading" className="text-title2">
+          Who you are becoming
+        </h2>
+        <Link to="/you" className="toy toy-soft mt-sm block rounded-card bg-card p-md text-ink">
+          <Suspense fallback={null}>
+            <EvolutionReveal
+              now={<Person stage={identity.stage.stage} size={72} decorative />}
+              nowName={identity.stage.name}
+              next={identity.next ? <Person stage={identity.next.stage} size={72} decorative /> : null}
+              nextName={identity.next?.name ?? null}
+              charge={identity.charge}
+              preparing={identity.preparing}
+              readyInDays={identity.readyInDays}
+            />
+          </Suspense>
+          <p className="mt-sm m-0 text-center text-subhead text-ink-soft">
+            {identity.preparing && identity.next
+              ? `Fully revealed. Evolves in ${identity.readyInDays} ${identity.readyInDays === 1 ? 'day' : 'days'}.`
+              : identity.next
+                ? `${identity.xpToNext} xp until ${identity.next.name} is fully revealed.`
+                : `${identity.stage.name}. Final form.`}
+          </p>
+        </Link>
+      </section>
+    ) : null;
   return (
     // How it works comes in with the day: drawn under the loading cards, it would be pushed down when the day lands.
     // From the laptop width the Water bubble (ReminderBubble, fixed at the bottom left, 16px past the sidebar, up to 10rem wide) keeps a
@@ -452,7 +503,8 @@ export function Today() {
                 <span key={i} className={`h-[8px] flex-1 rounded-pill ${i < doneCount ? 'bg-r4' : 'bg-line'}`} />
               ))}
             </div>
-            <Nudge className="mt-xs" text={!data.checkedIn ? 'Checking in is 10 xp and 10 points.' : !data.spark.done ? 'The small act is 15 xp for two minutes.' : !taskDone ? 'One ticked task is 20 xp.' : 'All three paid. A kept day on the not-to-do list is 5 more.'} />
+            {/* From sm only (2026-11-30, light text on a phone): Show up and the small act say what they pay right under it. */}
+            <Nudge className="mt-xs hidden sm:block" text={!data.checkedIn ? 'Checking in is 10 xp and 10 points.' : !data.spark.done ? 'The small act is 15 xp for two minutes.' : !taskDone ? 'One ticked task is 20 xp.' : 'All three paid. A kept day on the not-to-do list is 5 more.'} />
           </div>
         )}
       </header>
@@ -849,48 +901,28 @@ export function Today() {
           {/* Today in your apps (2026-11-29, the founder: "allow navigation for these and for journal in daily"): after the day's own lists
               (tasks, not to do, habits, supplements) and before the patterns, as a day's numbers come before Emerging; Journal among them.
               View can hide it; its chunk and its read come only while it shows. */}
-          {view.shows('dayApps') && (
-            <Suspense fallback={<Skeleton className="mt-lg h-[180px] w-full" />}>
-              <DayLinks date={date} place="daily" title="Today in your apps" id="day-apps" className="mt-lg" />
-            </Suspense>
-          )}
-          {view.shows('patterns') && (
-            <>
-              <KindsSlot />
-              <EmergenceSlot app="today" max={2} exclude={['habit-tie', 'daytype-done']} />
-            </>
+          {(view.shows('dayApps') || view.shows('patterns') || (phone && evolution)) && (
+            <MoreForToday phone={phone}>
+              {view.shows('dayApps') && (
+                <Suspense fallback={<Skeleton className="mt-lg h-[180px] w-full" />}>
+                  <DayLinks date={date} place="daily" title="Today in your apps" id="day-apps" className="mt-lg" />
+                </Suspense>
+              )}
+              {view.shows('patterns') && (
+                <>
+                  <KindsSlot />
+                  <EmergenceSlot app="today" max={2} exclude={['habit-tie', 'daytype-done']} />
+                </>
+              )}
+              {phone && evolution}
+            </MoreForToday>
           )}
         </>
       )}
 
-      {/* Under the day, so it waits for it: shown before /today answers, the whole day would land above it and push it away. */}
-      {identity && !isPending && (
-        <section className="mt-lg" aria-labelledby="evo-heading">
-          <h2 id="evo-heading" className="text-title2">
-            Who you are becoming
-          </h2>
-          <Link to="/you" className="toy toy-soft mt-sm block rounded-card bg-card p-md text-ink">
-            <Suspense fallback={null}>
-              <EvolutionReveal
-                now={<Person stage={identity.stage.stage} size={72} decorative />}
-                nowName={identity.stage.name}
-                next={identity.next ? <Person stage={identity.next.stage} size={72} decorative /> : null}
-                nextName={identity.next?.name ?? null}
-                charge={identity.charge}
-                preparing={identity.preparing}
-                readyInDays={identity.readyInDays}
-              />
-            </Suspense>
-            <p className="mt-sm m-0 text-center text-subhead text-ink-soft">
-              {identity.preparing && identity.next
-                ? `Fully revealed. Evolves in ${identity.readyInDays} ${identity.readyInDays === 1 ? 'day' : 'days'}.`
-                : identity.next
-                  ? `${identity.xpToNext} xp until ${identity.next.name} is fully revealed.`
-                  : `${identity.stage.name}. Final form.`}
-            </p>
-          </Link>
-        </section>
-      )}
+      {/* Under the day, so it waits for it: shown before /today answers, the whole day would land above it and push it away. On a phone it sits
+          inside More for today (above), unless the day did not load. */}
+      {(!phone || !data) && evolution}
     </Screen>
   );
 }

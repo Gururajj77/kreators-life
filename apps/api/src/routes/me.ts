@@ -385,12 +385,20 @@ me.delete('/portfolio/:id', async (c) => {
 // AI chat's tables (2026-11-14, the founder: "give one toggle for ai chat access just next to coach button too and even in profile section"):
 // one table switched with { table, on } (Show to AI chat at the top of a table, or one switch under AI chat on the Profile tab), or the whole
 // list with { tables } (Share all, Share none). One table is applied to the list as it stands, inside a write guarded on the list it read, so
-// a tap in one place never puts back a table switched in another; a lost race reads again once, then answers 409.
+// a tap in one place never puts back a table switched in another; a lost race reads again once, then answers 409. Or, alone, { lifePlan }:
+// Let AI chat read my life plan (2026-11-30), from the life map and from AI chat on the Profile tab.
 me.patch('/ai-tables', async (c) => {
   const db = c.env.DB;
   const user = c.get('user');
   // A body that is not an object (null, a list) reads as empty and gets the plain 400 below, never a 500.
   const body = await objectBody(c);
+  // Let AI chat read my life plan (2026-11-30, the founder's yes; migration 0216): the plan's one switch, alone in the body. One value, so the
+  // newest tap wins; the answer is the switch as kept.
+  if (body.lifePlan !== undefined) {
+    if (typeof body.lifePlan !== 'boolean' || body.table !== undefined || body.on !== undefined || body.tables !== undefined) return c.json({ error: 'Say whether AI chat may read your life plan, on its own.' }, 400);
+    await db.prepare('UPDATE users SET ai_life_plan = ? WHERE id = ?').bind(body.lifePlan ? 1 : 0, user.id).run();
+    return c.json({ aiLifePlan: body.lifePlan });
+  }
   const one = body.table !== undefined || body.on !== undefined;
   const bad = one
     ? typeof body.table !== 'string' || typeof body.on !== 'boolean' || body.tables !== undefined || knownTableKeys([body.table]).length !== 1

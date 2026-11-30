@@ -71,10 +71,10 @@ import { DUMP_TITLE_MAX, type BrainDumpAddResponse } from '@kreators/shared/brai
 import { shiftDate } from '../db';
 import { must, seg, ToolError, type Answer, type Req } from './dispatch';
 import { aiPrivateOnly, cellText, DATA_TABLES, dataTableByKey, visibleColumns, type TablePageResponse, type TablesListResponse } from '@kreators/shared/dataTables';
-import { localStamp } from '@kreators/shared';
+import { LIFE_PLAN_AI_OFF, LIFE_PLAN_AI_READ, localStamp } from '@kreators/shared';
 import { keepsWhatItReads, notOpenToAi, type AllTablesState } from '../aiOpen';
 import type { LifePlanView } from '@kreators/shared/lifePlan';
-import { LIFE_PLAN_AI_TABLES, lifePlanForAi } from '@kreators/shared/lifePlanWords';
+import { lifePlanForAi } from '@kreators/shared/lifePlanWords';
 
 /** The two tables read_journal reads, by their names in All tables (each opened to AI chat on its own, Show to AI chat). */
 const JOURNAL_TABLE = dataTableByKey.journal?.name ?? 'Journal entries';
@@ -147,10 +147,11 @@ export interface Tool {
   /** Reads the journal or the trackers: offered only to a model that keeps nothing. */
   sensitive?: boolean;
   /**
-   * The All tables tables the person must have shown to AI chat (Show to AI chat, `users.ai_tables_json`), every one, for the tool to be
-   * offered at all (2026-11-30, the life plan's step 6: read_life_plan needs Life map and Life map answers). The route it calls checks the same.
+   * A switch of its own the person must have on for the tool to be offered at all (2026-11-30, the founder's yes: read_life_plan needs Let AI
+   * chat read my life plan, `users.ai_life_plan`, in place of the Life map and Life map answers tables' switches). The route it calls checks
+   * the same.
    */
-  opens?: readonly string[];
+  aiSwitch?: 'lifePlan';
   run: (args: Args, io: ToolIO) => Promise<Outcome>;
 }
 
@@ -408,7 +409,7 @@ export const TOOLS: readonly Tool[] = [
     needs: null,
     refresh: [],
     title: 'Look at your routine',
-    description: "The morning routine from the strategy session: the steps for a general day and an exceptional day, which are ticked today, and how many mornings were done this week. The life plan itself (the five areas' ranks, what needs work, what moved) is read_life_plan, offered only once they show Life map and Life map answers to AI chat in All tables.",
+    description: "The morning routine from the strategy session: the steps for a general day and an exceptional day, which are ticked today, and how many mornings were done this week. The life plan itself (the five areas' ranks, what needs work, what moved) is read_life_plan, offered only once they switch on Let AI chat read my life plan on their life map.",
     params: { type: 'object', properties: {} },
     run: async (_a, io) => {
       const s = must(await io.call({ method: 'GET', path: `/session?date=${io.date}` })) as SessionResponse;
@@ -418,14 +419,15 @@ export const TOOLS: readonly Tool[] = [
   },
   {
     // The one life plan, read by AI chat (2026-11-30, the life plan's step 6; the founder: "accessible to each other both by user and by data"):
-    // offered only while the person has shown Life map and Life map answers to AI chat (`opens`), and only to a model that keeps nothing (`sensitive`), since
-    // the ranks lean on Life's scores from mood, sleep and stress; GET /session answers its plan to this call only under the same two rules.
+    // offered only while the person has said Let AI chat read my life plan (`aiSwitch`, the founder's yes of 2026-11-30), and only to a model
+    // that keeps nothing (`sensitive`), since the ranks lean on Life's scores from mood, sleep and stress; GET /session answers its plan to this
+    // call only under the same two rules.
     // The model gets words (`lifePlanForAi`), never the walk's ticks, the example lines, the ideal day or the way through a pyramid.
     name: 'read_life_plan',
     risk: 'read',
     sensitive: true,
     needs: null,
-    opens: LIFE_PLAN_AI_TABLES,
+    aiSwitch: 'lifePlan',
     refresh: [],
     title: 'Read your life plan',
     description:
@@ -435,11 +437,11 @@ export const TOOLS: readonly Tool[] = [
       if (!io.private) throw new ToolError(keepsWhatItReads('your life plan'));
       const s = must(await io.call({ method: 'GET', path: `/session?date=${io.date}&plan=1&ai=private` })) as SessionResponse & { plan?: LifePlanView };
       // Read again on every call, so a switch turned off since the tool was offered shuts it at once.
-      if (!s.plan) throw new ToolError(notOpenToAi(LIFE_PLAN_AI_TABLES));
+      if (!s.plan) throw new ToolError(LIFE_PLAN_AI_OFF);
       const words = lifePlanForAi(s.plan, s.assessment?.focus ?? [], io.date);
-      // What this handed the model: the table whose switch opened it, and a private read of its own, so a reply written from it is held back
-      // once the switch is off, or from a model that may keep data (heldBack).
-      const reads = [...LIFE_PLAN_AI_TABLES, 'tool:read_life_plan'];
+      // What this handed the model: the switch that opened it, and a private read of its own, so a reply written from it is held back once
+      // the switch is off, or from a model that may keep data (heldBack).
+      const reads = [LIFE_PLAN_AI_READ, 'tool:read_life_plan'];
       return words ? { data: words, reads } : { data: { plan: null, why: 'No life plan yet. It comes from the strategy session in Pillars.' }, reads };
     },
   },

@@ -108,6 +108,23 @@ export function useForgetLifePlan() {
   const qc = useQueryClient();
   return () => forgetLifePlan(qc);
 }
+/**
+ * Read the plan on screen again with its answer kept in view, and drop the kept ones no switched-on read holds: one no screen shows, and one
+ * held only by a part that has not switched its read on yet (a part not near the window, `useNear`), so the next screen or part to show one
+ * reads it at once. For a change on the life map that moves the plan (what weighs, a pillar set aside): a forget there drew skeletons in place
+ * of the parts on screen, folding open folds and moving what was just pressed (the round-11 review). Should that read fail, the life map's
+ * own parts read it again on their next mount, focus or reconnect, and `useLifePlan`'s readers on theirs (lib/lifePlanApi.ts).
+ */
+const rereadLifePlan = (qc: ReturnType<typeof useQueryClient>) => {
+  qc.removeQueries({ predicate: (q) => isLifePlanKey(q.queryKey), type: 'inactive' });
+  return qc.invalidateQueries({ predicate: (q) => isLifePlanKey(q.queryKey), refetchType: 'active' });
+};
+export function useRereadLifePlan() {
+  const qc = useQueryClient();
+  return () => rereadLifePlan(qc);
+}
+/** GET /session's own read of a day (['session', date]). A write whose answer sets it leaves it out of the refresh after, so it is not read twice. */
+export const isSessionDayKey = (k: readonly unknown[], date: string): boolean => k.length === 2 && k[0] === 'session' && k[1] === date;
 
 /** Read Emerging again now (the active screens only), for a write that changes what its cards offer. */
 export function useRefreshInsights() {

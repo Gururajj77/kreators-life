@@ -1,5 +1,5 @@
 import type { Context } from 'hono';
-import { ASSISTANT_MODEL_BY_ID } from '@kreators/shared';
+import { ASSISTANT_MODEL_BY_ID, LIFE_PLAN_AI_READ } from '@kreators/shared';
 import { aiPrivateOnly, andList, dataTableByKey, parseAiTables } from '@kreators/shared/dataTables';
 import type { AppEnv } from './env';
 
@@ -24,6 +24,18 @@ export const viaAssistant = (c: Ctx): boolean => c.req.header('X-Kreators-Via') 
 
 /** True while the person has this table open to AI chat (Show to AI chat). */
 export const openToAi = (c: Ctx, key: string): boolean => parseAiTables(c.get('user').ai_tables_json ?? null).includes(key);
+
+/**
+ * True while the person has said Let AI chat read my life plan (2026-11-30, the founder's yes; `users.ai_life_plan`, migration 0216), from the
+ * session's own row, so asking costs nothing. The one door for the plan's words: read_life_plan and GET /session's plan to a marked call.
+ */
+export const lifePlanOpenToAi = (c: Ctx): boolean => c.get('user').ai_life_plan === 1;
+
+/**
+ * May this call have the life plan? Always for a call without the mark (the screens); for AI chat, only while the plan's switch is on and the
+ * model keeps nothing (`ai=private`), since its ranks lean on Life's scores from mood, sleep and stress.
+ */
+export const aiMayReadLifePlan = (c: Ctx): boolean => !viaAssistant(c) || (lifePlanOpenToAi(c) && c.req.query('ai') === 'private');
 
 /**
  * May this call have the words of `key`? Always for a call without the mark (the screens); for AI chat, only while the table is open to it and
@@ -86,6 +98,9 @@ export function aiTableShut(c: Ctx, key: string): Response | null {
  */
 export const UNKNOWN_READS: readonly string[] = ['journal', 'gratitude', 'private'];
 
+/** The read_life_plan tool's own mark in an answer's reads (beside `LIFE_PLAN_AI_READ`, and alone beside the two tables before 2026-11-30). */
+export const LIFE_PLAN_TOOL_READ = 'tool:read_life_plan';
+
 /** A read only a model that keeps nothing may have: a table `aiPrivateOnly` says so of, or a read that is no table (a tracker, Discover). */
 const privateRead = (key: string): boolean => {
   const table = dataTableByKey[key];
@@ -99,7 +114,10 @@ const privateRead = (key: string): boolean => {
  */
 export function heldBack(c: Ctx, reads: readonly string[] | null, modelKeepsNothing: boolean): boolean {
   const list = reads ?? UNKNOWN_READS;
-  return list.some((k) => Boolean(dataTableByKey[k]) && !openToAi(c, k)) || (!modelKeepsNothing && list.some(privateRead));
+  // The plan's words follow its own switch, whichever mark the answer kept: `switch:lifePlan` now, or only `tool:read_life_plan` beside the
+  // two tables on an answer kept before the switch came (beta 10.2), which the tables alone no longer hold back (the round-10 review).
+  const shut = (k: string) => (k === LIFE_PLAN_AI_READ || k === LIFE_PLAN_TOOL_READ ? !lifePlanOpenToAi(c) : Boolean(dataTableByKey[k]) && !openToAi(c, k));
+  return list.some(shut) || (!modelKeepsNothing && list.some(privateRead));
 }
 
 /** The words that stand in for an answer held back, so the turns keep their shape. */

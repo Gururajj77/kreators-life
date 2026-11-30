@@ -72,7 +72,12 @@ export function DayLinks({
       <Heading id={id} className={level === 2 ? 'm-0 text-title2' : 'm-0 text-headline'}>
         {title}
       </Heading>
-      {level === 2 && <p className="mt-xs m-0 text-balance text-subhead text-ink-soft">What your other apps hold for {isToday ? 'today' : 'this day'}. Tap one to open it.</p>}
+      {/* The second sentence from sm only (2026-11-30, light text on a phone): each card's arrow says it opens. */}
+      {level === 2 && (
+        <p className="mt-xs m-0 text-balance text-subhead text-ink-soft">
+          What your other apps hold for {isToday ? 'today' : 'this day'}.<span className="hidden sm:inline"> Tap one to open it.</span>
+        </p>
+      )}
       {q.isPending && <Skeleton className="mt-sm h-[112px] w-full" />}
       {q.isError && <ErrorLine e="Could not load your apps for this day. Try again in a moment." className="mt-sm" />}
       {n > 0 && (

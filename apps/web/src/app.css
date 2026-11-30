@@ -7078,8 +7078,10 @@ body:has([data-assistant-panel]) .page-contents {
     z-index: 20;
     isolation: isolate;
   }
-  /* Its main button is disabled (Add task before a title is typed): the row waits in its place, with no bar, until it can be used. */
-  .sticky-action[data-idle] {
+  /* Its main button is disabled (Add task before a title is typed): the row waits in its place, with no bar, until it can be used. Its form
+     starting too low on the screen to hold it (`data-low`, round 11): the same, until the form's top has risen a row's height above the line. */
+  .sticky-action[data-idle],
+  .sticky-action[data-low] {
     position: static;
   }
   .sticky-action[data-stuck]::before {

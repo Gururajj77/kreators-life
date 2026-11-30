@@ -455,16 +455,26 @@ export function ChoiceGroups({
   );
 }
 
-/** The small text links under an answer: Tell me more, Change my last answer. */
-export function ChatLinks({ items }: { items: { label: string; onClick: () => void }[] }) {
+/**
+ * The small text links under an answer: Tell me more, Change my last answer. A card's own link (`own`, such as Walk the whole map instead)
+ * sits first; with three or more on a phone it takes a line of its own, so the last line never holds one link alone (the lone rule;
+ * round 11's browser pass: three made 2 + 1 at 360 and 390). The lines then sit 44px apart, the links' own height.
+ */
+export function ChatLinks({ items }: { items: { label: string; onClick: () => void; own?: boolean }[] }) {
   if (items.length === 0) return null;
+  const own = items.filter((it) => it.own);
+  const rest = items.filter((it) => !it.own);
+  const split = own.length > 0 && rest.length > 0 && items.length >= 3;
+  const link = (it: (typeof items)[number]) => (
+    <button key={it.label} type="button" onClick={it.onClick} className="inline-flex min-h-[44px] items-center text-caption font-medium text-ink-soft underline underline-offset-4">
+      {it.label}
+    </button>
+  );
   return (
-    <div className="mt-sm flex flex-wrap items-center gap-md">
-      {items.map((it) => (
-        <button key={it.label} type="button" onClick={it.onClick} className="inline-flex min-h-[44px] items-center text-caption font-medium text-ink-soft underline underline-offset-4">
-          {it.label}
-        </button>
-      ))}
+    <div className={`mt-sm flex flex-wrap items-center gap-md ${split ? 'max-sm:gap-y-0' : ''}`}>
+      {own.map(link)}
+      {split && <span aria-hidden="true" className="hidden max-sm:block max-sm:basis-full" />}
+      {rest.map(link)}
     </div>
   );
 }

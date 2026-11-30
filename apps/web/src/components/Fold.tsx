@@ -97,11 +97,16 @@ export function Fold({
     >
       <button ref={button} type="button" aria-expanded={open} aria-controls={id} data-land-open={landId ? '' : undefined} onClick={() => setOpen((o) => !o)} className={`toy toy-flat flex min-h-[44px] w-full items-center justify-between gap-sm rounded-tile text-left ${fill}`}>
         {/* The title takes the row's width (flex-1), so its box never shrinks to its words and the rectangle fixer can even a two-line title. */}
-        <span className="min-w-0 flex-1">
-          <span ref={titleRef} className="text-headline">
+        {/* With a hint, the title and the hint are two units in a wrapping row with an 8px gap: on one line they sit 8px apart as before,
+            and a hint that does not fit starts its own line at the title's left edge (2026-11-30, round 11's screens pass: as an inline-block
+            with a margin it kept 8px of indent under the title, "Account" over the email on Profile). */}
+        <span className={hint !== undefined && hint !== '' ? 'flex min-w-0 flex-1 flex-wrap items-baseline gap-x-xs' : 'min-w-0 flex-1'}>
+          {/* With a hint, the title is one unit (inline-block), so balancing the line never splits its words around the hint ("Where each
+              one / sits One drops below Courage", round 11's browser pass): it stays whole and the hint goes beside it or under it. */}
+          <span ref={titleRef} className={hint !== undefined && hint !== '' ? 'inline-block max-w-full text-headline' : 'text-headline'}>
             {title}
           </span>
-          {hint !== undefined && hint !== '' && <span className="ml-xs inline-block max-w-[calc(100%-var(--spacing-xs))] text-callout text-ink-soft">{hint}</span>}
+          {hint !== undefined && hint !== '' && <span className="inline-block max-w-full text-callout text-ink-soft">{hint}</span>}
         </span>
         {/* While the sticky close stands out beside it, the mark keeps its slot unseen (`sticky-close-mark`). */}
         {adds ? (

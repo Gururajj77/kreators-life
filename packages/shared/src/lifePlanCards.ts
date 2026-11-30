@@ -114,7 +114,9 @@ export function hintUsed(inputs: AreaInputs, hint: AreaHint): boolean {
  */
 export function areasSaid(inputs: AreaInputs): string {
   const bits: string[] = [];
-  if (inputs.order.length) bits.push(`Most to least: ${listOf(inputs.order.map(areaName))}.`);
+  // One area tapped (2026-11-30, the short strategy session) is what matters most, never an order of one.
+  if (inputs.order.length === 1) bits.push(`Matters most: ${areaName(inputs.order[0]!)}.`);
+  else if (inputs.order.length) bits.push(`Most to least: ${listOf(inputs.order.map(areaName))}.`);
   const rated = LIFE_AREA_ORDER.map((a, i) => ({ a, i, s: inputs.struggle[a] }))
     .filter((x): x is { a: LifeAreaKey; i: number; s: number } => typeof x.s === 'number' && x.s >= 1 && x.s <= 5)
     .sort((x, y) => y.s - x.s || x.i - y.i);

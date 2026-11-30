@@ -2,7 +2,7 @@ import { isOptionalPillar, MAP_BAND_META, MAP_BANDS, MAP_LEVELS, OPTIONAL_PILLAR
 import type { ScaleAnswers } from '@kreators/shared/lifePlan';
 import { cleanScale, scaleSaid, scaleTicks, scaleWithout, toggleScale, unplacedOn } from '@kreators/shared/lifePlanCards';
 import { Check } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { evenGrid, evenTile } from '../../lib/bento';
 import { ChatActions } from '../Chat';
 import { Icon } from '../Icon';
@@ -26,9 +26,20 @@ export interface ScaleWalkValue {
   /** The optional pillars set aside as not part of life right now (love, teachers, faith). */
   away: RelationshipKey[];
 }
+/** The card as it stands, for the chat's draft (the verify pass, 2026-11-30): the ticks, the pillars set aside and the band on screen. */
+export interface ScaleWalkDraft {
+  scale: ScaleAnswers;
+  away: RelationshipKey[];
+  at: number;
+}
 export interface ScaleWalkProps {
-  /** A kept walk (Change my last answer, or a map started again), else an empty walk. */
-  initial?: { scale?: ScaleAnswers | null; away?: readonly RelationshipKey[] | null } | null;
+  /**
+   * A kept walk (Change my last answer, or a map started again), else an empty walk, or the card's own draft (`onDraft`) when a word asked in
+   * the typing box draws it again: then it opens on the band it was on, every tick kept.
+   */
+  initial?: { scale?: ScaleAnswers | null; away?: readonly RelationshipKey[] | null; at?: number } | null;
+  /** Each change, so the chat keeps a draft for the tab and a word asked in between never loses a tick. */
+  onDraft?: (draft: ScaleWalkDraft) => void;
   onSend: (value: ScaleWalkValue, label: string) => void;
 }
 
@@ -42,10 +53,15 @@ const listOf = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? '') : `${x
  * and the relationships to tap where it shows up. Love, teachers and faith can be set aside on the first step. A relationship with no tick
  * is not placed, and every relationship with a feeling under Courage is one to work on, any number of them.
  */
-export function ScaleWalk({ initial, onSend }: ScaleWalkProps) {
+export function ScaleWalk({ initial, onSend, onDraft }: ScaleWalkProps) {
   const [scale, setScale] = useState<ScaleAnswers>(() => cleanScale(initial?.scale));
   const [away, setAway] = useState<RelationshipKey[]>(() => (initial?.away ?? []).filter((k) => isOptionalPillar(k)));
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(() => (typeof initial?.at === 'number' && initial.at >= 0 && initial.at < STEPS.length ? initial.at : 0));
+  useEffect(() => {
+    onDraft?.({ scale, away, at });
+    // The draft follows the card's own state; onDraft is the chat's steady writer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scale, away, at]);
   const top = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const ids = useId();

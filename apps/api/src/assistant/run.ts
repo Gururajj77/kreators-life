@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
-import { parseAiTables } from '@kreators/shared/dataTables';
+import { lifePlanOpenToAi } from '../aiOpen';
 import { resolveAccess } from '../access';
 import { DATE_RE, dateNearToday, nowIso, shiftDate } from '../db';
 import { caller } from './dispatch';
@@ -41,14 +41,13 @@ export const ioFor = (c: Context<AppEnv>, date: string, appFetch: AppFetch, priv
 });
 
 /**
- * The tools whose apps are on for this person, and, for a tool that `opens` tables (read_life_plan, 2026-11-30), only while every one is
- * shown to AI chat (the session's own row, so it costs nothing).
+ * The tools whose apps are on for this person, and, for a tool behind a switch of its own (read_life_plan behind Let AI chat read my life
+ * plan, 2026-11-30), only while that switch is on (the session's own row, so it costs nothing).
  */
 export const toolsOn = async (c: Context<AppEnv>): Promise<Tool[]> => {
   const { access } = await resolveAccess(c.env.DB, c.get('user'));
   const on = (keys: readonly string[] | null) => !keys || keys.some((k) => access[k]?.available && access[k]?.on);
-  const shown = parseAiTables(c.get('user').ai_tables_json ?? null);
-  return TOOLS.filter((t) => on(t.needs) && (!t.opens || t.opens.every((k) => shown.includes(k))));
+  return TOOLS.filter((t) => on(t.needs) && (t.aiSwitch !== 'lifePlan' || lifePlanOpenToAi(c)));
 };
 
 /** A tool call's arguments as JSON. Some models wrap them in a code fence. Null when they are not JSON. */

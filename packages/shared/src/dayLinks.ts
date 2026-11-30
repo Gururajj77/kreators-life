@@ -57,8 +57,8 @@ export type DayFact =
   | { app: 'fitness'; moveMin: number; ate: boolean }
   /** Water drunk that day against the goal as it is set now. */
   | { app: 'water'; ml: number; goalMl: number }
-  /** Supplements ticked of those due that day, shown on Journal only (Daily has its own fold); `onDaily` while Show on Daily is on, so
-   * today's link opens Daily's own list. */
+  /** Supplements ticked of those due that day, shown on Journal only, to their owner (Daily has its own fold; the founder's yes of
+   * 2026-11-30); `onDaily` while Show on Daily is on, so today's link opens Daily's own list. */
   | { app: 'supplements'; taken: number; due: number; onDaily: boolean }
   /** Whether a daily review was written for that day. */
   | { app: 'reviews'; written: boolean };
@@ -77,7 +77,8 @@ export type DayLinksPlace = 'journal' | 'daily';
 /**
  * What a place shows, in `DAY_APPS` order (the review of 2026-11-29). Each leaves out its own app, since its own numbers are on that page.
  * Daily never shows supplements here: they reach Daily only through its own Supplements fold, behind the person's Show on Daily switch
- * (off until they turn it on), so the strip neither overrides that switch nor repeats the fold. Today's water is left out on both: Daily and
+ * (off until they turn it on), so the strip neither overrides that switch nor repeats the fold. Journal shows its owner the count (ticked
+ * of due, never a name, only while Fitness and Track supplements are on): the founder's yes of 2026-11-30. Today's water is left out on both: Daily and
  * Journal each carry Water and reminders already, so a card would only repeat it and lead away to Home's copy.
  */
 export function dayFactsFor(facts: readonly DayFact[], place: DayLinksPlace, isToday: boolean): DayFact[] {

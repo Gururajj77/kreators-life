@@ -2,7 +2,7 @@ import { LIFE_AREA_ORDER, LIFE_AREAS, type LifeAreaKey } from '@kreators/shared'
 import { areaSuggestions, STRUGGLE_LEVELS, struggleWord, type AreaInputs } from '@kreators/shared/lifePlan';
 import { applyAreaHint, areaHints, areasSaid, hintUsed, type AreaHint } from '@kreators/shared/lifePlanCards';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../Button';
 import { ChatActions } from '../Chat';
 import { Icon } from '../Icon';
@@ -10,14 +10,35 @@ import { StickyAction } from '../StickyAction';
 import { radioSegment } from './radioPill';
 
 export interface AreaCardProps {
-  /** What the person said last time (Change my last answer); none starts in the founder's order (LIFE_AREA_ORDER) with nothing rated. */
+  /**
+   * What the card starts from (the order the plan suggests, the ratings kept); none starts in the founder's order (LIFE_AREA_ORDER) with
+   * nothing rated. A draft wins over it.
+   */
   initial?: AreaInputs | null;
   /** The setup chat's goals and blockers (`me.user.intake`), shown as suggestions the person can tap. */
   intake?: { goals?: readonly string[]; blockers?: readonly string[] } | null;
   /** Who the person is, from the setup chat (`me.user.identities`), for the same suggestions. */
   identities?: readonly string[];
+  /**
+   * The card's own draft (`onDraft`), when a word asked in the typing box draws it again, or Change my last answer brings it back: its order,
+   * its ratings, whether an order was given and the suggestions tapped win over `initial`, so a suggestion used before still waits as used
+   * until a move or Clear undoes it (the verify pass, 2026-11-30).
+   */
+  draft?: AreaDraft | null;
+  /** Each change, so the chat keeps a draft for the tab and a word asked in between never loses a move or a rating. */
+  onDraft?: (draft: AreaDraft) => void;
   /** The order of all five and the areas rated (`AreaInputs`, what `parseAreaInputs` reads), with the person's line for the chat. */
   onSend: (value: AreaInputs, label: string) => void;
+}
+/**
+ * The card as it stands, for the chat's draft (the verify pass, 2026-11-30): the five in the person's order, the ratings, whether an order
+ * was given and the struggle suggestions tapped.
+ */
+export interface AreaDraft {
+  order: LifeAreaKey[];
+  struggle: AreaInputs['struggle'];
+  touched: boolean;
+  tapped: string[];
 }
 
 const name = (a: LifeAreaKey) => LIFE_AREAS[a].name;
@@ -41,16 +62,24 @@ const MOVE = 'toy toy-soft flex size-[44px] shrink-0 items-center justify-center
  * segments filling the row. What the setup chat heard is offered as suggestion lines, the action first, each used only on a tap. On a phone
  * the main button is a StickyAction, held above the chat's typing box while the card runs past the window.
  */
-export function AreaCard({ initial, intake, identities = NO_TAGS, onSend }: AreaCardProps) {
-  const [v, setV] = useState<AreaInputs>(() => ({ order: fullOrder(initial?.order), struggle: { ...(initial?.struggle ?? {}) } }));
+export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, onDraft, onSend }: AreaCardProps) {
+  const [v, setV] = useState<AreaInputs>(() => {
+    const from = draft ?? initial;
+    return { order: fullOrder(from?.order), struggle: { ...(from?.struggle ?? {}) } };
+  });
   // Whether the person gave an order (2026-11-29, the fixer's review): a move, an order suggestion used, or an order sent before. A list
   // nobody moved is sent as no order, so the founder's display order never counts as the person's ranking ("5 area rankings should be by
   // what matters most or where they struggle using a algo to decide the priority based on inputs").
-  const [touched, setTouched] = useState(() => Boolean(initial?.order?.length));
+  const [touched, setTouched] = useState(() => (draft ? draft.touched : Boolean(initial?.order?.length)));
   const radios = useRef(new Map<string, HTMLInputElement>());
   // The struggle suggestions the person tapped: one reads as used only after its tap, never because a rating they gave matches it (the walk,
-  // 2026-11-29). A rating changed by hand or cleared forgets the tap.
-  const [tapped, setTapped] = useState<ReadonlySet<string>>(() => new Set());
+  // 2026-11-29). A rating changed by hand or cleared forgets the tap. A draft brings the taps back with the ratings they set.
+  const [tapped, setTapped] = useState<ReadonlySet<string>>(() => new Set(draft?.tapped ?? []));
+  useEffect(() => {
+    onDraft?.({ order: [...v.order], struggle: { ...v.struggle }, touched, tapped: [...tapped] });
+    // The draft follows the card's own state; onDraft is the chat's steady writer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v, touched, tapped]);
   const forget = (a: LifeAreaKey) =>
     setTapped((t) => {
       if (!t.has(`struggle:${a}`)) return t;

@@ -111,8 +111,8 @@ export const MODULE_GROUP_ORDER: readonly ModuleGroup[] = ['earn', 'wellbeing', 
 /** The given groups, in the one order. */
 export const inGroupOrder = (groups: readonly ModuleGroup[]): ModuleGroup[] => MODULE_GROUP_ORDER.filter((g) => groups.includes(g));
 
-/** Which groups start open on Apps, in the laptop sidebar and in the phone menu for someone who has not picked: Contribution and
- * Essentials (founder, 2026-11-04). Profile, Features opens every group unless the person picked otherwise. */
+/** Which groups start open on Apps, in the laptop sidebar, in the phone menu and on Profile, Features for someone who has not picked:
+ * Contribution and Essentials (founder, 2026-11-04; Profile, Features since 2026-11-30, every group open before). */
 export const GROUP_OPEN_DEFAULT: Readonly<Record<ModuleGroup, boolean>> = { earn: true, wellbeing: false, community: false, creator: false, core: true, manage: false };
 
 /** A person's own arrangement of the app groups, saved on the account (`users.app_prefs_json`, migration 0074): whether each group
@@ -190,7 +190,7 @@ export function parseAppPrefs(raw: unknown): AppPrefs {
   return out;
 }
 
-/** Whether a group starts open: the person's pick, else the default for that list (`GROUP_OPEN_DEFAULT`, or every group on Profile). */
+/** Whether a group starts open: the person's pick, else the default for that list (`GROUP_OPEN_DEFAULT`, unless a caller passes its own). */
 export function groupStartsOpen(prefs: AppPrefs | null | undefined, group: ModuleGroup, fallback: boolean = GROUP_OPEN_DEFAULT[group]): boolean {
   return prefs?.open[group] ?? fallback;
 }

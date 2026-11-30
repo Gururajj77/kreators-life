@@ -111,6 +111,18 @@ export const LIMITS = {
    */
   search: { max: 240, windowSec: 3600 },
   /**
+   * The Done tasks page (GET /today/done-list, 2026-11-30), per person: one ask a period, filter, sort, view or page change, and a search 300
+   * ms after the last key. All time reads every ticked task's numbers through its index, so a script looping on it is held to this.
+   */
+  doneList: { max: 300, windowSec: 3600 },
+  /**
+   * The same page's numbers (`numbers=1`: the period's aggregate, the comparison and its projects, each a walk of every tick in the period),
+   * per person, counted beside `doneList` (the round-10 review, 2026-11-30). The screen asks for them only when the period changes or a write
+   * marked them stale, so a page turn, a sort, a view or a filter never spends one; this holds a script asking for All time's numbers in a
+   * loop to well under the rows a day allows.
+   */
+  doneListNumbers: { max: 120, windowSec: 3600 },
+  /**
    * All tables (2026-11-13): reading a page of a table, per person, whoever's tables they are (their own, a student's as a coach, a member's as
    * an admin). Each page is one round trip of reads; paging, sorting and filtering a big table asks a few times a minute at most.
    */
@@ -229,6 +241,13 @@ export const LIMITS = {
    * search asks once 300 ms after the last key; the funnel reads up to 5,000 accounts, so a script looping on it is held to this.
    */
   devTools: { max: 600, windowSec: 3600 },
+  /**
+   * A pillar page's 7RP reference (GET /pillars/:key/reference, 2026-11-30), per person: read once when its fold opens, so 300 an hour is far
+   * past a person reading all seven again and again. It only bounds repeat reads: each answer is a whole pillar's card, so seven reads give
+   * any session the whole table. What keeps the table in the app is that the Worker serves it only to a session (a visitor gets 401), never
+   * as a file under /assets/, the public site or AI chat; who may hold a session is the sign-up's rule (Invite only), not this limit's.
+   */
+  pillarReference: { max: 300, windowSec: 3600 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
@@ -267,7 +286,7 @@ export const ROUTE_LIMITS: readonly {
   /** Count the address instead of the person. */
   by?: 'address';
   /** Count only a request whose body carries a discount code, so an ordinary checkout, enrolment or RSVP never spends the code budget. `adminKey` counts only a wrong key. */
-  when?: 'discountCode' | 'appPrefs' | 'datePrefs' | 'dailyView' | 'intake' | 'adminKey' | 'session';
+  when?: 'discountCode' | 'appPrefs' | 'datePrefs' | 'dailyView' | 'intake' | 'adminKey' | 'session' | 'doneNumbers';
 }[] = [
   ...CHANNEL_DOORS,
   ...(['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] as const).map((method) => ({ method, path: '/admin/*', limit: 'adminKey' as const, by: 'address' as const, when: 'adminKey' as const })),
@@ -432,6 +451,12 @@ export const ROUTE_LIMITS: readonly {
   // A check of the life map (2026-11-29, the life plan): the strategy session's and each monthly one. Each reads Life's summary and writes a
   // row a placement, so it shares the setup chat's budget; the history reads a year of checks, so it shares Emerging's.
   { method: 'POST', path: '/session/assessment', limit: 'setup' },
+  // The short strategy session (2026-11-30): a change to the newest check (what matters most, the days, the lines said again) reads Life's
+  // summary and rewrites the check's placements like the check itself, so it shares its budget; the practices and what holds you back,
+  // named on the life map now, are everyday settings saves.
+  { method: 'PUT', path: '/session/check', limit: 'setup' },
+  { method: 'PUT', path: '/session/practices', limit: 'prefs' },
+  { method: 'PUT', path: '/session/way', limit: 'prefs' },
   { method: 'GET', path: '/session/progress', limit: 'insights' },
   // A yes to the live call: a paid service, so it shares the checkout budget (a provider order is made only while payments are live).
   { method: 'POST', path: '/session/call', limit: 'checkout' },
@@ -457,8 +482,11 @@ export const ROUTE_LIMITS: readonly {
   // The export for an account with a password (2026-11-29): its password goes in the body of a POST. The same daily count as the GET.
   { method: 'POST', path: '/me/export', limit: 'dataExport' },
   { method: 'GET', path: '/search', limit: 'search' },
+  { method: 'GET', path: '/today/done-list', limit: 'doneList' },
+  { method: 'GET', path: '/today/done-list', limit: 'doneListNumbers', when: 'doneNumbers' },
   { method: 'GET', path: '/internal/changelog', limit: 'devTools' },
   { method: 'GET', path: '/internal/funnel', limit: 'devTools' },
+  { method: 'GET', path: '/pillars/:key/reference', limit: 'pillarReference' },
   // All tables (2026-11-13): reads per person, a download its own count (by the hour, then by the day: each row is its own check, the hourly
   // first, so a download it refuses never spends a day's place), and a change or an archive action as a preference (the route it is sent to
   // keeps its own limit too).

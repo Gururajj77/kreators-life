@@ -59,13 +59,13 @@ Badges are medals the app gives by its own count. Find them on the **Profile** t
 
 A badge pays nothing, but some products, games and tools ask for one before they open.
 
-Honors are different. They come from time in the app, like One week in and One year in, or from the team. They show under **Awarded**.
+Honors are different. They come from time in the app, like One week in and One year in, or from the team. They show under **Awarded**, a closed fold under your badges on the Profile tab, with how many you hold beside it.
 
 ## The Leaderboard is your choice
 
 The Leaderboard is on for everyone, but you are not on it until you say so. Your account needs an email to be on it.
 
-1. On the **Profile** tab, tick **Show me on the leaderboard**.
+1. On the **Profile** tab, open **Your details** under **Settings**, and tick **Show me on the leaderboard**.
 2. Tap **Save profile**, or use **Show me on the boards** on the Leaderboard itself.
 3. Tap **Rank** under Points to open it.
 

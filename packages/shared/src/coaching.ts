@@ -8,6 +8,7 @@ import type { Assessment, Contract, RoutineBlock, RoutineDay } from './session.t
 import type { Period, PeriodNumbers, ReviewLayer } from './periods.ts';
 import type { InsightChart, InsightKey } from './index.ts';
 import type { Priority, ProjectPace, Repeat } from './tasks.ts';
+import type { LifeAreaKey } from './life.ts';
 
 // ---------------------------------------------------------------------------
 // Life coaches. The team makes someone a life coach (the coach permission, which a creator can hold, and the Life
@@ -44,7 +45,7 @@ export const COACH_SHARE_META: Record<CoachSharePart, { name: string; blurb: str
   daily: { name: 'Daily and streaks', blurb: 'Check-ins, streaks, xp, the tasks you ticked (habits too), the day’s tasks, the small act and your not to do list.' },
   pillars: { name: 'Pillars and pyramids', blurb: 'Every layer of your pyramids, how each project keeps pace, and the layer a saved review walks. With this on, your coach can add and edit tasks.' },
   routine: { name: 'Routine and contract', blurb: 'Your routine, the days you kept it, and the deal you signed.' },
-  lifeMap: { name: 'Life map answers', blurb: 'Where each pillar sits on the map, your scores, your fears and what weighs on you.' },
+  lifeMap: { name: 'Life map answers', blurb: 'Where each pillar sits on the map, your scores, your fears and what weighs on you. With it, your life plan: how your five areas rank from what you said, what needs work with its next step up, and what moved between your checks. Never the feelings you ticked, your examples or your ideal day.' },
   reflection: { name: 'Reflection', blurb: 'Mood, sleep, stress, mindful minutes, movement (minutes, days and kinds), how you ate (1 to 5) and the answers in your saved reviews. Not your journal, gratitude, supplements or notes: those reach a coach only in a table you switch on.' },
   patterns: { name: 'Patterns', blurb: 'Patterns the app finds only in the parts above that you share, by plain rules, kept nowhere. Never from your journal, gratitude, money, water, supplements or a note. With this off, your coach still gets plain tips from the numbers you share.' },
 };
@@ -228,6 +229,46 @@ export interface CoachReview extends Review {
   layer: ReviewLayer | null;
 }
 
+/**
+ * The life plan as a coach reads it (2026-11-30, the founder's yes to "let a coach see them behind that same switch"): behind the student's
+ * Life map answers switch for that coach, read fresh on every request with the link active and the permission held (`studentView`). The five
+ * areas' ranks from what the student said and placed, never from what they logged (Life's scores read mood, sleep, stress, money and the
+ * journal's feelings, which this switch does not share), each with the reason that says most; every relationship below Courage on the
+ * newest check with its next feeling up; and what moved between checks, never a rank's move. Never the scale's ticks, the example lines or
+ * their marks, the ideal day, or the fears' and weights' words beyond the life map part's own. Built by `lifePlanForCoach`
+ * (`@kreators/shared/lifePlanWords`).
+ */
+/**
+ * One move between two checks as the engine words it: the same shape as `MovementEvent` in `@kreators/shared/lifePlan`, which nothing in the
+ * barrel may import (its chunk would cycle with shared); lifePlanWords.test.ts holds the two equal both ways.
+ */
+export interface CoachPlanMove {
+  kind: 'floor' | 'core' | 'placed' | 'unplaced' | 'rank' | 'struggle';
+  relationship?: RelationshipKey;
+  area?: LifeAreaKey;
+  from: number | null;
+  to: number | null;
+  better: boolean | null;
+  crossedCourage?: boolean;
+  text: string;
+}
+export interface CoachLifePlan {
+  /** How many checks there are, the newest one's own day and the next one's. */
+  checks: number;
+  lastCheck: string | null;
+  nextCheck: string | null;
+  /** True when nothing they said or placed ranks one area above another; `areas` is then empty. */
+  tied: boolean;
+  /** The five areas in LIFE_AREA_ORDER, each with its rank (1 is first to work on) and the reason that says most (empty when none does). */
+  areas: { area: LifeAreaKey; rank: number; lead: string }[];
+  /** Every relationship below Courage on the newest check, in the plan's order: under stress, most days, and the next feeling up (null at the top). */
+  needsWork: { relationship: RelationshipKey; floor: number; core: number; next: number | null }[];
+  /** What moved between the checks, newest check first, each with that check's instant. */
+  moves: { at: string; event: CoachPlanMove }[];
+  /** True when there are older checks than the moves reach. */
+  more: boolean;
+}
+
 /** A coach's view of one student. Each part is null when the student does not share it. */
 export interface CoachStudentView {
   link: CoachLink;
@@ -254,7 +295,8 @@ export interface CoachStudentView {
   } | null;
   pillars: { relationships: { key: RelationshipKey; xp: number }[]; nodes: Node[] } | null;
   routine: { general: RoutineBlock[]; exceptional: RoutineBlock[]; contract: Omit<Contract, 'signedName'> | null; today: RoutineDay | null; week: { done: number; days: (boolean | null)[] } } | null;
-  lifeMap: Pick<Assessment, 'placements' | 'fears' | 'insecurities' | 'scores' | 'realDay' | 'focus' | 'createdAt'> | null;
+  /** The strategy session's answers, and (2026-11-30) the life plan read from the newest checks (`plan`, null with no check yet). */
+  lifeMap: (Pick<Assessment, 'placements' | 'fears' | 'insecurities' | 'scores' | 'realDay' | 'focus' | 'createdAt'> & { plan?: CoachLifePlan | null }) | null;
   reflection: {
     wellbeing: WellbeingSummary;
     days: CoachTrackerDay[];

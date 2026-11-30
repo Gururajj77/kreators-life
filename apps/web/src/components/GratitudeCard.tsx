@@ -57,6 +57,7 @@ export const GratitudeCard = forwardRef<HTMLHeadingElement, { day: string; onDay
           <h2 id="gratitude-heading" ref={ref} tabIndex={-1} className="text-title2 outline-none">
             {gratitudeTitle(day, today)}
           </h2>
+          {/* Who sees them at every width: a phone keeps the promise above a private writing box (2026-11-30, round 11; no claim the page needs is cut). */}
           <p className="mt-xs m-0 text-balance text-subhead text-ink-soft">Three short lines on what went right. Only you see them, unless you share the Gratitude table with a life coach or AI chat.</p>
         </div>
         {day !== today && (

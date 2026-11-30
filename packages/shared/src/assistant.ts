@@ -69,6 +69,20 @@ export const ASSISTANT_MODELS: readonly AssistantModel[] = [
 ];
 export const ASSISTANT_MODEL_BY_ID: Readonly<Record<string, AssistantModel>> = byKey(ASSISTANT_MODELS.map((m) => [m.id, m]));
 
+/**
+ * The life plan's one switch for AI chat (2026-11-30, the founder's yes: "add one clear switch on the life map itself, Let AI chat read my
+ * life plan, off by default"): `users.ai_life_plan` (migration 0216), changed with `PATCH /me/ai-tables {lifePlan}` from the life map and
+ * from AI chat on the Profile tab. While it is on, the assistant's and the Companion's read_life_plan reads the plan in words, still only on
+ * a model that keeps nothing. The Life map and Life map answers tables' own Show to AI chat switches open only those tables.
+ */
+export const LIFE_PLAN_AI_SWITCH = 'Let AI chat read my life plan';
+/** The line under the switch, where it is drawn. */
+export const LIFE_PLAN_AI_HINT = 'Off until you turn it on. The assistant and the Companion then read how your five areas rank, what needs work and what moved. Only a model that keeps nothing reads it, and nothing is changed.';
+/** What a read of a reply holds when it came from the life plan, so `heldBack` holds that reply back once the switch is off. */
+export const LIFE_PLAN_AI_READ = 'switch:lifePlan';
+/** What AI chat is told when the switch is off. */
+export const LIFE_PLAN_AI_OFF = 'Your life plan is not open to AI chat. To let it read the plan, switch on Let AI chat read my life plan on your life map, under Pillars, or under AI chat on the Profile tab.';
+
 /** "0.5415" (US dollars per million tokens) to 541500 micro-dollars, read as text so no float is involved. */
 export function microsFrom(input: string): number | null {
   const m = /^\s*(\d{1,5})(?:\.(\d{1,6}))?\s*$/.exec(input);

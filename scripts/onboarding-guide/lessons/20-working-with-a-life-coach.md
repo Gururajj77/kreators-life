@@ -29,7 +29,7 @@ You choose in six parts, under **What they see**:
 1. **Daily and streaks:** check-ins, streaks, xp, the tasks you ticked and your not to do list.
 2. **Pillars and pyramids:** every layer of your pyramids, and how each project keeps pace.
 3. **Routine and contract:** your routine, the days you kept it and the deal you signed.
-4. **Life map answers:** where each pillar sits, your scores, your fears and what weighs on you.
+4. **Life map answers:** where each pillar sits, your scores, your fears and what weighs on you. It also shows your plan: how your areas rank from what you said and placed, what needs work, and how you moved between checks. Never your map walk, the lines you marked, your examples or your ideal day.
 5. **Reflection:** mood, sleep, stress, mindful minutes, movement, how you ate and your saved reviews.
 6. **Patterns:** what the app finds in the parts above.
 
@@ -61,6 +61,7 @@ Say so in the setup chat, on your Profile tab, or under **Are you a life coach?*
 - **Add a student:** type an @username, a friend code or an email. Each person must say yes.
 - **Your invite link:** one link for anyone you coach, with a QR code for a slide or a poster. **Make a new link** closes the old one.
 - **Each student's report:** pick a day, a week, a month or a quarter. **Show on this page** folds away what you do not need.
+- **Their life plan:** while their Life map answers switch is on, their page shows where they are now, their five areas ranked and how they have moved. The ranks come from what they said and placed, never from what they logged, so they can differ from the student's own life map.
 - **Suggestions:** they can fill a note or a task for you, and nothing goes until you send it. No line is ever made about eating.
 - **Tables:** the outline **Tables** link on a student's page opens the tables they switched on for you. You can sort, filter, search, copy and download them, and never change them.
 

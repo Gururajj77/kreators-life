@@ -44,7 +44,7 @@ Your check-in streak counts the days in a row. On Home, **Xp, last 14 days** sho
 
 ### Who you are becoming
 
-Daily and Profile both show **Who you are becoming**. Each form needs xp and time: Seed, then Sprout at 300 xp and 3 days, Climber at 900 xp and 14 days, Steady hand at 2,000 xp and 45 days, and Luminary at 4,000 xp and 120 days. Time is part of it on purpose, so nobody rushes it in a weekend.
+Daily and Profile both show **Who you are becoming**. On a phone, Daily keeps it in **More for today**, and Profile keeps every form in a closed **Every form** fold. Each form needs xp and time: Seed, then Sprout at 300 xp and 3 days, Climber at 900 xp and 14 days, Steady hand at 2,000 xp and 45 days, and Luminary at 4,000 xp and 120 days. Time is part of it on purpose, so nobody rushes it in a weekend.
 
 ### Badges
 
@@ -56,7 +56,7 @@ After a few weeks, Emerging starts to speak. It might notice a task you keep com
 
 ### Your map moves
 
-Each monthly check walks your map again, and your life map keeps it. **How you have moved** lists every move, each with its date, and charts each relationship check by check. Each move up also lands in your inbox, like "Family rose from Fear to Courage". Each pillar's page names its next step up and its last move. A step down just says Down, plainly, and never sends a note.
+Each monthly check asks the same few lines again, and your life map keeps it. **How you have moved** lists every move, each with its date, and charts each relationship check by check. Each move up also lands in your inbox, like "Family rose from Fear to Courage". Each pillar's page names its next step up and its last move. A step down just says Down, plainly, and never sends a note.
 
 ### Trust
 
@@ -66,7 +66,7 @@ Your public page carries a trust score. It grows from your xp, points, best stre
 
 1. **Write the month's review.** It walks your goal outcomes, pillar by pillar, then what came from your effort and what the next month needs.
 2. **Look at Life.** The five areas of life always go physical, financial, mental, emotional, spiritual. Each one holds up the next, so a weak one pulls down the one after it. Its **Start with** card names the one to work on first, from what matters to you, what you log and your map, and gives your next step for it.
-3. **Do your monthly check.** It is due about thirty days after your session, and a note lands in your inbox that morning. Tap it, or **Do your monthly check** on your life map. Walk your areas and your map again, and see what moved. When a focus pillar holds at Courage, the check offers the next one to work on. After it, **Where you are now** on your life map names the next step up.
+3. **Do your monthly check.** It is due about thirty days after your session, and a note lands in your inbox that morning. Tap it, or **Do your monthly check** on Pillars. Mark the same few lines again, tap what matters most, and see what moved. When a focus pillar holds at Courage two checks in a row, the check offers the next one to work on. After it, **Where you are now** on your life map names the next step up.
 4. **Tidy your apps.** Hide what you did not open this month. If what you want has changed, change **What you came for** on the Profile tab, and see which apps fit now.
 
 ## After a bad week

@@ -9,6 +9,7 @@ import type { GratitudeDay, GratitudeGroup, GratitudeLine } from '@kreators/shar
 import type { LifeDashboard } from '@kreators/shared/lifeDashboard';
 import type { AreaInputs, ExampleAnswers, LifePlanView, ScaleAnswers } from '@kreators/shared/lifePlan';
 import type { WeekPlanDumps } from '@kreators/shared/brainDump';
+import type { DoneListResponse } from '@kreators/shared/doneList';
 import type { EatInput, EatLog, FitnessMonth, FitnessResponse, MoveKind, MoveLog, MovesPage, RunMovesResponse, Supplement, SupplementInput, SupplementSettings, SupplementsTodayView, SupplementsView, SupplementTime } from '@kreators/shared/fitness';
 import { todayLocal } from './date';
 /** A movement log as Fitness and Kreators Run send it. */
@@ -487,6 +488,11 @@ export const api = {
   placeDay: (body: PlaceDayRequest) => post<PlaceDayResponse>('/nodes/place', body),
   /** Content days' Add to my tasks: one task in the block with the list's steps as its subtasks, under the project picked. */
   breakdown: (body: BreakdownRequest) => post<BreakdownResponse>('/nodes/breakdown', body),
+  /**
+   * The Done tasks page (2026-11-30): a period's ticked tasks with its numbers (`ask` is the page's own query: kind, date, sort, view, the
+   * cuts and `pageQuery(page, size, 'dl')`; the device's today is added here).
+   */
+  doneList: (ask: string) => request<DoneListResponse>(`/today/done-list?day=${todayLocal()}${ask ? `&${ask}` : ''}`),
   /** Done today past the first page `today` carries (`pq` is `pageQuery(page, size, 'd')`). */
   todayDone: (date: string, pq: string, area = '', open = '', tags = '') =>
     request<DoneTasksResponse>(`/today/done?date=${date}${area ? `&area=${encodeURIComponent(area)}` : ''}${tags ? `&tags=${encodeURIComponent(tags)}` : ''}${open ? `&open=${encodeURIComponent(open)}` : ''}&${pq}`),
@@ -1208,6 +1214,8 @@ export const api = {
   shareWithCoach: (linkId: string, share: Partial<CoachShare>) => patch<{ link: CoachLink | null }>(`/me/coach/links/${linkId}/share`, share),
   /** AI chat's tables: one table on or off (the switch at the top of a table, or one under AI chat on Profile), or the whole list. */
   aiTables: (body: { table: string; on: boolean } | { tables: string[] }) => patch<{ aiTables: string[] }>('/me/ai-tables', body),
+  /** Let AI chat read my life plan (2026-11-30): the plan's one switch for the assistant and the Companion. */
+  aiLifePlan: (on: boolean) => patch<{ aiLifePlan: boolean }>('/me/ai-tables', { lifePlan: on }),
   /** One table shown to one coach or not, from the table's own page: the server adds it to or takes it from the list as it stands. */
   shareTableWithCoach: (linkId: string, table: string, on: boolean) => patch<{ link: CoachLink | null }>(`/me/coach/links/${linkId}/share`, { table, on }),
   manageOverview: () =>

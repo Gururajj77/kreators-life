@@ -306,8 +306,9 @@ export function SevenRP() {
           </h1>
           <p className="mt-md m-0 max-w-[520px] text-balance text-headline text-ink-soft">
             {/* What the name means, said once where the name is (the founder, 2026-11-29: "7 rp is 7 relationships pyramid"); each part kept
-                whole, so a narrow column breaks after the colon and the full stop on purpose (the rectangle rule). */}
-            <Phrases text="7RP is the 7 Relationships Pyramid: seven relationships, each a pillar with its own guide. Pick one to see its apps." at={/(?<=[:.]) /} />
+                whole, so a narrow column breaks after the colon and the full stop on purpose (the rectangle rule). The founder's inclusion idea,
+                one line and never a row of his table (2026-11-30): each relationship holds up the one above it. */}
+            <Phrases text="7RP is the 7 Relationships Pyramid: seven relationships, each a pillar with its own guide. Each one holds up the one above it. Pick one to see its apps." at={/(?<=[:.]) /} />
           </p>
           <Segmented
             className="mt-md"

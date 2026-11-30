@@ -36,7 +36,9 @@
     "./lifePlanMap": "./src/lifePlanMap.ts",
     "./lifePlanAreas": "./src/lifePlanAreas.ts",
     "./levelExamples": "./src/levelExamples.ts",
-    "./lifePlanWords": "./src/lifePlanWords.ts"
+    "./lifePlanWords": "./src/lifePlanWords.ts",
+    "./sessionSounds": "./src/sessionSounds.ts",
+    "./doneList": "./src/doneList.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

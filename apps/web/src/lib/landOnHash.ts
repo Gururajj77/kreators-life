@@ -83,11 +83,17 @@ export function land(id: string, samePage: boolean, firstLoad = false): () => vo
     for (const f of stopSettle) f();
   };
 
-  const arrive = (el: HTMLElement) => {
+  const arrive = (el: HTMLElement, clicked = false) => {
     // Opened first, so the scroll measures the section as it will stand; a click is what a person would do, so the
-    // component's own state (and its aria-expanded) follows.
+    // component's own state (and its aria-expanded) follows. React draws what the click opened only after this frame's work, so the scroll
+    // waits one frame for it (2026-11-30): scrolled before, the browser's scroll anchoring moved the window on by the opened height once it
+    // landed (/you#qr left the QR fold 583px above the window) and the follow below read that as the person scrolling.
     const toggle = toggleOf(el);
-    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
+    if (!clicked && toggle?.getAttribute('aria-expanded') === 'false') {
+      toggle.click();
+      frame = requestAnimationFrame(() => !done && el.isConnected && arrive(el, true));
+      return;
+    }
     scrollToTarget(el, samePage && !reduced);
     focusTarget(el, toggle, firstLoad);
     if (samePage) return stop();

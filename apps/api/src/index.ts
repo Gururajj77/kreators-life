@@ -6,9 +6,11 @@ import { auth } from './routes/auth';
 import { me } from './routes/me';
 import { onboarding } from './routes/onboarding';
 import { nodes } from './routes/nodes';
+import { pillars } from './routes/pillars';
 import { today } from './routes/today';
 import { brainDump } from './routes/brainDump';
 import { dayLinks } from './routes/dayLinks';
+import { doneList } from './routes/doneList';
 import { timeBlocks } from './routes/timeBlocks';
 import insights from './routes/insights';
 import { leaderboard } from './routes/leaderboard';
@@ -303,10 +305,14 @@ app.route('/me', me);
 app.route('/onboarding', onboarding);
 app.route('/session', session);
 app.route('/nodes', nodes);
+// A pillar page's 7RP reference (2026-11-30): the founder's table, read only by someone signed in, core (pillarReference.ts).
+app.route('/pillars', pillars);
 // The Brain dump (2026-11-29) before the rest of Daily, so its paths are never read as one of /today's.
 app.route('/today/dump', brainDump);
 // The day in your apps (2026-11-29): one fact per app that is on, for one day, for Journal's and Daily's strip. Core and owner only.
 app.route('/today/day-links', dayLinks);
+// The Done tasks page (2026-11-30): every ticked task by period, with its numbers, filters, sorts and views. Core and owner only.
+app.route('/today/done-list', doneList);
 app.route('/today', today);
 app.route('/time-blocks', timeBlocks);
 // Emerging: patterns from the person's own rows, core and owner only (no line in MODULE_FOR_PREFIX).

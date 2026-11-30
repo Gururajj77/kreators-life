@@ -141,6 +141,7 @@ const Reward = lazyNamed(() => import('./screens/Win'), 'Reward');
 const Win = lazyNamed(() => import('./screens/Win'), 'Win');
 const Insights = lazyNamed(() => import('./screens/Insights'), 'Insights');
 const TimeBlocks = lazyNamed(() => import('./screens/TimeBlocks'), 'TimeBlocks');
+const DoneTasks = lazyNamed(() => import('./screens/DoneTasks'), 'DoneTasks');
 const You = lazyNamed(() => import('./screens/You'), 'You');
 const CertificatePage = lazyNamed(() => import('./site/CertificatePage'), 'CertificatePage');
 const InvoicePage = lazyNamed(() => import('./site/InvoicePage'), 'InvoicePage');
@@ -543,6 +544,8 @@ const router = createBrowserRouter([
       { path: '/insights', element: explained('insights', <Insights />) },
       // Time blocks: a page under Daily, not an app (core like Daily; docs/time-blocks.md).
       { path: '/time-blocks', element: <TimeBlocks /> },
+      // Done tasks: a page under Daily, not an app (core like Daily): every ticked task by period, for looking back (2026-11-30).
+      { path: '/today/done', element: <DoneTasks /> },
       { path: '/profile', element: gated('profile', <Profile />) },
       { path: '/help', element: gated('help', <Help />) },
       { path: '/inbox', element: gated('notifications', <Inbox />) },
