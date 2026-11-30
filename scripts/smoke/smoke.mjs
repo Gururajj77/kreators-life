@@ -190,6 +190,13 @@ const PHONE = '+91 98765 43210';
 // Sign-up is limited to ten an hour for one address, so after a few sign-ups the helper uses the next test address.
 let signups = 0;
 async function signup(email, password, displayName) {
+  // A password holding the whole local part of its own email is refused by passwordProblem; sections keep writing `Name-${stamp}` for both,
+  // so the helper (used only for sign-ups meant to succeed) turns that copy round. The checks of the rule itself call /auth/signup directly.
+  const local = email.toLowerCase().split('@')[0];
+  if (local.length >= 4 && password.toLowerCase().includes(local)) {
+    const at = password.toLowerCase().indexOf(local);
+    password = `${password.slice(0, at)}Kept-${[...password.slice(at, at + local.length)].reverse().join('')}${password.slice(at + local.length)}`;
+  }
   const n = signups++;
   // From the seventh on, six to an address in a range no section uses for its own sign-ups (they take seed + 1 to 31 and 211).
   const from = n < 6 ? {} : { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 100 + Math.floor(n / 6)) & 255}` };
@@ -2591,6 +2598,455 @@ section('Strategy session, new order: areas, the scale, examples, ideal day, any
   const ob = await api('POST', '/onboarding/build', { relationships: ['lover_partner', 'servant_leader'], date: today }, OS.token);
   check('new order: five pyramids cost at most two round trips more than two, never two a pillar', tripsOf(built) === null || tripsOf(ob) === null || tripsOf(built) <= tripsOf(ob) + 2, [tripsOf(built), tripsOf(ob)]);
   check('new order: and its plan and two pyramids build as before', op.status === 201 && JSON.stringify(op.json.assessment?.focus) === '["lover_partner","servant_leader"]' && ob.status === 201 && (ob.json.nodes ?? []).filter((n) => n.kind === 'pillar').length === 2, [op.status, op.json?.assessment?.focus, ob.status, ob.json?.nodes?.length]);
+}
+
+// The life plan's step 3 (2026-11-29): the life map reads GET /session?plan=1&ways=1 (the plan, what was filled and the way up each pillar)
+// and GET /session/progress (each check's levels, ranks and moves); the screens' words come from @kreators/shared/lifePlanMap.
+import { floorNow as mapFloorNow, latestMoveFor as mapLatestMove, levelSeries as mapLevelSeries, moveTag as mapMoveTag, movesOf as mapMovesOf, moveWords as mapMoveWords, nextStepWords as mapNextStep, pillarMoveWords as mapPillarMoveWords, rankedAreas as mapRankedAreas, rankLine as mapRankLine, rankSeries as mapRankSeries, stepsUp as mapStepsUp, walkRows as mapWalkRows, wayTaskLink as mapWayTaskLink } from '../../packages/shared/src/lifePlanMap.ts';
+section('Life plan step 3: the map shows what was filled, the next step up and movement');
+{
+  const M3 = await signup(`lifemap-${stamp}@smoke.test`, `Life-map-${stamp}-Kept9`, 'Life map person');
+  const O3 = await signup(`lifemap-old-${stamp}@smoke.test`, `Life-map-old-${stamp}-Kept9`, 'Life map older client');
+  const X3 = await signup(`lifemap-other-${stamp}@smoke.test`, `Life-map-other-${stamp}-Kept9`, 'Life map someone else');
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const dayOf = (at) => String(at).slice(0, 10);
+  // Family and Friends drop below Courage; Yourself is placed high with two of its three examples happening; Love is set aside.
+  const scale = { 100: ['parent_child'], 150: ['friendship'], 250: ['parent_child', 'friendship'], 440: ['self'] };
+  const examples = { self: { 440: ['often', 'sometimes', 'not_really'] } };
+  const areas = { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5, financial: 2 } };
+  const idealDay = { wake: '06:30', sleep: '22:30', workStart: '09:30', workEnd: '18:00' };
+  const realDay = { wake: '08:30', sleep: '00:30', workStart: '10:00', workEnd: '19:00', evening: 'a walk', gym: '' };
+  const a1 = await api('POST', '/session/assessment', { scale, examples, areas, idealDay, realDay, away: ['lover_partner'], fears: [{ text: 'Being judged', relationship: 'parent_child', drives: 'yes' }], insecurities: [{ text: 'money talk', weight: 8, relationship: 'servant_leader' }] }, M3.token);
+  check('life map: a check in the new shape is kept', a1.status === 201 && a1.json.plan?.checks === 1, [a1.status, a1.json?.error]);
+  // Family's own pyramid: a value goal, a goal outcome, a project and three tasks, the first one due today.
+  const b1 = await api('POST', '/onboarding/build', { relationships: ['parent_child'], date: today, picks: { parent_child: {} } }, M3.token);
+  const nodesOf = (kind) => (b1.json?.nodes ?? []).filter((n) => n.kind === kind);
+  const tasks = nodesOf('task').sort((x, y) => String(x.doDate).localeCompare(String(y.doDate)));
+  check('life map: Family’s pyramid is built', b1.status === 201 && nodesOf('value_goal').length === 1 && nodesOf('project').length === 1 && tasks.length >= 2, [b1.status, b1.json?.error]);
+  const plain = await api('GET', `/session?date=${today}`, undefined, M3.token);
+  const g = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, M3.token);
+  const inputs = g.json?.plan?.inputs ?? {};
+  check('life map: the plan carries what was filled as it was given: the order, the struggles, the walk and the examples', g.status === 200 && JSON.stringify(inputs.areas?.order) === JSON.stringify(areas.order) && inputs.areas?.struggle?.emotional === 5 && JSON.stringify(inputs.scale?.['100']) === '["parent_child"]' && JSON.stringify(inputs.scale?.['250']) === '["friendship","parent_child"]' && JSON.stringify(inputs.examples?.self?.['440']) === JSON.stringify(examples.self['440']), inputs);
+  const as = g.json?.assessment ?? {};
+  check('life map: and the session beside it the rest: fears, what weighs, the last and the ideal day, the focus, the pillar set aside', as.fears?.[0]?.text === 'Being judged' && as.insecurities?.[0]?.text === 'money talk' && as.realDay?.wake === '08:30' && as.realDay?.evening === 'a walk' && as.idealDay?.wake === '06:30' && Array.isArray(as.focus) && JSON.stringify(as.away) === '["lover_partner"]', [as.fears, as.idealDay, as.away]);
+  const walk = mapWalkRows(inputs.scale, as.away ?? [], as.placements ?? []);
+  check('life map: the walk reads back by relationship, by band, Love set aside and Teachers not on the map', walk.find((w) => w.relationship === 'parent_child')?.bands?.map((b) => b.band).join() === 'empowerment,victim' && walk.find((w) => w.relationship === 'lover_partner')?.state === 'away' && walk.find((w) => w.relationship === 'guru')?.state === 'unplaced', walk.map((w) => [w.relationship, w.state]));
+  const steps = mapStepsUp(g.json?.plan ?? { problems: [] }, as.placements ?? [], as.away ?? []);
+  check('life map: every relationship below Courage has where it is now and one feeling up from its floor', steps.needs.some((s) => s.relationship === 'parent_child' && s.floor === 100 && s.core === 250 && s.next?.name === 'Desire') && steps.needs.some((s) => s.relationship === 'friendship' && s.next?.name === 'Pride') && steps.steady.includes('self') && steps.away.includes('lover_partner'), steps);
+  const way = (g.json?.ways ?? []).find((w) => w.relationship === 'parent_child');
+  check('life map: the way up Family is its own pyramid’s value goal, project and first open task', way?.valueGoal?.id === nodesOf('value_goal')[0]?.id && way?.project?.id === nodesOf('project')[0]?.id && way?.task?.id === tasks[0]?.id, [way, tasks[0]?.id]);
+  check('life map: a pillar with no pyramid has no way yet', !(g.json?.ways ?? []).some((w) => w.relationship === 'friendship'), g.json?.ways?.map((w) => w.relationship));
+  check('life map: the five areas each come with today’s rank and a reason', g.json?.plan?.areas?.length === 5 && g.json.plan.areas.every((r) => r.rank >= 1 && r.rank <= 5 && typeof r.lead === 'string' && r.lead.length > 0), g.json?.plan?.areas?.map((r) => [r.area, r.rank]));
+  check('life map: the ways ride the same round trips as the plan', tripsOf(g) === null || tripsOf(g) <= tripsOf(plain) + 1, [tripsOf(plain), tripsOf(g)]);
+  const noWays = await api('GET', `/session?date=${today}&plan=1`, undefined, M3.token);
+  check('life map: without ways=1 the plan answers no ways, so the session chat reads as it did', noWays.status === 200 && Boolean(noWays.json?.plan) && !('ways' in noWays.json), Object.keys(noWays.json ?? {}));
+  // A task hidden today is never the first task: the next one is.
+  const hid = await api('PATCH', `/nodes/${tasks[0]?.id}`, { hide: 'always', today }, M3.token);
+  const gh = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, M3.token);
+  check('life map: a task hidden today is never the first task; the next one is', hid.status === 200 && (gh.json?.ways ?? []).find((w) => w.relationship === 'parent_child')?.task?.id === tasks[1]?.id, [hid.status, hid.json?.error, gh.json?.ways]);
+  // The step-3 fixes (2026-11-29, the review): a dated first task opens on Daily, an undated one (Not scheduled yet) its pillar page.
+  const datedWay = (gh.json?.ways ?? []).find((w) => w.relationship === 'parent_child')?.task;
+  check('life map fixes: the first task carries its days, so a dated one opens on Daily', /^\d{4}-\d{2}-\d{2}$/.test(datedWay?.doDate ?? datedWay?.dueDate ?? '') && datedWay && mapWayTaskLink('parent_child', datedWay).to === `/today?task=${encodeURIComponent(datedWay.id)}`, datedWay);
+  const undate = await api('PATCH', `/nodes/${tasks[1]?.id}`, { doDate: null, dueDate: null }, M3.token);
+  const gu = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, M3.token);
+  const undatedWay = (gu.json?.ways ?? []).find((w) => w.relationship === 'parent_child')?.task;
+  check('life map fixes: an undated first task opens its pillar page’s Tasks to do, never Daily, where no tab shows it', undate.status === 200 && undatedWay?.id === tasks[1]?.id && undatedWay.doDate === null && undatedWay.dueDate === null && JSON.stringify(mapWayTaskLink('parent_child', undatedWay)) === JSON.stringify({ to: '/realm/parent_child#do-heading', lead: 'First task: ' }), [undate.status, undate.json?.error, undatedWay]);
+  const p1 = await api('GET', '/session/progress', undefined, M3.token);
+  check('life map: with one check the history holds it with nothing moved, and the plan names when the next is due', p1.status === 200 && p1.json?.checks?.length === 1 && p1.json.checks[0].moved.length === 0 && /^\d{4}-\d{2}-\d{2}$/.test(g.json?.plan?.nextCheck ?? '') && mapPillarMoveWords(mapLatestMove(p1.json, 'parent_child'), 1, dayOf) === 'Moves show after your next check.', [p1.status, p1.json?.checks?.length, g.json?.plan?.nextCheck]);
+  // A second check: Family comes up to Courage, and Emotional is less of a struggle.
+  const a2 = await api('POST', '/session/assessment', { kind: 'monthly', scale: { ...scale, 100: [], 200: ['parent_child'] }, examples, areas: { order: areas.order, struggle: { emotional: 3, financial: 2 } } }, M3.token);
+  const p2 = await api('GET', '/session/progress', undefined, M3.token);
+  const moves = p2.status === 200 ? mapMovesOf(p2.json) : [];
+  check('life map: after a second check every move is dated, and a move up is marked good', a2.status === 201 && moves.some((m) => m.event.text === 'Family: Fear to Courage' && mapMoveTag(m.event).tone === 'good' && /^\d{4}-\d{2}-\d{2}/.test(m.at)) && moves.some((m) => m.event.kind === 'struggle' && m.event.area === 'emotional' && mapMoveTag(m.event).word === 'Easier'), moves.map((m) => m.event.text));
+  check('life map: each relationship’s floor and core over the checks, oldest first', JSON.stringify(mapLevelSeries(p2.json, 'parent_child').map((p) => [p.floor, p.core])) === '[[100,250],[200,250]]', mapLevelSeries(p2.json ?? { checks: [] }, 'parent_child'));
+  check('life map: each area’s rank at each check', mapRankSeries(p2.json, 'emotional').length === 2 && mapRankSeries(p2.json, 'emotional').every((r) => r >= 1 && r <= 5), mapRankSeries(p2.json ?? { checks: [] }, 'emotional'));
+  check('life map: the pillar page’s line names Family’s newest move in plain words', /^Last move, \d{4}-\d{2}-\d{2}: up from Fear to Courage under stress\.$/.test(mapPillarMoveWords(mapLatestMove(p2.json, 'parent_child'), 2, dayOf)), mapPillarMoveWords(mapLatestMove(p2.json ?? { checks: [] }, 'parent_child'), 2, dayOf));
+  const g2 = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, M3.token);
+  check('life map: and the plan counts both checks, with the latest movement', g2.json?.plan?.checks === 2 && (g2.json?.plan?.movement?.events ?? []).some((e) => e.text === 'Family: Fear to Courage'), g2.json?.plan?.movement);
+  // The step-3 fixes (2026-11-29, the review): after a monthly check the map reads one map, the newest check's, in every part.
+  const in2 = g2.json?.plan?.inputs ?? {};
+  const famNew = (in2.placements ?? []).find((p) => p.relationship === 'parent_child');
+  check('life map fixes: the plan carries the newest check’s placements and set-aside list', famNew?.floor === 200 && famNew?.core === 250 && JSON.stringify(in2.away) === '[]', [famNew, in2.away]);
+  const steps2 = mapStepsUp(g2.json?.plan ?? { problems: [] }, in2.placements ?? [], in2.away ?? []);
+  check('life map fixes: Where you are now agrees with the plan: Family is at Courage or above, only Friends needs work', JSON.stringify(steps2.needs.map((x) => x.relationship)) === JSON.stringify((g2.json?.plan?.problems ?? []).map((x) => x.relationship)) && JSON.stringify(steps2.needs.map((x) => x.relationship)) === '["friendship"]' && steps2.steady.includes('parent_child'), [steps2, g2.json?.plan?.problems]);
+  const walk2 = mapWalkRows(in2.scale, in2.away ?? [], in2.placements ?? []);
+  const famWalk = walk2.find((w) => w.relationship === 'parent_child');
+  check('life map fixes: the walk’s span for Family is the one its newest ticks give, Courage to Neutrality', famWalk?.state === 'placed' && famWalk.floor === 200 && famWalk.core === 250 && famWalk.needsWork === false && famWalk.bands.map((b) => b.levels.join('+')).join() === '250+200', famWalk);
+  const famOnboard = (as.placements ?? []).find((p) => p.relationship === 'parent_child');
+  check('life map fixes: the pillar page’s next step up comes from the newest check, the one its last move reads', famOnboard?.floor === 100 && mapNextStep(mapFloorNow(p2.json, famOnboard)) === 'Next step up: Neutrality.' && mapNextStep(mapFloorNow(null, famOnboard)) === 'Next step up: Desire.', [famOnboard, p2.json?.checks?.[0]?.levels]);
+  check('life map fixes: a floor’s move names its side, under stress, as a core’s names most days', moves.some((m) => mapMoveWords(m.event) === 'Family, under stress: Fear to Courage'), moves.map((m) => mapMoveWords(m.event)));
+  const emoRank = mapRankLine(mapRankSeries(p2.json ?? { checks: [] }, 'emotional'));
+  check('life map fixes: the kept ranks read as at each check, never as now, and both checks kept them', /at your last check/.test(emoRank) && !/\bnow\b/.test(emoRank) && mapRankedAreas(p2.json ?? { checks: [] }).length === 5, [emoRank, mapRankedAreas(p2.json ?? { checks: [] }).length]);
+  // An older client: seven placements and the star ratings, nothing of the new shape. The map shows what it has.
+  const OLD = { self: [310, 250], lover_partner: [350, 100], friendship: [310, 250], parent_child: [310, 310], servant_leader: [250, 200], guru: [350, 350], divine: [250, 250] };
+  const oa = await api('POST', '/session/assessment', { placements: Object.entries(OLD).map(([relationship, [core, floor]]) => ({ relationship, core, floor, evidence: '' })), scores: { self: 6 }, realDay }, O3.token);
+  const og = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, O3.token);
+  check('life map: an older client’s map answers what it has: its placements and stars, no walk, examples, areas or ways yet', oa.status === 201 && og.status === 200 && og.json?.plan?.inputs?.scale === null && og.json.plan.inputs.examples === null && og.json.plan.inputs.areas === null && og.json.assessment?.placements?.length === 7 && og.json.assessment?.scores?.self === 6 && JSON.stringify(og.json.ways) === '[]', [oa.status, og.status, og.json?.plan?.inputs, og.json?.ways]);
+  check('life map: and its map reads as placed one by one, Love the one below Courage', mapWalkRows(null, og.json?.assessment?.away ?? [], og.json?.assessment?.placements ?? []).every((r) => r.state === 'placed' && r.bands.length === 0) && JSON.stringify(mapStepsUp(og.json?.plan ?? { problems: [] }, og.json?.assessment?.placements ?? [], []).needs.map((s) => s.relationship)) === '["lover_partner"]', og.json?.plan?.problems);
+  // Owner only: someone else reads none of it, and the assistant gets neither the plan nor the ways.
+  const xg = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, X3.token);
+  const xp = await api('GET', '/session/progress', undefined, X3.token);
+  const op = await api('GET', '/session/progress', undefined, O3.token);
+  const theirs = [way?.valueGoal?.id, way?.task?.id, ...(p2.json?.checks ?? []).map((c) => c.id)].filter(Boolean);
+  check('life map: another person never reads it: no map, no ways and none of these checks', xg.status === 200 && xg.json?.assessment === null && JSON.stringify(xg.json?.ways) === '[]' && xp.status === 200 && xp.json?.checks?.length === 0 && op.json?.checks?.length === 1 && !theirs.some((id) => JSON.stringify(xg.json).includes(id) || JSON.stringify(op.json).includes(id)), [xg.status, xg.json?.ways, xp.json?.checks?.length, op.json?.checks?.length]);
+  const ai = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, M3.token, { 'X-Kreators-Via': 'assistant' });
+  check('life map: a call the assistant makes gets neither the plan nor the ways', ai.status === 200 && !('plan' in ai.json) && !('ways' in ai.json), Object.keys(ai.json ?? {}));
+}
+
+// The life plan's step 4 (2026-11-29): each area of life lives in its own app (Fitness, Finance, Stress, Mood, Mindfulness) with its rank, the
+// pillars that hold it up and the next step, and Life and Home carry a Start here slot for the area ranked first. No new route: every part
+// reads GET /session first (no plan, nothing more) and then GET /session?plan=1&ways=1, the life map's own read; the words are
+// @kreators/shared/lifePlanAreas.
+import { areaFacts as s4Facts, areaNextStep as s4Next, areaPillarSteps as s4Steps, areaRankOf as s4RankOf, hasPlan as s4HasPlan, startHere as s4StartHere, startHereOnHome as s4OnHome } from '../../packages/shared/src/lifePlanAreas.ts';
+import { rankLine as s4RankLine, rankSeries as s4RankSeries } from '../../packages/shared/src/lifePlanMap.ts';
+section('Life plan step 4: areas in their apps and Start here');
+{
+  const A4 = await signup(`lifeareas-${stamp}@smoke.test`, `Life-areas-${stamp}-Kept9`, 'Life areas person');
+  const N4 = await signup(`lifeareas-none-${stamp}@smoke.test`, `Life-areas-none-${stamp}-Kept9`, 'Life areas no plan');
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const rowsOf = (r) => (r.headers?.has?.('x-d1-rows-read') ? Number(r.headers.get('x-d1-rows-read')) : null);
+  // Someone with no plan: the parts read GET /session first, see no map and never ask for the plan.
+  const ns = await api('GET', `/session?date=${today}`, undefined, N4.token);
+  const np = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, N4.token);
+  check('areas: with no plan the session says so, so the parts ask for nothing more and draw at most one quiet line', ns.status === 200 && ns.json?.assessment === null && np.status === 200 && !s4HasPlan(np.json?.plan) && s4StartHere(np.json?.plan, np.json?.ways ?? [], () => true) === null, [ns.status, ns.json?.assessment, np.json?.plan?.checks]);
+  // Emotional matters most and is the biggest struggle; Family and Friends drop below Courage, so Emotional is ranked first.
+  const scale = { 100: ['parent_child'], 150: ['friendship'], 250: ['parent_child', 'friendship', 'servant_leader'], 310: ['self'] };
+  const realDay = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a1 = await api('POST', '/session/assessment', { scale, areas: { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5, financial: 2 } }, realDay }, A4.token);
+  const b1 = await api('POST', '/onboarding/build', { relationships: ['parent_child'], date: today, picks: { parent_child: {} } }, A4.token);
+  const first = (b1.json?.nodes ?? []).filter((n) => n.kind === 'task').sort((x, y) => String(x.doDate).localeCompare(String(y.doDate)))[0];
+  check('areas: a check and Family’s pyramid are kept', a1.status === 201 && b1.status === 201 && Boolean(first), [a1.status, a1.json?.error, b1.status, b1.json?.error]);
+  const me = await api('GET', '/me', undefined, A4.token);
+  const isOn = (key) => Boolean(me.json?.access?.[key]?.on);
+  // The plain read first, so the plan read is held to the engine's own rule: at most one round trip more than GET /session (the session
+  // lookup and Life's batch count too, so a fixed number would depend on what else the request reads).
+  const g0 = await api('GET', `/session?date=${today}`, undefined, A4.token);
+  const g = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, A4.token);
+  const plan = g.json?.plan;
+  const ways = g.json?.ways ?? [];
+  const emo = plan ? s4RankOf(plan, 'emotional') : null;
+  check('areas: one read holds every part: the plan, its five ranks with their reasons and the way up each pillar, at most one round trip more than GET /session', g.status === 200 && s4HasPlan(plan) && plan.areas.length === 5 && emo?.rank === 1 && typeof emo.lead === 'string' && emo.lead.length > 0 && (tripsOf(g) === null || tripsOf(g) <= tripsOf(g0) + 1), [g.status, plan?.areas?.map((r) => [r.area, r.rank]), tripsOf(g0), tripsOf(g), rowsOf(g)]);
+  const steps = plan ? s4Steps('emotional', plan, ways) : [];
+  check('areas: Mood’s panel lists the pillars that hold Emotional up, the ones below Courage first, each with its next step up', JSON.stringify(steps.map((s) => [s.relationship, s.state])) === '[["parent_child","needs"],["friendship","needs"],["lover_partner","unplaced"]]' && steps[0]?.step === 'Next step up: Desire.' && steps[1]?.step === 'Next step up: Pride.', steps.map((s) => [s.relationship, s.state, s.step]));
+  check('areas: and the way up Family is its own pyramid’s first task, which opens where it is done', steps[0]?.way?.kind === 'task' && steps[0].way.title === first?.title && (steps[0].way.to === `/today?task=${encodeURIComponent(first?.id ?? '')}` || steps[0].way.to === '/realm/parent_child#do-heading'), steps[0]?.way);
+  check('areas: what the person said beside the reason, never said twice', Boolean(emo) && !s4Facts(emo).some((f) => emo.lead.includes(f.text.replace(/^You said: /, ''))), emo ? [emo.lead, s4Facts(emo)] : null);
+  const s1 = plan ? s4StartHere(plan, ways, isOn) : null;
+  check('areas: Life’s Start here names Emotional, its reason and Family’s first task', s1?.area === 'emotional' && s1.lead === emo?.lead && s1.next.relationship === 'parent_child' && s1.next.text === `Next for Family: ${first?.title}` && s1.line.startsWith('Start with Emotional. '), s1);
+  check('areas: Home shows it only while Life or the area’s own app is on: Life is on for a new account, Mood is not', isOn('life') && !isOn('mood') && s4OnHome('emotional', isOn) && !s4OnHome('emotional', () => false) && s1?.home?.app === 'life', [isOn('life'), isOn('mood'), s1?.home]);
+  const moodOn = await api('PATCH', '/me/modules', { key: 'mood', on: true }, A4.token);
+  const me2 = await api('GET', '/me', undefined, A4.token);
+  const s1b = plan ? s4StartHere(plan, ways, (k) => Boolean(me2.json?.access?.[k]?.on)) : null;
+  check('areas: with Mood on, Start here opens Mood, where the emotional area lives', moodOn.status === 200 && s1b?.home?.app === 'mood' && s1b.home.path === '/mood' && s1b.homeName === 'Mood', [moodOn.status, s1b?.home]);
+  // The ranking moves Start here: a new check where Physical matters most and is the biggest struggle, Emotional easy now.
+  const a2 = await api('POST', '/session/assessment', { kind: 'monthly', scale, areas: { order: ['physical', 'financial', 'mental', 'emotional', 'spiritual'], struggle: { physical: 5, emotional: 1 } } }, A4.token);
+  const g2 = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, A4.token);
+  const s2 = g2.json?.plan ? s4StartHere(g2.json.plan, g2.json.ways ?? [], isOn) : null;
+  check('areas: the ranking moves, and Start here with it: Physical first now, its next step named from Yourself’s pillar or its own app', a2.status === 201 && s2?.area === 'physical' && s2.line.startsWith('Start with Physical. ') && s4RankOf(g2.json.plan, 'emotional')?.rank > 1, [a2.status, a2.json?.error, s2?.area, s2?.line]);
+  const next = g2.json?.plan ? s4Next('physical', g2.json.plan, g2.json.ways ?? [], null) : null;
+  check('areas: with nothing to do in Yourself’s pyramid, the next step is to log, naming no app that is off', next?.relationship === null && next.to === null && !/Fitness/.test(next.text), next);
+  // Each area's rank, check by check: read only when the panel's fold opens (GET /session/progress, the life map's own read).
+  const pr = await api('GET', '/session/progress', undefined, A4.token);
+  const emoRanks = pr.status === 200 ? s4RankSeries(pr.json, 'emotional') : [];
+  check('areas: the fold reads each area’s rank at each check, oldest first, in words', pr.status === 200 && emoRanks.length === 2 && emoRanks[0] === 1 && emoRanks[1] > 1 && /^\w+ at your last check, first before\.$/.test(s4RankLine(emoRanks)), [emoRanks, s4RankLine(emoRanks)]);
+  // Home's and Life's own reads are as they were: neither carries the plan.
+  const home = await api('GET', `/home?date=${today}&hour=9`, undefined, A4.token);
+  const brief = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, A4.token);
+  const life = await api('GET', `/life?day=${today}`, undefined, A4.token);
+  check('areas: Home’s, the brief’s and Life’s own reads never carry the plan, which comes in its own lazy read', home.status === 200 && brief.status === 200 && life.status === 200 && ![home, brief, life].some((r) => 'plan' in (r.json ?? {})), [home.status, brief.status, life.status]);
+  // Owner only: someone else's plan holds none of this person's areas or ways, and the assistant gets no plan.
+  const other = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, N4.token);
+  const ai = await api('GET', `/session?date=${today}&plan=1&ways=1`, undefined, A4.token, { 'X-Kreators-Via': 'assistant' });
+  check('areas: owner only: another person reads none of it, and the assistant no plan', !JSON.stringify(other.json ?? {}).includes(first?.id ?? 'none') && !s4HasPlan(other.json?.plan) && ai.status === 200 && !('plan' in (ai.json ?? {})), [other.json?.plan?.checks, Object.keys(ai.json ?? {})]);
+}
+
+// The life plan's step 5 (2026-11-30): the monthly check. A check moves the contract's monthly review on (guarded); the cron sends one note
+// from nine on the day it is due, in the person's zone; each move up writes one note, a move down none; once a focus pillar holds at Courage
+// the next one is offered and the focus changes only through PUT /session/focus, guarded on the focus read. The day is planted on 8788.
+import { movingOn as s5MovingOn } from '../../packages/shared/src/lifePlan.ts';
+import { mapNow as s5MapNow } from '../../packages/shared/src/index.ts';
+section('Life plan step 5: the monthly check, moving on and moves up');
+{
+  const M5 = await signup(`lifecheck-${stamp}@smoke.test`, `Life-check-${stamp}-Kept9`, 'Monthly check person');
+  const X5 = await signup(`lifecheck-other-${stamp}@smoke.test`, `Life-check-other-${stamp}-Kept9`, 'Monthly check someone else');
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const notesOf = async (token) => (await api('GET', '/inbox?tab=reminders&size=50', undefined, token)).json?.notifications ?? [];
+  // Family and Friends drop below Courage; Yourself holds at Neutrality. Family is the focus.
+  const scale = { 100: ['parent_child'], 150: ['friendship'], 250: ['parent_child', 'friendship', 'self'], 310: ['self'] };
+  const areas = { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5 } };
+  const realDay = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a1 = await api('POST', '/session/assessment', { scale, areas, realDay }, M5.token);
+  const p1 = await api('POST', '/session/plan', { focus: ['parent_child'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Monthly check person' }, date: today }, M5.token);
+  await api('POST', '/onboarding/build', { relationships: ['parent_child'], date: today, picks: { parent_child: {} } }, M5.token);
+  check('monthly check: a first check and a contract, whose monthly review is the plan’s next check, thirty days on', a1.status === 201 && p1.status === 201 && p1.json.contract?.nextMonthly === rulesAddDays(today, 30), [a1.status, p1.status, p1.json?.contract?.nextMonthly]);
+  // One map everywhere: GET /session carries the newest check's map for the owner, in the same round trips, never to the assistant.
+  const own = await api('GET', `/session?date=${today}`, undefined, M5.token);
+  const aiRead = await api('GET', `/session?date=${today}`, undefined, M5.token, { 'X-Kreators-Via': 'assistant' });
+  check('monthly check: GET /session carries the newest check’s map for the owner, at no round trip more, never for the assistant', own.status === 200 && own.json?.latestCheck?.id === a1.json?.plan?.inputs?.checkId && own.json.latestCheck.placements.some((p) => p.relationship === 'parent_child' && p.floor === 100) && aiRead.status === 200 && !('latestCheck' in (aiRead.json ?? {})) && (tripsOf(own) === null || tripsOf(aiRead) === null || tripsOf(own) <= tripsOf(aiRead)), [own.json?.latestCheck?.id, Object.keys(aiRead.json ?? {}), tripsOf(own), tripsOf(aiRead)]);
+  check('monthly check: the focus route is limited, and refuses a body without the focus it read', ROUTE_LIMITS.some((r) => r.method === 'PUT' && r.path === '/session/focus' && r.limit === 'prefs') && (await api('PUT', '/session/focus', { focus: ['friendship'] }, M5.token)).status === 400, '');
+  const st5 = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(st5) && /^[\w-]+$/.test(M5.user?.id ?? '')) {
+    const sql5 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', st5, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    // A zone where it is just past nine now (Etc/GMT-N is N hours ahead of UTC), and the contract's monthly review on that zone's today.
+    const nowUtc = new Date();
+    const ahead = (9 - nowUtc.getUTCHours() + 24) % 24;
+    const off = ahead > 14 ? ahead - 24 : ahead;
+    const zone = off === 0 ? 'Etc/GMT' : off > 0 ? `Etc/GMT-${off}` : `Etc/GMT+${-off}`;
+    const localDay = new Date(nowUtc.getTime() + off * 3_600_000).toISOString().slice(0, 10);
+    // The wake-up time is planted long ago, so a kept database's other people due now never keep this one out of the tick's hundred.
+    sql5(`UPDATE users SET timezone = '${zone}', check_remind_at = '2000-01-01T00:00:00.000Z' WHERE id = '${M5.user.id}'`);
+    sql5(`UPDATE contracts SET next_monthly = '${localDay}' WHERE user_id = '${M5.user.id}'`);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    const due = (await notesOf(M5.token)).filter((n) => n.link === '/session?check=monthly');
+    check('monthly check: on the day it is due, from nine in the person’s zone, one note opens the monthly check', due.length === 1 && due[0]?.title === 'Your monthly check is due', [zone, localDay, due]);
+    await fetch(`${ORIGIN}/__scheduled?cron=*+*+*+*+*`);
+    check('monthly check: the next tick never sends it again', (await notesOf(M5.token)).filter((n) => n.link === '/session?check=monthly').length === 1, '');
+    check('monthly check: someone with no check gets no note', !(await notesOf(X5.token)).some((n) => n.link === '/session?check=monthly'), '');
+    // The check itself: the areas and the map only. Family comes up from Fear to Courage.
+    const scale2 = { ...scale, 100: [], 200: ['parent_child'] };
+    const a2 = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale2, areas: { order: areas.order, struggle: { emotional: 3 } }, realDay }, M5.token);
+    const g2 = await api('GET', `/session?date=${localDay}`, undefined, M5.token);
+    check('monthly check: a second check moves the contract’s monthly review thirty days on from the check’s own day', a2.status === 201 && g2.json?.contract?.nextMonthly === rulesAddDays(localDay, 30) && a2.json?.plan?.nextCheck === rulesAddDays(localDay, 30), [a2.status, a2.json?.error, g2.json?.contract?.nextMonthly, a2.json?.plan?.nextCheck]);
+    check('monthly check: what moved since the last check, a move up marked good', (a2.json?.plan?.movement?.events ?? []).some((e) => e.text === 'Family: Fear to Courage' && e.better === true && e.crossedCourage === true), a2.json?.plan?.movement?.events?.map((e) => e.text));
+    const ups = (await notesOf(M5.token)).filter((n) => n.link === '/tower#life-map-moved');
+    check('monthly check: each move up writes one note, “Family rose from Fear to Courage”, to the life map’s movement', ups.length === 1 && ups[0]?.title === 'Family rose from Fear to Courage', ups.map((n) => n.title));
+    // One map everywhere: the pillar page and Pillars read the newest check's placement, not the first map's.
+    const fam = s5MapNow(g2.json)?.placements?.find((p) => p.relationship === 'parent_child');
+    check('monthly check: the pillar page’s placement reads the newest check, Courage now, while the first map still says Fear', fam?.floor === 200 && g2.json?.assessment?.placements?.find((p) => p.relationship === 'parent_child')?.floor === 100, [fam, g2.json?.latestCheck?.kind]);
+    // Moving on: Family holds at Courage, so the next one that needs work, Friends, is offered; nothing moved by itself.
+    const on = a2.json?.plan ? s5MovingOn(a2.json.plan, g2.json?.assessment?.focus ?? []) : null;
+    check('monthly check: once a focus pillar holds at Courage, the next one that needs work is offered and the focus stays until the person picks', JSON.stringify(on?.holding) === '["parent_child"]' && on?.next?.relationship === 'friendship' && JSON.stringify(g2.json?.assessment?.focus) === '["parent_child"]', [on, g2.json?.assessment?.focus]);
+    const answers = QUESTIONS.filter((q) => q.relationship === 'friendship').map((q) => ({ questionId: q.id, value: 1 }));
+    const vibe = await api('POST', '/onboarding', { answers }, M5.token);
+    const built = await api('POST', '/onboarding/build', { relationships: ['friendship'], date: localDay }, M5.token);
+    const moved = await api('PUT', '/session/focus', { focus: ['friendship', 'divine'], from: ['parent_child'], date: localDay }, M5.token);
+    check('monthly check: Build its pyramid runs the ordinary questions and build, then the focus moves to Friends, never to one not on the map', vibe.status === 200 && built.status === 201 && moved.status === 200 && JSON.stringify(moved.json?.assessment?.focus) === '["friendship"]', [vibe.status, built.status, moved.status, moved.json?.error, moved.json?.assessment?.focus]);
+    const stale = await api('PUT', '/session/focus', { focus: ['parent_child'], from: ['parent_child'], date: localDay }, M5.token);
+    const offMap = await api('PUT', '/session/focus', { focus: ['divine'], from: ['friendship'], date: localDay }, M5.token);
+    check('monthly check: a focus changed somewhere else answers 409 with the one kept, and one not on the map 400', stale.status === 409 && JSON.stringify(stale.json?.focus) === '["friendship"]' && offMap.status === 400, [stale.status, stale.json, offMap.status]);
+    const theirs = await api('PUT', '/session/focus', { focus: ['friendship'], from: [] }, X5.token);
+    check('monthly check: owner only: someone with no map changes nothing', theirs.status === 400, [theirs.status, theirs.json?.error]);
+    // A third check where Family drops back to Fear: a move down writes no note.
+    const a3 = await api('POST', '/session/assessment', { kind: 'monthly', scale, realDay }, M5.token);
+    const after3 = (await notesOf(M5.token)).filter((n) => n.link === '/tower#life-map-moved');
+    check('monthly check: a move down never writes a note', a3.status === 201 && (a3.json?.plan?.movement?.events ?? []).some((e) => e.text === 'Family: Courage to Fear' && e.better === false) && after3.length === 1, [a3.status, after3.map((n) => n.title)]);
+  } else console.log('  (skipped the planted day: it needs the smoke database on 8788)');
+}
+
+// The life plan's step 6 (2026-11-30): the one plan read across the app, by the person and by data. AI chat reads it only through Life map
+// answers' Show to AI chat and a model that keeps nothing; the brief gives the monthly check and, where Start here cannot show, the first
+// area's next step; Plan my week and Daily's By context put the focus pillars first after priority; a monthly review keeps the plan's part.
+section('Life plan step 6: the plan read across the assistant, the brief, Plan my week, Daily and Reviews');
+{
+  const S6 = await signup(`lifeplan6-${stamp}@smoke.test`, `Life-plan-six-${stamp}-Kept9`, 'Life plan six');
+  const O6 = await signup(`lifeplan6-other-${stamp}@smoke.test`, `Life-plan-six-o-${stamp}-Kept9`, 'Life plan six other');
+  const tripsOf = (r) => (r.headers?.has?.('x-d1-round-trips') ? Number(r.headers.get('x-d1-round-trips')) : null);
+  const later = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+  // Family drops to Fear and Friends to Desire, so both need work; Emotional matters most and is the biggest struggle, so it is first.
+  const scale = { 100: ['parent_child'], 150: ['friendship'], 250: ['parent_child', 'friendship', 'servant_leader'], 310: ['self'] };
+  const realDay = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a1 = await api('POST', '/session/assessment', { scale, areas: { order: ['emotional', 'financial', 'physical', 'mental', 'spiritual'], struggle: { emotional: 5 } }, realDay }, S6.token);
+  const built = await api('POST', '/onboarding/build', { relationships: ['friendship', 'parent_child'], date: today, picks: { friendship: {}, parent_child: {} } }, S6.token);
+  const p1 = await api('POST', '/session/plan', { focus: ['friendship'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Life plan six' }, date: today }, S6.token);
+  const projOf = (rel) => (built.json?.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === rel);
+  check('step 6: a check, two pyramids and a plan with Friends as the focus', a1.status === 201 && built.status === 201 && p1.status === 201 && Boolean(projOf('friendship')) && Boolean(projOf('parent_child')) && JSON.stringify(p1.json?.assessment?.focus) === '["friendship"]', [a1.status, built.status, p1.status, p1.json?.error, p1.json?.assessment?.focus]);
+
+  // 1. AI chat reads the plan only through Life map answers' Show to AI chat, and only for a model that keeps nothing.
+  const shut = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, S6.token, asAi);
+  check('step 6: with Life map answers not shown to AI chat, a call the assistant makes gets no plan, as before', shut.status === 200 && !('plan' in (shut.json ?? {})) && Boolean(shut.json?.assessment), Object.keys(shut.json ?? {}));
+  const opened = await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, S6.token);
+  // Life map too (the review of steps 5 and 6): the plan's words name its placements, so its own switch must be on as well.
+  const half = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, S6.token, asAi);
+  check('step 6: with Life map answers shown but Life map shut, still no plan', half.status === 200 && !('plan' in (half.json ?? {})), Object.keys(half.json ?? {}));
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: true }, S6.token);
+  const keeps = await api('GET', `/session?date=${today}&plan=1`, undefined, S6.token, asAi);
+  const reads = await api('GET', `/session?date=${today}&plan=1&ways=1&ai=private`, undefined, S6.token, asAi);
+  check('step 6: shown, a model that may keep data still gets none, and one that keeps nothing gets the plan but never the ways', opened.status === 200 && opened.json?.aiTables?.includes('lifeMapAnswers') && keeps.status === 200 && !('plan' in (keeps.json ?? {})) && reads.status === 200 && reads.json?.plan?.checks === 1 && !('ways' in (reads.json ?? {})), [opened.status, opened.json?.aiTables, Object.keys(keeps.json ?? {}), reads.json?.plan?.checks, Object.keys(reads.json ?? {})]);
+  const otherAi = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, O6.token, asAi);
+  check('step 6: another person’s switch is their own: no plan of this person reaches them', otherAi.status === 200 && !('plan' in (otherAi.json ?? {})) && !JSON.stringify(otherAi.json ?? {}).includes(a1.json?.assessment?.id ?? 'none'), Object.keys(otherAi.json ?? {}));
+  const status6 = await api('GET', '/assistant', undefined, S6.token);
+  if (status6.json?.model !== 'smoke-mock') console.log('  (the read_life_plan checks need the smoke server that blueprint.sh starts with the mock model; skipped)');
+  else {
+    await admin('POST', `/admin/users/${S6.user.id}/plan`, { plan: 'pro', days: 30 });
+    const DO = (...calls) => `DO ${JSON.stringify(calls)}`;
+    const say = (text) => api('POST', '/assistant', { messages: [{ role: 'user', text }], context: { path: '/tower', date: today, timeZone: 'UTC' } }, S6.token);
+    const toolSaid = () => (mockModel.last?.messages ?? []).filter((m) => m.role === 'tool').at(-1)?.content ?? '';
+    const r1 = await say(DO({ name: 'read_life_plan' }));
+    const said = toolSaid();
+    const offered = (mockModel.last?.tools ?? []).map((t) => t.function.name);
+    const { EXAMPLES } = await import('../../packages/shared/src/levelExamples.ts');
+    const exampleLines = Object.values(EXAMPLES).flatMap((byKey) => Object.values(byKey).flat());
+    check('step 6: read_life_plan is offered once the switch is on, reads as the person and changes nothing', offered.includes('read_life_plan') && r1.status === 200 && r1.json.calls?.[0]?.tool === 'read_life_plan' && r1.json.calls[0].ok === true && r1.json.receipts?.length === 0, [offered.includes('read_life_plan'), r1.status, r1.json?.calls]);
+    check('step 6: its words: the five areas in order with ranks and reasons, what needs work with the next step up, the focus and the next check', /Physical: \w+ of five to work on/.test(said) && /Emotional: first of five to work on\. You rated it the biggest struggle\./.test(said) && /Family: Fear under stress, Neutrality most days\. Next step up: Desire\./.test(said) && said.includes('Their focus: Friends.') && /next monthly check is on \d{4}-\d{2}-\d{2}/.test(said), said.slice(0, 600));
+    check('step 6: and never the walk’s ticks, an example line or a mark', !exampleLines.some((l) => said.includes(l)) && !/"scale"|"examples"|"idealDay"|"ways"|not_really/.test(said), said.slice(0, 300));
+    await api('PATCH', '/me/modules', { key: 'companion', on: true }, S6.token);
+    const { ASSISTANT_MODELS } = await import('../../packages/shared/src/index.ts');
+    const keepsNothing = ASSISTANT_MODELS.find((m) => m.private);
+    await api('POST', '/companion', { body: 'hello', model: keepsNothing?.id, context: { date: today, timeZone: 'UTC' } }, S6.token);
+    const companionOffered = (mockModel.last?.tools ?? []).map((t) => t.function.name);
+    check('step 6: the Companion is offered it too, on a model that keeps nothing', companionOffered.includes('read_life_plan'), companionOffered);
+    await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: false }, S6.token);
+    const r2 = await say(DO({ name: 'read_life_plan' }));
+    const offered2 = (mockModel.last?.tools ?? []).map((t) => t.function.name);
+    check('step 6: with the switch off again it is not offered, and a call to it reads nothing', !offered2.includes('read_life_plan') && r2.status === 200 && r2.json.calls?.[0]?.ok === false, [offered2.includes('read_life_plan'), r2.json?.calls]);
+  }
+
+  // 2. Home's brief: the first area's next step only where Start here cannot show (Life on shows it on the client), and the monthly check.
+  await api('POST', '/today/checkin', { date: today }, S6.token);
+  await api('POST', '/today/spark', { date: today }, S6.token);
+  const lifeOn = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, S6.token);
+  check('step 6: with Life on, the brief leaves the first area’s step to Start here, and nothing is due yet', lifeOn.status === 200 && !(lifeOn.json?.brief?.actions ?? []).some((a) => a.key === 'plan-next' || a.key === 'plan-check'), lifeOn.json?.brief?.actions);
+  await api('PATCH', '/me/modules', { key: 'life', on: false }, S6.token);
+  const lifeOff = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, S6.token);
+  const nextStep = (lifeOff.json?.brief?.actions ?? []).find((a) => a.key === 'plan-next');
+  check('step 6: with Life and the area’s own app off, the brief gives the first area’s next step, opening where it is done', lifeOff.status === 200 && /^Start with Emotional\. Next/.test(nextStep?.text ?? '') && /^\/(today\?task=|realm\/parent_child)/.test(nextStep?.to ?? ''), lifeOff.json?.brief?.actions);
+  check('step 6: and the plan’s reads ride the brief’s own batches, at most one round trip more', tripsOf(lifeOff) === null || tripsOf(lifeOff) <= tripsOf(lifeOn) + 1, [tripsOf(lifeOn), tripsOf(lifeOff)]);
+  const month = await api('GET', `/home/brief?date=${later(31)}&hour=9`, undefined, S6.token);
+  check('step 6: a month after the check, the brief says the monthly check is due, linking to it', (month.json?.brief?.actions ?? []).some((a) => a.key === 'plan-check' && a.to === '/session?check=monthly'), month.json?.brief?.actions);
+  await api('PATCH', '/me/modules', { key: 'life', on: true }, S6.token);
+
+  // 3. Plan my week: a task under a focus pillar comes first among those with no day, after priority, and the sheet says so.
+  const add = (rel, title, extra = {}) => api('POST', '/nodes', { kind: 'task', parentId: projOf(rel)?.id, relationship: rel, title, estimateMin: 30, ...extra }, S6.token);
+  const fam = await add('parent_child', `Six family ${stamp}`);
+  const foc = await add('friendship', `Six focus ${stamp}`);
+  const wp = await api('GET', `/today/week-plan?date=${today}`, undefined, S6.token);
+  const order = (wp.json?.plan?.suggestions ?? []).map((s) => s.id);
+  const famAt = order.indexOf(fam.json?.node?.id);
+  const focAt = order.indexOf(foc.json?.node?.id);
+  check('step 6: Plan my week puts the focus pillar’s task first, says why, and says so in one line', wp.status === 200 && focAt >= 0 && famAt >= 0 && focAt < famAt && wp.json.plan.suggestions[focAt].reason === 'In your focus' && wp.json.plan.focusLine === 'Tasks in your focus come first after priority: Friends.', [focAt, famAt, wp.json?.plan?.focusLine]);
+  const wpOther = await api('GET', `/today/week-plan?date=${today}`, undefined, O6.token);
+  check('step 6: someone with no plan has no focus line', wpOther.status === 200 && !('focusLine' in (wpOther.json?.plan ?? {})), wpOther.json?.plan?.focusLine);
+
+  // 4. Daily's By context: the focus pillars right after the day's lead pillar and its second; Priority alone is as it was.
+  const famToday = await add('parent_child', `Six family today ${stamp}`, { doDate: today, priority: 'P1' });
+  const focToday = await add('friendship', `Six focus today ${stamp}`, { doDate: today, priority: 'P1' });
+  const ctx = await api('GET', `/today?date=${today}&tab=today&sort=context`, undefined, S6.token);
+  const byPri = await api('GET', `/today?date=${today}&tab=today&sort=priority`, undefined, S6.token);
+  const at = (r, id) => (r.json?.tasks ?? []).findIndex((t) => t.id === id);
+  check('step 6: By context puts the focus pillar right after the lead pillar and its second, and Daily is told which', ctx.status === 200 && JSON.stringify(ctx.json?.focus) === '["friendship"]' && at(ctx, focToday.json?.node?.id) >= 0 && at(ctx, focToday.json?.node?.id) < at(ctx, famToday.json?.node?.id) && ctx.json?.day?.template?.lead !== 'friendship' && ctx.json?.day?.template?.second !== 'friendship', [ctx.json?.focus, at(ctx, focToday.json?.node?.id), at(ctx, famToday.json?.node?.id), ctx.json?.day?.template?.lead]);
+  check('step 6: sorted by priority alone, the focus changes nothing', at(byPri, famToday.json?.node?.id) >= 0 && at(byPri, famToday.json?.node?.id) < at(byPri, focToday.json?.node?.id), [at(byPri, famToday.json?.node?.id), at(byPri, focToday.json?.node?.id)]);
+
+  // 5. Reviews: a monthly review shows the plan's moves inside the month and each area's rank at its start and end, kept in its snapshot.
+  await api('PATCH', '/me/modules', { key: 'reviews', on: true }, S6.token);
+  const up = { ...scale, 100: [], 200: ['parent_child'] };
+  const m1 = await api('POST', '/session/assessment', { kind: 'monthly', scale: up }, S6.token);
+  const rv = await api('GET', `/reviews?kind=month&date=${today}`, undefined, S6.token);
+  const part = rv.json?.summary?.plan;
+  check('step 6: a monthly review carries the plan’s part: the five areas’ ranks in words and the moves of the month', m1.status === 201 && rv.status === 200 && part?.checks >= 2 && part.areas?.length === 5 && part.areas.every((a) => typeof a.text === 'string' && a.text.length > 0) && part.moves?.some((m) => m.text === 'Family, under stress: Fear to Courage' && m.tag === 'Above Courage' && m.day === today), [m1.status, rv.status, part?.checks, part?.areas?.map((a) => a.text), part?.moves]);
+  const wk = await api('GET', `/reviews?kind=week&date=${today}`, undefined, S6.token);
+  check('step 6: a weekly review has no plan part', wk.status === 200 && !('plan' in (wk.json?.summary ?? {})), Object.keys(wk.json?.summary ?? {}));
+  const saved = await api('PUT', '/reviews', { kind: 'month', date: today, answers: ['Kept'], rating: 4 }, S6.token);
+  const down = await api('POST', '/session/assessment', { kind: 'monthly', scale }, S6.token);
+  const rv2 = await api('GET', `/reviews?kind=month&date=${today}`, undefined, S6.token);
+  const kept = rv2.json?.review?.snapshot?.plan;
+  check('step 6: saved, the review keeps the part it was saved with; the live one moves on', saved.status === 200 && down.status === 201 && JSON.stringify(kept?.moves) === JSON.stringify(saved.json?.review?.snapshot?.plan?.moves) && !(kept?.moves ?? []).some((m) => m.text === 'Family, under stress: Courage to Fear') && (rv2.json?.summary?.plan?.moves ?? []).some((m) => m.text === 'Family, under stress: Courage to Fear'), [kept?.moves?.map((m) => m.text), rv2.json?.summary?.plan?.moves?.map((m) => m.text)]);
+  const rvAi = await api('GET', `/reviews?kind=month&date=${today}`, undefined, S6.token, asAi);
+  check('step 6: a call the assistant makes gets neither the live part nor the saved one', rvAi.status === 200 && !('plan' in (rvAi.json?.summary ?? {})) && Boolean(rvAi.json?.review) && !('plan' in (rvAi.json?.review?.snapshot ?? {})), [Object.keys(rvAi.json?.summary ?? {}), Object.keys(rvAi.json?.review?.snapshot ?? {})]);
+  await api('PATCH', '/me/modules', { key: 'reviews', on: true }, O6.token);
+  const rvOther = await api('GET', `/reviews?kind=month&date=${today}`, undefined, O6.token);
+  check('step 6: owner only: someone else’s monthly review holds none of it', rvOther.status === 200 && !('plan' in (rvOther.json?.summary ?? {})), Object.keys(rvOther.json?.summary ?? {}));
+  const ex = JSON.stringify((await api('GET', '/me/export', undefined, S6.token)).json ?? {});
+  check('step 6: the part a saved review keeps is in the export with the review', ex.includes('Fear to Courage'), '');
+}
+
+// The review of the life plan's steps 5 and 6 (2026-11-30): AI chat gets the plan only while Life map and Life map answers are both shown, the
+// journal's tagged feelings count in its ranking only while Journal entries is shown too, and Plan my week names the focus to it only while Life
+// map answers is; a pillar a monthly check sets aside leaves the focus Daily and Plan my week read; the brief reads no plan where Start here
+// shows whatever area leads; the check is due by one rule (the contract's review as stored); and a year's review reads its own checks.
+section('Life plan steps 5 and 6 review: the plan’s doors, a set-aside focus, the brief’s reads, due once, a year of checks');
+{
+  const R7 = await signup(`lifeplan-rv-${stamp}@smoke.test`, `Life-plan-rv-${stamp}-Kept9`, 'Life plan review');
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+  const rowsOf = (r) => (r.headers?.has?.('x-d1-rows-read') ? Number(r.headers.get('x-d1-rows-read')) : null);
+  const later = (n) => rulesAddDays(today, n);
+  // Love and Friends below Courage, Yourself steady; no areas card, so what is logged moves the ranking. The focus is Love and Friends.
+  const scale = { 100: ['lover_partner'], 150: ['friendship'], 250: ['lover_partner', 'friendship', 'self'], 310: ['self'] };
+  const realDay = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const a1 = await api('POST', '/session/assessment', { scale, realDay }, R7.token);
+  const built = await api('POST', '/onboarding/build', { relationships: ['lover_partner', 'friendship'], date: today, picks: { lover_partner: {}, friendship: {} } }, R7.token);
+  const p1 = await api('POST', '/session/plan', { focus: ['lover_partner', 'friendship'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Life plan review' }, date: today }, R7.token);
+  const projOf = (rel) => (built.json?.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === rel);
+  check('steps 5 and 6 review: a check, two pyramids and a plan with Love and Friends as the focus', a1.status === 201 && built.status === 201 && p1.status === 201 && JSON.stringify(p1.json?.assessment?.focus) === '["lover_partner","friendship"]', [a1.status, built.status, p1.status, p1.json?.error, p1.json?.assessment?.focus]);
+
+  // 1. The journal's tagged feeling: with both plan tables shown and Journal entries shut, it never counts in the plan AI chat reads.
+  const wrote = await api('POST', '/journal', { title: 'A rough day', body: 'Hard one.', emotion: 1 }, R7.token);
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, R7.token);
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: true }, R7.token);
+  const emo = (r) => (r.json?.plan?.areas ?? []).find((a) => a.area === 'emotional');
+  const shutJ = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
+  const own = await api('GET', `/session?date=${today}&plan=1`, undefined, R7.token);
+  check('steps 5 and 6 review: AI chat’s plan leaves the journal’s feelings out while its table is shut; the person’s own counts them', wrote.status === 201 && shutJ.status === 200 && Boolean(shutJ.json?.plan) && emo(shutJ)?.score === null && typeof emo(own)?.score === 'number', [wrote.status, shutJ.status, emo(shutJ)?.score, emo(own)?.score]);
+  await api('PATCH', '/me/ai-tables', { table: 'journal', on: true }, R7.token);
+  const openJ = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
+  check('steps 5 and 6 review: with Journal entries shown too, they count for AI chat as well', openJ.status === 200 && typeof emo(openJ)?.score === 'number', emo(openJ)?.score);
+  await api('PATCH', '/me/ai-tables', { table: 'journal', on: false }, R7.token);
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMap', on: false }, R7.token);
+  const halfShut = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, R7.token, asAi);
+  check('steps 5 and 6 review: with Life map shut, no plan at all, whatever Life map answers says', halfShut.status === 200 && !('plan' in (halfShut.json ?? {})), Object.keys(halfShut.json ?? {}));
+
+  // 2. Plan my week names the focus to AI chat only while Life map answers (where the focus is kept) is shown to it.
+  const task = await api('POST', '/nodes', { kind: 'task', parentId: projOf('friendship')?.id, relationship: 'friendship', title: `Review focus ${stamp}`, estimateMin: 30 }, R7.token);
+  const focusReason = (r) => (r.json?.plan?.suggestions ?? []).find((x) => x.id === task.json?.node?.id)?.reason;
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: false }, R7.token);
+  const wpShut = await api('GET', `/today/week-plan?date=${today}`, undefined, R7.token, asAi);
+  const wpOwn = await api('GET', `/today/week-plan?date=${today}`, undefined, R7.token);
+  check('steps 5 and 6 review: Plan my week tells AI chat nothing of the focus while Life map answers is shut; the person still sees it', task.status === 201 && wpShut.status === 200 && focusReason(wpShut) !== 'In your focus' && !('focusLine' in (wpShut.json?.plan ?? {})) && focusReason(wpOwn) === 'In your focus', [task.status, focusReason(wpShut), wpShut.json?.plan?.focusLine, focusReason(wpOwn)]);
+  await api('PATCH', '/me/ai-tables', { table: 'lifeMapAnswers', on: true }, R7.token);
+  const wpOpen = await api('GET', `/today/week-plan?date=${today}`, undefined, R7.token, asAi);
+  check('steps 5 and 6 review: shown, AI chat’s week plan says which tasks are in the focus', focusReason(wpOpen) === 'In your focus', focusReason(wpOpen));
+
+  // 3. A monthly check that sets Love aside: Love leaves the focus Daily and Plan my week read, in the same batch, and the refocus is guarded on it.
+  const m1 = await api('POST', '/session/assessment', { kind: 'monthly', scale, away: ['lover_partner'], realDay }, R7.token);
+  const wpAway = await api('GET', `/today/week-plan?date=${today}`, undefined, R7.token);
+  check('steps 5 and 6 review: a pillar the monthly check sets aside leaves the focus at once, and Plan my week no longer names it', m1.status === 201 && JSON.stringify(m1.json?.assessment?.focus) === '["friendship"]' && wpAway.json?.plan?.focusLine === 'Tasks in your focus come first after priority: Friends.', [m1.status, m1.json?.error, m1.json?.assessment?.focus, wpAway.json?.plan?.focusLine]);
+  const refocus = await api('PUT', '/session/focus', { focus: ['friendship', 'self'], from: m1.json?.assessment?.focus ?? [], date: today }, R7.token);
+  check('steps 5 and 6 review: and the check’s refocus, sent from the focus kept now, goes through', refocus.status === 200 && JSON.stringify(refocus.json?.assessment?.focus) === '["friendship","self"]', [refocus.status, refocus.json?.error, refocus.json?.assessment?.focus]);
+
+  // 4. The brief reads the plan only where its line can show: never while every area's own app is on, Life on or off alike.
+  const setApps = async (on, keys) => {
+    for (const key of keys) await api('PATCH', '/me/modules', { key, on }, R7.token);
+  };
+  await setApps(true, ['fitness', 'finance', 'stress', 'mood', 'mindful', 'life']);
+  const allOnLife = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, R7.token);
+  await setApps(false, ['life']);
+  const allOnNoLife = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, R7.token);
+  await setApps(false, ['mindful']);
+  const oneOffNoLife = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, R7.token);
+  await setApps(true, ['life']);
+  const oneOffLife = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, R7.token);
+  const r = [allOnLife, allOnNoLife, oneOffNoLife, oneOffLife].map(rowsOf);
+  if (r.some((x) => x === null)) console.log('  (rows read are counted only on a server with D1_GUARD; the brief’s rows were not compared)');
+  else check('steps 5 and 6 review: with every area’s app on, turning Life off reads no more rows; with one of them off it reads the plan', r[1] <= r[0] && r[2] > r[3], r);
+
+  // 5. Due by one rule, and 6. a year of checks: both need dates set back, so they run on the smoke database on 8788 only.
+  const st7 = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(st7) && /^[\w-]+$/.test(R7.user?.id ?? '')) {
+    const sql7 = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', st7, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const due = async () => (await api('GET', `/home/brief?date=${today}&hour=9`, undefined, R7.token)).json?.brief?.actions?.some((a) => a.key === 'plan-check') === true;
+    await setApps(false, ['life']);
+    // The last check 35 days ago, and the plan signed again since with no new check: its review is five days on, so not due yet.
+    const back = new Date(Date.now() - 35 * 86_400_000).toISOString();
+    sql7(`UPDATE assessments SET created_at = '${back}' WHERE user_id = '${R7.user.id}'`);
+    sql7(`UPDATE contracts SET next_monthly = '${later(5)}' WHERE user_id = '${R7.user.id}'`);
+    const signed = await api('GET', `/session?date=${today}&plan=1`, undefined, R7.token);
+    check('steps 5 and 6 review: a plan signed again with no new check is due on its own day, never thirty days after the last check', !(await due()) && signed.json?.plan?.dueOn === later(5) && signed.json?.plan?.nextCheck === later(5), [signed.json?.plan?.dueOn, signed.json?.plan?.nextCheck]);
+    // The review went by yesterday with no check: the brief and the life map both say due, the map still naming the next day ahead.
+    sql7(`UPDATE contracts SET next_monthly = '${later(-1)}' WHERE user_id = '${R7.user.id}'`);
+    const missed = await api('GET', `/session?date=${today}&plan=1`, undefined, R7.token);
+    check('steps 5 and 6 review: a review that went by with no check stays due, in the brief and on the life map alike', (await due()) && missed.json?.plan?.dueOn === later(-1) && missed.json?.plan?.nextCheck === later(29), [missed.json?.plan?.dueOn, missed.json?.plan?.nextCheck]);
+    // A year of monthly checks: one before this year and twelve inside it (a later one too, whatever today is), beside the two made above:
+    // more than the life map's twelve newest, which once lost the check before the year. The year's review keeps its start ranks.
+    const year = today.slice(0, 4);
+    const told = (lead) => JSON.stringify(['emotional', 'physical', 'financial', 'mental', 'spiritual'].map((area, i) => ({ area: i === 0 ? lead : area === lead ? 'emotional' : area, rank: i + 1, points: 50 - 5 * i, struggle: null, score: null })));
+    const rows = [`('rvy-${stamp}-0', '${R7.user.id}', 'monthly', '[]', '[]', '{}', '{}', '[]', '${Number(year) - 1}-12-20T06:00:00.000Z', '${told('emotional')}')`];
+    for (let m = 1; m <= 12; m += 1) rows.push(`('rvy-${stamp}-${m}', '${R7.user.id}', 'monthly', '[]', '[]', '{}', '{}', '[]', '${year}-${String(m).padStart(2, '0')}-01T06:00:00.000Z', '${told('physical')}')`);
+    sql7(`INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, created_at, area_rank_json) VALUES ${rows.join(', ')}`);
+    await api('PATCH', '/me/modules', { key: 'reviews', on: true }, R7.token);
+    const rv = await api('GET', `/reviews?kind=year&date=${today}`, undefined, R7.token);
+    const part = rv.json?.summary?.plan;
+    check('steps 5 and 6 review: a year of monthly checks keeps each area’s rank at the start, and counts every check inside the year', rv.status === 200 && part?.checks >= 12 && (part?.areas ?? []).length === 5 && part.areas.every((a) => a.start !== null && /at the start/.test(a.text)), [rv.status, part?.checks, part?.areas?.map((a) => a.text)]);
+  } else console.log('  (skipped the planted days: they need the smoke database on 8788)');
+  await api('DELETE', '/me', { confirm: 'DELETE' }, R7.token);
 }
 
 section('Daily reminder');
@@ -13072,7 +13528,7 @@ section('Social: email gate, private Bond threads, deleted lines, private event 
     const q2Out = JSON.stringify((await api('GET', '/me/export', undefined, Q2.token)).json?.supportTickets ?? []);
     check("social: the reporter's export never carries the team note", q2Out.includes(`Report note ${stamp}`) && !q2Out.includes(`Gone line ${stamp}`), '');
     check('social: the tidy-up removes a deleted line after thirty days, and the delete takes the person’s lines', RETENTION_DAYS.chatDeletedLines === 30 && src('apps/api/src/cron.ts').includes("DELETE FROM bond_messages WHERE deleted_at IS NOT NULL AND deleted_at < ?") && src('apps/api/src/account.ts').includes("DELETE FROM bond_messages WHERE user_id = ?"), '');
-    check('social: the privacy policy and RETENTION say it, under the new legal version', LEGAL_VERSION === '2026-11-29' && src('apps/web/src/site/policyText.ts').includes('kept hidden for thirty days') && src('packages/shared/src/legal.ts').includes('A line you delete in a Bond chat'), LEGAL_VERSION);
+    check('social: the privacy policy and RETENTION say it, under the new legal version', LEGAL_VERSION >= '2026-11-29' && src('apps/web/src/site/policyText.ts').includes('kept hidden for thirty days') && src('packages/shared/src/legal.ts').includes('A line you delete in a Bond chat'), LEGAL_VERSION);
 
     // ---- 4. Block from inside a chat: behind the alias seen there, the chat closed both ways, the other thread untouched
     const blocked = await api('POST', `/bond/chats/${CT?.id}/block`, {}, Q2.token);
@@ -13646,6 +14102,109 @@ section('Brain dump: a sort keeps no words, the counts read what they show');
   const bfGone = await api('PATCH', `/today/dump/${bfId}`, { done: true }, BF.token);
   check('brain dump fix: a change to a dump sorted elsewhere answers 409 in words', bfGone.status === 409 && bfGone.json.error === 'It was sorted into a task already.', [bfGone.status, bfGone.json.error]);
   await api('DELETE', '/me', { confirm: 'DELETE' }, BF.token);
+}
+
+// ---------------------------------------------------------------- the life plan's step 4 (2026-11-29, the founder: "allow the setup chats answers to be
+// updated later based on the goals later, but show them as suggestions"): Profile changes the setup chat's goals and what gets in the way
+// through a guarded PATCH /me {intake}, never switching an app, and the apps that fit are suggested by one rule (appSuggestions).
+section('Life plan step 4: setup answers editable, apps suggested');
+{
+  const { appSuggestions, areaSuggestions } = await import('../../packages/shared/src/lifePlan.ts');
+  const SA = await signup(`setup-edit-${stamp}@smoke.test`, `Kept-tideputeS-${stamp}-Kept9`, 'Setup answers person');
+  const SB = await signup(`setup-edit-other-${stamp}@smoke.test`, `Kept-rehtotideputeS-${stamp}-Kept9`, 'Setup answers other');
+  const made = await api('POST', '/onboarding/setup', { identities: ['student'], goals: ['learn'], blockers: ['time'] }, SA.token);
+  const before = made.json.user;
+  const at = before?.intake?.at ?? null;
+  check('setup edit: the setup chat keeps its goals and blockers, with when', made.status === 200 && JSON.stringify(before?.intake?.goals) === '["learn"]' && JSON.stringify(before?.intake?.blockers) === '["time"]' && typeof at === 'string', [made.status, before?.intake]);
+  check('setup edit: Finance is off after a setup about learning', before?.modules?.finance !== true, before?.modules);
+  const edit = await api('PATCH', '/me', { intake: { goals: ['money', 'learn'], blockers: ['cash'] }, intakeAt: at }, SA.token);
+  const after = edit.json.user;
+  check('setup edit: Profile changes the goals and what gets in the way', edit.status === 200 && JSON.stringify(after?.intake?.goals) === '["money","learn"]' && JSON.stringify(after?.intake?.blockers) === '["cash"]' && typeof after?.intake?.at === 'string' && after.intake.at !== at, [edit.status, edit.json?.error, after?.intake]);
+  check('setup edit: and switches no app, and leaves the tags as they were', JSON.stringify(after?.modules) === JSON.stringify(before?.modules) && JSON.stringify(after?.identities) === JSON.stringify(before?.identities), [before?.modules, after?.modules, after?.identities]);
+  const stale = await api('PATCH', '/me', { intake: { goals: ['health'], blockers: [] }, intakeAt: at }, SA.token);
+  check('setup edit: a tab left open is refused with what is kept now, and nothing else changes', stale.status === 409 && stale.json.error === 'changed' && JSON.stringify(stale.json.intake?.goals) === '["money","learn"]', [stale.status, stale.json]);
+  const staleName = await api('PATCH', '/me', { displayName: 'Should not land', intake: { goals: ['health'], blockers: [] }, intakeAt: at }, SA.token);
+  check('setup edit: a refused save keeps every other field of it too', staleName.status === 409 && (await api('GET', '/me', undefined, SA.token)).json.user?.displayName === 'Setup answers person', staleName.status);
+  for (const [what, intake] of [
+    ['four goals', { goals: ['money', 'learn', 'work', 'sell'], blockers: [] }],
+    ['a goal nobody can pick', { goals: ['fly'], blockers: [] }],
+    ['a name from the prototype', { goals: ['__proto__'], blockers: ['constructor'] }],
+    ['a goal twice', { goals: ['learn', 'learn'], blockers: [] }],
+    ['a list in place of the object', ['learn']],
+    ['a word in place of the list', { goals: 'learn' }],
+  ]) {
+    const r = await api('PATCH', '/me', { intake, intakeAt: after?.intake?.at ?? null }, SA.token);
+    check(`setup edit: ${what} is refused in words`, r.status === 400 && typeof r.json?.error === 'string' && r.json.error.length > 10, [r.status, r.json?.error]);
+  }
+  const me = await api('GET', '/me', undefined, SA.token);
+  const user = me.json.user;
+  check('setup edit: GET /me reads the change, and the refused ones changed nothing', me.status === 200 && JSON.stringify(user?.intake?.goals) === '["money","learn"]' && user?.intake?.at === after?.intake?.at, user?.intake);
+  // The one rule the screens read: the strategy session's areas card (areaSuggestions) and the apps suggested (appSuggestions), from the same intake.
+  const areas = areaSuggestions({ goals: user?.intake?.goals, blockers: user?.intake?.blockers, identities: user?.identities });
+  check('setup edit: the strategy session’s areas card reads the new answers, Financial now in the top two and a struggle there', areas.order.slice(0, 2).includes('financial') && areas.areas.find((a) => a.area === 'financial')?.struggle === 3, areas.order);
+  const available = MODULES.filter((m) => setupSwitchable(m) && me.json.access?.[m.key]?.available !== false).map((m) => m.key);
+  const planRead = await api('GET', `/session?date=${today}&plan=1`, undefined, SA.token);
+  const suggested = appSuggestions({ setup: { identities: user?.identities ?? [], goals: user?.intake?.goals ?? [], blockers: user?.intake?.blockers ?? [] }, ranks: planRead.json.plan?.areas ?? null, available, shown: (k) => user?.modules?.[k] === true });
+  check('setup edit: the apps that fit the new answers suggest Finance, still off, with its reason, and no app the person has on', planRead.status === 200 && suggested.some((s) => s.key === 'finance' && s.from === 'setup' && /money/.test(s.why)) && suggested.every((s) => user?.modules?.[s.key] !== true), [planRead.status, suggested]);
+  check('setup edit: with no strategy session, the plan suggests nothing of its own', suggested.every((s) => s.from === 'setup'), suggested);
+  const shown = await api('PATCH', '/me/modules', { key: 'finance', on: true }, SA.token);
+  const meShown = (await api('GET', '/me', undefined, SA.token)).json.user;
+  check('setup edit: Show is the ordinary module switch, and then Finance is no longer suggested', shown.status === 200 && meShown?.modules?.finance === true && !appSuggestions({ setup: { identities: meShown.identities, goals: meShown.intake.goals, blockers: meShown.intake.blockers }, ranks: null, available, shown: (k) => meShown.modules?.[k] === true }).some((s) => s.key === 'finance'), [shown.status, meShown?.modules?.finance]);
+  check('setup edit: the save spends prefs, and only when it carries the intake', ROUTE_LIMITS.some((r) => r.method === 'PATCH' && r.path === '/me' && r.limit === 'prefs' && r.when === 'intake'), '');
+  // Owner only: another account's save never touches this one.
+  const other = await api('PATCH', '/me', { intake: { goals: ['health'], blockers: ['sleep'] }, intakeAt: null }, SB.token);
+  check('setup edit: someone else’s save is theirs alone', other.status === 200 && JSON.stringify(other.json.user?.intake?.goals) === '["health"]' && JSON.stringify((await api('GET', '/me', undefined, SA.token)).json.user?.intake?.goals) === '["money","learn"]', [other.status, other.json?.error]);
+  const exported = await api('GET', '/me/export', undefined, SA.token);
+  check('setup edit: the export carries the answers as they are now', exported.status === 200 && JSON.stringify(exported.json.user?.intake?.goals) === '["money","learn"]' && JSON.stringify(exported.json.user?.intake?.blockers) === '["cash"]', [exported.status, exported.json.user?.intake]);
+  const erased = await api('POST', '/me/reset', {}, SA.token);
+  check('setup edit: an erase of progress clears them, as the setup chat starts again', erased.status === 200 && JSON.stringify((await api('GET', '/me', undefined, SA.token)).json.user?.intake?.goals) === '[]', erased.status);
+  await api('DELETE', '/me', { confirm: 'DELETE' }, SA.token);
+  await api('DELETE', '/me', { confirm: 'DELETE' }, SB.token);
+}
+
+// ---------------------------------------------------------------- the step-4 review (2026-11-29): an intake save sends both lists and the save it
+// read, the setup chat's own answers are kept beside the lists Profile changes (`Intake.base`), and the apps suggested on Apps are only what a
+// changed answer brought, never one the person left off in the setup chat. The screens' wiring is in lifePlanStep4Review.test.ts.
+section('Life plan step 4 review: intake guards and only what an answer brought');
+{
+  const { appSuggestions } = await import('../../packages/shared/src/lifePlan.ts');
+  const RV = await signup(`step4-review-${stamp}@smoke.test`, `Kept-weiver4petS-${stamp}-Kept9`, 'Step four review person');
+  // A creator who wants to earn, who kept Win and left Army off in the setup chat.
+  const made = await api('POST', '/onboarding/setup', { identities: ['creator'], goals: ['earn'], blockers: [], apps: ['win'] }, RV.token);
+  const u0 = made.json.user;
+  check('step 4 review: the setup chat keeps what it heard as the intake’s base, and Army stays off', made.status === 200 && JSON.stringify(u0?.intake?.base) === JSON.stringify({ identities: ['creator'], goals: ['earn'], blockers: [] }) && u0?.modules?.army !== true, [made.status, u0?.intake, u0?.modules?.army]);
+  const access = (await api('GET', '/me', undefined, RV.token)).json.access;
+  const available = MODULES.filter((m) => setupSwitchable(m) && access?.[m.key]?.available !== false).map((m) => m.key);
+  const answersOf = (u) => ({ identities: u?.identities ?? [], goals: u?.intake?.goals ?? [], blockers: u?.intake?.blockers ?? [] });
+  const sinceOf = (u) => u?.intake?.base ?? answersOf(u);
+  const old = appSuggestions({ setup: answersOf(u0), ranks: null, available, shown: (k) => u0?.modules?.[k] === true });
+  const now0 = appSuggestions({ setup: answersOf(u0), since: sinceOf(u0), ranks: null, available, shown: (k) => u0?.modules?.[k] === true });
+  check('step 4 review: Apps no longer suggests the app the setup chat offered and the person left off', old.some((s) => s.key === 'army') && now0.length === 0, [old.map((s) => s.key), now0.map((s) => s.key)]);
+  const at0 = u0?.intake?.at ?? null;
+  // A save that leaves a list out is refused out loud; it never clears the list it did not send.
+  const half = await api('PATCH', '/me', { intake: { goals: ['earn', 'money'] }, intakeAt: at0 }, RV.token);
+  const afterHalf = (await api('GET', '/me', undefined, RV.token)).json.user;
+  check('step 4 review: an intake save without one of its two lists is a 400, and nothing is written', half.status === 400 && /list/.test(half.json?.error ?? '') && afterHalf?.intake?.at === at0 && JSON.stringify(afterHalf?.intake?.goals) === '["earn"]', [half.status, half.json?.error, afterHalf?.intake]);
+  // A save that leaves out the save it read can never skip the stale-tab guard.
+  const blind = await api('PATCH', '/me', { intake: { goals: ['health'], blockers: [] } }, RV.token);
+  const wrongAt = await api('PATCH', '/me', { intake: { goals: ['health'], blockers: [] }, intakeAt: 7 }, RV.token);
+  const afterBlind = (await api('GET', '/me', undefined, RV.token)).json.user;
+  check('step 4 review: an intake save without intakeAt (or with one that is not a stamp) is a 400 in words, and nothing changes', blind.status === 400 && blind.json?.error === 'send the intakeAt you read' && wrongAt.status === 400 && JSON.stringify(afterBlind?.intake?.goals) === '["earn"]' && afterBlind?.intake?.at === at0, [blind.status, blind.json?.error, wrongAt.status, afterBlind?.intake]);
+  // Profile adds "sort out my money": the save keeps the setup chat's base as it was.
+  const edit = await api('PATCH', '/me', { intake: { goals: ['earn', 'money'], blockers: [] }, intakeAt: at0 }, RV.token);
+  const u1 = edit.json.user;
+  check('step 4 review: a Profile save keeps the setup chat’s base untouched beside the new lists', edit.status === 200 && JSON.stringify(u1?.intake?.goals) === '["earn","money"]' && JSON.stringify(u1?.intake?.base) === JSON.stringify(u0?.intake?.base), [edit.status, edit.json?.error, u1?.intake]);
+  const now1 = appSuggestions({ setup: answersOf(u1), since: sinceOf(u1), ranks: null, available, shown: (k) => u1?.modules?.[k] === true });
+  check('step 4 review: Apps then suggests only what the change brought (Finance, for the money goal), still never Army', now1.some((s) => s.key === 'finance' && /money/.test(s.why)) && !now1.some((s) => s.key === 'army'), now1.map((s) => [s.key, s.why]));
+  // The setup chat again: its new answers become the base, so what it offered this time is not suggested on Apps.
+  const again = await api('POST', '/onboarding/setup', { identities: ['creator'], goals: ['earn', 'money'], blockers: [], apps: ['win'] }, RV.token);
+  const u2 = again.json.user;
+  const now2 = appSuggestions({ setup: answersOf(u2), since: sinceOf(u2), ranks: null, available, shown: (k) => u2?.modules?.[k] === true });
+  check('step 4 review: a second go of the setup chat sets a new base, and Apps suggests none of what it just offered', again.status === 200 && JSON.stringify(u2?.intake?.base?.goals) === '["earn","money"]' && now2.length === 0, [again.status, u2?.intake?.base, now2.map((s) => s.key)]);
+  const erased = await api('POST', '/me/reset', {}, RV.token);
+  const u3 = (await api('GET', '/me', undefined, RV.token)).json.user;
+  check('step 4 review: an erase of progress clears the base with the lists', erased.status === 200 && u3?.intake?.base === null && (u3?.intake?.goals ?? []).length === 0, [erased.status, u3?.intake]);
+  await api('DELETE', '/me', { confirm: 'DELETE' }, RV.token);
 }
 
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).

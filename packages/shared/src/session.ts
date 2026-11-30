@@ -998,4 +998,18 @@ export interface SessionResponse {
   today: RoutineDay | null;
   /** Days this week the morning routine was fully done, out of seven. */
   week: { done: number; days: (boolean | null)[] };
+  /**
+   * The newest check, onboard or monthly (2026-11-30, the life plan's step 5): its placements after the evidence rule and the pillars it set
+   * aside, the map the plan's `inputs` read. Only to the owner (never a coach or a call the assistant makes); null with no check.
+   */
+  latestCheck?: { id: string; kind: Assessment['kind']; at: string; placements: (Placement & PlacementFlags)[]; away: RelationshipKey[] } | null;
+}
+/**
+ * The map as it stands now: the newest check's placements and set-aside list, else the onboard assessment's (an answer from before they rode
+ * with the session, or a coach's). Pillar pages, Pillars and the life map read one map through this (2026-11-30, the life plan's step 5).
+ */
+export function mapNow(res: Pick<SessionResponse, 'assessment' | 'latestCheck'> | null | undefined): { placements: (Placement & PlacementFlags)[]; away: RelationshipKey[] } | null {
+  if (res?.latestCheck) return { placements: res.latestCheck.placements, away: res.latestCheck.away };
+  if (res?.assessment) return { placements: res.assessment.placements, away: res.assessment.away ?? [] };
+  return null;
 }

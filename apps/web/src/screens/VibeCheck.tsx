@@ -504,7 +504,8 @@ function Reveal({ result, onNext }: { result: OnboardingResponse; onNext: () => 
 }
 
 function Ladders({ result, floors: asked, onDone }: { result: OnboardingResponse; floors: RelationshipKey[]; onDone: () => void }) {
-  const refresh = useRefreshAll();
+  // New pyramids give the life plan new ways up, so its kept copy is forgotten (lib/queries.ts).
+  const refresh = useRefreshAll({ plan: true });
   const [chosen, setChosen] = useState<RelationshipKey[]>(asked);
   const [picks, setPicks] = useState<LadderPicks>({});
   const [error, setError] = useState<string | null>(null);

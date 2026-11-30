@@ -1,4 +1,5 @@
 import type { RelationshipKey } from './core.ts';
+import type { LifeAreaKey } from './life.ts';
 import type { DerivedLadder } from './pillars.ts';
 import { addDays, isoWeekday } from './dates.ts';
 import { shiftDay } from './api.ts';
@@ -232,6 +233,22 @@ export interface ReviewSummary {
    * review saved before then.
    */
   layer?: ReviewLayer;
+  /**
+   * The life plan inside the period (2026-11-30, the life plan's step 6): a monthly review and a longer one show the checks' moves found inside
+   * it and each area's rank at its start and its end, from the checks the strategy session keeps (GET /session/progress's read). Sent with GET
+   * /reviews for a month, a quarter, a half or a year and kept in a saved review's snapshot, in words, so it never changes later. Owner only:
+   * never on GET /reviews/summary, to a coach (a coach's review has no snapshot) or to the assistant. Absent with no check by the period's end.
+   */
+  plan?: ReviewPlanPart;
+}
+/** The life plan inside one review's period, as words worked out once on the server (`reviewPlanFor` in `@kreators/shared/lifePlanWords`). */
+export interface ReviewPlanPart {
+  /** How many checks fell inside the period. */
+  checks: number;
+  /** Each area's rank at the period's start and its end, in LIFE_AREA_ORDER; only areas some check had ranked by the end. */
+  areas: { area: LifeAreaKey; start: number | null; end: number | null; text: string }[];
+  /** What the checks inside the period found had moved, newest first: the check's own day, the words and the tag beside them. */
+  moves: { day: string; text: string; tag: string; tone: 'good' | 'neutral' | 'info' }[];
 }
 /** The layer a review walks: the task for a day (2026-11-07), and the five above it for the longer periods. */
 export type ReviewLayerKind = NodeKind;

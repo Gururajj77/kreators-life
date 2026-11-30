@@ -47,7 +47,7 @@ Tap **Save plan**. Once a task has minutes, **Start focus** opens Mindfulness wi
 
 - **Kind of day:** a dropdown that starts on **Follow your week**, with the day template your week gives today, like Everyday. Pick another, like Deep work day, Family day or Low energy day, to change today only. Your kind of day is a day template. Part three of Daily covers them.
 - **Area:** shows once a task has an area. Pick one area, every area, or No area.
-- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 on top. Inside each priority, it puts first the pillar your day template leads with. **Past due** keeps its own sort.
+- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 on top. Inside each priority, it puts first the pillar your day template leads with, then its second, then the focus pillars from your strategy session. **Past due** keeps its own sort.
 - **By time block** and **By area** show your tasks in coloured boxes you can open and fold, with P0 first in each box.
 - **View:** the eye at the end of the row. It hides parts of Daily you do not use, like **Habits** or **Month calendar**, on every device. A quiet line says how many are hidden, with **Show all**.
 
@@ -105,7 +105,7 @@ Open **Month calendar** under the Tasks heading.
 Beside the Tasks heading sits **Plan my week**. It looks at your open tasks with no day and suggests a day for each, in the next seven days, and a time block too.
 
 1. Set **Hours of planned work a day**. It starts at four.
-2. Higher priority tasks are placed first, each on the lightest day it fits.
+2. Higher priority tasks are placed first, each on the lightest day it fits. After priority come tasks in your focus pillars, then tasks made from a pillar. A task placed for your focus says "in your focus", and one line under **Suggested days** names your focus pillars.
 3. **Plan strength** says Strong, Fair or Light. Days with something planned, days that are not overloaded, and tasks with a length all help.
 4. **Worth a look** lists anything to fix, like a heavy day, a block that is too full, or a task with no length. Each line has a **Fix**.
 5. Each suggestion shows its block under the title, picked from the task's area of life and pillar. A select beside it changes the block.

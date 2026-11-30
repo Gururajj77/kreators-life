@@ -357,6 +357,11 @@ export interface TodayResponse {
   /** Content days (2026-11-12): the tasks "Add to my tasks" made for this day (any state but archived), so a list says "Added" with an Open
    * link instead of being offered again. */
   breakdowns?: { templateSeed: string; blockSeed: string; nodeId: string }[];
+  /**
+   * The life plan's focus pillars (2026-11-30, its step 6): the newest onboard map's confirmed focus. By context puts them right after the day's
+   * lead pillar and its second inside each priority (`TaskContext.focus`), on the server's six and on Daily's own sort alike.
+   */
+  focus?: RelationshipKey[];
 }
 
 /**

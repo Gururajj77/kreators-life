@@ -18,6 +18,7 @@ import { AppIcon } from '../components/AppIcon';
 import { Icon } from '../components/Icon';
 import { ArrowUpRight } from 'lucide-react';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { AreaRankTagSlot, StartHereSlot } from '../components/AreaPanelSlot';
 import { todayLocal, weekday } from '../lib/date';
 import { sayStatus } from '../lib/sayStatus';
 import { ErrorLine } from '../components/ErrorLine';
@@ -116,6 +117,10 @@ export function Life() {
 
       {/* Each area's own numbers come with the score and the week (the spacing pass, 2026-11-07: they had sat under Emerging, as if they
           were its cards); then By period, and Emerging after the numbers, as on every screen. */}
+      {/* Start here (2026-11-29, the life plan's step 4): the area ranked first today, its reason and its next step, at the top of the five
+          areas, which keep their one order below it, each with its rank as a small tag. Nothing until the plan has answered, and nothing
+          with no plan. */}
+      {d && <StartHereSlot />}
       {d?.areas.map((a) => (
         <AreaCard key={a.key} area={a} />
       ))}
@@ -170,6 +175,10 @@ function AreaCard({ area }: { area: LifeArea }) {
                 <AppIcon name={meta.icon} size={24} />
                 {meta.name}
               </h2>
+              {/* Its rank today (the life plan, 2026-11-29): beside the title on a laptop, at the foot's left below it, where the row has room. */}
+              <span className="hidden h-[26px] shrink-0 items-center lg:inline-flex">
+                <AreaRankTagSlot area={area.key} />
+              </span>
               <div className="ml-auto hidden h-[26px] shrink-0 items-center lg:flex">
                 <AreaLink area={area} />
               </div>
@@ -210,7 +219,10 @@ function AreaCard({ area }: { area: LifeArea }) {
             </li>
           ))}
         </ul>
-        <div className="mt-xs flex justify-end lg:hidden">
+        {/* It wraps, so on a 360px phone a long tag ("Second to work on") beside "Open emotional tools" drops the link whole to its own
+            line at the right, never breaking it after its second word (2026-11-29, the step-4 review). */}
+        <div className="mt-xs flex flex-wrap items-center justify-end gap-sm lg:hidden">
+          <AreaRankTagSlot area={area.key} className="mr-auto" />
           <AreaLink area={area} />
         </div>
       </div>

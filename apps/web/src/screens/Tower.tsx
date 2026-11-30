@@ -1,4 +1,4 @@
-import { COURAGE, levelByValue, levelProgress, placementFlags, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type Placement, type Relationship, type RelationshipState } from '@kreators/shared';
+import { COURAGE, levelByValue, levelProgress, mapNow, placementFlags, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type Placement, type Relationship, type RelationshipState } from '@kreators/shared';
 import { m as motion, useReducedMotion } from 'motion/react';
 import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -148,7 +148,9 @@ export function Tower() {
   if (!me.data) return null;
   const { user, relationships } = me.data;
   const assessment = sess.data?.assessment ?? null;
-  const placementOf = (key: Relationship['key']) => assessment?.placements.find((p) => p.relationship === key) ?? null;
+  // Each pillar's line reads the newest check's map (2026-11-30, the life plan's step 5), as its page and the life map do.
+  const map = mapNow(sess.data);
+  const placementOf = (key: Relationship['key']) => map?.placements.find((p) => p.relationship === key) ?? null;
   const focus = assessment?.focus ?? [];
   const focusNames = focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase());
   const byKey = new Map(relationships.map((r) => [r.key, r]));

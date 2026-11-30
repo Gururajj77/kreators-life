@@ -7,6 +7,7 @@ import {
   KIND_META,
   KINDS,
   levelProgress,
+  mapNow,
   mondayOf,
   parentKind,
   RELATIONSHIP_BY_KEY,
@@ -62,6 +63,8 @@ import { useTapTwice } from '../lib/useTapTwice';
 
 // The same form as "Add a task" on Daily, downloaded the first time the fold opens.
 const AddTaskForm = lazyNamed(() => import('../components/TaskMonth'), 'AddTaskForm');
+// The next step up and the newest move under the placement line (2026-11-29, the life plan's step 3), its own small chunk.
+const PillarPlanLine = lazyNamed(() => import('../components/PillarPlanLine'), 'PillarPlanLine');
 
 /** The layers above the tasks, top down like the pyramid: the foundation first, projects last. */
 const RUNGS = KINDS.filter((k) => k !== 'task');
@@ -121,7 +124,11 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
 
   const state = me.data?.relationships.find((r) => r.key === relationship);
   const sess = useAuthed(['session', today], () => api.session(today));
-  const placement = sess.data?.assessment?.placements.find((p) => p.relationship === relationship) ?? null;
+  // The newest check's map (2026-11-30, the life plan's step 5), the one the line under it and the life map read: after a monthly check the
+  // placement line names where the pillar is now, never the first map.
+  const map = mapNow(sess.data);
+  const placement = map?.placements.find((p) => p.relationship === relationship) ?? null;
+  const setAside = (map?.away ?? []).includes(relationship);
   const nodes = nodesQ.data?.nodes ?? [];
   const byKind = (k: NodeKind) => nodes.filter((n) => n.kind === k);
   const built = nodes.some((n) => n.kind === 'pillar');
@@ -258,11 +265,16 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
               <p className="mt-md m-0 rounded-card rounded-tl-[8px] bg-card p-md text-callout text-ink">{rel.greeting}</p>
               {placement && (
                 <p className="mt-sm m-0 text-subhead font-semibold">
-                  {placementLine(placement)}{' '}
+                  {placementLine(placement, setAside)}{' '}
                   <Link to="/tower#life-map" className="underline underline-offset-4">
                     See the map
                   </Link>
                 </p>
+              )}
+              {placement && !setAside && (
+                <Suspense fallback={null}>
+                  <PillarPlanLine placement={placement} />
+                </Suspense>
               )}
             </div>
           </div>

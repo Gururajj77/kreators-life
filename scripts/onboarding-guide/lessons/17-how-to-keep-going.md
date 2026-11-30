@@ -54,6 +54,10 @@ About sixty badges in ten families arrive by their own count, like First tick, T
 
 After a few weeks, Emerging starts to speak. It might notice a task you keep coming back to and offer **Make it a habit**. It might see that your mood is higher on days you tick "Evening walk". That needs at least five days with the walk and seven without. Until then, it sits under **Still watching**, with what it still needs. Every line says things happen together, never that one causes the other.
 
+### Your map moves
+
+Each monthly check walks your map again, and your life map keeps it. **How you have moved** lists every move, each with its date, and charts each relationship check by check. Each move up also lands in your inbox, like "Family rose from Fear to Courage". Each pillar's page names its next step up and its last move. A step down just says Down, plainly, and never sends a note.
+
 ### Trust
 
 Your public page carries a trust score. It grows from your xp, points, best streak, time here and more. Nothing in it can be typed in. It only grows by doing.
@@ -61,9 +65,9 @@ Your public page carries a trust score. It grows from your xp, points, best stre
 ## The end of your first month
 
 1. **Write the month's review.** It walks your goal outcomes, pillar by pillar, then what came from your effort and what the next month needs.
-2. **Look at Life.** The five areas of life always go physical, financial, mental, emotional, spiritual. Each one holds up the next, so a weak one pulls down the one after it. Start with the first weak one.
-3. **Check your life map.** On Pillars, if your life has moved, tap **Run the session again**. Or tap **Build the pillars for your focus** when you are ready for more.
-4. **Tidy your apps.** Hide what you did not open this month.
+2. **Look at Life.** The five areas of life always go physical, financial, mental, emotional, spiritual. Each one holds up the next, so a weak one pulls down the one after it. Its **Start with** card names the one to work on first, from what matters to you, what you log and your map, and gives your next step for it.
+3. **Do your monthly check.** It is due about thirty days after your session, and a note lands in your inbox that morning. Tap it, or **Do your monthly check** on your life map. Walk your areas and your map again, and see what moved. When a focus pillar holds at Courage, the check offers the next one to work on. After it, **Where you are now** on your life map names the next step up.
+4. **Tidy your apps.** Hide what you did not open this month. If what you want has changed, change **What you came for** on the Profile tab, and see which apps fit now.
 
 ## After a bad week
 
@@ -73,7 +77,7 @@ You will miss days. Your streak goes back to zero, and that is all. Your xp, you
 - Look at Home's daily brief. Its **Next steps** pick a few things that fit where you are today.
 - A slip on your not to do list ends that run. Tick tomorrow and a new run starts.
 
-> **Result:** you have a plan for a week, a month and a bad week. And you know what slowly grows: pyramids, streaks, badges, patterns and trust.
+> **Result:** you have a plan for a week, a month and a bad week. And you know what slowly grows: pyramids, streaks, badges, patterns, your map and trust.
 
 ## The bottom line
 

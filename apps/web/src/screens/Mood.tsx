@@ -18,6 +18,7 @@ import { lastDays, shortDay, todayLocal, dayLabel, fullDay } from '../lib/date';
 import { useDayParam } from '../lib/dayParam';
 import { useLogs, useRefreshAll, useWellbeing } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { AreaPanelSlot } from '../components/AreaPanelSlot';
 import { ErrorLine } from '../components/ErrorLine';
 import { lineWords } from '../lib/chartWords';
 
@@ -194,6 +195,9 @@ export function Mood() {
       <MoodDaySheet date={day} existing={(year.data?.logs ?? []).find((l) => l.date === day) ?? null} onClose={() => (setDay(null), clearDay())} onChanged={refresh} />
 
       <PeriodPanel id="mood-period" parts={['wellbeing']} />
+      {/* The emotional area lives here (2026-11-29, the life plan's step 4): its rank today, the pillars that hold it up and the next step, after
+          the numbers and before Emerging. */}
+      <AreaPanelSlot area="emotional" />
       <EmergenceSlot app="mood" max={2} />
       <section className="mt-lg" aria-labelledby="thirty-heading">
         <h2 id="thirty-heading" className="text-title2">

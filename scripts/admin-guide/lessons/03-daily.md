@@ -45,7 +45,7 @@ Riya plans "Edit the brand reel": do date Thursday, due Friday, P1, Financial, 9
 
 - **Kind of day:** a dropdown of her day templates. It starts on **Follow your week**, with the template her week gives that day, like Everyday. Riya picks Deep work day on edit days, and only that date changes. The next lesson covers day templates and her usual week.
 - **Area:** once a task has an area, a filter shows every area, one area, or No area.
-- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 first, and inside each priority puts the pillars her day template leads with first. Above the list sit three tabs, **Today**, **Past due** and **Upcoming**, each with its count; **Past due** keeps its own sort, and the eye, **View**, hides the parts of Daily she does not use.
+- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 first, and inside each priority puts the pillars her day template leads with first, then her focus pillars from the strategy session. Above the list sit three tabs, **Today**, **Past due** and **Upcoming**, each with its count; **Past due** keeps its own sort, and the eye, **View**, hides the parts of Daily she does not use.
 - **By time block** and **By area** draw her tasks in coloured boxes that open and fold, with P0 first in each box.
 
 ## Step five: the month and the week
@@ -53,7 +53,7 @@ Riya plans "Edit the brand reel": do date Thursday, due Friday, P1, Financial, 9
 1. **Month calendar** opens a month grid. Each day shows how many tasks are left. She taps a day to see its tasks, or to **Add a task on this day**. Each day wears its kind of day's colour, and in a day's sheet she can set that date's Kind of day, past or future, or pick Follow your week to clear it. A day gone by ends its sheet with **This day in your apps**, whose cards open that day in her Journal, Mood and Fitness. **Print this month** gives a clean paper page.
 2. **Add a task**, under the list, asks "What is the task?" and "Which project does it hold up?".
 3. **Brain dump**, right under Add a task, is for a task with no home yet. Riya types "Call the printer about the poster" and presses Enter. It saves at once, with no pillar or project, and waits in the **Brain dump** fold with the count beside it. Later she taps it, picks a **Project** and a **Do date**, and taps **Make it a task**. A dumped task she just ticks off pays no xp, and the trash removes one on a second tap. **Done**, inside the fold, keeps the ticked ones with **Bring back**. On Home, the Daily card shows **Brain dump** with how many wait to sort.
-4. **Plan my week**, beside the Tasks heading, gives each task with no day a suggested day in the next seven, and a time block. She sets **Hours of planned work a day**. **Worth a look** lists problems, each with a **Fix**. **Add your own** finds any open task. While her Brain dump holds anything, **From your brain dump** comes first: she picks a project, and a day if she likes, for the ones to plan. Nothing changes until she taps **Keep what fits**, which also makes those dumped tasks into tasks.
+4. **Plan my week**, beside the Tasks heading, gives each task with no day a suggested day in the next seven, and a time block. She sets **Hours of planned work a day**. Higher priority comes first, then tasks in her focus pillars, then tasks made from a pillar. A task placed for her focus says "in your focus", and one line under **Suggested days** names her focus. **Worth a look** lists problems, each with a **Fix**. **Add your own** finds any open task. While her Brain dump holds anything, **From your brain dump** comes first: she picks a project, and a day if she likes, for the ones to plan. Nothing changes until she taps **Keep what fits**, which also makes those dumped tasks into tasks.
 5. **Time blocks**, beside Plan my week, opens the page where she shapes her days. On Daily, the **Your day** fold shows each block of her day as a band, with its tasks inside, the free time left and any block that runs over.
 
 ## Step six: the lists below
@@ -91,6 +91,7 @@ Daily is core and always on. You cannot switch it off for anyone.
 3. **XP by hand:** in **Admin**, **People**, tap her row. Under **XP**, add or take away xp with a note. The note and your name go to the audit log.
 4. **Reviews:** Reviews starts hidden. Riya unhides it herself under **Apps** (Reflection). **What does this person see?** only allows or blocks an app; it never unhides one for her.
 5. **Wait and cap:** after her first three ticks, a task must be ten minutes old and ten minutes after her last tick, and only six ticks a day pay xp. These guard against people gaming the boxes.
+6. **Her focus sets the order:** By context and Plan my week bring her focus pillars forward, but never ahead of a higher priority. Her focus changes only on her own focus card, in the strategy session or the monthly check. If a member asks why a task moved up, that may be why.
 
 ## The bottom line
 

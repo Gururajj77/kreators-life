@@ -168,7 +168,9 @@ onboarding.post('/setup', async (c) => {
     )
     .bind(
       JSON.stringify(answers.identities),
-      JSON.stringify({ goals: answers.goals, blockers: answers.blockers, at: now }),
+      // `base` is what this chat heard, kept beside the lists Profile may change later, so Apps never suggests again an app this chat
+      // offered and the person left off (2026-11-29, appSuggestions' `since`).
+      JSON.stringify({ goals: answers.goals, blockers: answers.blockers, at: now, base: { identities: answers.identities, goals: answers.goals, blockers: answers.blockers } }),
       JSON.stringify(mine),
       p.focus || user.creator_type,
       merged(user.skills, p.skills, 12),

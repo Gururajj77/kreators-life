@@ -19,6 +19,7 @@ import { api } from '../lib/api';
 import { lastDays, shortDay, todayLocal, dayLabel } from '../lib/date';
 import { useLogs, useRefreshAll, useWellbeing } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { AreaPanelSlot } from '../components/AreaPanelSlot';
 import { barWords, lineWords } from '../lib/chartWords';
 
 const DAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -159,6 +160,9 @@ export function Stress() {
       </section>
 
       <PeriodPanel id="stress-period" parts={['wellbeing']} />
+      {/* The mental area lives here (2026-11-29, the life plan's step 4): its rank today, the pillars that hold it up and the next step, after
+          the numbers and before Emerging. */}
+      <AreaPanelSlot area="mental" />
       <EmergenceSlot app="stress" max={2} />
       <section className="mt-lg" aria-labelledby="thirty-heading">
         <h2 id="thirty-heading" className="text-title2">

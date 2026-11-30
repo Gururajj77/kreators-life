@@ -267,7 +267,7 @@ export const ROUTE_LIMITS: readonly {
   /** Count the address instead of the person. */
   by?: 'address';
   /** Count only a request whose body carries a discount code, so an ordinary checkout, enrolment or RSVP never spends the code budget. `adminKey` counts only a wrong key. */
-  when?: 'discountCode' | 'appPrefs' | 'datePrefs' | 'dailyView' | 'adminKey' | 'session';
+  when?: 'discountCode' | 'appPrefs' | 'datePrefs' | 'dailyView' | 'intake' | 'adminKey' | 'session';
 }[] = [
   ...CHANNEL_DOORS,
   ...(['GET', 'POST', 'PATCH', 'PUT', 'DELETE'] as const).map((method) => ({ method, path: '/admin/*', limit: 'adminKey' as const, by: 'address' as const, when: 'adminKey' as const })),
@@ -427,6 +427,8 @@ export const ROUTE_LIMITS: readonly {
   /** A new friend code: the old one, and every QR code made from it, stops working. */
   { method: 'POST', path: '/me/friend-code', limit: 'prefs' },
   { method: 'PUT', path: '/session/away', limit: 'prefs' },
+  // The focus after a monthly check (2026-11-30, the life plan's step 5): one guarded write on the person's own map.
+  { method: 'PUT', path: '/session/focus', limit: 'prefs' },
   // A check of the life map (2026-11-29, the life plan): the strategy session's and each monthly one. Each reads Life's summary and writes a
   // row a placement, so it shares the setup chat's budget; the history reads a year of checks, so it shares Emerging's.
   { method: 'POST', path: '/session/assessment', limit: 'setup' },
@@ -613,6 +615,8 @@ export const ROUTE_LIMITS: readonly {
   { method: 'PATCH', path: '/me', limit: 'prefs', when: 'datePrefs' },
   // Daily's View menu (the sections hidden, 2026-11-12): likewise.
   { method: 'PATCH', path: '/me', limit: 'prefs', when: 'dailyView' },
+  // Profile's What you came for (the setup chat's goals and what gets in the way, changed later, 2026-11-29): likewise.
+  { method: 'PATCH', path: '/me', limit: 'prefs', when: 'intake' },
   // Daily's Place my day (one write for the whole plan) and a content day's Add to my tasks (one task and its steps), 2026-11-12.
   { method: 'POST', path: '/nodes/place', limit: 'prefs' },
   { method: 'POST', path: '/nodes/breakdown', limit: 'create' },

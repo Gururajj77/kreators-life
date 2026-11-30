@@ -1,61 +1,44 @@
-import { addDays, BREATHING, idealDayMoves, mantraLine, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, routineStreakLine, routineTimes, routineWeekWords, SCORE_LABEL, SCORECARD, TARGET_SLEEP, TARGET_WAKE, weightWord, type RelationshipKey } from '@kreators/shared';
+import { addDays, BREATHING, idealDayMoves, mantraLine, mapNow, OPTIONAL_PILLARS, PENALTIES, RELATIONSHIP_BY_KEY, routineStreakLine, routineTimes, routineWeekWords, TARGET_SLEEP, TARGET_WAKE, type RelationshipKey } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Suspense } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { todayLocal, longDate, shortDate, clockOf } from '../lib/date';
-import { useAuthed, useMe } from '../lib/queries';
-import { Avatar } from './Avatar';
+import { lazyNamed } from '../lib/lazy';
+import { isLifePlanKey, useAuthed, useForgetLifePlan, useMe } from '../lib/queries';
 import { ErrorLine } from './ErrorLine';
 import { LiveCallLine } from './LiveCall';
-import { MapLadder, PlacementChart, ScoreRow } from './LifeMap';
-import { Ring } from './Ring';
+import { MapLadder, PlacementChart } from './LifeMap';
 import { RoutinePanel } from './RoutinePanel';
 import { Section } from './Section';
 import { Toggle } from './Toggle';
 import { Fold } from './Fold';
-import { Icon } from './Icon';
-import { Star } from 'lucide-react';
 
-const avg = (vals: (number | undefined)[]) => {
-  const v = vals.filter((x): x is number => typeof x === 'number');
-  return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
-};
-
-/** An average score as stars out of five: a score out of ten is two points a star. */
-function GaugeStars({ value, label, color }: { value: number | null; label: string; color: string }) {
-  const stars = value === null ? null : Math.round((value / 2) * 10) / 10;
-  return (
-    <div className="flex flex-col items-center gap-xs rounded-tile bg-card p-sm shadow-toy-soft">
-      <Ring value={stars === null ? 0 : stars / 5} size={64} stroke={7} color={color} label={`${label}, ${stars ?? 'not rated'} of 5 stars`}>
-        <span className="inline-flex items-center gap-[2px] text-headline">
-          {stars ?? '–'}
-          <Icon icon={Star} size={14} filled color={color} />
-        </span>
-      </Ring>
-      <span className="text-caption text-ink-soft">{label}</span>
-    </div>
-  );
-}
+// The life plan's three parts (2026-11-29, step 3), one lazy chunk: where you are now and the next step up, how you have moved, and what you
+// filled. Each asks for the plan only once it is near the screen, so opening Pillars to tap a pillar never spends Life's reads.
+const LifePlanNow = lazyNamed(() => import('./LifePlanMap'), 'LifePlanNow');
+const LifePlanMoved = lazyNamed(() => import('./LifePlanMap'), 'LifePlanMoved');
+const LifePlanFilled = lazyNamed(() => import('./LifePlanMap'), 'LifePlanFilled');
 
 /**
- * Everything the strategy session collected, in one place inside Pillars: the map with all seven placed, the
- * focus, the scorecard, fears and insecurities, the real day, the routine, the practices and the contract.
- */
-/**
- * Everything the strategy session collected, as one section under the pillars: the focus, the bars, the map with
- * all seven placed, the scorecard, fears and insecurities, the routine, the practices and the contract.
+ * Everything the strategy session found, as one section under the pillars (2026-11-29, the life plan's step 3): where each relationship is
+ * now with its next step up and the way there, how you have moved between checks, the bars, what you filled (each group of answers in a
+ * closed fold), the pillars set aside, the whole map, the routine, the practices and the contract.
  */
 export function LifeMapPanel() {
   const me = useMe();
   const date = todayLocal();
   const q = useAuthed(['session', date], () => api.session(date));
   const qc = useQueryClient();
+  const forgetPlan = useForgetLifePlan();
   // Love, teachers or faith set aside, or brought back. Set aside, a pillar sits at Neutrality and leaves the focus.
   const setAway = useMutation({
     mutationFn: ({ k, on }: { k: RelationshipKey; on: boolean }) => api.setSessionAway(k, on, date),
     onSuccess: (res) => {
       qc.setQueryData(['session', date], res);
-      void qc.invalidateQueries();
+      // It changes the plan's ranks, so the kept plan is forgotten past its rest (lib/queries.ts), and everything else is read again.
+      void qc.invalidateQueries({ predicate: (x) => !isLifePlanKey(x.queryKey) });
+      void forgetPlan();
     },
   });
   const d = q.data;
@@ -64,17 +47,25 @@ export function LifeMapPanel() {
   const built = new Set((me.data?.relationships ?? []).filter((r) => r.pillars > 0).map((r) => r.key));
   if (!a) return null;
   const focus = a.focus;
-  const away = a.away ?? [];
+  // The newest check's map (2026-11-30, the life plan's step 5): after a monthly check, Where each one sits, Part of your life? and the whole
+  // map name where each relationship is now, as Where you are now does above them.
+  const map = mapNow(d);
+  const placements = map?.placements ?? a.placements;
+  const away = map?.away ?? a.away ?? [];
   const unbuilt = focus.filter((k) => !built.has(k));
-  const relScores = RELATIONSHIPS.map((r) => a.scores[r.key]);
   const when = longDate(a.createdAt);
+  const checked = d.latestCheck && d.latestCheck.id !== a.id ? longDate(d.latestCheck.at) : null;
   return (
     <section id="life-map" className="mt-lg scroll-mt-[64px]" aria-labelledby="life-map-heading">
       <h2 id="life-map-heading" className="text-title2">
         Your life map
       </h2>
-      <p className="mt-xs m-0 text-subhead text-ink-soft">{`From your strategy session on ${when}. Health lives inside Yourself; work, money and time live inside Servitude.`}</p>
-      <div className="mt-sm flex flex-wrap gap-xs">
+      <p className="mt-xs m-0 text-subhead text-ink-soft">{`From your strategy session on ${when}${checked ? `, last checked on ${checked}` : ''}. Health lives inside Yourself; work, money and time live inside Servitude.`}</p>
+      <div className="fill-row mt-sm flex flex-wrap gap-xs">
+        {/* The monthly check (2026-11-30, step 5): the areas and the map again, then what moved; the routine and contract stay. */}
+        <Link to="/session?check=monthly" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
+          Do your monthly check
+        </Link>
         <Link to="/session?fresh=1" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
           Run the session again
         </Link>
@@ -85,22 +76,18 @@ export function LifeMapPanel() {
         )}
       </div>
 
-      <Section id="focus-heading" title="Month one" lede={focus.length ? 'The pillars the plan is built around. A floor under Courage is always one of them.' : 'No focus picked yet.'}>
-        <ul className="m-0 flex list-none flex-wrap gap-xs p-0">
-          {focus.map((k) => (
-            <li key={k} data-pillar={k}>
-              <Link to={`/realm/${k}`} className="toy flex min-h-[36px] md:min-h-[44px] tap-pad items-center gap-xs rounded-pill px-sm text-subhead font-medium" style={{ background: RELATIONSHIP_BY_KEY[k].color, color: RELATIONSHIP_BY_KEY[k].text }}>
-                <Avatar relationship={k} size={24} decorative still />
-                {RELATIONSHIP_BY_KEY[k].name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <Suspense fallback={null}>
+        <LifePlanNow date={date} assessment={a} />
+        <LifePlanMoved date={date} />
+      </Suspense>
 
       <Section id="place-heading" title="Where each one sits" lede="The bar runs from where you drop under stress to where you usually live. The thin line is Courage.">
-        <PlacementChart placements={a.placements} focus={focus} away={away} />
+        <PlacementChart placements={placements} focus={focus} away={away} />
       </Section>
+
+      <Suspense fallback={null}>
+        <LifePlanFilled date={date} assessment={a} />
+      </Suspense>
 
       <Section id="away-heading" title="Part of your life?" lede="Set aside what is not part of your life right now.">
         <ul className="m-0 flex list-none flex-col gap-xs p-0">
@@ -121,54 +108,7 @@ export function LifeMapPanel() {
       </Section>
 
       <Section id="ladder-heading" title="The whole map" lede="Sixteen levels in three bands. The goal for month one is every floor above the Courage line.">
-        <MapLadder placements={a.placements} />
-      </Section>
-
-      {/* The star ratings belong to a session before the new order (2026-11-29): a map walked as a scale rates nothing, so it has no such section. */}
-      {Object.keys(a.scores).length > 0 && (
-      <Section id="scores-heading" title="Day zero scores" lede="In stars, as you rated them. A high score over a low floor was settled by what you did last week.">
-        <div className="grid grid-cols-3 gap-xs">
-          <GaugeStars value={avg(SCORECARD.health.map((k) => a.scores[k]))} label="Health" color="var(--deep-self)" />
-          <GaugeStars value={avg(SCORECARD.wealth.map((k) => a.scores[k]))} label="Wealth" color="var(--deep-servant_leader)" />
-          <GaugeStars value={avg(relScores)} label="Relationships" color="var(--deep-friendship)" />
-        </div>
-        <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
-          {SCORECARD.health.map((k) => (
-            <ScoreRow key={k} label={SCORE_LABEL[k]} value={a.scores[k]} color="var(--deep-self)" />
-          ))}
-          {SCORECARD.wealth.map((k) => (
-            <ScoreRow key={k} label={SCORE_LABEL[k]} value={a.scores[k]} color="var(--deep-servant_leader)" />
-          ))}
-          {RELATIONSHIPS.map((r) => (
-            <ScoreRow key={r.key} label={r.name} value={a.scores[r.key]} color={r.color} />
-          ))}
-        </ul>
-      </Section>
-      )}
-
-      <Section id="fears-heading" title="What gets in the way" lede={a.fears.length + a.insecurities.length ? 'Named early, so the plan answers them.' : 'Nothing named. That is a fine answer.'}>
-        {a.fears.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-xs p-0">
-            {a.fears.map((f) => (
-              <li key={f.text} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-                <Avatar relationship={f.relationship} size={24} decorative still />
-                <span className="min-w-0 flex-1 text-subhead">{f.text}</span>
-                <span className="text-caption text-ink-soft">{f.drives === 'yes' ? 'drives decisions' : f.drives === 'sometimes' ? 'sometimes drives them' : 'does not drive them'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {a.insecurities.length > 0 && (
-          <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
-            {a.insecurities.map((it, i) => (
-              <li key={`${it.text}-${i}`} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
-                <Avatar relationship={it.relationship} size={24} decorative still />
-                <span className="min-w-0 flex-1 text-subhead">{it.text}</span>
-                <span className="shrink-0 text-caption text-ink-soft">weighs {weightWord(it.weight).toLowerCase()}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <MapLadder placements={placements} />
       </Section>
 
       {d.routine && (

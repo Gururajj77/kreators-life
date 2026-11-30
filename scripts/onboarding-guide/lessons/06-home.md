@@ -41,6 +41,13 @@ Next is **Breathe and focus**, the same panel you find in Mindfulness. It has fo
 
 The brief can also note a good week of movement, offer a short walk on a day you have not moved, and remind you of your eating check-in and the day's gratitude, each only while its app is on.
 
+After your strategy session, **Start here** sits under the next steps. It is one line for the area of life to work on first, like "Start with Emotional. Next for Family: Call Mum". Tap it to go where that step is done. It shows while Life or that area's own app is on, and only when a reason of yours is behind that rank: something you said, logged or placed on your map.
+
+Your life plan also adds two next steps:
+
+- **Your monthly check is due.** It shows once the day of your check has come. Tap it to walk your map again and see what moved.
+- **Start here's line,** when Life and that area's app are both hidden. Start here cannot show then, so its line joins the next steps instead.
+
 The brief runs on plain rules, not AI, so it never costs credits. It never points at an app you have hidden. If you take the Discover quiz and allow it, the steps start to fit how you work.
 
 ## Getting started

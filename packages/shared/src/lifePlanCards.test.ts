@@ -165,7 +165,8 @@ describe('the three examples', () => {
   });
   it('says how many happen, in words', () => {
     const value = { parent_child: { '500': ['often', 'not_really', 'sometimes'] }, self: { courage: ['not_really', 'not_really', 'often'] } } as const;
-    expect(examplesSaid(asks, value)).toBe('Family: 2 of 3 happen for me. Yourself, when it takes courage: 1 of 3 happen for me.');
+    // One that happens takes "happens" (2026-11-29, the review of step 3).
+    expect(examplesSaid(asks, value)).toBe('Family: 2 of 3 happen for me. Yourself, when it takes courage: 1 of 3 happens for me.');
   });
 });
 

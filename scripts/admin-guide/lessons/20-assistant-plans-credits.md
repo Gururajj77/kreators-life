@@ -58,6 +58,7 @@ When a model is connected on the server, a model picker shows under the panel's 
 - **Some models keep nothing.** Only with one of those can the assistant read the journal and the trackers.
 - **The journal is read only when asked, and only when open.** The assistant and the Companion read it only when Riya asks about it, and only while she has switched on **Show to AI chat** for the Journal entries table. Her gratitude lines need the same switch on the Gratitude table. If one is off, the assistant tells her so and where to switch it on, and reads nothing from it.
 - **A whole table only when she opens it.** The assistant and the Companion read a table from All tables only when Riya switches on **Show to AI chat** for it, at the top of the table or under **AI chat** on her Profile tab. They never change it. The journal, the body and mind tables and any table with other people's details go only to a model that keeps nothing.
+- **Her life plan only with two switches.** While Riya shows both **Life map** and **Life map answers** to AI chat, the assistant and the Companion can read her plan in words: how her five areas rank, what needs work and the next step up, her focus, what moved and when her next check is due. Only a model that keeps nothing reads it, and never her map walk, her examples or her ideal day.
 
 The panel says under the picker what the chosen model may read.
 
@@ -103,6 +104,7 @@ You can also tick several rows and use **Start Pro** or **End plan** for all of 
 - **The model key:** the model is set on the server. Until it is, the picker does not show.
 - **The switch:** the assistant is on for everyone. The team can switch it off under Flags.
 - **Its records:** the assistant keeps tool names, ids and short labels for Undo, never journal text.
+- **The life plan:** no admin screen opens it to AI chat. Both switches are hers, on the two tables' own pages or under **AI chat** on her Profile tab. A saved review's life plan part never reaches the assistant.
 
 > **Pro tip:** when you start a plan for a tester, add a few extra credits with a note. The note shows in their History, so they know where it came from.
 

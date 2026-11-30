@@ -6,6 +6,7 @@ In this lesson you'll learn:
 - How the apps are grouped, and which ones are always there.
 - How to hide and unhide an app, and what happens to your data.
 - How to choose which groups start open, and put apps in your own order.
+- How to change what you came for, and see the apps that fit it.
 - Why fewer apps often means more grows.
 
 ## The five groups
@@ -82,6 +83,16 @@ Life changes. Maybe you started freelancing, or you joined a run club. On the Pr
 Read its list before you say yes. Like the first time, it hides the other apps it can. Your data in them stays safe.
 
 The tag tiles under **Who you are** never change your apps. They only mark the apps that fit you, and only the chat shows and hides apps for you.
+
+## Change what you came for
+
+You do not have to run the whole chat to change your mind. On the Profile tab, right under **Who you are**, **What you came for** keeps what you told the setup chat: up to three things you want, and what gets in your way. Open **What you want** or **What gets in the way** and tap to change them. Each tap saves.
+
+A change never shows or hides an app by itself. Once it saves, **These apps fit your new answers** lists the hidden apps your change brought, each with why. Tap **Show** to bring one back, or the cross for **Not now**. Not now sets it aside on this device. A new answer that fits it again brings it back, and a button like **Show 2 set aside** brings them all back.
+
+The Apps page has a list like it at the top, **These apps fit your answers**, while one is waiting. It leaves out the apps the setup chat already offered you, so one you turned down stays down until a new answer gives it a new reason. Once your strategy session has ranked your five areas, the app for the one that comes first can show there too, like Finance for Financial. It shows only when a reason of yours is behind that rank: something you said, logged or placed on your map.
+
+Your strategy session reads your new answers as well. They show as suggestions on its card for your five areas, and nothing is used until you tap it.
 
 Some apps also show by themselves when you earn them. Unlock a card game in Rewards, for example, and **Games** appears.
 

@@ -8,6 +8,7 @@ In this lesson you'll learn:
 - How Mood, Sleep and Stress take a minute a day.
 - How Wellbeing turns them into one score.
 - How Life scores the five areas of life, and why they come in that order.
+- How Life shows where to start, and how each area lives in its own app.
 
 ## Why these apps are there
 
@@ -93,6 +94,35 @@ Each area is built from what you already log:
 
 A task you tag with an area on Daily counts toward that area too. A part with nothing logged says so and does not count against you. Movement is logged right on the Life page: type the minutes under **Log movement** and tap **Add minutes**. Fitness logs the same minutes with their kind, distance and effort. A hundred and fifty a week gives full marks.
 
+## Where to start
+
+After your strategy session, your five areas are ranked by what matters most to you, how hard each one is, what you log and your map. The ranks move as those change.
+
+- **Start with:** a card right before the five areas names the one to work on first, like **Start with Emotional**. It gives the main reason and your next step. Tap the step to go where it is done, or tap the link at its foot, like **Open Mood**, for the area's own app.
+- **Rank tags:** the five areas keep their usual order. Each one wears a small tag with its rank today, like "First to work on".
+
+When nothing you said, logged or placed on your map sets one area apart, the card and the tags stay away. Then the usual order alone would decide, and that says nothing about you.
+
+## Each area in its own app
+
+Each area also lives in the app that looks after it:
+
+- **Physical** in Fitness.
+- **Financial** in Finance.
+- **Mental** in Stress.
+- **Emotional** in Mood.
+- **Spiritual** in Mindfulness.
+
+In each one, right after **By period**, a part like **Your emotional area** shows:
+
+- **Its rank today**, like "Second of your five areas to work on today", and the main reason.
+- **Small tags** for what you said and logged, like "From what you logged: 75 of 100". A tag the reason already says is left out.
+- **Its rank, check by check:** a closed fold, once you have two checks.
+- **The pillars that hold it up:** Friends, Family and Love for emotional, for example. Each card says where that relationship is now, its next step up, and the way there through its own pyramid. One below Courage says **Needs work** and comes first.
+- **Life map:** a link to Where you are now, on your life map.
+
+Before your strategy session, the part is one quiet line that points you to it. Hide one of these apps and its part goes with it. Life and your life map still show all five areas.
+
 ## What emerges over time
 
 After a month, you see your own shape: the nights that wreck the next day, the stress that comes back every month end. Emerging, a later lesson, points at what tends to go together.
@@ -105,4 +135,4 @@ You get better at naming how you feel. That is where change starts. You stop gue
 
 ## The bottom line
 
-Write when you need to, log a minute a day, and let Life show you which area needs care first. Start at the front of the order, with your body, and the rest has something to stand on.
+Write when you need to, log a minute a day, and let Life show you which area needs care first. Its Start with card names one from your own answers, and that area's own app shows the way. When an area slips, look at the one before it too, since each one holds up the next.

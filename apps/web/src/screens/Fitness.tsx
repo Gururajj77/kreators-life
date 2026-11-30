@@ -6,6 +6,7 @@ import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { AppIcon } from '../components/AppIcon';
+import { AreaPanelSlot } from '../components/AreaPanelSlot';
 import { AreaLine, Donut, Gauge, Legend, PillBars } from '../components/Charts';
 import { CalendarGrid } from '../components/ChartsMore';
 import { TapTwiceIcon } from '../components/TapTwiceIcon';
@@ -244,6 +245,9 @@ export function Fitness() {
       </Section>
 
       <PeriodPanel id="fitness-period" parts={['fitness']} />
+      {/* The physical area lives here (2026-11-29, the life plan's step 4): its rank today, the pillars that hold it up and the next step, after
+          the numbers and before Emerging. */}
+      <AreaPanelSlot area="physical" />
       {/* Emerging (2026-11-07): moving as a good habit, when you move, and how you ate beside how you felt. */}
       <EmergenceSlot app="fitness" max={2} />
 

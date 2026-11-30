@@ -236,9 +236,10 @@ export type AppPicks = {
 /**
  * Hide or show one app for this person (the per-person module switch), with which one is busy or failed and a line for screen readers.
  * The change shows at once (the founder, 2026-11-06: the "N of M shown" count and the Hidden apps fold must not wait for the reload): the
- * cached account is updated before the call, put back if the server refuses, and read again after.
+ * cached account is updated before the call, put back if the server refuses, and read again after. Exported for the apps suggested on
+ * Profile and Apps (components/AppSuggestions.tsx, 2026-11-29), which pass their own `words`, since an app suggested may never have been on.
  */
-function useAppSwitch(say: (line: string) => void) {
+export function useAppSwitch(say: (line: string) => void, words?: (on: boolean, name: string) => string) {
   const refresh = useRefreshAll();
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
@@ -253,9 +254,11 @@ function useAppSwitch(say: (line: string) => void) {
     },
     onSuccess: async (_r, { on, name }) => {
       say(
-        on
-          ? `${name} is shown again.`
-          : `${name} is hidden. Find it under Hidden apps.`,
+        words
+          ? words(on, name)
+          : on
+            ? `${name} is shown again.`
+            : `${name} is hidden. Find it under Hidden apps.`,
       );
       await refresh();
     },

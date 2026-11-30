@@ -58,6 +58,9 @@ import { DATE_RE, dayFromDevice, dayInZone, newId, nowIso, pageOf, paged, person
 import { supplementOnList } from '../fitness';
 import { resolveAccess } from '../access';
 import { kindsBetween, loadBlocking, type Blocking } from '../timeBlocks';
+import { reviewPlanFor } from '@kreators/shared/lifePlanWords';
+import { progressBefore } from './session';
+import { viaAssistant } from '../aiOpen';
 
 /** Reviews: the numbers for a period from every app, and the review a person writes about it. */
 export const reviews = new Hono<AppEnv>();
@@ -555,6 +558,31 @@ export async function summaryFor(db: D1Database, userId: string, p: Period, opts
   return { period: p, previous, now, before, series: periodDays(p).map((d) => ({ date: d, xp: xpMap.get(d) ?? 0, tasks: taskMap.get(d) ?? 0 })), xpByArea, currency: cur?.currency ?? 'INR', flagged, ...(layer ? { layer } : {}) };
 }
 
+/**
+ * The kinds of review that show the life plan inside their period (2026-11-30, the life plan's step 6): a month and longer, since a check is
+ * monthly. A day and a week never read it.
+ */
+const PLAN_KINDS: ReadonlySet<PeriodKind> = new Set<PeriodKind>(['month', 'quarter', 'half', 'year']);
+/**
+ * The life plan inside a review's period, from the checks kept up to the period's end (`progressBefore`, two reads in the caller's own turn,
+ * so they ride its batch), in the person's own days. Null for a day or a week, and with no check by the period's end. Bounded by the period,
+ * never the life map's twelve newest, so a year's review has its start ranks and an older period opened or saved again keeps its own.
+ */
+async function planPartFor(db: D1Database, user: UserRow, period: Period) {
+  if (!PLAN_KINDS.has(period.kind)) return null;
+  const zone = user.timezone || DEFAULT_ZONE;
+  const until = zonedToUtc(shiftDate(period.end, 1), 0, zone).toISOString();
+  // A period that holds the person's today is still running, so its end is the last check so far.
+  const today = dayInZone(zone, new Date());
+  return reviewPlanFor(await progressBefore(db, user.id, until), period, (at) => dayInZone(zone, new Date(at)), { current: period.start <= today && today <= period.end });
+}
+/** A review for a call the assistant makes, without the life plan's part: it rests on the area ranks, which lean on mood, sleep and stress. */
+const withoutPlan = (r: Review | null): Review | null => {
+  if (!r?.snapshot?.plan) return r;
+  const { plan: _plan, ...snapshot } = r.snapshot;
+  return { ...r, snapshot };
+};
+
 /** The built-in template for the period (the half's part picked by which half it is), then the person's own for its kind. */
 async function templatesFor(db: D1Database, userId: string, p: Period): Promise<ReviewTemplate[]> {
   const rows = await db.prepare('SELECT * FROM review_templates WHERE user_id = ? AND kind = ? ORDER BY created_at ASC').bind(userId, p.kind).all<TemplateRow>();
@@ -578,23 +606,28 @@ reviews.get('/', async (c) => {
   const rAsk = pageOf(c, 'r');
   const dAsk = pageOf(c, 'rd');
   type ListRow = Pick<ReviewRow, 'id' | 'kind' | 'period_start' | 'period_end' | 'rating' | 'highlight' | 'updated_at'>;
-  const [summary, row, templates, recent, days] = await Promise.all([
+  const ai = viaAssistant(c);
+  const forCaller = (r: Review): Review | null => (ai ? withoutPlan(r) : r);
+  const [summary, row, templates, recent, days, planPart] = await Promise.all([
     // Reviews' own read is the one place the supplement count is asked for (shown to the owner under The numbers).
     summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') }),
     db.prepare('SELECT * FROM reviews WHERE user_id = ? AND kind = ? AND period_start = ?').bind(user.id, kind, period.start).first<ReviewRow>(),
     templatesFor(db, user.id, period),
     db.prepare("SELECT id, kind, period_start, period_end, rating, highlight, updated_at FROM reviews WHERE user_id = ? AND kind != 'day' ORDER BY period_start DESC, updated_at DESC LIMIT ? OFFSET ?").bind(user.id, rAsk.limit, rAsk.offset).all<ListRow>(),
     db.prepare("SELECT id, kind, period_start, period_end, rating, highlight, updated_at FROM reviews WHERE user_id = ? AND kind = 'day' ORDER BY period_start DESC LIMIT ? OFFSET ?").bind(user.id, dAsk.limit, dAsk.offset).all<ListRow>(),
+    // The life plan inside the period (2026-11-30, step 6), the owner's own, never for a call the assistant makes.
+    ai ? Promise.resolve(null) : planPartFor(db, user, period),
   ]);
   const recentPg = paged(recent.results, rAsk);
   const daysPg = paged(days.results, dAsk);
   const item = (r: ListRow): ReviewListItem => ({ id: r.id, kind: r.kind, start: r.period_start, end: r.period_end, rating: r.rating, highlight: r.highlight, updatedAt: r.updated_at });
   const res: ReviewsResponse & { recentPage: Page; recentDaysPage: Page } = {
     period,
-    summary,
+    summary: planPart ? { ...summary, plan: planPart } : summary,
     // A review whose own template was deleted (before the delete cleared it) answers no template, so the screen shows the questions it
     // was written with, never the built-in ones over its answers.
-    review: row ? { ...toReview(row), templateId: row.template_id && templates.some((t) => t.id === row.template_id) ? row.template_id : null } : null,
+    // A call the assistant makes never gets the life plan's part of a saved snapshot (withoutPlan).
+    review: row ? forCaller({ ...toReview(row), templateId: row.template_id && templates.some((t) => t.id === row.template_id) ? row.template_id : null }) : null,
     templates,
     recentPage: recentPg.page,
     recent: recentPg.items.map(item),
@@ -644,7 +677,10 @@ reviews.put('/', async (c) => {
   const highlight = typeof body.highlight === 'string' ? body.highlight.trim().slice(0, REVIEW_HIGHLIGHT_MAX) : '';
   // The snapshot keeps the numbers and the walked layer's items as they are now, so a later change never rewrites the review. It is the
   // owner's, like the screen it was read from (a coach gets a saved review without its snapshot), so the supplement count rides in it.
-  const snapshot = await summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') });
+  // And the life plan inside the period (2026-11-30, step 6: its moves and each area's rank at the start and the end), in words, so a saved
+  // monthly review keeps what the plan said then. Its two reads ride the summary's first batch.
+  const [summary, planPart] = await Promise.all([summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') }), planPartFor(db, user, period)]);
+  const snapshot: ReviewSummary = planPart ? { ...summary, plan: planPart } : summary;
   const now = nowIso();
   const id = newId();
   await db
@@ -657,7 +693,8 @@ reviews.put('/', async (c) => {
     .bind(id, user.id, kind, period.start, period.end, template.builtIn ? null : template.id, templateName, JSON.stringify(prompts), JSON.stringify(answers), rating, highlight, JSON.stringify(snapshot), now, now)
     .run();
   const row = await db.prepare('SELECT * FROM reviews WHERE user_id = ? AND kind = ? AND period_start = ?').bind(user.id, kind, period.start).first<ReviewRow>();
-  return c.json({ review: row ? toReview(row) : null });
+  const written = row ? toReview(row) : null;
+  return c.json({ review: viaAssistant(c) ? withoutPlan(written) : written });
 });
 
 reviews.post('/templates', async (c) => {
@@ -808,7 +845,7 @@ reviews.delete('/schedule/:id', async (c) => {
 reviews.get('/:id', async (c) => {
   const row = await c.env.DB.prepare('SELECT * FROM reviews WHERE id = ? AND user_id = ?').bind(c.req.param('id'), c.get('user').id).first<ReviewRow>();
   if (!row) return c.json({ error: 'not found' }, 404);
-  return c.json({ review: toReview(row) });
+  return c.json({ review: viaAssistant(c) ? withoutPlan(toReview(row)) : toReview(row) });
 });
 
 /**
@@ -872,7 +909,8 @@ reviews.patch('/:id', async (c) => {
   const done = await db.prepare(`UPDATE reviews SET ${sets.join(', ')}, updated_at = ? WHERE id = ? AND user_id = ? AND prompts_json = ?`).bind(...args, nowIso(), row.id, user.id, row.prompts_json).run();
   if (!(done.meta.changes ?? 0)) return c.json({ error: 'changed' }, 409);
   const after = await db.prepare('SELECT * FROM reviews WHERE id = ? AND user_id = ?').bind(row.id, user.id).first<ReviewRow>();
-  return c.json({ review: after ? toReview(after) : null });
+  const changed = after ? toReview(after) : null;
+  return c.json({ review: viaAssistant(c) ? withoutPlan(changed) : changed });
 });
 
 reviews.delete('/:id', async (c) => {

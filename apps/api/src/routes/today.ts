@@ -8,6 +8,7 @@ import { dayPlan, kindsBetween, loadBlocking } from '../timeBlocks';
 import { afterInviteActive, inviteActiveStmts } from '../invites';
 import { blockFilterSql, isBlockId, readTaskCut, tagsNeedBlocks } from '../taskCut';
 import { planDumps } from '../brainDumpRead';
+import { openToAi, viaAssistant } from '../aiOpen';
 
 export const today = new Hono<AppEnv>();
 
@@ -195,10 +196,26 @@ const openFilterExpr = (open: string | null, col: string): string => (open === '
  * last), then priority. With no sort picked, a plain day is by day and a day whose template was picked by context, so a P0 is never left out
  * behind a P2. The six shown and the rest under "N more waiting" (GET /today/waiting) read the same order, so the rest start where the six end.
  */
+/**
+ * The life plan's focus pillars (2026-11-30, its step 6): the newest onboard map's confirmed focus, owner only (?1), as a list a JSON read
+ * can walk. One small read inside the statement (the assessments_user index, newest first), worked out once, so the six cost no trip more;
+ * a focus that is not JSON reads as none.
+ */
+const FOCUS_PILLARS_SQL = `SELECT j.value FROM json_each(COALESCE((SELECT CASE WHEN json_valid(a.focus_json) THEN a.focus_json END FROM assessments a WHERE a.user_id = ?1 AND a.kind = 'onboard' ORDER BY a.created_at DESC LIMIT 1), '[]')) j`;
+/** The same focus read as one value, for GET /today's answer (`focus`), so Daily's own sort uses the very list the server sorted by. */
+const FOCUS_JSON_SQL = "SELECT focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1";
+const focusOf = (raw: string | null | undefined): RelationshipKey[] => {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? [...new Set(v.filter((k): k is RelationshipKey => typeof k === 'string' && RELATIONSHIPS.some((r) => r.key === k)))] : [];
+  } catch {
+    return [];
+  }
+};
 const OPEN_TASKS_ORDER = `ORDER BY CASE WHEN ?3 = 1 AND ?4 != '' THEN ${OPEN_RANK_SQL} ELSE 0 END ASC,
          CASE WHEN ?3 = 2 THEN COALESCE(n.due_date, '9999-99-99') ELSE '' END ASC,
          CASE WHEN ?3 = 0 THEN 0 ELSE COALESCE(n.priority, 4) END ASC,
-         CASE WHEN ?3 = 0 THEN 0 WHEN n.relationship = ?4 THEN 0 WHEN n.relationship = ?5 THEN 1 ELSE 2 END ASC,
+         CASE WHEN ?3 = 0 THEN 0 WHEN n.relationship = ?4 THEN 0 WHEN n.relationship = ?5 THEN 1 WHEN ?4 != '' AND n.relationship IN (${FOCUS_PILLARS_SQL}) THEN 2 ELSE 3 END ASC,
          COALESCE(n.do_date, n.due_date) ASC, CASE WHEN n.due_time IS NULL THEN 1 ELSE 0 END, n.due_time ASC, n.created_at ASC`;
 
 /**
@@ -249,7 +266,7 @@ today.get('/', async (c) => {
 
   // None of these reads waits on another, so they run together: one round trip of waiting instead of a dozen.
   const [dayStart, dayEnd] = dayBounds(date, user.timezone);
-  const [due, openCount, loose, plan, back, backTotal, doneToday, recent, gate, relationship, sparkDone, notToDo, events, access, areasUsedRow, slotRows, , made] = await Promise.all([
+  const [due, openCount, loose, plan, back, backTotal, doneToday, recent, gate, relationship, sparkDone, notToDo, events, access, areasUsedRow, slotRows, , made, focusRow] = await Promise.all([
     // Which six are shown: by day on a plain day; on a day whose template was picked (a date change, or a weekday of the pattern that is not
     // the default) by context, the same order as `sortTasks` 'context' (priority, then the template's lead pillar, then its second), so a P0
     // is never left out behind a P2. Grouped (`?group=1`): up to DAILY_GROUPED_MAX by priority, then day, and the boxes sort them.
@@ -367,6 +384,8 @@ today.get('/', async (c) => {
       )
       .bind(user.id, date, dayBounds(shiftDate(date, -1), user.timezone)[0])
       .all<{ id: string; origin: string }>(),
+    // The life plan's focus pillars (2026-11-30, step 6), the list By context sorted the six by, for Daily's own sort.
+    db.prepare(FOCUS_JSON_SQL).bind(user.id).first<{ focus_json: string }>(),
   ]);
   const tasksMore = due.results.length > shownMax;
   const tasks = due.results.slice(0, shownMax);
@@ -418,6 +437,7 @@ today.get('/', async (c) => {
       const from = breakdownOfOrigin(r.origin);
       return from ? [{ ...from, nodeId: r.id }] : [];
     }),
+    focus: focusOf(focusRow?.focus_json),
   };
   if (grouped) res.tasksMore = tasksMore;
   // Agency's work for the day is read only while Agency is on for the person; with it off the field is absent.
@@ -569,14 +589,16 @@ today.get('/week-plan', async (c) => {
   const hours = Math.max(1, Math.min(12, Math.round(Number(c.req.query('hours')) || PLAN_DAY_MINUTES / 60)));
   const db = c.env.DB;
   const dates = weekDates(date).slice(0, 7);
-  // The Brain dump's open tasks and the projects to sort them into (2026-11-29) ride the same round trip.
-  const [rows, blocking, dumps] = await Promise.all([
+  // The Brain dump's open tasks and the projects to sort them into (2026-11-29) ride the same round trip, and so do the life plan's focus
+  // pillars (2026-11-30, step 6), whose tasks come first among those with no day, after priority.
+  const [rows, blocking, dumps, focusRow] = await Promise.all([
     db
       .prepare(`SELECT id, title, relationship, estimate_min, priority, do_date, due_date, origin, time_block_id, life_area, due_time FROM nodes INDEXED BY idx_nodes_user_done WHERE user_id = ?1 AND kind = 'task' AND status = 'active'${shownOn('', '?2')} ORDER BY created_at LIMIT 600`)
       .bind(user.id, date)
       .all<{ id: string; title: string; relationship: RelationshipKey; estimate_min: number | null; priority: number | null; do_date: string | null; due_date: string | null; origin: string | null; time_block_id: string | null; life_area: string | null; due_time: string | null }>(),
     loadBlocking(db, user.id, dates),
     planDumps(db, user.id),
+    db.prepare(FOCUS_JSON_SQL).bind(user.id).first<{ focus_json: string }>(),
   ]);
   const tasks: PlanTask[] = rows.results.map((r) => ({
     id: r.id,
@@ -592,7 +614,10 @@ today.get('/week-plan', async (c) => {
     dueTime: r.due_time,
   }));
   const plans = dates.map((d) => dayPlan(blocking, d));
-  const plan = planWeek(date, tasks, hours * 60, { days: plans.map((p) => ({ date: p.date, slots: slotOrder(p.slots), templateId: p.template.id, templateName: p.template.name })), blocks: blocking.blocks });
+  // The focus is a column of Life map answers, so AI chat's get_week_plan learns which tasks sit under it ("In your focus") only while that
+  // table is shown to it (the review of steps 5 and 6); otherwise the week is planned for it as if no focus were picked.
+  const focus = viaAssistant(c) && !openToAi(c, 'lifeMapAnswers') ? [] : focusOf(focusRow?.focus_json);
+  const plan = planWeek(date, tasks, hours * 60, { days: plans.map((p) => ({ date: p.date, slots: slotOrder(p.slots), templateId: p.template.id, templateName: p.template.name })), blocks: blocking.blocks }, focus);
   return c.json({ plan, blocks: blocking.blocks, dumps });
 });
 

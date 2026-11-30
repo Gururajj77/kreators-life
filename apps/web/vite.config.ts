@@ -211,6 +211,13 @@ export default defineConfig({
           // The session's new answer cards' rules (2026-11-29; a subpath export that reads the engine and the rest of shared, and that nothing in
           // the barrel imports), always loaded with the engine, so they share its chunk.
           if (id.includes('/packages/shared/src/lifePlanCards.ts')) return 'shared-life-plan';
+          // The life map's view of the plan (2026-11-29, step 3; a subpath export that reads the engine and the rest of shared, and that nothing
+          // in the barrel imports): what was filled, the next step up, the way there and the movement, read only by the life map's lazy parts and
+          // a pillar page's lazy line, always with the engine, so it shares its chunk.
+          if (id.includes('/packages/shared/src/lifePlanMap.ts')) return 'shared-life-plan';
+          // The five areas in their own apps and Start here (2026-11-29, step 4; a subpath export that reads the engine and the life map's view,
+          // and that nothing in the barrel imports): read only by components/AreaPanel.tsx, always with the engine, so it shares its chunk.
+          if (id.includes('/packages/shared/src/lifePlanAreas.ts')) return 'shared-life-plan';
           // The three examples for each high level in each relationship (2026-11-29; a leaf, it imports nothing), fetched through import() by the
           // session's examples card (components/session/ExampleCheck.tsx) only when someone places a relationship that high.
           if (id.includes('/packages/shared/src/levelExamples.ts')) return 'shared-level-examples';

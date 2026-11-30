@@ -176,7 +176,7 @@ describe('the ranking of the five areas', () => {
     const full = low.find((r) => r.area === 'emotional')!;
     expect(half.parts.live).toBeLessThan(full.parts.live);
     expect(half.parts.live).toBeGreaterThan(AREA_WEIGHTS.live / 2);
-    expect(half.reasons.join(' ')).toMatch(/from one part so far/);
+    expect(half.reasons.join(' ')).toMatch(/From the one part you logged this week, your emotional score is 10 of 100\./);
   });
   it('moves when a problem relationship serves an area, more for a lower one, never past its share', () => {
     const flat: AreaInputs = { order: [], struggle: {} };

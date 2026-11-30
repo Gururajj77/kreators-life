@@ -20,6 +20,7 @@ import { useTapTwice } from '../lib/useTapTwice';
 import { api } from '../lib/api';
 import { useRefreshAll } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { AreaPanelSlot } from '../components/AreaPanelSlot';
 import { lineWords } from '../lib/chartWords';
 
 export function Mindful() {
@@ -70,6 +71,9 @@ export function Mindful() {
       <FocusDashboard />
 
       <PeriodPanel id="mindful-period" parts={['wellbeing', 'focus']} />
+      {/* The spiritual area lives here (2026-11-29, the life plan's step 4): its rank today, the pillars that hold it up and the next step, after
+          the numbers and before Emerging. */}
+      <AreaPanelSlot area="spiritual" />
       <EmergenceSlot app="mindful" max={2} />
       <section className="mt-lg" aria-labelledby="thirty-heading">
         <h2 id="thirty-heading" className="text-title2">

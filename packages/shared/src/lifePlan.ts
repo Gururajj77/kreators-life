@@ -1,12 +1,13 @@
 import { byKey, RELATIONSHIP_BY_KEY, RELATIONSHIPS } from './core.ts';
 import type { RelationshipKey } from './core.ts';
-import { addDays, DATE_PATTERN } from './dates.ts';
+import { addDays, DATE_PATTERN, zonedToUtc } from './dates.ts';
 import { LIFE_AREA_ORDER, LIFE_AREAS } from './life.ts';
 import type { LifeAreaKey, LifeSummary } from './life.ts';
 import { MODULES } from './modules.ts';
 import { COURAGE, idealDayProblem, levelByValue, MAP_LEVELS, parseIdealDay, picksOfPlacement, placementFlags, placementFromPicks, settleScore, weightWord } from './session.ts';
 import type { IdealDay, Insecurity, MapLevel, Placement } from './session.ts';
-import { IDENTITY_BY_KEY, SETUP_BLOCKER_BY_KEY, SETUP_GOAL_BY_KEY } from './setup.ts';
+import { IDENTITY_BY_KEY, matchSetup, SETUP_BLOCKER_BY_KEY, SETUP_GOAL_BY_KEY } from './setup.ts';
+import type { SetupAnswers } from './setup.ts';
 
 // ---------------------------------------------------------------------------
 // The life plan (2026-11-29, the founder): the engine under the strategy session, the monthly check, Home and Life. One subpath export,
@@ -257,7 +258,9 @@ export function areaPriority(inputs: AreaInputs | null | undefined, signals: Are
     if (sig) {
       const c = Math.min(1, sig.logged / AREA_LIVE_FULL);
       live = Math.round(W.live * ((1 - c) * 0.5 + (c * (100 - sig.score)) / 100));
-      reasons.push(`Your ${name.toLowerCase()} score this week is ${sig.score} of 100${c < 1 ? ', from one part so far' : ''}.`);
+      // Named as what it is (2026-11-29, the step-4 review): the mean of the logged parts only, so it never reads as Life's ring for the
+      // area, which counts every part and sits right under Start here.
+      reasons.push(`From ${c < 1 ? 'the one part' : 'what'} you logged this week, your ${name.toLowerCase()} score is ${sig.score} of 100.`);
       telling.push({ part: 'live', line: reasons[reasons.length - 1]! });
     } else {
       live = Math.round(W.live / 2);
@@ -625,6 +628,131 @@ export const suggestedApps = (ranks: readonly AreaRank[]): string[] => [...ranks
 export const RECHECK_DAYS = 30;
 /** The day the next check is due, from the day of the last one (YYYY-MM-DD), or null for a day that is not one. */
 export const nextCheckOn = (lastDay: string): string | null => (DATE_PATTERN.test(lastDay) ? addDays(lastDay, RECHECK_DAYS) : null);
+/**
+ * The next check's day, one rule for the plan view and Home's brief (2026-11-30, the life plan's step 6): the contract's monthly review when
+ * there is a contract (`monthly`, as GET /session works it out), else RECHECK_DAYS after the last check's own day, else none.
+ */
+export function nextCheckFrom(monthly: string | null | undefined, lastDay: string | null | undefined): string | null {
+  if (monthly && DATE_PATTERN.test(monthly)) return monthly;
+  return lastDay && DATE_PATTERN.test(lastDay) ? nextCheckOn(lastDay) : null;
+}
+/**
+ * Whether the monthly check is due on `today` (the person's own day): one rule for Home's brief, the life map and AI chat (2026-11-30, the
+ * review of steps 5 and 6). A check exists and its due day (`dueOn`) has come: the contract's monthly review as stored, which moves only when
+ * a check is kept or the plan is signed, so one that went by without a check stays due; else RECHECK_DAYS after the last check's own day.
+ * Never thirty days since the last check while a contract names a later day, so a plan signed again with no new check is due on its own day.
+ */
+export function checkIsDue(view: Pick<LifePlanView, 'checks' | 'dueOn'>, today: string): boolean {
+  if (view.checks < 1 || !DATE_PATTERN.test(today)) return false;
+  return Boolean(view.dueOn && DATE_PATTERN.test(view.dueOn) && view.dueOn <= today);
+}
+
+// ---------------------------------------------------------------------------
+// The monthly check (2026-11-30, the life plan's step 5; the founder accepted "a monthly re-check that moves you to the next pillar or
+// area"): when it is due, the cron's one note on that day, what moves on after it, and the notes for each move up.
+// ---------------------------------------------------------------------------
+
+/**
+ * The contract's monthly review on or after a day: the stored date stepped on by whole RECHECK_DAYS until it is not before `date`. It is
+ * stored at signing and moved on after each check, so GET /session's date and the cron's reminder name one day.
+ */
+export function monthlyOnOrAfter(stored: string, date: string): string {
+  if (!DATE_PATTERN.test(stored) || !DATE_PATTERN.test(date) || stored >= date) return stored;
+  const gap = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${stored}T00:00:00Z`)) / 86_400_000);
+  return addDays(stored, Math.ceil(gap / RECHECK_DAYS) * RECHECK_DAYS);
+}
+/**
+ * The day the monthly check is due as of `today` (the person's own day): the contract's monthly review, stepped on as GET /session steps it,
+ * else RECHECK_DAYS after the last check's own day (`nextCheckFrom`, the plan view's rule), else none.
+ */
+export const checkDueOn = (input: { lastCheckDay: string | null; nextMonthly: string | null; today: string }): string | null =>
+  nextCheckFrom(input.nextMonthly && DATE_PATTERN.test(input.nextMonthly) ? monthlyOnOrAfter(input.nextMonthly, input.today) : null, input.lastCheckDay);
+/** The monthly check's note goes from nine in the morning on its day, in the person's zone. */
+export const CHECK_NOTE_MINUTES = 9 * 60;
+/** Nine on a day in a zone, as the instant the cron next looks at someone (`users.check_remind_at`). */
+export const checkRemindAt = (day: string, zone: string): string => zonedToUtc(day, CHECK_NOTE_MINUTES, zone).toISOString();
+/** The note itself, the same for everyone: it names no relationship and no level. */
+export const CHECK_NOTE = {
+  title: 'Your monthly check is due',
+  body: 'Walk your five areas and your map again, then see what moved since last time. It takes a few minutes.',
+  link: '/session?check=monthly',
+} as const;
+export interface CheckReminderStep {
+  /** The due day to send the note for now, or null for no note this time. */
+  send: string | null;
+  /** When to look at this person next (an ISO instant), or null for not until another check is kept. */
+  remindAt: string | null;
+}
+/**
+ * One person's monthly check reminder, as the cron reads it (the one rule, pure): before nine on the due day it only waits for nine there;
+ * from nine, one note within the window (`windowMin`, an hour unless the ticks fell behind), never sent late; then, with a contract, the
+ * next monthly review's nine, else nothing more until the next check (the plan's next check never moves on without a contract). A day
+ * already gone by sends nothing.
+ */
+export function checkReminderStep(input: { due: string | null; today: string; now: Date; zone: string; windowMin: number; contract: boolean }): CheckReminderStep {
+  const { due, today, now, zone } = input;
+  if (!due || !DATE_PATTERN.test(due) || !DATE_PATTERN.test(today)) return { send: null, remindAt: null };
+  const at = zonedToUtc(due, CHECK_NOTE_MINUTES, zone).getTime();
+  if (due > today || now.getTime() < at) {
+    // Never the same instant again in a loop: a zone the clock disagrees with waits an hour.
+    return { send: null, remindAt: new Date(at > now.getTime() ? at : now.getTime() + 60 * 60_000).toISOString() };
+  }
+  const late = due < today || now.getTime() - at > input.windowMin * 60_000;
+  return { send: late ? null : due, remindAt: input.contract ? checkRemindAt(addDays(due, RECHECK_DAYS), zone) : null };
+}
+
+/** One inbox note for a relationship that moved up between two checks (never one that moved down). */
+export interface MoveUpNote {
+  relationship: RelationshipKey;
+  title: string;
+  body: string;
+}
+/**
+ * The notes a check writes for each move up (2026-11-30, the founder: "this movement should get accounted for and shown when progress
+ * occurs"): one a relationship whose floor or core rose and neither fell, its title the floor's move when the floor rose ("Family rose from
+ * Fear to Courage"), else the core's. A move down, a relationship set aside or placed for the first time, a rank and a struggle write none.
+ */
+export function moveUpNotes(movement: Pick<Movement, 'events'> | null | undefined): MoveUpNote[] {
+  const out: MoveUpNote[] = [];
+  for (const r of RELATIONSHIPS) {
+    const mine = (movement?.events ?? []).filter((e) => e.relationship === r.key && (e.kind === 'floor' || e.kind === 'core') && typeof e.from === 'number' && typeof e.to === 'number');
+    if (!mine.some((e) => e.better === true) || mine.some((e) => e.better === false)) continue;
+    const floor = mine.find((e) => e.kind === 'floor');
+    const core = mine.find((e) => e.kind === 'core');
+    const lead = floor ?? core!;
+    const bits = [
+      floor ? (floor.crossedCourage ? `Under stress it now holds at ${levelName(floor.to!)}, no longer below Courage.` : `Under stress it now drops only to ${levelName(floor.to!)}.`) : '',
+      core ? `Most days it sits at ${levelName(core.to!)} now.` : '',
+      'See how you have moved on your life map.',
+    ].filter(Boolean);
+    out.push({ relationship: r.key, title: `${r.name} rose from ${levelName(lead.from!)} to ${levelName(lead.to!)}`, body: bits.join(' ') });
+  }
+  return out;
+}
+
+/** What the monthly check offers once it is kept: the focus pillars that hold at Courage now, and the next one to work on. */
+export interface MovingOn {
+  /** Focus pillars whose floor is at Courage or above on the newest check (placed, not set aside). */
+  holding: RelationshipKey[];
+  /** The next relationship that needs work in the work order and is not in the focus, offered only while a focus pillar holds; else null. */
+  next: WorkStep | null;
+}
+/**
+ * Moving on after a check (2026-11-30, the founder accepted "a monthly re-check that moves you to the next pillar or area"): when a focus
+ * pillar now holds at Courage or above even under stress, the next relationship that needs work in the order to work through (`workOrder`)
+ * that is not in the focus yet. It only offers; the person picks, and nothing moves by itself.
+ */
+export function movingOn(view: Pick<LifePlanView, 'problems' | 'areas' | 'suggested' | 'inputs'>, focus: readonly RelationshipKey[]): MovingOn {
+  const away = view.inputs.away ?? [];
+  const placed = (view.inputs.placements ?? []).filter((p) => !away.includes(p.relationship));
+  const holding = focus.filter((k) => {
+    const p = placed.find((x) => x.relationship === k);
+    return Boolean(p && placementFlags(p).floor >= COURAGE);
+  });
+  if (!holding.length) return { holding, next: null };
+  const next = workOrder(view, placed.map((p) => p.relationship)).find((s) => s.needsWork && !focus.includes(s.relationship)) ?? null;
+  return { holding, next };
+}
 
 /** How many pillars the focus suggests when nothing drops below Courage: the plan's own first ones. */
 export const FOCUS_WHEN_NONE = 2;
@@ -796,6 +924,53 @@ export function suggestedAreaInputs(s: AreaSuggestions): AreaInputs | null {
   return { order: s.order, struggle };
 }
 
+/**
+ * One app suggested to show (2026-11-29, the life plan's step 4). `basis` is what it stands on (the setup's reason, or the plan's first area),
+ * so an app set aside on a device stays aside only while it stands on the same thing: a new answer that fits it again brings it back.
+ */
+export interface AppSuggestion {
+  key: string;
+  /** Why, in one line: matchSetup's own reason, or the plan's first area. */
+  why: string;
+  from: 'setup' | 'plan';
+  basis: string;
+}
+/**
+ * Whether a rank says anything about the person: a place in what matters most, a struggle rated, a score logged or a relationship below
+ * Courage. With none of these the rank is the usual order alone (a full tie), so no screen presents it as a priority (Start here, an area's
+ * ordinal line, a rank tag, the plan's suggested app; 2026-11-29, the step-4 review).
+ */
+export const rankSaysWhy = (r: Pick<AreaRank, 'mattersAt' | 'struggle' | 'score' | 'problems'>): boolean => r.mattersAt !== null || r.struggle !== null || r.score !== null || r.problems.length > 0;
+/**
+ * The apps to suggest showing (2026-11-29, the founder: "allow the setup chats answers to be updated later based on the goals later, but show
+ * them as suggestions", and his yes to the ranking moving which apps are suggested): the apps `matchSetup` picks for the answers as they are
+ * now, each with its own reason (only ones an answer weighs, never the start-anywhere picks of too little to go on), then the home app of the
+ * plan's first area (`AREA_HOME`), but only when that first place says something about the person, never one won by the usual order alone.
+ * Each app once, and only an app the person may show (`available`: the setup's switchable apps open to them) that is not shown now. Pure; it
+ * switches nothing, a screen offers each with an outline Show.
+ *
+ * `since` (2026-11-29, the step-4 review) is the answers the setup rows are measured against: an app `matchSetup` already offered for them
+ * (its picks or its could-fit-too) with the same reason is left out, so an app the person unticked in the setup chat, or hid later, is never
+ * offered again until a changed answer gives it a new reason. Apps passes the answers the setup chat last saved (`Intake.base`), Profile
+ * the answers it opened with, so it lists only what the change brought.
+ */
+export function appSuggestions(input: { setup: SetupAnswers; since?: SetupAnswers | null; ranks?: readonly AreaRank[] | null; available: readonly string[]; shown: (key: string) => boolean }): AppSuggestion[] {
+  const out: AppSuggestion[] = [];
+  const add = (s: AppSuggestion) => {
+    if (!input.available.includes(s.key) || input.shown(s.key) || out.some((o) => o.key === s.key)) return;
+    out.push(s);
+  };
+  const { setup, since } = input;
+  const before = since ? matchSetup(since, input.available) : null;
+  const offered = new Set(before ? [...before.apps, ...before.more].map((a) => `${a.key}\n${a.why}`) : []);
+  if (setup.identities.length + setup.goals.length + setup.blockers.length > 0) {
+    for (const a of matchSetup(setup, input.available).apps) if (a.score > 0 && !offered.has(`${a.key}\n${a.why}`)) add({ key: a.key, why: a.why, from: 'setup', basis: `setup:${a.why}` });
+  }
+  const first = [...(input.ranks ?? [])].sort((a, b) => a.rank - b.rank)[0];
+  if (first && rankSaysWhy(first)) add({ key: AREA_HOME[first.area].app, why: `For ${areaName(first.area)}, your first area to work on.`, from: 'plan', basis: `plan:${first.area}` });
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // What GET /session?plan=1 and GET /session/progress answer
 // ---------------------------------------------------------------------------
@@ -809,6 +984,13 @@ export interface LifePlanInputs {
   idealDay: IdealDay | null;
   scale: ScaleAnswers | null;
   examples: ExampleAnswers | null;
+  /**
+   * The newest check's placements and the pillars it set aside: what `problems` was read from, so the life map's other parts (each one's
+   * core, the steady and set-aside lists, the walk's spans) say the same as the plan once a later check exists (2026-11-29, the review of
+   * step 3). Empty with no check; `away` falls back to the onboard assessment's like `problems` does.
+   */
+  placements: Placement[];
+  away: RelationshipKey[];
 }
 export interface LifePlanView {
   inputs: LifePlanInputs;
@@ -822,7 +1004,13 @@ export interface LifePlanView {
   /** How many checks there are, the last one's day and when the next is due. */
   checks: number;
   lastCheck: string | null;
+  /** The next check's day shown: the contract's monthly review stepped on to today or later, else a month after the last check. */
   nextCheck: string | null;
+  /**
+   * The day the check fell or falls due (`checkIsDue` reads it): the contract's monthly review as stored, never stepped on, so it stays in
+   * the past while a missed check waits; else RECHECK_DAYS after the last check's day. Equal to `nextCheck` until that day goes by.
+   */
+  dueOn: string | null;
 }
 export interface ProgressCheck {
   id: string;
@@ -856,6 +1044,8 @@ export function lifePlanView(input: {
   checkCount: number;
   dayOf: (at: string) => string;
   monthly?: string | null;
+  /** The contract's monthly review as stored, not stepped on (`dueOn`); `monthly` when not given. */
+  dueMonthly?: string | null;
 }): LifePlanView {
   const latest = input.checks[0] ?? null;
   const prev = input.checks[1] ?? null;
@@ -870,6 +1060,7 @@ export function lifePlanView(input: {
   const own = latest ? input.dayOf(latest.at) : null;
   const lastDay = own && DATE_PATTERN.test(own) ? own : null;
   const monthly = input.monthly && DATE_PATTERN.test(input.monthly) ? input.monthly : null;
+  const stored = input.dueMonthly === undefined ? monthly : input.dueMonthly && DATE_PATTERN.test(input.dueMonthly) ? input.dueMonthly : null;
   return {
     inputs: {
       checkId: latest?.id ?? null,
@@ -878,6 +1069,8 @@ export function lifePlanView(input: {
       idealDay: latest?.idealDay ?? input.fallback?.idealDay ?? null,
       scale: latest?.scale ?? null,
       examples: latest?.examples ?? null,
+      placements: [...placements],
+      away: [...away],
     },
     areas,
     problems,
@@ -885,12 +1078,16 @@ export function lifePlanView(input: {
     suggested: { pillars: suggestedPillars(problems, areas, away), apps: suggestedApps(areas) },
     checks: input.checkCount,
     lastCheck: lastDay,
-    nextCheck: monthly ?? (lastDay ? nextCheckOn(lastDay) : null),
+    nextCheck: nextCheckFrom(monthly, lastDay),
+    dueOn: nextCheckFrom(stored, lastDay),
   };
 }
-/** The progress answer from the checks newest first (with one more than PROGRESS_CHECKS when there are more). */
-export function lifePlanProgress(checks: readonly (PlanCheck & { id: string; kind: string })[]): LifePlanProgress {
-  const shown = checks.slice(0, PROGRESS_CHECKS);
+/**
+ * The progress answer from the checks newest first (with one more than `max` when there are more). `max` is PROGRESS_CHECKS for the life map;
+ * a review reads its own period's checks and passes how many it read, so none it needs is cut (2026-11-30, the review of steps 5 and 6).
+ */
+export function lifePlanProgress(checks: readonly (PlanCheck & { id: string; kind: string })[], max: number = PROGRESS_CHECKS): LifePlanProgress {
+  const shown = checks.slice(0, max);
   return {
     checks: shown.map((c, i) => {
       const older = checks[i + 1];
@@ -906,7 +1103,7 @@ export function lifePlanProgress(checks: readonly (PlanCheck & { id: string; kin
         moved: older ? movementBetween(older, c).events : [],
       };
     }),
-    more: checks.length > PROGRESS_CHECKS,
+    more: checks.length > max,
   };
 }
 /** An ideal day read kindly, and its one check, re-exported so the screens that read the plan need only this chunk. */

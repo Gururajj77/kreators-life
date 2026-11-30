@@ -25,7 +25,7 @@ life.get('/', async (c) => c.json(await lifeSummary(c.env.DB, c.get('user').id, 
  * week before is the seven days ahead of those. `currency` is the person's own (`currencyOf` of their row, which `{ id }` does not carry): the
  * money line adds up only that currency, as Finance does.
  */
-export async function lifeSummary(db: D1Database, userId: string, day?: string, currency = 'INR'): Promise<LifeSummary> {
+export async function lifeSummary(db: D1Database, userId: string, day?: string, currency = 'INR', opts: { journal?: boolean } = {}): Promise<LifeSummary> {
   const user = { id: userId };
   const today = day ?? new Date().toISOString().slice(0, 10);
   const daysAgo = (n: number) => shiftDate(today, -(n - 1));
@@ -36,7 +36,9 @@ export async function lifeSummary(db: D1Database, userId: string, day?: string, 
 
   const [logs, journal, floors, tasks, sparks, fin, budgets, invoices, goals, cohorts, areaTasks, areaUsed] = await Promise.all([
     db.prepare('SELECT kind, date, value, extra FROM wellbeing_logs WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY date').bind(user.id, since14, today).all<Log>(),
-    db.prepare('SELECT emotion, created_at FROM journal_entries WHERE user_id = ? AND created_at >= ? AND emotion IS NOT NULL').bind(user.id, `${since14}T00:00:00`).all<{ emotion: number; created_at: string }>(),
+    // `journal: false` (the life plan read for AI chat while Journal entries is shut to it, 2026-11-30) leaves the tagged feelings out
+    // entirely, so no number made from the journal reaches the model's ranking.
+    opts.journal === false ? Promise.resolve({ results: [] as { emotion: number; created_at: string }[] }) : db.prepare('SELECT emotion, created_at FROM journal_entries WHERE user_id = ? AND created_at >= ? AND emotion IS NOT NULL').bind(user.id, `${since14}T00:00:00`).all<{ emotion: number; created_at: string }>(),
     db.prepare('SELECT relationship, xp FROM relationship_scores WHERE user_id = ?').bind(user.id).all<{ relationship: RelationshipKey; xp: number }>(),
     db.prepare("SELECT substr(completed_at, 1, 10) AS d, COUNT(*) AS n FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ? GROUP BY d").bind(user.id, `${since14}T00:00:00`).all<{ d: string; n: number }>(),
     db.prepare('SELECT date FROM spark_completions WHERE user_id = ? AND date >= ?').bind(user.id, since14).all<{ date: string }>(),

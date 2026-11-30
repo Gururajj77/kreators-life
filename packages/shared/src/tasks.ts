@@ -1,4 +1,4 @@
-import { byKey, LOCALE, RELATIONSHIP_BY_KEY } from './core.ts';
+import { byKey, LOCALE, RELATIONSHIP_BY_KEY, RELATIONSHIPS } from './core.ts';
 import type { PageSize, RelationshipKey } from './core.ts';
 import type { LifeAreaKey } from './life.ts';
 import { LIFE_AREA_ORDER, LIFE_AREAS } from './life.ts';
@@ -259,7 +259,7 @@ export const TASK_SORTS = [
   { key: 'day', name: 'Day', blurb: 'The day to do it first, then priority.' },
   { key: 'priority', name: 'Priority', blurb: 'P0 first, then the day.' },
   { key: 'due', name: 'Due date', blurb: 'The soonest deadline first; no deadline last.' },
-  { key: 'context', name: 'By context', blurb: 'P0 first; inside each priority, the pillar your kind of day leads with. Open business comes last, by kind.' },
+  { key: 'context', name: 'By context', blurb: 'P0 first; inside each priority, the pillar your kind of day leads with, then your focus pillars. Open business comes last, by kind.' },
   { key: 'block', name: 'By time block', blurb: 'Grouped by the blocks of your day; inside each, P0 first, then area, then day.' },
   { key: 'area', name: 'By area', blurb: 'Grouped by area of life; inside each, P0 first, then the block, then day.' },
 ] as const;
@@ -460,6 +460,11 @@ export function parsePlaceDay(body: unknown): { date: string; items: PlaceDayIte
 export interface TaskContext {
   lead: RelationshipKey;
   second?: RelationshipKey | null;
+  /**
+   * The life plan's focus pillars (2026-11-30, its step 6: the onboard map's confirmed focus, GET /today's `focus`): By context puts them right
+   * after the day's lead pillar and its second, inside each priority. Left out, nothing changes.
+   */
+  focus?: readonly RelationshipKey[];
   /** The day template's slots and the person's blocks, for the block and area sorts (`DayPlan` on GET /today). */
   slots?: readonly TemplateSlot[];
   blocks?: readonly TimeBlock[];
@@ -485,8 +490,9 @@ const areaRank = (t: { lifeArea?: LifeAreaKey | null }): number => (t.lifeArea ?
 /**
  * The one ordering for a list of tasks. Stable: ties keep the order given. A task with no priority sorts after P3.
  * `context` ('By context'): priority first (P0, P1, P2, P3, then none), so a P0 always stays above everything else; inside one
- * priority the day's lead pillar comes first, then its second, then the rest, each in the Day order. Without a context it is the
- * priority order. Tasks that carry open business (`openKind`) come after all of that, grouped by kind in `OPEN_KINDS` order.
+ * priority the day's lead pillar comes first, then its second, then the life plan's focus pillars (`context.focus`, 2026-11-30), then the
+ * rest, each in the Day order. Without a context it is the priority order. Tasks that carry open business (`openKind`) come after all of
+ * that, grouped by kind in `OPEN_KINDS` order.
  */
 export function sortTasks<T extends { doDate: string | null; dueDate: string | null; dueTime: string | null; priority: Priority | null; relationship?: RelationshipKey; timeBlockId?: string | null; lifeArea?: LifeAreaKey | null; openKind?: OpenKind | null }>(
   list: T[],
@@ -495,7 +501,8 @@ export function sortTasks<T extends { doDate: string | null; dueDate: string | n
 ): T[] {
   const pri = (t: T) => (t.priority === null ? 4 : t.priority);
   const block = by === 'block' || by === 'area' ? blockRanker(context) : () => 0;
-  const rank = (t: T) => (!context ? 0 : t.relationship === context.lead ? 0 : context.second && t.relationship === context.second ? 1 : 2);
+  const focus = context?.focus ?? [];
+  const rank = (t: T) => (!context ? 0 : t.relationship === context.lead ? 0 : context.second && t.relationship === context.second ? 1 : t.relationship && focus.includes(t.relationship) ? 2 : 3);
   const day = (t: T) => t.doDate ?? t.dueDate ?? '9999-99-99';
   const due = (t: T) => t.dueDate ?? '9999-99-99';
   const time = (t: T) => t.dueTime ?? '99:99';
@@ -642,6 +649,11 @@ export interface WeekPlan {
   notes: string[];
   /** The same lines with what each is about, so a screen can offer the fix: the tasks to move, to size, or the days to fill. */
   attention: PlanAttention[];
+  /**
+   * The life plan's focus pillars (2026-11-30, its step 6): tasks under them come first among those with no day, after priority, and this one
+   * line says so on the sheet. Absent with no focus, or when no task without a day sits under one.
+   */
+  focusLine?: string;
 }
 export interface PlanTaskRef {
   id: string;
@@ -696,7 +708,7 @@ export interface PlanBlocking {
   blocks: TimeBlock[];
 }
 
-export function planWeek(today: string, tasks: readonly PlanTask[], capacityMin: number = PLAN_DAY_MINUTES, blocking?: PlanBlocking): WeekPlan {
+export function planWeek(today: string, tasks: readonly PlanTask[], capacityMin: number = PLAN_DAY_MINUTES, blocking?: PlanBlocking, focus: readonly RelationshipKey[] = []): WeekPlan {
   const dates = Array.from({ length: WEEK_PLAN_DAYS }, (_, i) => planAddDays(today, i));
   const last = dates[dates.length - 1]!;
   const est = (t: PlanTask) => t.estimateMin ?? PLAN_DEFAULT_MINUTES;
@@ -744,7 +756,9 @@ export function planWeek(today: string, tasks: readonly PlanTask[], capacityMin:
     return { blockId: id, blockHow: own ? 'picked' : byTime ? 'time' : 'suggested' };
   };
   if (blocking) for (const p of placed) putIn(p.t, p.at, blockOfTask({ timeBlockId: p.t.timeBlockId ?? null, dueTime: p.t.dueTime ?? null }, daySlots(p.at))?.blockId ?? null, est(p.t));
-  const rank = (t: PlanTask) => (t.priority ?? 9) * 2 + (t.fromPillar ? 0 : 1);
+  // Priority first, then a task under one of the life plan's focus pillars (2026-11-30), then one made from a pillar.
+  const inFocus = (t: PlanTask) => focus.includes(t.relationship);
+  const rank = (t: PlanTask) => (t.priority ?? 9) * 4 + (inFocus(t) ? 0 : 2) + (t.fromPillar ? 0 : 1);
   const sorted = [...open].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title));
   const suggestions: WeekPlanSuggestion[] = [];
   const noRoom: { id: string; title: string }[] = [];
@@ -771,7 +785,7 @@ export function planWeek(today: string, tasks: readonly PlanTask[], capacityMin:
       relationship: t.relationship,
       estimateMin: need,
       day: fit,
-      reason: t.priority !== null && t.priority <= 1 ? `P${t.priority}, so it comes early` : t.fromPillar ? 'From your pillar' : 'It had no day yet',
+      reason: t.priority !== null && t.priority <= 1 ? `P${t.priority}, so it comes early` : inFocus(t) ? 'In your focus' : t.fromPillar ? 'From your pillar' : 'It had no day yet',
       ...(blocking ? suggestedBlock(t, fit, need) : { blockId: null }),
     });
     total += 1;
@@ -831,7 +845,9 @@ export function planWeek(today: string, tasks: readonly PlanTask[], capacityMin:
     }
   }
   const shown = attention.slice(0, blocking ? 6 : 4);
-  return { from: today, capacityMin, days, suggestions, noRoom, strengthNow, strengthWith, notes: shown.map((a) => a.text), attention: shown };
+  const focusNames = RELATIONSHIPS.filter((r) => focus.includes(r.key)).map((r) => r.name);
+  const focusLine = focusNames.length && open.some(inFocus) ? `Tasks in your focus come first after priority: ${focusNames.length <= 1 ? focusNames[0] : `${focusNames.slice(0, -1).join(', ')} and ${focusNames[focusNames.length - 1]}`}.` : null;
+  return { from: today, capacityMin, days, suggestions, noRoom, strengthNow, strengthWith, notes: shown.map((a) => a.text), attention: shown, ...(focusLine ? { focusLine } : {}) };
 }
 
 /** A time of day as "9:30 am". */

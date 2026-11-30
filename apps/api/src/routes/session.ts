@@ -4,6 +4,7 @@ import {
   BREATHING,
   CONTRACT_MIN_DAYS_DEFAULT,
   DEFAULT_REAL_DAY,
+  DEFAULT_ZONE,
   DRIVES,
   isRelationshipKey,
   levelByValue,
@@ -44,6 +45,11 @@ import {
 import {
   applyExamples,
   areaInputsProblem,
+  checkRemindAt,
+  monthlyOnOrAfter,
+  movementBetween,
+  moveUpNotes,
+  RECHECK_DAYS,
   areaPriority,
   examplesProblem,
   lifePlanProgress,
@@ -66,13 +72,15 @@ import {
   type LifePlanView,
   type ScaleAnswers,
 } from '@kreators/shared/lifePlan';
+import { pillarWays, type PillarWay, type WayLayerRow, type WayTaskRow } from '@kreators/shared/lifePlanMap';
+import { LIFE_PLAN_AI_TABLES } from '@kreators/shared/lifePlanWords';
 import type { AppEnv, UserRow } from '../env';
-import { BEFORE_JOINED, beforeStart, currencyOf, DATE_RE, dayInZone, newId, nowIso, num, oneOf, personDay, shiftDate, startDay, str, objectBody } from '../db';
+import { BEFORE_JOINED, beforeStart, currencyOf, DATE_RE, dayInZone, newId, noteStmt, nowIso, num, oneOf, personDay, shiftDate, startDay, str, objectBody } from '../db';
 import { localDay } from '../coaching';
 import { askForCall, callPaymentsLive, openCall, withdrawCall } from '../liveCall';
 import { rampAtFor } from '../routineWeeks';
 import { lifeSummary } from './life';
-import { viaAssistant } from '../aiOpen';
+import { aiMayRead, viaAssistant } from '../aiOpen';
 
 /** The strategy session: the assessment, the plan it produces, and the morning routine day by day. */
 export const session = new Hono<AppEnv>();
@@ -153,27 +161,28 @@ export async function latest(db: D1Database, userId: string, date: string): Prom
  * shown long past): a weekly day gone by becomes the next Sunday on or after `date` (the signing rule), and a monthly one steps on by whole
  * thirties until it is on or after `date`.
  */
-function nextReviews(weekly: string, monthly: string, date: string): { weekly: string; monthly: string } {
+export function nextReviews(weekly: string, monthly: string, date: string): { weekly: string; monthly: string } {
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
   const w = DATE_RE.test(weekly) && weekly >= date ? weekly : shiftDate(date, dow === 0 ? 0 : 7 - dow);
-  let m = monthly;
-  if (DATE_RE.test(m) && m < date) {
-    const gapDays = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${m}T00:00:00Z`)) / 86_400_000);
-    m = shiftDate(m, Math.ceil(gapDays / 30) * 30);
-  }
-  return { weekly: w, monthly: m };
+  // The monthly one by the shared rule the cron's reminder reads too (`monthlyOnOrAfter`), so both name one day.
+  return { weekly: w, monthly: DATE_RE.test(monthly) ? monthlyOnOrAfter(monthly, date) : monthly };
 }
 
-/** latest, with the routine's repair to keep when it needed one (GET /session keeps it; a coach's read never writes). */
-async function latestRead(db: D1Database, userId: string, date: string): Promise<{ res: SessionResponse; fix: RoutineFix | null }> {
+/**
+ * latest, with the routine's repair to keep when it needed one (GET /session keeps it; a coach's read never writes). With `newest` (the
+ * owner's own read, never a coach's or a call the assistant makes) it also answers `latestCheck`, the newest check's map, in the same first
+ * batch, so it costs no round trip (2026-11-30, the life plan's step 5).
+ */
+async function latestRead(db: D1Database, userId: string, date: string, opts: { newest?: boolean } = {}): Promise<{ res: SessionResponse; fix: RoutineFix | null; storedMonthly: string | null }> {
   // Independent reads go out together, so the assistant's get_routine and the screens cost one trip here, not four.
-  const [a, r, c, days, ideal] = await Promise.all([
+  const [a, r, c, days, ideal, newest] = await Promise.all([
     db.prepare("SELECT * FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(userId).first<ARow>(),
     db.prepare('SELECT * FROM routines WHERE user_id = ? ORDER BY created_at DESC LIMIT 1').bind(userId).first<RRow>(),
     db.prepare('SELECT * FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1').bind(userId).first<CRow>(),
     db.prepare('SELECT day, day_type, steps_json, blocks_json, done FROM routine_days WHERE user_id = ? AND day > ? AND day <= ?').bind(userId, shiftDate(date, -7), date).all<DRow>(),
     // The ideal day in force: the newest any check gave (a monthly one may change it), the one the weekly ramp aims at (routineWeeks.ts).
     db.prepare(IDEAL_DAY_IN_FORCE).bind(userId).first<{ ideal_day_json: string | null }>(),
+    opts.newest ? newestCheckRead(db, userId) : null,
   ]);
   let assessment: Assessment | null = null;
   if (a) {
@@ -207,9 +216,13 @@ async function latestRead(db: D1Database, userId: string, date: string): Promise
     contract: c ? { minDays: c.min_days, checkinTime: c.checkin_time, penalty: c.penalty, nextWeekly: reviews?.weekly ?? c.next_weekly, nextMonthly: reviews?.monthly ?? c.next_monthly, signedName: c.signed_name, signedAt: c.signed_at, weeksKept: c.weeks_kept ?? 0, lastWeek: parseRoutineWeek(c.last_week_json ?? null) } : null,
     today: today ? { day: today.day, dayType: today.day_type, steps: json<string[]>(today.steps_json, []), blocks: json<BlockKey[]>(today.blocks_json, []), done: today.done === 1 } : null,
     week: { done: week.filter((d) => d === true).length, days: week },
+    ...(opts.newest ? { latestCheck: newest } : {}),
   };
-  return { res, fix: blocks?.fix ?? null };
+  // The monthly review as stored, never stepped on: the day a missed check fell due (`dueOn`, checkIsDue's one rule).
+  return { res, fix: blocks?.fix ?? null, storedMonthly: c?.next_monthly ?? null };
 }
+/** The owner's own read of the session, with the newest check's map (`latestCheck`), for every route the person calls themselves. */
+const ownLatest = async (db: D1Database, userId: string, date: string, newest: boolean): Promise<SessionResponse> => (await latestRead(db, userId, date, { newest })).res;
 
 /**
  * The person's day: the one the device sent when it is a real day no further ahead than tomorrow in their zone, else today in
@@ -265,17 +278,41 @@ function checksOf(rows: readonly CheckRow[], ps: readonly CheckPRow[]) {
   }));
 }
 /**
+ * The newest check's map (2026-11-30, the life plan's step 5): its placements after the evidence rule and the pillars it set aside, the ones the
+ * plan's `inputs` carry, so a pillar page, Pillars and the life map read one map with no plan read. Two reads through assessments_user and the
+ * placements' (assessment_id, relationship) index, sent in the session's first batch.
+ */
+async function newestCheckRead(db: D1Database, userId: string): Promise<NonNullable<SessionResponse['latestCheck']> | null> {
+  const [row, ps] = await Promise.all([
+    db.prepare('SELECT id, kind, created_at, away_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(userId).first<{ id: string; kind: Assessment['kind']; created_at: string; away_json: string | null }>(),
+    db.prepare(PLACEMENTS_OF_CHECKS).bind(userId, 1).all<CheckPRow>(),
+  ]);
+  if (!row) return null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    at: row.created_at,
+    placements: ps.results
+      .filter((p) => p.assessment_id === row.id)
+      .map((p) => {
+        const base: Placement = { relationship: p.relationship, core: p.core_level, floor: p.floor_level, evidence: p.evidence };
+        return { ...base, ...placementFlags(base) };
+      }),
+    away: parseAway(json<unknown>(row.away_json ?? '[]', [])),
+  };
+}
+/**
  * What the life plan reads, all in one turn so batchedReads sends it as one trip with whatever else the route reads then (GET /session's own
  * four): the newest `n` checks and their placements, the newest area inputs (which may be on an older check), how many checks there are, and
  * Life's summary of the five areas (`lifeSummary`, GET /life's own reading, never a second formula).
  */
-async function planReads(db: D1Database, user: UserRow, date: string, n: number) {
+async function planReads(db: D1Database, user: UserRow, date: string, n: number, opts: { journal?: boolean } = {}) {
   const [rows, ps, inputs, count, summary] = await Promise.all([
     db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(user.id, n).all<CheckRow>(),
     db.prepare(PLACEMENTS_OF_CHECKS).bind(user.id, n).all<CheckPRow>(),
     db.prepare('SELECT id, created_at, areas_json FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; created_at: string; areas_json: string }>(),
     db.prepare('SELECT COUNT(*) AS n FROM assessments WHERE user_id = ?').bind(user.id).first<{ n: number }>(),
-    lifeSummary(db, user.id, date, currencyOf(user)),
+    lifeSummary(db, user.id, date, currencyOf(user), opts),
   ]);
   const areas = inputs ? parseAreaInputs(inputs.areas_json) : null;
   return {
@@ -290,7 +327,7 @@ async function planReads(db: D1Database, user: UserRow, date: string, n: number)
  * monthly check did not ask (its ideal day is the one in force). A check's day is the person's own (`dayInZone`), and the next check is the
  * contract's monthly review when there is a contract, the date the life map shows.
  */
-function planOf(read: Awaited<ReturnType<typeof planReads>>, res: SessionResponse, zone: string): LifePlanView {
+function planOf(read: Awaited<ReturnType<typeof planReads>>, res: SessionResponse, zone: string, storedMonthly: string | null): LifePlanView {
   const assessment = res.assessment;
   return lifePlanView({
     checks: read.checks,
@@ -300,25 +337,48 @@ function planOf(read: Awaited<ReturnType<typeof planReads>>, res: SessionRespons
     checkCount: read.count,
     dayOf: (at) => dayInZone(zone, new Date(at)),
     monthly: res.contract?.nextMonthly ?? null,
+    dueMonthly: storedMonthly,
   });
+}
+
+/**
+ * The way up each pillar for the life map (2026-11-29, the life plan's step 3): each pillar's first value goal, a project under it and that
+ * project's first open task (`pillarWays`, the one rule). Two reads, both the person's own and both narrow: the active value goals, goal
+ * outcomes and projects through idx_nodes_user_kind (user_id, kind, status), a few rows a pillar; and the open tasks through the partial index
+ * of open tasks only (idx_nodes_user_open_day), so no done task is ever read, however many a long-kept habit leaves under its project. The
+ * caps only guard a very large pyramid; a person's open tasks are far fewer.
+ */
+const WAY_LAYERS = "SELECT id, kind, relationship, title, parent_id, sort_order, created_at FROM nodes WHERE user_id = ? AND kind IN ('value_goal', 'outcome', 'project') AND status = 'active' LIMIT 500";
+// do_date and due_date say where the first task opens: a dated one on Daily, an undated one (Not scheduled yet) on its pillar page.
+const WAY_TASKS = "SELECT id, title, parent_id, do_date, due_date, hidden_until, sort_order, created_at FROM nodes INDEXED BY idx_nodes_user_open_day WHERE user_id = ? AND kind = 'task' AND status = 'active' AND parent_id IS NOT NULL LIMIT 1000";
+async function waysRead(db: D1Database, userId: string, date: string): Promise<PillarWay[]> {
+  const [layers, tasks] = await Promise.all([db.prepare(WAY_LAYERS).bind(userId).all<WayLayerRow>(), db.prepare(WAY_TASKS).bind(userId).all<WayTaskRow>()]);
+  return pillarWays(layers.results, tasks.results, date);
 }
 
 /**
  * Everything the session holds. With `?plan=1` it also answers `plan` (LifePlanView): the live area ranking worked out on read from the latest
  * inputs and Life's signals, so it changes as the data does, every problem relationship and the latest movement. Asked for, so Daily's routine
  * card and the assistant never pay for Life's reads: GET /session is two round trips (three when a routine is put right), with the plan too,
- * since its reads go out in the same batch as the session's first four.
+ * since its reads go out in the same batch as the session's first four. With `&ways=1` too (the life map's own read, 2026-11-29) it also
+ * answers `ways`, the way up each pillar, whose two reads ride the same batch, so it is still two round trips.
  */
 session.get('/', async (c) => {
   const user = c.get('user');
   const db = c.env.DB;
   const date = dateOf(c.req.query('date'), user.timezone);
-  // Never for a call the assistant makes: the plan holds Life's area scores, which come from mood, sleep and stress.
-  const wantPlan = c.req.query('plan') === '1' && !viaAssistant(c);
-  const [{ res, fix }, plan] = await Promise.all([latestRead(db, user.id, date), wantPlan ? planReads(db, user, date, 2) : null]);
+  // A call the assistant makes gets the plan only through read_life_plan's door (2026-11-30, step 6): while the person has shown Life map
+  // answers and Life map to AI chat (Show to AI chat; Life map too since the review of steps 5 and 6, for the placements the words name) and
+  // only for a model that keeps nothing (`ai=private`), the rule read_journal follows, since the plan holds Life's area scores, which come
+  // from mood, sleep and stress. Then the journal's tagged feelings count in its ranking only while Journal entries is shown too. Otherwise it
+  // is left out, as before. Never the ways: AI chat reads the plan's words, never the way through a pyramid.
+  const wantPlan = c.req.query('plan') === '1' && LIFE_PLAN_AI_TABLES.every((k) => aiMayRead(c, k));
+  const wantWays = wantPlan && c.req.query('ways') === '1' && !viaAssistant(c);
+  // The newest check's map rides the first batch for the owner (`latestCheck`, 2026-11-30, step 5), never for a call the assistant makes.
+  const [{ res, fix, storedMonthly }, plan, ways] = await Promise.all([latestRead(db, user.id, date, { newest: !viaAssistant(c) }), wantPlan ? planReads(db, user, date, 2, { journal: aiMayRead(c, 'journal') }) : null, wantWays ? waysRead(db, user.id, date) : null]);
   // A routine that needed putting right is kept once, so Daily, the life map, the assistant and the Companion all read it.
   if (fix) await keepRoutineFix(db, user.id, fix);
-  return c.json(plan ? { ...res, plan: planOf(plan, res, user.timezone) } : res);
+  return c.json(plan ? { ...res, plan: planOf(plan, res, user.timezone, storedMonthly), ...(ways ? { ways } : {}) } : res);
 });
 
 /**
@@ -331,13 +391,49 @@ session.get('/progress', async (c) => {
   const user = c.get('user');
   // Its ranks keep Life's area scores (mood, sleep and stress among them), so the assistant has no door here.
   if (viaAssistant(c)) return c.json({ error: 'AI chat cannot read your progress here.' }, 403);
+  return c.json(await progressRead(db, user.id));
+});
+
+/**
+ * The checks' history as GET /session/progress answers it: the twelve newest. Two reads in one turn, so they ride whatever batch the caller
+ * sends then; owner only in both statements. A review reads its own period's checks instead (`progressBefore`).
+ */
+export async function progressRead(db: D1Database, userId: string) {
   const n = PROGRESS_CHECKS + 1;
   const [rows, ps] = await Promise.all([
-    db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(user.id, n).all<CheckRow>(),
-    db.prepare(PLACEMENTS_OF_CHECKS).bind(user.id, n).all<CheckPRow>(),
+    db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(userId, n).all<CheckRow>(),
+    db.prepare(PLACEMENTS_OF_CHECKS).bind(userId, n).all<CheckPRow>(),
   ]);
-  return c.json(lifePlanProgress(checksOf(rows.results, ps.results)));
-});
+  return lifePlanProgress(checksOf(rows.results, ps.results));
+}
+
+/**
+ * The checks a review's period needs (2026-11-30, the review of steps 5 and 6): every one kept before `until` (an ISO instant, the person's
+ * midnight after the period's last day), newest first, up to REVIEW_CHECKS, so the check before the period's first day is there even for a
+ * year of monthly checks and an older period keeps its own (the life map's twelve newest would leave them out). Two reads in one turn, owner
+ * only in both, through the assessments_user index and the placements' (assessment_id, relationship) unique index.
+ */
+const REVIEW_CHECKS = 40;
+const PLACEMENTS_OF_CHECKS_BEFORE = 'SELECT assessment_id, relationship, core_level, floor_level, evidence FROM placements WHERE +user_id = ?1 AND assessment_id IN (SELECT id FROM assessments WHERE user_id = ?1 AND created_at < ?3 ORDER BY created_at DESC, rowid DESC LIMIT ?2)';
+export async function progressBefore(db: D1Database, userId: string, until: string) {
+  const [rows, ps] = await Promise.all([
+    db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(userId, until, REVIEW_CHECKS).all<CheckRow>(),
+    db.prepare(PLACEMENTS_OF_CHECKS_BEFORE).bind(userId, REVIEW_CHECKS, until).all<CheckPRow>(),
+  ]);
+  return lifePlanProgress(checksOf(rows.results, ps.results), REVIEW_CHECKS);
+}
+
+/**
+ * The plan and the ways up each pillar for Home's brief (2026-11-30, step 6), read only for someone with a check while Life is off, so the
+ * brief can give the first area's next step where Home's Start here line cannot show. The plan's reads and the ways' two go out in one turn,
+ * so they ride the brief's own batch. `monthly` is the contract's next review as GET /session works it out (`nextReviews`), `stored` the same
+ * review as stored (`dueOn`). The onboard fallback is left out: with a check, the newest one holds every part the brief reads.
+ */
+export async function planForBrief(db: D1Database, user: UserRow, date: string, monthly: string | null, stored: string | null): Promise<{ view: LifePlanView; ways: PillarWay[] }> {
+  const [read, ways] = await Promise.all([planReads(db, user, date, 2), waysRead(db, user.id, date)]);
+  const view = lifePlanView({ checks: read.checks, areas: read.areas, summary: read.summary, checkCount: read.count, dayOf: (at) => dayInZone(user.timezone, new Date(at)), monthly, dueMonthly: stored });
+  return { view, ways };
+}
 
 /**
  * The live call with a coach, a paid service (liveCall.ts). GET is the person's open ask, if any. POST is the yes from the
@@ -417,7 +513,17 @@ session.post('/assessment', async (c) => {
   placements = applyExamples(placements, examples);
   // The check before this one and Life's live signals, for the ranking kept with it and for what a later check did not ask. One round trip.
   const date = dateOf(undefined, user.timezone);
-  const before = await planReads(db, user, date, 1);
+  // With the person's latest contract, whose monthly review moves on once this check is kept (2026-11-30, the life plan's step 5): in the
+  // same turn, so still one round trip.
+  // And, for a later check that sets a pillar aside, the onboard map's focus, which Daily's By context and Plan my week read (the review of
+  // steps 5 and 6): the pillar leaves it in the same batch as the check, as PUT /away does. Still one round trip.
+  const [before, deal, onboard] = await Promise.all([
+    planReads(db, user, date, 1),
+    db.prepare('SELECT id, next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; next_monthly: string }>(),
+    kind !== 'onboard' && away.length ? db.prepare("SELECT id, focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string }>() : null,
+  ]);
+  const onboardFocus = onboard ? json<RelationshipKey[]>(onboard.focus_json, []) : [];
+  const focusLeft = onboardFocus.filter((k) => !away.includes(k));
   const fears: Fear[] = (Array.isArray(body.fears) ? body.fears : [])
     .map((f) => (f && typeof f === 'object' ? (f as Record<string, unknown>) : {}))
     .filter((f) => isRelationshipKey(f.relationship) && str(f.text, 120))
@@ -470,13 +576,24 @@ session.post('/assessment', async (c) => {
   // work, any number (2026-11-29, the founder: "can be more than 2"), or the plan's own first pillars when none is below Courage; an older
   // client's seven placements keep pickFocus, floors under Courage first, two at most as that client always showed.
   const focus = scale || areas ? suggestedFocus(planWith(null), placements.map((p) => p.relationship).filter((k) => !away.includes(k))) : pickFocus(placements, insecurities, away);
+  // The monthly check (2026-11-30, step 5): the next one is due thirty days after this check's own day, in the person's zone. The contract's
+  // monthly review moves there, guarded on the date read so two checks at once move it once, and the reminder wakes at nine that day.
+  const zone = user.timezone || DEFAULT_ZONE;
+  const nextMonthly = shiftDate(dayInZone(zone, new Date(now)), RECHECK_DAYS);
+  // One inbox note for each relationship that moved up since the check before, never one that moved down, on a fixed id per check.
+  const ups = before.checks[0] ? moveUpNotes(movementBetween(before.checks[0], check)) : [];
   await db.batch([
     db
       .prepare('INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, user.id, kind, JSON.stringify(fears), JSON.stringify(insecurities), JSON.stringify(scores), JSON.stringify(realDay), JSON.stringify(focus), JSON.stringify(away), kept(areas), kept(scale), kept(examples), kept(idealDay), JSON.stringify(storedRanks(ranks)), now),
     ...placements.map((p) => db.prepare('INSERT INTO placements (id, assessment_id, user_id, relationship, core_level, floor_level, core_band, floor_band, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), id, user.id, p.relationship, p.core, p.floor, levelByValue(p.core)!.band, levelByValue(p.floor)!.band, p.evidence, now)),
+    ...(deal ? [db.prepare('UPDATE contracts SET next_monthly = ? WHERE id = ? AND user_id = ? AND next_monthly = ?').bind(nextMonthly, deal.id, user.id, deal.next_monthly)] : []),
+    // Guarded on the focus read, so a focus changed in another tab meanwhile is never written over.
+    ...(onboard && focusLeft.length !== onboardFocus.length ? [db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ? AND user_id = ? AND focus_json = ?').bind(JSON.stringify(focusLeft), onboard.id, user.id, onboard.focus_json)] : []),
+    db.prepare('UPDATE users SET check_remind_at = ? WHERE id = ?').bind(checkRemindAt(nextMonthly, zone), user.id),
+    ...ups.map((u) => noteStmt(db, { id: `life-up-${id}-${u.relationship}`, userId: user.id, kind: 'reminder', title: u.title, body: u.body, link: '/tower#life-map-moved' }, 'once')),
   ]);
-  const res = await latest(db, user.id, date);
+  const res = await ownLatest(db, user.id, date, !viaAssistant(c));
   return c.json({ ...res, suggestedFocus: focus, plan: planWith(res) }, 201);
 });
 
@@ -519,7 +636,37 @@ session.put('/away', async (c) => {
       : []),
     ...(newest && newest.id !== a.id ? [db.prepare('UPDATE assessments SET away_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(toggled(newest.away_json)), newest.id, user.id)] : []),
   ]);
-  return c.json(await latest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone)));
+  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
+});
+
+/**
+ * Change the focus after a monthly check (2026-11-30, the life plan's step 5: "a monthly re-check that moves you to the next pillar or area"):
+ * the pillars to work on now, any number of the newest map's own placed relationships (never one set aside or not placed), at least one, on
+ * the onboard assessment that holds the confirmed focus. The person picks it; nothing moves by itself. The routine, practices and contract
+ * stay as they were. `from` is the focus the screen read: a focus changed since (another tab, the life map) answers 409 with the one kept,
+ * and the write is guarded on the stored words too, so two saves at once land once. Limit `prefs`.
+ */
+session.put('/focus', async (c) => {
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  if (!Array.isArray(body.focus)) return c.json({ error: 'Send the pillars to focus on as a list.' }, 400);
+  if (!Array.isArray(body.from)) return c.json({ error: 'Send the focus you read.' }, 400);
+  const [a, newest] = await Promise.all([
+    db.prepare("SELECT id, focus_json, away_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; away_json: string | null }>(),
+    newestCheckRead(db, user.id),
+  ]);
+  if (!a || !newest) return c.json({ error: 'do the assessment first' }, 400);
+  const placed = new Set(newest.placements.map((p) => p.relationship).filter((k) => !newest.away.includes(k)));
+  const focus = [...new Set(body.focus.filter(isRelationshipKey))].filter((k) => placed.has(k));
+  if (focus.length === 0) return c.json({ error: 'pick at least one pillar to focus on' }, 400);
+  const kept = json<RelationshipKey[]>(a.focus_json, []);
+  const read = [...new Set(body.from.filter(isRelationshipKey))];
+  const same = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((k) => y.includes(k));
+  if (!same(read, kept)) return c.json({ error: 'changed', focus: kept }, 409);
+  const wrote = await db.prepare('UPDATE assessments SET focus_json = ? WHERE id = ? AND user_id = ? AND focus_json = ?').bind(JSON.stringify(focus), a.id, user.id, a.focus_json).run();
+  if (!wrote.meta.changes) return c.json({ error: 'changed', focus: kept }, 409);
+  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
 /** The plan: the focus the person settled on, the routine ramped from their day, the practices, and the signed contract. */
@@ -567,10 +714,11 @@ session.post('/plan', async (c) => {
     // The weekly check reads only the newest contract: the older ones stop being read, and the new one is read once its first Sunday is over.
     db.prepare('UPDATE contracts SET ramp_at = NULL WHERE user_id = ? AND ramp_at IS NOT NULL').bind(user.id),
     db.prepare('INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at, ramp_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), user.id, a.id, num(ct.minDays, CONTRACT_MIN_DAYS_DEFAULT, 1, 7) ?? CONTRACT_MIN_DAYS_DEFAULT, checkinTime, oneOf(ct.penalty, PENALTIES.map((p) => p.key) as unknown as readonly Contract['penalty'][], 'streak'), nextWeekly, nextMonthly, signedName, now, rampAtFor(nextWeekly, user.timezone)),
-    // The contract's check-in time is the daily reminder: one time, one place.
-    db.prepare('UPDATE users SET reminder_time = ? WHERE id = ?').bind(checkinTime, user.id),
+    // The contract's check-in time is the daily reminder: one time, one place. Its monthly review is when the monthly check's reminder
+    // wakes, at nine that day in the person's zone (2026-11-30, step 5).
+    db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, checkRemindAt(nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
   ]);
-  return c.json(await latest(db, user.id, today), 201);
+  return c.json(await ownLatest(db, user.id, today, !viaAssistant(c)), 201);
 });
 
 /** A day of the routine: which morning steps were done. Done only when every step of that day type is ticked. */
@@ -591,7 +739,7 @@ session.patch('/routine', async (c) => {
   const problem = (body.general !== undefined && routineTimesProblem(next.general)) || (body.exceptional !== undefined && routineTimesProblem(next.exceptional)) || null;
   if (problem) return c.json({ error: problem }, 400);
   await db.prepare('UPDATE routines SET general_json = ?, exceptional_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(next.general), JSON.stringify(next.exceptional), r.id, user.id).run();
-  return c.json(await latest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone)));
+  return c.json(await ownLatest(db, user.id, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
 session.post('/day', async (c) => {
@@ -622,7 +770,7 @@ session.post('/day', async (c) => {
     )
     .bind(user.id, day, dayType, JSON.stringify(steps), JSON.stringify(sentBlocks ?? []), done, nowIso())
     .run();
-  return c.json(await latest(db, user.id, day));
+  return c.json(await ownLatest(db, user.id, day, !viaAssistant(c)));
 });
 
 /**

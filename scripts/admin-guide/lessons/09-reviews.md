@@ -7,6 +7,7 @@ In this lesson you'll learn:
 - How templates give each kind of review its own questions.
 - How the review calendar reminds her on the day.
 - How a task is brought to a review, and how business metrics work.
+- How a month's review shows what moved in her life plan.
 - What an admin can check.
 
 ## Find it
@@ -30,14 +31,15 @@ Each period has one review per person. A period that has not started yet cannot 
 
 1. Riya opens **Reviews** and uses the period control at the top to choose Month and last month.
 2. Under **The numbers**, each tile sits next to the month before. She taps a tile to go where it comes from. Water, habits and more sit here too, and focus and budgets show while Mindfulness and Finance are on.
-3. **Day by day** shows her xp per day, and a ring of xp by pillar.
-4. **Your goal outcomes, that month** lists the layer this review walks. **Add to my answer** puts a line under the first question.
-5. **Tasks you brought** lists any task she flagged.
-6. Under **Your monthly review**, she answers one question at a time. Each has a small line naming its idea, such as CBT, ACT or the Gita. Short answers are fine, and she can skip a heavy one.
-7. Under **How did it go?** she taps a face, and writes **The one thing to remember**.
-8. She taps **Save this review**.
+3. **Your life plan, that month** comes right after. Each of her five areas shows its rank at the start of the month and at its end. Then come the moves her monthly check found, each with its tag and date, like **Above Courage** for Family. **Life map** opens her life map.
+4. **Day by day** shows her xp per day, and a ring of xp by pillar.
+5. **Your goal outcomes, that month** lists the layer this review walks. **Add to my answer** puts a line under the first question.
+6. **Tasks you brought** lists any task she flagged.
+7. Under **Your monthly review**, she answers one question at a time. Each has a small line naming its idea, such as CBT, ACT or the Gita. Short answers are fine, and she can skip a heavy one.
+8. Under **How did it go?** she taps a face, and writes **The one thing to remember**.
+9. She taps **Save this review**.
 
-The review is saved with the numbers as they were. New data or a changed template never rewrites it. She can change her words and save again. Her saved reviews show under **Past reviews**, and daily ones fold apart under **Daily reviews**.
+The review is saved with the numbers and her life plan part as they were. New data or a changed template never rewrites it. She can change her words and save again. Her saved reviews show under **Past reviews**, and daily ones fold apart under **Daily reviews**.
 
 The Monthly review opens with "Look at your goal outcomes, pillar by pillar. What did you see this month that shows one is working?" A review is a look back, not therapy. If a member says a question felt heavy, tell them it can be skipped.
 
@@ -96,6 +98,7 @@ Each metric then sits against its target for the period on screen, from the week
 
 - **Private words:** a review is the owner's. Journal and wellbeing numbers in it go only to its owner. A super admin can read her saved answers only through **Tables** in **People**, read only, never the numbers kept with them, and each look goes in the audit log.
 - **Coaches:** a coach sees saved reviews only while the student's Reflection switch or her Reviews table is on for them, and never the snapshot of numbers.
+- **Her life plan part:** it shows on a month, a quarter, a half year or a year, once she has a check by the period's end. While the period runs, its end reads "at your last check". It is hers alone: never on the dashboards' By period block, never to a coach, and never to the assistant.
 - **Business metrics:** the switch is the person's own. While it is off, the server refuses everything but the switch. The Agency numbers come from that person's own Agency records.
 - **Reminders:** the cron sends each reminder once. A day missed while nothing ran is skipped, never sent late.
 - **Switches:** in Admin, **Flags**, the Reviews row sets On, Minimum role, Rollout % and Overrides. In **People**, **What does this person see?** sets it for one person.

@@ -72,7 +72,7 @@ describe('the rank card says the reason that decided the rank', () => {
   });
   it('a logged score or the map can lead too, and an area with nothing to say keeps its first line', () => {
     const live = areaPriority({ order: [], struggle: {} }, { live: { emotional: { score: 10, logged: 2 } } });
-    expect(live.find((r) => r.area === 'emotional')!.lead).toBe('Your emotional score this week is 10 of 100.');
+    expect(live.find((r) => r.area === 'emotional')!.lead).toBe('From what you logged this week, your emotional score is 10 of 100.');
     const map = areaPriority(null, { problems: [{ relationship: 'parent_child', floor: 20 }] });
     expect(map.find((r) => r.area === 'emotional')!.lead).toBe('On your map, Family drops below Courage.');
     const quiet = areaPriority(null).find((r) => r.area === 'physical')!;

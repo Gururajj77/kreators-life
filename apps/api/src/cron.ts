@@ -21,6 +21,7 @@ import { countingD1, newTally } from './d1Guard';
 import { batchedReads } from './d1Batch';
 import { Tick, TICK_TRIPS, type Job, type Turn } from './cronTick';
 import { judgeRoutineWeeks } from './routineWeeks';
+import { remindLifeChecks } from './lifeChecks';
 import { runInactivity } from './inactivity';
 import { hashOldSessions } from './sessions';
 
@@ -104,6 +105,8 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
     reminders('supplements', sendSupplementReminders),
     // The strategy session's weekly check: once a person's Sunday is over, the week's ramp or what a short week costs (routineWeeks.ts).
     { name: 'routineWeeks', run: (turn) => judgeRoutineWeeks(db, now, turn) },
+    // The life plan's monthly check: one note from nine on the day it is due, in the person's zone (lifeChecks.ts).
+    reminders('lifeChecks', (w, turn) => remindLifeChecks(w.db, w.now, w.windowMin, turn)),
     // Worth nothing once the event starts, so up front: a rush of notes at nine must not use up the hour before a ten o'clock event.
     { name: 'events', first: true, run: (turn) => sendEventReminders(db, turn) },
     { name: 'circles', run: (turn) => matchDueCircles(db, turn) },
@@ -152,7 +155,7 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
     weekly: n('weekly'),
     content: n('content'),
     submissions: n('submissions'),
-    reminders: n('checkins') + n('custom') + n('tasks') + n('reviews') + n('invoices') + n('agencyDue') + n('focus') + n('supplements'),
+    reminders: n('checkins') + n('custom') + n('tasks') + n('reviews') + n('invoices') + n('agencyDue') + n('focus') + n('supplements') + n('lifeChecks'),
     events: n('events'),
     season: n('season'),
     agency: n('agency'),

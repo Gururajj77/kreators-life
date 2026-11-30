@@ -40,7 +40,7 @@ import { heldBack, modelOnly, readsOf, withReads } from '../aiOpen';
  */
 
 /** The read tools the Companion may call: the day, and for a model that keeps nothing, the trackers and the journal. */
-export const COMPANION_TOOLS: ReadonlySet<string> = new Set(['get_daily', 'get_routine', 'get_reminders', 'get_week_plan', 'get_wellbeing', 'get_focus', 'read_journal', 'read_table']);
+export const COMPANION_TOOLS: ReadonlySet<string> = new Set(['get_daily', 'get_routine', 'get_reminders', 'get_week_plan', 'get_wellbeing', 'get_focus', 'read_journal', 'read_table', 'read_life_plan']);
 for (const name of COMPANION_TOOLS) if (TOOL_BY_NAME[name]?.risk !== 'read') console.error(`companion: ${name} is not a read tool`);
 
 const ONLY_READS = 'The Companion only reads. Bumling can change things.';

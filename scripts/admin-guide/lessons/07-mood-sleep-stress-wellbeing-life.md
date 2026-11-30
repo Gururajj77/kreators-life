@@ -6,6 +6,7 @@ In this lesson you'll learn:
 - How Riya finds the trackers and logs her first day.
 - How Wellbeing turns four trackers and a streak into one score.
 - How Life scores the five areas of life, in their fixed order.
+- How Life shows where to start, and how each area lives in its own app.
 - What an admin can see and switch for these apps.
 
 ## Find them
@@ -75,6 +76,27 @@ The parts come from what she already logs:
 
 Each part is a link to the place she acts on it. A part with no data says "no data" and does not count against her.
 
+## Where to start
+
+After the strategy session, her five areas are ranked by what matters most to her, how hard each one is, what she logs and her map.
+
+1. Right before the five area cards, Life shows **Start with Emotional**: the main reason and her next step, like "Next for Family: Call Mum". She taps the step to go where it is done.
+2. **Open Mood** at the card's foot opens the area's own app.
+3. The five cards keep their usual order. Each wears its rank today, like "First to work on".
+
+## Each area in its own app
+
+Each area also lives in one app: physical in Fitness, financial in Finance, mental in Stress, emotional in Mood and spiritual in Mindfulness.
+
+1. Riya opens **Mood**. Right after **By period** sits **Your emotional area**.
+2. Its line gives the rank, like "First of your five areas to work on today", and a card gives the main reason.
+3. Small tags say what she said and logged, like "From what you logged: 75 of 100". A tag the reason already says is left out.
+4. **Its rank, check by check** is a closed fold. It shows once she has two checks.
+5. **The pillars that hold it up** lists Friends, Family and Love. Each card says where it is now, its next step up and the way there through her own pyramid. One below Courage says **Needs work** and comes first.
+6. **Life map** opens Where you are now on her life map.
+
+Before the session, the part is one quiet line that points to it.
+
 ## Log movement
 
 Life has a quick way to log minutes. Fitness has the full one.
@@ -99,6 +121,10 @@ Wellbeing numbers are private, like the journal.
 - **Switches:** in Admin, **Flags**, each of the five apps has its own row: On, Minimum role, Rollout % and Overrides.
 - **One person:** in Admin, **People**, use **What does this person see?** to tick or untick an app for one person.
 - **No pay:** logging these trackers pays no xp, so there is nothing to take back or check for cheating.
+- **Where to start is hers:** Start with, the rank tags and the area parts read her own plan, on her own screens. No admin screen shows them.
+- **A tie shows nothing:** when nothing she said, logged or placed on her map sets one area apart, Start with, the rank line and the rank tags stay away. The usual order alone would pick, and that says nothing about her.
+- **Its app off, its part gone:** an area's part lives only in its own app. If the team switches Mood off for her, or she hides it, her emotional part goes with it. Life and her life map still show all five.
+- **A short wait:** her ranks are read again when she opens a screen once five minutes have passed, and at once after a new check. If Start with still names a task she just ticked, ask her to open Life again in a few minutes.
 
 If someone says a score looks wrong, ask what they logged this week. A score is built only from their own logs.
 

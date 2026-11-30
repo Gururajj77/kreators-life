@@ -5,6 +5,7 @@ In this lesson you'll learn:
 
 - What sits on the Profile tab, from top to bottom.
 - How Riya hides and unhides apps, sets how groups open and puts apps in her own order.
+- How she changes what she came for, and sees the apps that fit.
 - How she builds her public page, with links and switches.
 - Where her badges and her year live, and what an admin can do.
 
@@ -12,7 +13,7 @@ In this lesson you'll learn:
 
 The Profile tab opens with a cover: her picture, her name and a small badge for her role. **Sign out** sits at the top right and always asks first. Three buttons sit on the cover: **See my public page**, **Edit page** and **Plans and credits**.
 
-## Step two: who you are
+## Step two: Who you are and What you came for
 
 Under **Who you are**, every tag is a tile to pick, like Content creator and Freelancer.
 
@@ -21,6 +22,13 @@ Under **Who you are**, every tag is a tile to pick, like Content creator and Fre
 3. To change her apps by her answers, she taps **Match my apps again**. The setup chat opens with her last answers filled in, and only the chat shows and hides apps for her.
 
 Tags never show on her public page.
+
+Right under Who you are, **What you came for** keeps what she told the setup chat: up to three things she wants, and what gets in her way.
+
+1. She opens **What you want** and taps **Sort out my money**. It saves at once.
+2. The change never shows or hides an app. Finance is hidden for her, so **These apps fit your new answers** lists it under the folds, with why and an outline **Show**. She leaves it for the Finance lesson.
+3. The cross beside it, **Not now**, sets an app aside on that device, until a new answer fits it again.
+4. The **Apps** page has a list like it under its count, **These apps fit your answers**. It leaves out the apps the setup chat already offered her. Once her strategy session ranks her five areas, the first area's own app can join it, like Finance for Financial.
 
 ## Step three: Appearance and Features
 
@@ -81,6 +89,7 @@ Her journal and wellbeing never appear on her page. The page ends with "Made wit
 3. **Badges and honors:** in her row, **Badges given by hand** and **Honors**. A badge she earned is never taken away there.
 4. **Her page:** you cannot change her page. If a page breaks the terms, the account can be deleted from People, after a sheet asks first. A page opens to others only while its account has an email and is not closed. If someone says their page reads as not open, check those two before the switches.
 5. **Her tags:** tags are private. They never reach her public page.
+6. **What she came for:** it is hers, and no admin screen changes it. It never switches an app, and an app the team keeps closed for her is never suggested. If two of her tabs change it at once, the later one reloads and says "Changed somewhere else. Reloaded."
 
 ## The bottom line
 

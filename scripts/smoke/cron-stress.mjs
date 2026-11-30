@@ -330,6 +330,45 @@ const noTwice = (R) => count(R, 'SELECT COUNT(*) c FROM (SELECT user_id, title, 
   R.close();
 }
 
+// ---- 7. The monthly check's note (lifeChecks.ts) for far more people than one tick reads, all due at nine: the job must say it left people
+// (`more`), so the reminders' window reaches back and nobody past the first hour is counted late and moved on unsent (2026-11-30).
+{
+  console.log('\n7. 700 monthly checks due at nine in India');
+  const D1 = copyOf('checks');
+  const R = D1.raw;
+  const nine = new Date();
+  nine.setUTCHours(3, 30, 0, 0);
+  closeLastMonth(R, nine);
+  const today = new Date(nine.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const last = new Date(nine.getTime() - 30 * 86_400_000).toISOString();
+  R.exec('BEGIN');
+  for (let i = 0; i < 700; i++) {
+    R.prepare("INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, created_at) VALUES (?, ?, 'onboard', '[]', '[]', '{}', '{}', '[]', ?)").run(`lc${i}`, `u${i}`, last);
+    R.prepare("INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at) VALUES (?, ?, ?, 5, '21:00', 'streak', ?, ?, 'X', ?)").run(`lk${i}`, `u${i}`, `lc${i}`, today, today, last);
+    R.prepare('UPDATE users SET check_remind_at = ? WHERE id = ?').run(nine.toISOString(), `u${i}`);
+  }
+  R.exec('COMMIT');
+  const told = () => count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'life-check-%'");
+  const behind = () => count(R, "SELECT COUNT(*) c FROM cron_state WHERE key = 'behind_since'");
+  let most = 0;
+  let wasBehind = false;
+  let n = 0;
+  for (; n < 16; n += 1) {
+    D1.stats.trips = 0;
+    D1.stats.limit = 50;
+    await runScheduled({ DB: D1 }, CRON, new Date(nine.getTime() + n * 15 * 60_000)).catch((e) => check(`tick ${n} never throws`, false, e.message));
+    most = Math.max(most, D1.stats.trips);
+    if (behind()) wasBehind = true;
+    if (told() === 700 && !behind()) break;
+  }
+  check('everyone due at nine is told, however many: a full read says it left people', told() === 700, `${told()} of 700 after ${n + 1} ticks`);
+  check('nobody was told twice', noTwice(R) === 0);
+  check('the ticks knew they were behind while people waited, and caught up after', wasBehind && behind() === 0, `${wasBehind} ${behind()}`);
+  check('each is looked at next on their next monthly review', count(R, 'SELECT COUNT(*) c FROM users WHERE check_remind_at > ?', nine.toISOString()) === 700);
+  check(`no tick passed 45 round trips (the most was ${most})`, most <= 45);
+  R.close();
+}
+
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

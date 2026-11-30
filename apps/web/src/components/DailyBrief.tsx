@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Check } from 'lucide-react';
 import { api } from '../lib/api';
+import { HomeStartHereSlot } from './AreaPanelSlot';
 import { Icon } from './Icon';
 import { Skeleton } from './Skeleton';
 import { useAuthed, useMe } from '../lib/queries';
@@ -144,6 +145,9 @@ export function DailyBrief({ date, hour }: { date: string; hour: number }) {
             <p className="m-0 text-subhead text-ink-soft">Three things that changed, and three next steps, from your own numbers.</p>
             <Lines title="What changed" lines={d.brief.signals} label="What changed" />
             <Lines title="Next steps" lines={d.brief.actions} label="Next steps" />
+            {/* Start here (2026-11-29, the life plan's step 4): the area ranked first today and its next step, from the plan's own read (lazy, its
+                own chunk), never from the brief's, so the brief's reads are as they were. Only while Life or that area's app is on. */}
+            <HomeStartHereSlot />
             {d.brief.coach && <Lines title="Your students" lines={d.brief.coach} label="Your students" />}
             {d.brief.team && <Lines title="For the team" lines={d.brief.team} label="For the team" />}
           </div>

@@ -402,6 +402,10 @@ export const api = {
     datePrefs?: Partial<DatePrefs>;
     /** The sections of Daily the person hid with View (Daily's Tasks heading); the whole set, checked by dailyViewProblem. */
     dailyView?: DailyView;
+    /** What you came for (Profile): the setup chat's goals and what gets in the way, both lists, checked by intakeProblem; never switches an app. */
+    intake?: { goals: string[]; blockers: string[] };
+    /** The intake's `at` the screen read (null for none): a newer save elsewhere answers 409 `changed`. */
+    intakeAt?: string | null;
     avatarUrl?: string;
     socials?: Socials;
       publicSettings?: Partial<PublicSettings>;
@@ -1095,13 +1099,16 @@ export const api = {
    * the examples for high claims, the five areas and the ideal day instead, and gets the plan back.
    */
   submitAssessment: (body: {
+    /** `monthly` for the monthly check (2026-11-30, the life plan's step 5): the areas and the map only, the rest carried forward. */
+    kind?: 'onboard' | 'monthly';
     placements?: Placement[];
     scale?: ScaleAnswers;
     examples?: ExampleAnswers;
     areas?: AreaInputs | null;
     idealDay?: IdealDay | null;
-    fears: Fear[];
-    insecurities: Insecurity[];
+    fears?: Fear[];
+    /** Left out by the monthly check: the server then carries the newest check's list forward. */
+    insecurities?: Insecurity[];
     scores?: Scores;
     behaviour?: Partial<Record<RelationshipKey, number>>;
     realDay: RealDay;

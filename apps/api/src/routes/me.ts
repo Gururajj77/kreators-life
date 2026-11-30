@@ -28,7 +28,7 @@ import type { Context } from 'hono';
 import { deleteAccount, StillClosing } from '../account';
 import { askToCoach, isCoach } from '../coaching';
 import { currencyOf, GONE_NOW, parseSocials } from '../db';
-import { appPrefsProblem, dailyViewProblem, parseDailyView, datePrefsProblem, isAutoHandle, isCurrency, MAX_INTERESTS, parseAppPrefs, parseDatePrefs, parseIdentities, parseLinkBlocks, passwordProblem, TRACKED_EVENTS, type TrackedEvent } from '@kreators/shared';
+import { appPrefsProblem, dailyViewProblem, intakeProblem, parseDailyView, datePrefsProblem, isAutoHandle, isCurrency, MAX_INTERESTS, parseAppPrefs, parseDatePrefs, parseIdentities, parseIntake, parseLinkBlocks, parseSetup, passwordProblem, TRACKED_EVENTS, type TrackedEvent } from '@kreators/shared';
 import type { Organization, PortfolioItem } from '@kreators/shared';
 
 export const me = new Hono<AppEnv>();
@@ -276,6 +276,32 @@ me.patch('/', async (c) => {
     const view = parseDailyView(body.dailyView);
     dailyView = view.hidden.length ? JSON.stringify(view) : null;
   }
+  // What you came for (Profile, 2026-11-29, the founder: "allow the setup chats answers to be updated later ... but show them as
+  // suggestions"): the setup chat's goals and what gets in the way, both lists at once, read by parseSetup's own rules once intakeProblem
+  // passes. It never switches an app: the screen suggests the apps that fit, each with an outline Show. Guarded twice: `intakeAt` is the save
+  // the screen read (null for none), so a tab left open never writes over a newer change (409 `changed` with what is kept now), and the
+  // write itself only lands on the value this request read.
+  let intake: string | null = null;
+  if ('intake' in body) {
+    const bad = intakeProblem(body.intake);
+    if (bad) return c.json({ error: bad }, 400);
+    // The save the screen read is always sent (null for none), so a tab left open can never skip the guard by leaving it out (2026-11-29).
+    if (!('intakeAt' in body) || (body.intakeAt !== null && typeof body.intakeAt !== 'string')) return c.json({ error: 'send the intakeAt you read' }, 400);
+    const kept = parseIntake(user.intake_json);
+    if ((typeof body.intakeAt === 'string' ? body.intakeAt : null) !== kept.at) return c.json({ error: 'changed', intake: kept }, 409);
+    const said = parseSetup(body.intake);
+    // What the setup chat last saved rides along unchanged, so Apps can tell an answer changed here from one that chat already heard. An
+    // intake from before it was kept takes the lists as stored (only that chat wrote them) and the tags as they stand.
+    const tags = (() => {
+      try {
+        return parseIdentities(JSON.parse(user.identities || '[]'));
+      } catch {
+        return [];
+      }
+    })();
+    const base = kept.base ?? { identities: tags, goals: kept.goals, blockers: kept.blockers };
+    intake = JSON.stringify({ goals: said.goals, blockers: said.blockers, at: nowIso(), base });
+  }
   const avatarUrl = 'avatarUrl' in body ? (/^https?:\/\//.test(str(body.avatarUrl, 500)) ? str(body.avatarUrl, 500) : '') : user.avatar_url;
   // A social link is opened by everyone who visits the page, so one that is not http or https is refused out loud, never quietly dropped.
   if (body.socials && typeof body.socials === 'object') for (const k of ['instagram', 'youtube', 'x', 'website'] as const) if (badLink((body.socials as Record<string, unknown>)[k], 200)) return c.json({ error: `each social link needs ${LINK_PROBLEM}` }, 400);
@@ -283,10 +309,20 @@ me.patch('/', async (c) => {
   const publicJson = body.publicSettings && typeof body.publicSettings === 'object' ? JSON.stringify(parsePublicSettings({ ...publicOf(user), ...(body.publicSettings as Record<string, unknown>) })) : user.public_json;
   // Link blocks: cleaned in shared, every block gets an id here so clicks can be counted.
   const links = Array.isArray(body.links) ? JSON.stringify(parseLinkBlocks(body.links).map((b) => ({ ...b, id: b.id || newId().slice(0, 12) }))) : user.links_json;
-  await db
-    .prepare('UPDATE users SET display_name = ?, creator_type = ?, leaderboard_opt_in = ?, bio = ?, reminder_time = ?, handle = ?, skills = ?, categories = ?, goals = ?, experience_level = ?, availability = ?, location = ?, open_to_intros = ?, interests = ?, identities = ?, city = ?, area = ?, lat = ?, lng = ?, timezone = ?, currency = ?, app_prefs_json = ?, date_prefs_json = ?, daily_view_json = ?, avatar_url = ?, socials_json = ?, public_json = ?, links_json = ?, phone = ? WHERE id = ?')
-    .bind(displayName, focus, optIn, bio, reminderTime, handle, skills, categories, goals, experienceLevel, availability, location, openToIntros, interests, identities, city, area, lat, lng, timezone, currency, appPrefs, datePrefs, dailyView, avatarUrl, socials, publicJson, links, phone, user.id)
-    .run();
+  const fields = [displayName, focus, optIn, bio, reminderTime, handle, skills, categories, goals, experienceLevel, availability, location, openToIntros, interests, identities, city, area, lat, lng, timezone, currency, appPrefs, datePrefs, dailyView, avatarUrl, socials, publicJson, links, phone];
+  const setSql = 'UPDATE users SET display_name = ?, creator_type = ?, leaderboard_opt_in = ?, bio = ?, reminder_time = ?, handle = ?, skills = ?, categories = ?, goals = ?, experience_level = ?, availability = ?, location = ?, open_to_intros = ?, interests = ?, identities = ?, city = ?, area = ?, lat = ?, lng = ?, timezone = ?, currency = ?, app_prefs_json = ?, date_prefs_json = ?, daily_view_json = ?, avatar_url = ?, socials_json = ?, public_json = ?, links_json = ?, phone = ?';
+  // The intake is written only when it was sent, and then only over the value read, so a setup chat saved meanwhile is never written over:
+  // nothing changes and the screen reads it again (409).
+  const wrote = intake === null
+    ? await db.prepare(`${setSql} WHERE id = ?`).bind(...fields, user.id).run()
+    : await db.prepare(`${setSql}, intake_json = ? WHERE id = ? AND intake_json IS ?`).bind(...fields, intake, user.id, user.intake_json).run();
+  if (intake !== null && !wrote.meta.changes) {
+    const latest = await getUser(db, user.id);
+    return c.json({ error: 'changed', intake: parseIntake(latest?.intake_json) }, 409);
+  }
+  // A new zone moves nine in the morning: the monthly check's reminder looks again on the next tick and sets its time in the new zone
+  // (lifeChecks.ts; 2026-11-30, the life plan's step 5). One statement, only when the zone changed and a check is waiting.
+  if (timezone !== (user.timezone || 'Asia/Kolkata')) await db.prepare('UPDATE users SET check_remind_at = ? WHERE id = ? AND check_remind_at IS NOT NULL').bind(nowIso(), user.id).run();
   if (handle && isAutoHandle(user.handle) && !isAutoHandle(handle)) await track(db, user.id, 'profile_published', { minutesSinceSignup: Math.round((Date.now() - new Date(user.created_at).getTime()) / 60_000) });
   // Picking the Life coach tag on Profile asks to become one, as the setup chat does (askToCoach tells the admins once).
   const hadCoach = (() => { try { return (JSON.parse(user.identities || '[]') as unknown[]).includes('coach'); } catch { return false; } })();
@@ -776,7 +812,7 @@ me.post('/reset', async (c) => {
     db.prepare("DELETE FROM redemptions WHERE user_id = ? AND status = 'reserved'").bind(user.id),
     db.prepare('UPDATE relationship_scores SET score = 0, xp = 0 WHERE user_id = ?').bind(user.id),
     db
-      .prepare("UPDATE users SET xp = 0, points = 0, streak = 0, best_streak = 0, last_checkin = NULL, onboarded_at = NULL, attendee_event = NULL, reminder_time = NULL, identities = '[]', intake_json = '{}', stats_json = NULL, stats_at = NULL WHERE id = ?")
+      .prepare("UPDATE users SET xp = 0, points = 0, streak = 0, best_streak = 0, last_checkin = NULL, onboarded_at = NULL, attendee_event = NULL, reminder_time = NULL, check_remind_at = NULL, identities = '[]', intake_json = '{}', stats_json = NULL, stats_at = NULL WHERE id = ?")
       .bind(user.id),
   ]);
   return c.json({ ok: true, at: nowIso() });

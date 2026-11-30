@@ -50,6 +50,8 @@ When a model is connected, a model picker shows under the panel's header. Some m
 
 It can also read a whole table from **All tables**, but only one you open to it. Switch on **Show to AI chat** at the top of the table, or under **AI chat** on the Profile tab. Each one starts off, and the assistant and the Companion can read it but never change it. A table with other people's details, such as your buyers, guests or chats, goes only to a model that keeps nothing, just like your journal.
 
+Your life plan opens the same way. Switch on **Show to AI chat** for both **Life map** and **Life map answers**, and the assistant and the Companion can read your plan in words. That is how your five areas rank, which relationships need work and the next step up for each, your focus, what moved at your last check, and when your next check is due. Only a model that keeps nothing reads it. It never gets what you ticked on your map, your examples or your ideal day. So when you ask what to work on, it can look at your plan first.
+
 If you took the Discover quiz, you choose whether the assistant learns from it. Find **Let your results help** on your Discover results. Your Discover tables reach AI chat only while that is on too.
 
 ## Plans and credits, in plain words

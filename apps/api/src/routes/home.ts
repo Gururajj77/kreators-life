@@ -8,6 +8,9 @@ import { isCoach, LINK, type LinkRow } from '../coaching';
 import { lifeSummary } from './life';
 import { summaryFor } from './wellbeing';
 import { dumpCountStmt } from '../brainDumpRead';
+import { nextReviews, planForBrief } from './session';
+import { AREA_HOME, checkIsDue, nextCheckFrom } from '@kreators/shared/lifePlan';
+import { startHere, startHereOnHome } from '@kreators/shared/lifePlanAreas';
 
 /**
  * One screen that answers "how am I doing" before "what do I do": the numbers and their trend,
@@ -286,17 +289,19 @@ home.get('/brief', async (c) => {
       )
       .bind(user.id, now, soon)
       .first<{ title: string; starts_at: string; link: string }>(),
-    db.prepare('SELECT min_days FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1').bind(user.id).first<{ min_days: number }>(),
+    // The contract's next reviews ride along (2026-11-30, the life plan's step 6): the monthly one is the next check's day.
+    db.prepare('SELECT min_days, next_weekly, next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1').bind(user.id).first<{ min_days: number; next_weekly: string; next_monthly: string }>(),
     db
       .prepare(
         `SELECT
           (SELECT COUNT(*) FROM (SELECT 1 FROM nodes WHERE user_id = ?1 AND kind = 'task' AND status = 'done' LIMIT 1)) AS tasks,
           (SELECT COUNT(*) FROM spark_completions WHERE user_id = ?1) AS acts,
           (SELECT COUNT(*) FROM assessments WHERE user_id = ?1) AS sessions,
+          (SELECT MAX(created_at) FROM assessments WHERE user_id = ?1) AS last_check,
           (SELECT COUNT(*) FROM event_registrations WHERE user_id = ?1) + (SELECT COUNT(*) FROM circle_signups WHERE user_id = ?1) + (SELECT COUNT(*) FROM run_members WHERE user_id = ?1 AND status = 'member') AS people`,
       )
       .bind(user.id)
-      .first<{ tasks: number; acts: number; sessions: number; people: number }>(),
+      .first<{ tasks: number; acts: number; sessions: number; last_check: string | null; people: number }>(),
     // What Discover taught the app: read with the rest, since neither waits on the others.
     settingsOf(db, user.id),
     latestProfile(db, user.id),
@@ -321,7 +326,16 @@ home.get('/brief', async (c) => {
     ...(apps.includes('fitness') ? ["(SELECT COUNT(*) FROM wellbeing_logs WHERE user_id = ?1 AND kind = 'eat' AND date = ?2) AS ate"] : []),
     ...(apps.includes('journal') ? ['(SELECT COUNT(*) FROM gratitude_days WHERE user_id = ?1 AND day = ?2) AS grat'] : []),
   ];
-  const [changes, monthMade, unread, waitingAgency, bodyDay] = await Promise.all([
+  // The life plan (2026-11-30, step 6): its next check from what this batch already read (the contract's monthly review, else a month after
+  // the last check), and, only while Life is off, the plan itself, so the brief can give the first area's next step where Home's Start here
+  // line (drawn on the client while Life or that area's app is on) cannot. Its reads ride this second batch; nobody with Life on pays them.
+  const checks = firsts?.sessions ?? 0;
+  const monthly = contract ? nextReviews(contract.next_weekly, contract.next_monthly, date).monthly : null;
+  const lastCheck = firsts?.last_check ? dayInZone(user.timezone, new Date(firsts.last_check)) : null;
+  // Not when every area's own app is on: Start here then shows on Home whatever area leads, so the brief's line could never show and its
+  // reads (Life's summary and up to 1,500 pyramid rows) would be paid for nothing on every Home open.
+  const planHere = checks > 0 && !apps.includes('life') && !Object.values(AREA_HOME).every((h) => apps.includes(h.app));
+  const [changes, monthMade, unread, waitingAgency, bodyDay, planRead] = await Promise.all([
     agencyOn
       ? db
           .prepare(
@@ -369,7 +383,14 @@ home.get('/brief', async (c) => {
           .bind(...(moveOn ? [user.id, date, week] : [user.id, date]))
           .first<{ moved?: number; move_week?: number; ate?: number; grat?: number }>()
       : Promise.resolve(null),
+    planHere ? planForBrief(db, user, date, monthly, contract?.next_monthly ?? null) : Promise.resolve(null),
   ]);
+  const isOn = (app: string) => apps.includes(app);
+  const shownHere = planRead ? startHere(planRead.view, planRead.ways, isOn) : null;
+  // Only a step Start here cannot show, and only one that opens where it is done (a task, a pillar page).
+  const planNext = shownHere && !startHereOnHome(shownHere.area, isOn) && shownHere.next.to ? { text: shownHere.line, to: shownHere.next.to } : null;
+  // Due by the one rule (checkIsDue): the contract's monthly review as stored, which a missed check leaves in the past, else a month after the last check.
+  const lifePlan = checks > 0 ? { checkDue: checkIsDue({ checks, dueOn: nextCheckFrom(contract?.next_monthly ?? null, lastCheck) }, date), next: planNext } : undefined;
   const lp = levelProgress(user.xp);
   const when = next ? new Date(next.starts_at) : null;
   const hoursAway = when ? Math.round((when.getTime() - Date.now()) / 3600_000) : 0;
@@ -382,6 +403,7 @@ home.get('/brief', async (c) => {
     ...(moveOn ? { move: { today: (bodyDay?.moved ?? 0) > 0, week: Math.round(bodyDay?.move_week ?? 0) } } : {}),
     ...(apps.includes('fitness') ? { eatToday: (bodyDay?.ate ?? 0) > 0 } : {}),
     ...(apps.includes('journal') ? { gratitudeToday: (bodyDay?.grat ?? 0) > 0 } : {}),
+    ...(lifePlan ? { lifePlan } : {}),
     checkedIn: user.last_checkin === date,
     streak: streakNow(user.streak, user.last_checkin, date),
     bestStreak: user.best_streak,

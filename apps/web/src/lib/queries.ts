@@ -85,14 +85,28 @@ export const useLibrary = (pq = '') => useAuthed(['library', pq], () => api.libr
  * offers (a task's repeat, habit, title, day or place, a new task, a not to do item added or removed) passes `{ insights: true }`, or
  * calls `useRefreshInsights`, so the card on screen is read again at once and never offers what was just done.
  */
-export function useRefreshAll(opts: { insights?: boolean } = {}) {
+export function useRefreshAll(opts: { insights?: boolean; plan?: boolean } = {}) {
   const qc = useQueryClient();
   const insights = opts.insights === true;
   return () =>
     Promise.all([
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' }),
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' && !isLifePlanKey(q.queryKey) }),
       qc.invalidateQueries({ queryKey: ['insights'], refetchType: insights ? 'active' : 'none' }),
+      // The life plan rests like Emerging (2026-11-29, the step-4 review): it runs Life's summary again and reads the pyramids' ways, so an
+      // ordinary write only marks it stale, and `useLifePlan` reads it again once its rest is over (lib/lifePlanApi.ts). A write that makes a
+      // new plan (a check saved, pillars built) passes `{ plan: true }`, which forgets the kept one, so the next screen reads it at once.
+      opts.plan === true ? forgetLifePlan(qc) : qc.invalidateQueries({ predicate: (q) => isLifePlanKey(q.queryKey), refetchType: 'none' }),
     ]).then(() => undefined);
+}
+
+/** The life plan's one key (lib/lifePlanApi.ts `lifePlanKey`: ['session', date, 'plan', 'ways']), told apart here without loading that file. */
+export const isLifePlanKey = (k: readonly unknown[]): boolean => k[0] === 'session' && k[2] === 'plan' && k[3] === 'ways';
+/** Forget the kept life plan, past its rest: a screen showing it reads it again now, and every other reads it when it opens. */
+const forgetLifePlan = (qc: ReturnType<typeof useQueryClient>) => qc.resetQueries({ predicate: (q) => isLifePlanKey(q.queryKey) });
+/** For a write that makes a new plan without the rest of `useRefreshAll` (the strategy session's check). */
+export function useForgetLifePlan() {
+  const qc = useQueryClient();
+  return () => forgetLifePlan(qc);
 }
 
 /** Read Emerging again now (the active screens only), for a write that changes what its cards offer. */

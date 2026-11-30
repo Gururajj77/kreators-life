@@ -8,6 +8,7 @@ In this lesson you'll learn:
 - How templates give a review your own questions.
 - How the review calendar reminds you on the day.
 - How to bring a task to a review, so nothing you meant to think about gets lost.
+- How a month's review shows what moved in your life plan.
 
 ## Why reviews are there
 
@@ -41,6 +42,12 @@ Say you want to look back on this week. From the top, the page goes like this.
 5. **Your weekly review:** the questions, one at a time.
 
 **See what's emerging**, beside The numbers, opens Emerging on the same period.
+
+### Your life plan in the period
+
+On a month, a quarter, a half year or a year, **Your life plan, this month** comes right after The numbers, when your strategy session came before the period ended. It shows each of your five areas with its rank at the start and at the end. Then it lists what moved at the checks inside the period, each with its tag and date. While the period runs, the end reads "at your last check". **Life map** opens your life map.
+
+It is saved with your review, so later checks never change it. So a Monthly review shows what your monthly check moved that month.
 
 ## Your first review
 
@@ -100,7 +107,7 @@ If you run your own business, **Business metrics** lets you track a few numbers 
 
 ## Who sees your reviews
 
-Your reviews are yours. If you work with a life coach, they see saved reviews only while you leave that switch on for them, and never the numbers saved with it.
+Your reviews are yours. If you work with a life coach, they see saved reviews only while you leave that switch on for them, and never the numbers saved with it. Your life plan part stays with those numbers, and the assistant never reads it either.
 
 ## What emerges over time
 

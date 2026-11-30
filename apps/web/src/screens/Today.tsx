@@ -299,7 +299,8 @@ export function Today() {
   const slots = dayPlan?.slots ?? [];
   const blocks = dayPlan?.blocks ?? [];
   const lead = tpl.template?.lead ?? 'servant_leader';
-  const context = { lead, second: tpl.template?.second ?? null, slots, blocks };
+  // The life plan's focus pillars (2026-11-30, its step 6) come right after the lead pillar and its second under By context, as on the server.
+  const context = { lead, second: tpl.template?.second ?? null, slots, blocks, focus: data?.focus ?? [] };
   const grouped = isGrouped(sort) ? sort : null;
   const sorts = TASK_SORTS;
   const byArea = inArea(area);

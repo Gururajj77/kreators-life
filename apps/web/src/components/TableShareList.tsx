@@ -112,7 +112,7 @@ export function TableShareList({
                     on={on.includes(t.key)}
                     onChange={(v) => send({ table: t.key, on: v }, v ? [...on, t.key] : on.filter((k) => k !== t.key))}
                     label={t.name}
-                    hint={who === 'ai' && table && aiPrivateOnly(table) ? 'Only a model that keeps nothing reads it.' : undefined}
+                    hint={who === 'ai' && table ? (table.aiAlso ?? (aiPrivateOnly(table) ? 'Only a model that keeps nothing reads it.' : undefined)) : undefined}
                   />
                 );
               })}

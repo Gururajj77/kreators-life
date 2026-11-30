@@ -243,7 +243,7 @@ export function exampleAnswersOf(asks: readonly ExampleAsk[], draft: ExampleDraf
   }
   return out;
 }
-/** The examples' answer as the person's line: "Family: 2 of 3 happen for me. Friends: 1 of 3 happen for me." */
+/** The examples' answer as the person's line: "Family: 2 of 3 happen for me. Friends: 1 of 3 happens for me." */
 export function examplesSaid(asks: readonly ExampleAsk[], answers: ExampleAnswers): string {
   return cleanAsks(asks)
     .map((a) => {
@@ -251,7 +251,7 @@ export function examplesSaid(asks: readonly ExampleAsk[], answers: ExampleAnswer
       if (!marks) return null;
       const n = marks.filter((m) => m === 'often' || m === 'sometimes').length;
       const where = a.key === 'courage' ? `${relName(a.relationship)}, when it takes courage` : relName(a.relationship);
-      return `${where}: ${n} of 3 happen for me`;
+      return `${where}: ${n} of 3 ${n === 1 ? 'happens' : 'happen'} for me`;
     })
     .filter((x): x is string => Boolean(x))
     .map((x) => `${x}.`)

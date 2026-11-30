@@ -282,6 +282,12 @@ export interface Intake {
   blockers: string[];
   /** When the setup was last saved. */
   at: string | null;
+  /**
+   * The answers as the setup chat last saved them (tags, goals and what gets in the way; 2026-11-29, the step-4 review), kept beside the
+   * lists Profile may change since, so Apps never suggests again an app that chat offered and the person left off, until a changed answer
+   * gives it a new reason (`appSuggestions`' `since`). Null for an intake saved before it was kept.
+   */
+  base: SetupAnswers | null;
 }
 
 export interface AppPick {
@@ -540,15 +546,50 @@ export function parseIdentities(raw: unknown): string[] {
   return stages.length > 1 ? out.filter((k) => IDENTITY_BY_KEY[k]?.kind !== 'stage' || k === stages.at(-1)) : out;
 }
 
+/** A list of keys read kindly: strings from `keys` only, each once, at most `max`. The one rule for the setup's goals and blockers. */
+const pickKeys = (v: unknown, keys: readonly string[], max: number) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && keys.includes(x)))].slice(0, max);
+
 /** The setup's answers from a request body: tags through parseIdentities, goals and blockers from their lists only. */
 export function parseSetup(raw: unknown): SetupAnswers {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const pick = (v: unknown, keys: readonly string[], max: number) => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && keys.includes(x)))].slice(0, max);
   return {
     identities: parseIdentities(o.identities),
-    goals: pick(o.goals, SETUP_GOALS.map((g) => g.key), MAX_SETUP_GOALS),
-    blockers: pick(o.blockers, SETUP_BLOCKERS.map((b) => b.key), SETUP_BLOCKERS.length),
+    goals: pickKeys(o.goals, SETUP_GOALS.map((g) => g.key), MAX_SETUP_GOALS),
+    blockers: pickKeys(o.blockers, SETUP_BLOCKERS.map((b) => b.key), SETUP_BLOCKERS.length),
   };
+}
+
+/**
+ * The goals and what gets in the way as Profile's "What you came for" sends them (`PATCH /me {intake}`, 2026-11-29, the founder: "allow the
+ * setup chats answers to be updated later"): an object with a `goals` list and a `blockers` list, each from its own list only, each once, the
+ * goals at most MAX_SETUP_GOALS. It says out loud what parseSetup would quietly drop, so a save never keeps less than the screen showed; once
+ * it passes, parseSetup is the one reader of the two lists. Both lists are sent every time (2026-11-29, the step-4 review): one left out is
+ * refused, never saved as empty. Null when it is fine.
+ */
+export function intakeProblem(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'Send the goals and what gets in the way as one object.';
+  const o = raw as Record<string, unknown>;
+  for (const [field, keys, words] of [
+    ['goals', SETUP_GOALS.map((g) => g.key), 'goal'],
+    ['blockers', SETUP_BLOCKERS.map((b) => b.key), 'thing that gets in the way'],
+  ] as const) {
+    const v = o[field];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) return `Send the ${field === 'goals' ? 'goals' : 'things that get in the way'} as a list.`;
+    if (v.some((x) => !(keys as readonly string[]).includes(x))) return `That is not a ${words} you can pick.`;
+    if (new Set(v).size !== v.length) return `Each ${words} goes in once.`;
+  }
+  if (Array.isArray(o.goals) && o.goals.length > MAX_SETUP_GOALS) return `Pick ${MAX_SETUP_GOALS} goals at most.`;
+  return null;
+}
+
+/**
+ * What you came for in one or two short sentences, from the setup lists' own words: "You want to learn a skill and find paid work. Right now
+ * time is short and focus is hard." Empty when nothing was said.
+ */
+export function intakeLine(goals: readonly string[], blockers: readonly string[]): string {
+  const to = goals.map((g) => SETUP_GOAL_BY_KEY[g]?.to).filter((x): x is string => Boolean(x));
+  const why = blockers.map((b) => SETUP_BLOCKER_BY_KEY[b]?.because).filter((x): x is string => Boolean(x));
+  return [to.length ? `You want to ${listed(to)}.` : '', why.length ? `Right now ${listed(why)}.` : ''].filter(Boolean).join(' ');
 }
 
 /** What a stored intake holds, whatever was saved. */
@@ -556,9 +597,10 @@ export function parseIntake(raw: string | null | undefined): Intake {
   try {
     const v = JSON.parse(raw || '{}') as Record<string, unknown>;
     const a = parseSetup(v);
-    return { goals: a.goals, blockers: a.blockers, at: typeof v.at === 'string' ? v.at : null };
+    const base = v.base && typeof v.base === 'object' && !Array.isArray(v.base) ? parseSetup(v.base) : null;
+    return { goals: a.goals, blockers: a.blockers, at: typeof v.at === 'string' ? v.at : null, base };
   } catch {
-    return { goals: [], blockers: [], at: null };
+    return { goals: [], blockers: [], at: null, base: null };
   }
 }
 

@@ -20,6 +20,7 @@ import { Fold } from '../components/Fold';
 
 import { useAuthed } from '../lib/queries';
 import { EmergenceSlot } from '../components/EmergenceSlot';
+import { AreaPanelSlot } from '../components/AreaPanelSlot';
 import { evenGrid, evenTile } from '../lib/bento';
 
 // One tile a currency, so the row stays full however many are owed (lib/bento.ts).
@@ -106,6 +107,9 @@ export function Finance() {
       {d && (
         <>
           <PeriodPanel id="finance-period" parts={['finance', 'moneyMore', 'shop']} />
+          {/* The financial area lives here (2026-11-29, the life plan's step 4): its rank today, the pillars that hold it up and the next step, after
+              the numbers and before Emerging. */}
+          <AreaPanelSlot area="financial" />
           <EmergenceSlot app="finance" max={2} />
           <section className="mt-lg" aria-labelledby="month-heading">
             <div className="flex items-center justify-between gap-xs">

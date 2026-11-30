@@ -32,6 +32,7 @@ import { PrivacyChoices } from '../components/PrivacyChoices';
 import { AiChatTables } from '../components/AiChatTables';
 import { UserRound, WandSparkles } from 'lucide-react';
 import { TagPicker } from '../components/TagPicker';
+import { WhatYouCameFor } from '../components/WhatYouCameFor';
 import { Icon } from '../components/Icon';
 import { StatTile } from '../components/Charts';
 import { monthYear } from '../lib/date';
@@ -159,7 +160,8 @@ function YouView({ data }: { data: MeResponse }) {
   const floors = [...RELATIONSHIPS].sort((a, b) => b.floor - a.floor);
   // Who you are, from the setup chat, and the apps it says fit: the same match, so Features can say why.
   const setup = { identities: user.identities, goals: user.intake.goals, blockers: user.intake.blockers };
-  const whoLine = identityLine(setup);
+  // Without the goals: What you came for, right under it, says them, so Profile never says them twice (2026-11-29, the step-4 review).
+  const whoLine = identityLine({ ...setup, goals: [] });
   const matchAgain = (
     <Link to="/onboarding?fresh=1" className="toy toy-soft inline-flex min-h-[40px] md:min-h-[48px] tap-pad items-center rounded-pill bg-card px-md text-subhead font-semibold text-ink">
       Match my apps again
@@ -239,6 +241,10 @@ function YouView({ data }: { data: MeResponse }) {
         <p className="mt-xs m-0 text-caption text-ink-soft">Tags mark the apps that fit you.</p>
         <Nudge text="They never show on your public page." />
       </section>
+
+      {/* What you came for (2026-11-29): the setup chat's goals and what gets in the way, changed here as its own chips; never an app switched,
+          the apps that fit are suggested under it (components/WhatYouCameFor.tsx). */}
+      <WhatYouCameFor />
 
       <MyCoachSection />
 

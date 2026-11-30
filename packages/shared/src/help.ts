@@ -24,7 +24,7 @@ export const HOW_TO: Record<string, HowTo> = {
       'Tap a flow to log something by answering a question or two: a check-in, a task, your sleep, money in or out. The flows are free for everyone.',
       'With a plan you can also type what you did, like “I edited the vlog and slept six hours”. It does it in the app as you, then lists each change with an Undo. It can also log movement, your eating check-in and the day’s gratitude. Removing things, settling money, an RSVP and joining a School cohort wait for your Confirm.',
       'Typing spends credits, and a typical message is about 12. Pro gives 10,000 credits a month, Pro Max 100,000 and Ultra 400,000. Each plan also caps what one message and one day can spend.',
-      'It earns the same xp and points as a tap, waits the same waits, and never sees anything you cannot see yourself. It reads a whole table from All tables only when you switch on Show to AI chat for it. Your journal and gratitude too: it reads them only when you ask, and only while their tables are on. The journal, body and mind and tables with other people’s details need a model that keeps nothing.',
+      'It earns the same xp and points as a tap, waits the same waits, and never sees anything you cannot see yourself. It reads a whole table from All tables only when you switch on Show to AI chat for it. Your journal and gratitude too: it reads them only when you ask, and only while their tables are on. Your life plan too, once Life map answers is on. The journal, body and mind, your life plan and tables with other people’s details need a model that keeps nothing.',
     ],
     terms: ['assistant', 'credits', 'top-up'],
   },
@@ -71,12 +71,12 @@ export const HOW_TO: Record<string, HowTo> = {
   tower: {
     steps: [
       'Pillars has its own setup, the strategy session, for whenever you want it. Put the five areas of life in the order that matters most to you and say how hard each one is. Then walk the map once and tap the relationships where each feeling shows up. Every relationship that drops below Courage needs work, however many, and each one you keep in your focus gets its own pyramid.',
-      'A relationship you place at Inner light or higher gets an example check: three everyday examples, each marked often, sometimes or not really. Your last day and your ideal day build your routine, which moves thirty minutes a week toward the ideal one. Your life map, under Pillars, keeps every answer and can be run again; change your routine’s times there too. Or set up one pillar at a time with a short vibe check, three taps each.',
+      'A relationship you place at Inner light or higher gets an example check: three everyday examples, each marked often, sometimes or not really. Your last day and your ideal day build your routine, which moves thirty minutes a week toward the ideal one. Your life map, under Pillars, keeps every answer, shows the next step up for each relationship and what moved since your last check, and can be run again; change your routine’s times there too. Every thirty days the monthly check walks your areas and your map again. A note lands in your inbox that morning, each move up is noted there too, and once a focus pillar holds at Courage it offers the next one to work on. Or set up one pillar at a time with a short vibe check, three taps each.',
       'Each pillar is a pyramid with six layers. The foundation is the one thing you will not let break. The guiding principle is a line you live by so it holds. The value goal is how you want to feel more often. The goal outcome is what you would see when that is real. Then a project, and tasks at the tip.',
       'Your answers build the first four layers; you pick or write the project and its tasks. Tick a task on Daily and the glow runs up to the foundation: 20 xp for the task, then a smaller ripple to each layer above it, and 30 xp more for clearing a project. Every pillar has a level and a character that grows with it, and the weakest one sends your small act.',
       'Open a pillar to see its pyramid, add tasks, give them dates and times, and archive what no longer fits. A project with a due day shows its pace: on track, slipping or behind, from how many tasks are done against how much time has gone. Tap Add a due day on a project to set one.',
     ],
-    terms: ['pillar', 'pyramid', 'foundation', 'guiding principle', 'value goal', 'goal outcome', 'project', 'task', 'ripple', 'strategy session', 'area of life', 'what matters most', 'struggle', 'needs work', 'example check', 'last day', 'ideal day', 'life map', 'live call', 'core', 'floor', 'pace', 'assistant'],
+    terms: ['pillar', 'pyramid', 'foundation', 'guiding principle', 'value goal', 'goal outcome', 'project', 'task', 'ripple', 'strategy session', 'area of life', 'what matters most', 'struggle', 'needs work', 'example check', 'last day', 'ideal day', 'life map', 'monthly check', 'live call', 'core', 'floor', 'pace', 'assistant'],
   },
   apps: {
     steps: [
@@ -84,13 +84,13 @@ export const HOW_TO: Record<string, HowTo> = {
       'Hide an app you do not use. It moves to Hidden apps at the end of its group, and leaves the sidebar and the phone menu.',
       'Show it again from Hidden apps any time. Nothing is deleted when an app is hidden.',
       'To change several at once, tap Select at the top. Tick the apps, or tap Select all for every app on the page. Then tap Hide or Show beside it, and Done when you finish.',
-      'The setup chat at the start shows the apps that fit who you are and what you want, and hides the rest. Run it again from Profile, or hide and unhide apps yourself.',
+      'The setup chat at the start shows the apps that fit who you are and what you want, and hides the rest. Change your answers on Profile and the apps that fit show at the top here, each with Show or Not now. Nothing switches by itself.',
     ],
     terms: ['setup chat', 'identity tag'],
   },
   you: {
     steps: [
-      'Who you are sits at the top: tap a tile to pick a tag, and tags mark the apps that fit you. Match my apps again runs the setup chat, which shows and hides apps to fit. Picking a tag does not. Your account, badges, honors and life coach live here too: say yes to a coach, pick what they see, or end it.',
+      'Who you are sits at the top: tap a tile to pick a tag, and tags mark the apps that fit you. Under it, What you came for keeps what you told the setup chat you want and what gets in your way; tap to change it. Neither one switches an app: the apps that fit are shown to pick. Match my apps again runs the setup chat, which shows and hides apps to fit. Your life coach lives here too: say yes to a coach, pick what they see, or end it.',
       'Badges are medals the app earns for you by its own count: ticks, streaks, pillars, community, your shop, runs, lessons and levels. Each is bronze, silver, gold or platinum, and the gallery says the next step for every one. Badges from your journal, money and focus time stay private. Honors are given by the team or unlocked by time here.',
       'Under Account, add an email and password so your progress survives this device, change the password, export your data, or delete the account. Deleting takes your name, logs and journal. Money records and what others rely on stay, without your name.',
       'Under Features, hide or unhide apps, in the same groups and colours as the Apps page. Hidden apps sit open at the end of each group. An app that fits your tags says why. Appearance picks light, dark or auto. Dates and times sets your time zone and how dates and clocks read on every screen.',
@@ -221,8 +221,9 @@ export const HOW_TO: Record<string, HowTo> = {
       'Physical is sleep, movement, breath and, once you log it in Fitness, eating. Financial is this month’s money, budgets, invoices and goals. Mental is stress, tasks done and learning. Emotional is mood, journal and the people pillars. Spiritual is stillness, small acts and the top two pillars.',
       'A part with nothing logged does not count against you. Tap any part to go where you act on it. A task you tag with an area counts toward it, five in seven days for full marks.',
       'The score is private to you. Pick a period to compare it with the one before.',
+      'After the strategy session, each area shows its rank today, and Start here names the first one and its next step. Ranks move with what matters most to you, how hard each area is, what you log and your map. Each area also lives in its own app: physical in Fitness, financial in Finance, mental in Stress, emotional in Mood and spiritual in Mindfulness.',
     ],
-    terms: ['five areas of life', 'life score', 'period'],
+    terms: ['five areas of life', 'life score', 'period', 'what matters most', 'struggle'],
   },
   wellbeing: {
     steps: [
@@ -312,11 +313,11 @@ export const HOW_TO: Record<string, HowTo> = {
   },
   reviews: {
     steps: [
-      'Pick a day, a week, a month, a quarter, half a year or a year. The numbers from the apps you use sit next to the period before.',
+      'Pick a day, a week, a month, a quarter, half a year or a year. The numbers from the apps you use sit next to the period before, and from a month up, how your five areas ranked and what moved on your map.',
       'Each review walks one layer of your pyramids, pillar by pillar: a day your tasks, a week your projects, a month your goal outcomes, a quarter your value goals. Half a year looks at your guiding principles, a year your foundations. Add any of them to an answer.',
       'Half a year has two parts: a mid-year check-in in July, and setting the year in January, beside the yearly review.',
       'Answer one question at a time, then rate it with a face and keep one line. Each built-in question says the idea it comes from, such as CBT, ACT or the Gita. Copy a set under Templates to make it your own.',
-      'A review is a look back, not therapy. Skip anything heavy, and talk it through with a professional or someone you trust. Each review is saved with its numbers as they were, one per period.',
+      'A review is a look back, not therapy. Skip anything heavy, and talk it through with a professional or someone you trust. Each review is saved with its numbers and your life plan as they were, one per period.',
     ],
     terms: ['period', 'review', 'CBT', 'ACT', 'trauma-informed care', 'family systems', 'improv', 'positive psychology', 'self-compassion', 'karma yoga', 'the Stoics'],
   },

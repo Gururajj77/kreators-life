@@ -1,0 +1,150 @@
+import { RELATIONSHIP_BY_KEY } from './core.ts';
+import type { RelationshipKey } from './core.ts';
+import { LIFE_AREA_ORDER, LIFE_AREAS } from './life.ts';
+import type { LifeAreaKey } from './life.ts';
+import { levelByValue, placementFlags } from './session.ts';
+import type { ReviewPlanPart } from './periods.ts';
+import { checkIsDue, levelAbove, rankSaysWhy, rankWord } from './lifePlan.ts';
+import type { LifePlanProgress, LifePlanView } from './lifePlan.ts';
+import { moveTag, moveWords } from './lifePlanMap.ts';
+import { levelLineFor } from './levelLines.ts';
+
+// ---------------------------------------------------------------------------
+// The one life plan, read across the app (2026-11-30, the life plan's step 6 of 6; the founder: "ideally everything in the super app should
+// be interconnected and talk to each other and be accessible to each other both by user and by data"). Two readings of the plan in words,
+// worked out once on the server: what AI chat may read of it (`lifePlanForAi`, the assistant's and the Companion's `read_life_plan`), and the
+// part of a review that says what the plan did inside the review's period (`reviewPlanFor`, kept in the review's snapshot). Pure and tested
+// (lifePlanWords.test.ts). A subpath export, `@kreators/shared/lifePlanWords`, read by the API only (no screen imports it, so it is in no
+// chunk of the web app); it reads the engine and the life map's view, and nothing in the barrel imports it, so no cycle.
+// ---------------------------------------------------------------------------
+
+/**
+ * The All tables table whose Show to AI chat switch also opens the life plan to AI chat: Life map answers, the strategy session's answers the
+ * plan is read from (2026-11-30). The same yes as the table's, kept in `users.ai_tables_json`; the plan is still read only by a model that
+ * keeps nothing, since its ranks lean on Life's scores from mood, sleep and stress.
+ */
+export const LIFE_PLAN_AI_TABLE = 'lifeMapAnswers';
+/**
+ * Every table the plan's words hold something of, each of which must be shown to AI chat before the plan opens (2026-11-30, the review of
+ * steps 5 and 6): Life map answers (the focus) and Life map (the placements, "Fear under stress, Courage most days"), so a person who shut
+ * the Life map table never has its rows reach the model through the plan.
+ */
+export const LIFE_PLAN_AI_TABLES: readonly string[] = ['lifeMap', LIFE_PLAN_AI_TABLE];
+
+/**
+ * A reason line from the live part of an area's rank (what was logged this week, or that nothing was): built from Life's summary, which reads
+ * the journal's tagged feelings, mood, sleep, stress and money whatever app is on or table is shown, so AI chat never gets it (2026-11-30, the
+ * review of steps 5 and 6). The words are areaPriority's own.
+ */
+const liveReason = (line: string): boolean => (line.startsWith('From ') && / score is \d+ of 100\.$/.test(line)) || line.startsWith('Nothing logged for ');
+
+const relName = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
+const areaName = (a: LifeAreaKey) => LIFE_AREAS[a].name;
+const levelName = (v: number | null | undefined) => (typeof v === 'number' ? (levelByValue(v)?.name ?? '') : '');
+const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+const listOf = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** What AI chat reads of the life plan: plain sentences only, never the walk's ticks, the example lines or a score on its own. */
+export interface LifePlanForAi {
+  about: string;
+  /** The five areas in their one order (LIFE_AREA_ORDER), each with today's rank and the reason that says most. */
+  areas: string[];
+  /** Every relationship that needs work, in the plan's order, with where it is now and its next step up. */
+  needsWork: string[];
+  focus: string;
+  /** What moved between the last two checks, each with the check's day. */
+  moves: string[];
+  nextCheck: string;
+}
+
+/**
+ * The life plan as AI chat reads it (2026-11-30): the five areas in the founder's order with their ranks and lead reasons, every relationship
+ * that needs work with its next step up (in that relationship's own words when there are some), the focus, the latest moves and the next
+ * check. Never the scale's answers (which feelings were ticked where), the example lines or their marks, the ideal day or the way through a
+ * pyramid. `focus` is the person's confirmed focus (the onboard map's), `today` their own day. Null with no check yet.
+ */
+export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKey[], today: string): LifePlanForAi | null {
+  if (view.checks < 1) return null;
+  const ranked = view.areas.some(rankSaysWhy);
+  const areas = ranked
+    ? LIFE_AREA_ORDER.map((a) => view.areas.find((r) => r.area === a))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r))
+        .map((r) => `${areaName(r.area)}: ${rankWord(r.rank)} of five to work on. ${[r.lead, ...r.reasons].find((x) => x && !liveReason(x)) ?? ''}`.trim())
+    : ['The five areas tie today: nothing the person said, logged or placed ranks one above another yet.'];
+  const needsWork = view.problems.map((p) => {
+    const placed = view.inputs.placements.find((x) => x.relationship === p.relationship);
+    const f = placed ? placementFlags(placed) : { floor: p.floor, core: p.floor };
+    const now = f.floor === f.core ? `${levelName(f.floor)}, under stress and most days` : `${levelName(f.floor)} under stress, ${levelName(f.core)} most days`;
+    const up = levelAbove(f.floor);
+    const own = up ? levelLineFor(p.relationship, up.value) : null;
+    const step = up ? `Next step up: ${up.name}.${own ? ` For them it sounds like: “${own}”` : ''}` : 'It is at the top of the map.';
+    return `${relName(p.relationship)}: ${now}. ${step}`;
+  });
+  const placedCount = view.inputs.placements.filter((p) => !view.inputs.away.includes(p.relationship)).length;
+  if (needsWork.length === 0) needsWork.push(placedCount ? 'None: every relationship on the map is at Courage or above.' : 'Nothing is placed on the map yet.');
+  // Never a rank's move: the ranks a check kept lean on Life's scores, which AI chat is not given (see `liveReason`).
+  const moved = (view.movement?.events ?? []).filter((e) => e.kind !== 'rank');
+  const on = view.lastCheck ?? '';
+  const moves = moved.length
+    ? moved.map((e) => `${on ? `${on}: ` : ''}${moveWords(e)} (${moveTag(e).word.toLowerCase()}).`)
+    : [view.checks <= 1 ? 'Moves show after the next check.' : 'Nothing moved between the last two checks.'];
+  const due = checkIsDue(view, today);
+  const nextCheck = due
+    ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check on the life map, under Pillars.`
+    : view.nextCheck
+      ? `The next monthly check is on ${view.nextCheck}.`
+      : 'No next check is set yet.';
+  return {
+    about: `Their life plan from the strategy session, as it stands on ${today}. ${view.checks === 1 ? 'One check so far.' : `${view.checks} checks so far, the last on ${on || 'an earlier day'}.`} Rank 1 is the area to work on first.`,
+    areas,
+    needsWork,
+    focus: focus.length ? `Their focus: ${listOf(focus.map(relName))}.` : 'No focus picked yet.',
+    moves,
+    nextCheck,
+  };
+}
+
+/**
+ * The life plan inside one review's period (2026-11-30, the founder: "this movement should get accounted for and shown when progress
+ * occurs"): each area's rank at the period's start (the newest check before its first day) and at its end (the newest check on or before its
+ * last day), and every move the checks inside it found, newest first, in the life map's words. From the checks GET /session/progress reads
+ * (`checks` newest first); `dayOf` turns a check's instant into the person's own day. Null when no check was made by the period's end, so a
+ * review from before the plan says nothing of it.
+ */
+export function reviewPlanFor(progress: Pick<LifePlanProgress, 'checks'>, period: { start: string; end: string }, dayOf: (at: string) => string, opts: { current?: boolean } = {}): ReviewPlanPart | null {
+  const dated = progress.checks.map((c) => ({ c, day: dayOf(c.at) }));
+  const byEnd = dated.filter((x) => x.day <= period.end);
+  if (byEnd.length === 0) return null;
+  const inside = byEnd.filter((x) => x.day >= period.start);
+  // A check whose ranks all tie (nothing said, logged or placed told the areas apart) kept the usual order only, so it says no rank: no
+  // screen shows that order as a priority (the step-4 rule, `rankSaysWhy`). A kept rank holds points, struggle and score, never what matters.
+  const told = (ranks: LifePlanProgress['checks'][number]['ranks']) =>
+    Boolean(ranks?.length) && !ranks!.every((r) => r.points === ranks![0]!.points && r.struggle === null && r.score === null);
+  const before = dated.find((x) => x.day < period.start && told(x.c.ranks));
+  const after = byEnd.find((x) => told(x.c.ranks));
+  const rankAt = (x: (typeof dated)[number] | undefined, a: LifeAreaKey) => x?.c.ranks?.find((r) => r.area === a)?.rank ?? null;
+  // A period still running has no end yet: its last ranks are the last check's (2026-11-30, the review of steps 5 and 6).
+  const atEnd = opts.current ? 'at your last check' : 'at the end';
+  const yours = inside.length > 1 ? 'your checks' : 'your check';
+  const areas = LIFE_AREA_ORDER.map((area) => {
+    const start = rankAt(before, area);
+    const end = rankAt(after, area);
+    const name = areaName(area);
+    const text =
+      end === null
+        ? ''
+        : start === null
+          ? `${name}: ${rankWord(end)} after ${yours}.`
+          : start === end
+            ? `${name}: ${rankWord(end)} at the start and ${atEnd}.`
+            : `${name}: ${rankWord(start)} at the start, ${rankWord(end)} ${atEnd}.`;
+    return { area, start, end, text };
+  }).filter((a) => a.end !== null);
+  const moves = inside.flatMap((x) =>
+    x.c.moved.map((e) => {
+      const tag = moveTag(e);
+      return { day: x.day, text: cap(moveWords(e)), tag: tag.word, tone: tag.tone };
+    }),
+  );
+  return { checks: inside.length, areas, moves };
+}

@@ -472,6 +472,8 @@ export function PlanBody({ plan, blocks = [], dumps, onDone }: { plan: WeekPlanD
         <h3 id="plan-suggest-heading" className="text-headline">
           {COPY.suggestions}
         </h3>
+        {/* The life plan's focus pillars come first after priority (2026-11-30, its step 6), said once. */}
+        {plan.focusLine && plan.suggestions.length > 0 && <p className="mt-xs m-0 text-caption text-ink-soft">{plan.focusLine}</p>}
         {plan.suggestions.length === 0 ? (
           <p className="mt-xs m-0 text-subhead text-ink-soft">{COPY.allPlaced}</p>
         ) : (

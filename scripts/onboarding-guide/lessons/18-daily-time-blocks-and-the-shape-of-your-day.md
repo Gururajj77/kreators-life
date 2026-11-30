@@ -90,7 +90,7 @@ On Daily, **Sort** now has six choices: Day, Priority, Due date, By context, By 
 - Tap a box to fold it. **Open all** and **Fold all** sit above them.
 - These two views show up to 60 tasks, not six, so you can see the whole day.
 
-**By context** reads the pillar your day template leads with. On a Family day, family tasks come first inside each priority. On a day that follows your default, the list sorts by day, unless you pick another sort.
+**By context** reads the pillar your day template leads with. On a Family day, family tasks come first inside each priority, and your focus pillars come right after the day's own. On a day that follows your default, the list sorts by day, unless you pick another sort.
 
 Just above the list, **Your day** is a fold that shows each block as a band, with its tasks inside. It says how much room is left, like "45 min free", or "Over by 30 min" when you planned too much. A line like **3 tasks have no time or block yet** opens those tasks, each with a block picker.
 

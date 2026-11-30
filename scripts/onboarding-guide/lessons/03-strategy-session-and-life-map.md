@@ -8,6 +8,8 @@ In this lesson you'll learn:
 - What your core, your floor and the Courage line mean.
 - How your focus, routine and contract are built from your last day and your ideal day.
 - What comes next: your areas ranked, the apps that fit, and your next check.
+- What your life map shows after: where you are now, how you have moved, and what you filled.
+- How your monthly check shows what moved, and when to move on to the next pillar.
 
 ## Starting the session
 
@@ -101,29 +103,96 @@ The chat ends by showing what your answers built.
 - **Your five areas:** in their usual order, each with where it ranks for you now and the main reason why. The rank mixes your order, how hard each area is, what you log in its app, and the relationships below Courage that hold it up. So it moves as those change.
 - **The order to work through:** what needs work comes first. Start with your focus pillars this month. When those hold at Courage, move on to the next one.
 - **Apps for your areas:** the app that looks after each one, the top area first, like Finance for Financial or Mood for Emotional. Tap **Show** to add one to your apps. Nothing is shown unless you tap it.
-- **Your next check:** the date to run the session again, about thirty days on.
+- **Your next check:** the day your monthly check is due, about thirty days on. A note lands in your inbox that morning.
 
 Then pick **Open my pillars**, or **Add my interests** first.
 
 ## Your life map
 
-Everything the session found is kept on the Pillars tab, under the pillar list, as **Your life map**.
+Everything the session found is kept on the Pillars tab, under the pillar list, as **Your life map**. The line under its title says when your session was, and when you last checked. **Do your monthly check** and **Run the session again** sit at the top. While a focus pillar has no pyramid yet, **Build the pillars for your focus** sits beside them. Then come these parts, top down.
 
-- **Month one:** your focus pillars.
-- **Where each one sits:** a bar from floor to core for each relationship you placed, with a thin line for Courage.
+### Where you are now
+
+Each relationship that needs work gets a card, with one step up for it.
+
+- **Where it is:** a line like "Now: Fear under stress, Neutrality most days."
+- **Its next step up:** one feeling above your floor, in that relationship's own words.
+- **The way there:** its own pyramid's value goal, a project under it, and that project's first open task. Tap the value goal or the project to open the pillar's page. Tap the task to open it on Daily, or on the pillar's page when it has no day yet. No pyramid yet? The card offers **Set up its pyramid**. A project with no task offers **Add a task to that project**.
+
+Under the cards, plain lines name the rest: those at Courage or above, those not on your map this time, and those set aside.
+
+Then comes **Your five areas today**, in their usual order. Each one says where it ranks for you today, like "Second to work on", with the main reason. Tap one to open the app that looks after it.
+
+Each area also lives in that app: physical in Fitness, financial in Finance, mental in Stress, emotional in Mood and spiritual in Mindfulness. There, a part like **Your emotional area** shows its rank, the pillars that hold it up and the next step for each. Life opens its five areas with the one to start with, like **Start with Emotional**, and Home's daily brief names it under **Start here**. A later lesson, on the five areas of life, covers them.
+
+### How you have moved
+
+Your first session is your first check. Each monthly check is one more. So is each full run with **Place me again**, once you give your answers. Each check keeps where you were, so every step shows here.
+
+- **After one check:** a line says movement shows after your next check, and when it is due. Once that day comes, it says your check is due now, and to do your monthly check.
+- **From the second check:** every move, newest first, each with its date. **Up** is a step up. **Above Courage** means a floor reached Courage. **Easier** and **Harder** are for your areas. A step down just says **Down**, plainly. The first six show, and a button like **Show 4 more** opens the rest.
+- **Each relationship, check by check:** a small chart for each one. Its floor and core step from check to check, with Courage always on it. Most days is a solid line, and under stress a dashed one.
+- **Your five areas, check by check:** each area's rank at each check, like "Second at your last check, fourth before."
+
+### Where each one sits
+
+A bar from floor to core for each relationship you placed, with a thin line for Courage.
+
+### What you filled
+
+Your answers, as you gave them. Each group sits in a closed fold, with a short summary beside its name.
+
+- **What matters most:** your order, and how hard each area is.
+- **Your map walk:** the feelings you ticked for each relationship, part by part, and where that placed it.
+- **The examples:** each line with how often you said it happens, and what that decided.
+- **What gets in the way**, **Your two days** and **Your focus**. Your two days puts your last day and your ideal day side by side, and says what will move.
+
+You can read them here, not change them. To change them, run the session again. A session from before the areas and the ideal day came in shows what it has: **Your map**, with where each was placed, and **Your star ratings**, the stars it asked for then.
+
+### The rest of the map
+
 - **Part of your life?:** switches to set Love, Teachers or Faith aside, or to bring one back.
-- **The whole map**, **What gets in the way**, **Your routine** and **The contract**, with the dates of your next weekly check and monthly review.
+- **The whole map**, **Your routine** and **The contract**, with the dates of your next weekly check and monthly review. The monthly review is the day your monthly check is due.
 
-A session from before the areas and the ideal day came in also keeps **Day zero scores**, the star ratings it asked for then.
+You can change the routine right there. A block that would end before it starts, or start while you are asleep, is not saved, and the field says why.
 
-You can change the routine right there. A block that would end before it starts, or start while you are asleep, is not saved, and the field says why. Each pillar card above it also shows its line from floor to core.
+## On each pillar
+
+Each pillar card above the life map shows its line from floor to core. Open a pillar, and its page says where it sits on the map. Under that, one quiet line names its next step up and its last move, like "Next step up: Neutrality. Last move, 30 Nov 26: up from Fear to Courage under stress." Its link, **How you have moved**, opens that part of your life map. Before your second check, the line says moves show after your next check. A pillar you set aside says that instead. After a monthly check, the cards, the pillar's page and your life map all read that check's map.
+
+## Your monthly check
+
+About thirty days after your session, your monthly check is due. That morning, a note lands in your inbox: **Your monthly check is due**. Home's brief adds it to the next steps, and your life map says your check is due now. If you skip it, it stays due until you do it. You can also start it early, from **Do your monthly check** on your life map.
+
+It is a short chat of its own, called **Monthly check**. Bumling asks two things.
+
+1. **Your areas:** the same card as in the session, filled in with your last answers. Change only what moved.
+2. **Your map:** the same walk, with your last ticks in place. Change the ticks that are different now.
+
+The three examples come back only for a relationship at Inner light or higher that your last check did not already confirm. The check never asks about your routine, practices or contract. They stay as they are.
+
+Then Bumling shows **What moved** since your last check. Each move has its tag, like **Up**, **Down** or **Above Courage**. An area whose rank changed is named once, like "Mental is your second area now, fourth before." If nothing moved, it says so.
+
+Each relationship that moved up also gets a note in your inbox, like "Family rose from Fear to Courage". Tap it to open **How you have moved** on your life map. A move down never sends a note.
+
+### Moving on
+
+When a focus pillar now holds at Courage or above, even under stress, you can move on. Bumling names the next relationship on your list that needs work, and why.
+
+- **Build the Friends pyramid:** its guide asks a few quick questions, you pick a value goal and a project, and its pyramid is built.
+- **Add Friends to my focus:** shows instead when that pillar already has a pyramid.
+- **Not now:** your focus stays as it is.
+
+If nothing else on your map drops below Courage, Bumling says to keep going with your pyramids instead. Once you build or add one, a card sets your focus for the month. The pillars still below Courage and the new one start ticked. The one that holds starts unticked, so tick it to keep going there too. Keep at least one, then tap **Work on these**. A pillar you leave out keeps its pyramid and its tasks. Daily's **By context** sort and **Plan my week** bring your focus pillars forward.
+
+The check ends with the day your next one is due, then **See how I have moved** or **Open my pillars**.
 
 ## What emerges and what develops
 
-The first map is a starting point, not a grade. Over weeks, your routine streak grows, your times move toward your ideal day, and your focus pillars fill with xp. As you log, the ranks of your areas move too. On your next check, tap **Run the session again**. **Place me again** walks it from your areas, with your last answers filled in. **Keep my map, go to the focus** skips straight to the focus. The real growth is a floor that rises: dropping less far on hard days.
+The first map is a starting point, not a grade. Over weeks, your routine streak grows, your times move toward your ideal day, and your focus pillars fill with xp. As you log, the ranks of your areas move too, and so does the area Life and Home tell you to start with. Each month, your monthly check walks your map again and shows what moved. When a focus pillar holds at Courage, you move on to the next one. To go through it all again, tap **Run the session again**. **Place me again** walks it from your areas, with your last answers filled in. **Keep my map, go to the focus** skips straight to the focus. After each new check, **How you have moved** shows what changed, and **Where you are now** names the next step. The real growth is a floor that rises: dropping less far on hard days.
 
-> **Result:** you know which area comes first for you and which relationships need work. You have a focus of as many as you chose, a routine that moves toward your ideal day, and a signed plan.
+> **Result:** you know which area comes first for you and which relationships need work. You have a focus of as many as you chose, a routine that moves toward your ideal day, and a signed plan. Your life map shows what you filled, the next step up for each, and every move you make. Each month, your check shows what moved and when to move on.
 
 ## The bottom line
 
-The strategy session ranks your five areas, walks the map once, and finds every relationship that drops below Courage. It builds a routine from your last day that moves toward your ideal one, with a contract around it. Then it shows the apps that fit and dates your next check. Run it again whenever you want to see how far you have come.
+The strategy session ranks your five areas, walks the map once, and finds every relationship that drops below Courage. It builds a routine from your last day that moves toward your ideal one, with a contract around it. Then it shows the apps that fit and dates your next check. Each month, the monthly check walks your map again, counts every move, and moves you on once a focus pillar holds at Courage. Your life map keeps it all in view.

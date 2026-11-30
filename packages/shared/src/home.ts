@@ -251,6 +251,12 @@ export interface BriefFacts {
   eatToday?: boolean;
   /** Journal (2026-11-07), only while it is on: whether today's gratitude has any line written. Never a word of it. */
   gratitudeToday?: boolean;
+  /**
+   * The life plan (2026-11-30, its step 6), for someone with a check: `checkDue` while the monthly check is due (`checkIsDue` in
+   * `@kreators/shared/lifePlan`), and `next`, the first area's next step, only when Home's Start here line cannot show it (neither Life nor
+   * that area's own app is on), so the brief never says it twice. Words and a link only, worked out on the server from the plan's own rules.
+   */
+  lifePlan?: { checkDue: boolean; next?: { text: string; to: string } | null };
 }
 
 const BRIEF_SIZE = 3;
@@ -386,6 +392,9 @@ export function briefFor(f: BriefFacts): { signals: BriefLine[]; actions: BriefL
   if (mv && !mv.today && f.hour >= 12) act(54, 'move', 'No movement logged today. Go for a short walk, then log it.', moveTo);
   if (on('fitness') && f.eatToday === false && f.hour >= 18) act(47, 'eat', 'Do your eating check-in: how did you eat today?', '/fitness#eat-heading');
   if (on('journal') && f.gratitudeToday === false && f.hour >= 12) act(46, 'gratitude', 'Write three things you are grateful for today.', '/journal#gratitude-heading');
+  // The life plan (2026-11-30, step 6): the monthly check once it is due, and the first area's next step where Start here does not show.
+  if (f.lifePlan?.checkDue) act(85, 'plan-check', 'Your monthly check is due. Walk your map again to see what moved.', '/session?check=monthly');
+  if (f.lifePlan?.next) act(64, 'plan-next', f.lifePlan.next.text, f.lifePlan.next.to);
   act(20, 'pillar', 'Add a task to the pillar you want to grow.', '/tower');
   if (on('journal')) act(15, 'journal', 'Write one line in your journal about today.', '/journal');
 

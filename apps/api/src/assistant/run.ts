@@ -1,5 +1,6 @@
 import type { Context } from 'hono';
 import type { AppEnv, Env } from '../env';
+import { parseAiTables } from '@kreators/shared/dataTables';
 import { resolveAccess } from '../access';
 import { DATE_RE, dateNearToday, nowIso, shiftDate } from '../db';
 import { caller } from './dispatch';
@@ -39,11 +40,15 @@ export const ioFor = (c: Context<AppEnv>, date: string, appFetch: AppFetch, priv
   private: priv,
 });
 
-/** The tools whose apps are on for this person. */
+/**
+ * The tools whose apps are on for this person, and, for a tool that `opens` tables (read_life_plan, 2026-11-30), only while every one is
+ * shown to AI chat (the session's own row, so it costs nothing).
+ */
 export const toolsOn = async (c: Context<AppEnv>): Promise<Tool[]> => {
   const { access } = await resolveAccess(c.env.DB, c.get('user'));
   const on = (keys: readonly string[] | null) => !keys || keys.some((k) => access[k]?.available && access[k]?.on);
-  return TOOLS.filter((t) => on(t.needs));
+  const shown = parseAiTables(c.get('user').ai_tables_json ?? null);
+  return TOOLS.filter((t) => on(t.needs) && (!t.opens || t.opens.every((k) => shown.includes(k))));
 };
 
 /** A tool call's arguments as JSON. Some models wrap them in a code fence. Null when they are not JSON. */

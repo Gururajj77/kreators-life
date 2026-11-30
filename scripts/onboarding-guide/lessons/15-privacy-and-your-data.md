@@ -59,6 +59,8 @@ The assistant reads your journal and gratitude only when you ask it about them, 
 
 A whole table from **All tables** reaches the assistant and the Companion only if you switch on **Show to AI chat** for it, at the top of the table or under **AI chat** on the Profile tab. Each one starts off. They can read it, but never change it. The journal, gratitude, the body and mind tables and any table with other people's details still go only to a model that keeps nothing.
 
+Your life plan reaches them only while both **Life map** and **Life map answers** are on, and only on a model that keeps nothing. They read it in words: how your areas rank, what needs work and what moved. They never get your map walk, your examples or a score made from what you logged.
+
 ### People you talk to
 
 - **Post anonymously:** in Community you can post or reply under a made-up name. Others never see who you are.

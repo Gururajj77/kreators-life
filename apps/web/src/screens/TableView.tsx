@@ -694,7 +694,7 @@ function Grid({ table, subject }: { table: DataTable; subject: TablesSubject }) 
         eyebrow={view === 'owner' ? group : name || undefined}
         title={table.name}
         lede={view === 'owner' ? table.blurb : undefined}
-        actions={view === 'owner' && ((coaches.length > 0 && reach.coach) || aiOn) ? <TableSwitches table={table.key} coaches={coaches} ai={aiOn} privateOnly={aiPrivateOnly(table)} others={!reach.coach} /> : undefined}
+        actions={view === 'owner' && ((coaches.length > 0 && reach.coach) || aiOn) ? <TableSwitches table={table.key} coaches={coaches} ai={aiOn} privateOnly={aiPrivateOnly(table)} others={!reach.coach} aiAlso={table.aiAlso} /> : undefined}
       />
 
       {notHere ? (

@@ -33,7 +33,10 @@
     "./dayLinks": "./src/dayLinks.ts",
     "./lifePlan": "./src/lifePlan.ts",
     "./lifePlanCards": "./src/lifePlanCards.ts",
-    "./levelExamples": "./src/levelExamples.ts"
+    "./lifePlanMap": "./src/lifePlanMap.ts",
+    "./lifePlanAreas": "./src/lifePlanAreas.ts",
+    "./levelExamples": "./src/levelExamples.ts",
+    "./lifePlanWords": "./src/lifePlanWords.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

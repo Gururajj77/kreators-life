@@ -1,9 +1,10 @@
 import { type MeResponse, type ModuleGroup } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { EyeOff } from 'lucide-react';
 import { AppGroups, HiddenAppsPanel, showInCache, useFits, useHiddenApps, type AppChange, type AppPicks } from '../components/AppGroups';
+import { AppSuggestions } from '../components/AppSuggestions';
 import { Button } from '../components/Button';
 import { tick } from '../components/fx/haptics';
 import { ToggleIcon } from '../components/ToggleMark';
@@ -156,6 +157,11 @@ export function Apps() {
   const [stuck, setStuck] = useState(false);
   const roundShown = hidden > 0 || showHidden;
   const fits = useFits();
+  // The answers the setup chat last saved: an app it offered then and the person left off (or hid since) is never suggested again here
+  // until an answer changed on Profile gives it a new reason (2026-11-29, the step-4 review). An intake from before it was kept counts as
+  // that chat's own, so it suggests no setup app at all.
+  const user = me.data?.user;
+  const since = useMemo(() => (user ? (user.intake.base ?? { identities: user.identities, goals: user.intake.goals, blockers: user.intake.blockers }) : null), [user]);
   const panel = useId();
   const label = showHidden ? 'Close hidden apps' : `Hidden apps (${hidden})`;
   // The hidden apps panel can run past the window (a new account hides most apps): while it does, its close stays in view beside it as the
@@ -220,7 +226,7 @@ export function Apps() {
     <Screen>
       <header ref={title} className="pt-lg">
         <CondensedTitle title="Apps">
-          <h1 className="type-large">Apps</h1>
+          <h1 id="apps-heading" className="type-large">Apps</h1>
         </CondensedTitle>
       </header>
 
@@ -283,6 +289,10 @@ export function Apps() {
             </div>
           )}
         </div>
+        {/* The apps that fit the answers as they are now and are hidden or off, each with an outline Show (2026-11-29, the life plan's
+            step 4); drawn only while one stands, and set aside while selecting or while the hidden apps panel is open, which already offers
+            each hidden app with its Show, so an app is never offered twice and the search keeps the gap the panel above it sets. */}
+        {!selecting && !showHidden && since && <AppSuggestions className="mt-lg" headingId="apps-suggested" fallback="apps-heading" title="These apps fit your answers" since={since} />}
         {/* A gap past the buttons' reach, so they never crowd the search. */}
         <div className={showHidden && !selecting ? 'mt-md' : 'mt-lg'}>
           <SearchBox placeholder="Search tasks, journals, library, products, people" />

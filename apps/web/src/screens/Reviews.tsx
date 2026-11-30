@@ -1,5 +1,5 @@
 import { PageHeader } from '../components/PageHeader';
-import { formatCount, isRealDay, KIND_META, MOODS, PERIOD_KINDS, PERIOD_META, periodFor, periodLabel, reviewPeriodNow, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REVIEW_ANSWER_MAX, type PaceStatus, type Period, type PeriodKind, type ReviewFlagged, type NodeKind, type ReviewLayer, type ReviewLayerItem, type ReviewLayerKind, type ReviewListItem, type ReviewsResponse, type Page, type TagTone } from '@kreators/shared';
+import { formatCount, isRealDay, KIND_META, MOODS, PERIOD_KINDS, PERIOD_META, periodFor, periodLabel, reviewPeriodNow, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REVIEW_ANSWER_MAX, type PaceStatus, type Period, type PeriodKind, type ReviewFlagged, type NodeKind, type ReviewLayer, type ReviewLayerItem, type ReviewLayerKind, type ReviewListItem, type ReviewPlanPart, type ReviewsResponse, type Page, type TagTone } from '@kreators/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -21,7 +21,7 @@ import { Pager, usePage } from '../components/Pager';
 import { ConfirmDelete } from '../components/ConfirmDelete';
 import { Fold } from '../components/Fold';
 import { api } from '../lib/api';
-import { prettyDate, todayLocal, inZone, weekday } from '../lib/date';
+import { longDate, prettyDate, todayLocal, inZone, weekday } from '../lib/date';
 import { focusHeading } from '../lib/focusHeading';
 import { sayStatus } from '../lib/sayStatus';
 import { useMe } from '../lib/queries';
@@ -57,6 +57,66 @@ const BELOW: Record<ReviewLayerKind, NodeKind | null> = { pillar: 'principle', p
 /** The line "Add to my answer" puts under the first question, which always walks the layer. A day's task says whether it was done. */
 const layerLine = (it: ReviewLayerItem, kind: ReviewLayerKind) => `${RELATIONSHIP_BY_KEY[it.relationship]?.name ?? 'Pillar'}: ${it.title}${kind === 'task' ? (it.status === 'done' ? ' (done)' : ' (still open)') : ''}`;
 const isKind = (v: string | null): v is PeriodKind => Boolean(v) && (PERIOD_KINDS as readonly string[]).includes(v!);
+
+/** How many of the period's moves show before "Show more", as on the life map. */
+const PLAN_MOVES_SHOWN = 6;
+
+/**
+ * The life plan inside the period (2026-11-30, the life plan's step 6): each area's rank at the period's start and its end, and what the
+ * checks inside it found had moved, in the words the server kept (a saved review keeps its own). A month and longer only; nothing without a
+ * check by the period's end.
+ */
+function PlanInPeriod({ plan, when, current }: { plan: ReviewPlanPart; when: string; current: boolean }) {
+  // The first six moves, the rest behind "Show more", as the life map lists them (the browser pass of steps 5 and 6: a year of monthly checks
+  // made a list of every move as long as the page).
+  const [moreOpen, setMoreOpen] = useState(false);
+  const row = (m: ReviewPlanPart['moves'][number], i: number) => (
+    // The tag at the left, the words over their date beside it, as the life map draws a move.
+    <li key={`${m.day}-${i}`} className="flex items-center gap-sm rounded-tile bg-card p-sm shadow-toy-soft">
+      <StatusTag tone={m.tone}>{m.tag}</StatusTag>
+      <span className="min-w-0 flex-1">
+        <span className="block text-subhead">{m.text}</span>
+        <span className="block whitespace-nowrap text-caption text-ink-soft">{longDate(m.day)}</span>
+      </span>
+    </li>
+  );
+  const more = plan.moves.slice(PLAN_MOVES_SHOWN);
+  return (
+    <Section
+      id="plan-in-period-heading"
+      // Two parts kept whole, broken after the comma on purpose where a phone cannot fit both, as the layer's title is.
+      title={
+        <>
+          <span className="inline-block">Your life plan,</span> <span className="inline-block">{when}</span>
+        </>
+      }
+      lede={current ? 'Each area’s rank at the start and at your last check, then what moved.' : 'Each area’s rank at the start and the end, then what moved.'} action={<SeeAll to="/tower#life-map-moved">Life map</SeeAll>}>
+      {plan.areas.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-xs rounded-card bg-card p-md shadow-toy-soft" aria-label="Your five areas, start and end">
+          {plan.areas.map((a) => (
+            <li key={a.area} className="text-subhead">
+              {a.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {plan.moves.length > 0 ? (
+        <>
+          <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0" aria-label="What moved, newest first">
+            {plan.moves.slice(0, PLAN_MOVES_SHOWN).map(row)}
+          </ul>
+          {more.length > 0 && (
+            <Fold title={moreOpen ? 'Show fewer' : `Show ${more.length} more`} open={moreOpen} onOpenChange={setMoreOpen} closeLabel="Close the earlier moves" className="mt-xs">
+              <ul className="m-0 flex list-none flex-col gap-xs p-0">{more.map((m, i) => row(m, i + PLAN_MOVES_SHOWN))}</ul>
+            </Fold>
+          )}
+        </>
+      ) : (
+        <p className="mt-sm m-0 rounded-tile bg-card p-sm text-subhead text-ink-soft shadow-toy-soft">{plan.checks === 0 ? (current ? 'No check in this period yet. Moves show after your next one.' : 'No check in this period.') : plan.checks > 1 ? 'Nothing moved at the checks in this period.' : 'Nothing moved at the check in this period.'}</p>
+      )}
+    </Section>
+  );
+}
 
 /** Daily, weekly, monthly, quarterly, half-year and yearly reviews: the numbers from every app for the period, one layer of your pyramids, and what you make of them. */
 export function Reviews() {
@@ -139,6 +199,8 @@ export function Reviews() {
   const flagged: ReviewFlagged[] = d?.review?.snapshot?.flagged ?? d?.summary.flagged ?? [];
   // The layer this review walks, by pillar. A saved review keeps the items it was saved with; one saved before this existed shows the live ones.
   const layer: ReviewLayer | undefined = d?.review?.snapshot?.layer ?? d?.summary.layer;
+  // The life plan inside the period (2026-11-30): the saved review's own, so it never changes later, else the live one.
+  const planPart: ReviewPlanPart | undefined = d?.review?.snapshot?.plan ?? d?.summary.plan;
   const addTo = (at: number, line: string) => {
     const next = prompts.map((_, j) => (j === at ? [answers[j] ?? '', line].filter(Boolean).join('\n').slice(0, REVIEW_ANSWER_MAX) : (answers[j] ?? '')));
     setAnswers(next);
@@ -255,6 +317,8 @@ export function Reviews() {
           } action={<SeeAll to={`/insights?kind=${period.kind}&date=${period.start}`}>See what&apos;s emerging</SeeAll>}>
             <SummaryTiles summary={s} parts={PARTS} keep={keepTile} />
           </Section>
+          {/* The life plan beside the numbers (step 6): a saved review keeps the part it was saved with, else the live one. */}
+          {planPart && <PlanInPeriod plan={planPart} current={current} when={current ? `this ${meta.short.toLowerCase()}` : `that ${meta.short.toLowerCase()}`} />}
           <KindsSlot />
           <EmergenceSlot app="reviews" max={2} exclude={['daytype-done']} />
 
