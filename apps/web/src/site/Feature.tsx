@@ -34,7 +34,7 @@ const NotFound = lazyNamed(() => import('./NotFound'), 'NotFound');
 const HowToBody = lazy<ComponentType<{ moduleKey: string }>>(() =>
   import('./FeatureHowTo').then(
     (m) => ({ default: m.FeatureHowTo }),
-    () => ({ default: () => <p className="m-0 text-callout text-ink-soft">The steps could not load. Try again in a moment.</p> }),
+    () => ({ default: () => <p className="m-0 text-callout text-ink-soft">We couldn’t load the steps. Try again in a moment.</p> }),
   ),
 );
 
@@ -134,7 +134,7 @@ function FeaturePage() {
         </div>
         {/* The guide of the app's first pillar says what it is for, in one line: the tagline, in their voice. */}
         <GuideLine host={lead.key} side="right" mood="excited" size={128} className="justify-self-stretch">
-          {/* Each part up to a comma or full stop kept whole, so a line breaks there on purpose ("Seven pillars," / "one life."). */}
+          {/* Each part up to a comma or full stop kept whole, so a line breaks there on purpose ("Look after all seven," / "a little each day."). */}
           {copy.tagline.split(/(?<=[,.]) /).map((part, i) => (
             <span key={i}>
               {i > 0 && ' '}
@@ -211,7 +211,7 @@ function FeaturePage() {
           </div>
           {listings.data && listings.data.listings.length === 0 && (
             <p className="mt-sm m-0 rounded-tile bg-card p-md text-callout text-ink-soft shadow-toy-soft">
-              None listed right now.
+              None at the moment. New ones show up here as soon as they’re added.
             </p>
           )}
           {listings.data && listings.data.listings.length > 0 && (

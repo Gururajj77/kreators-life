@@ -51,6 +51,13 @@ export const lifePlanApi = {
    */
   setWay: (body: { fears?: Fear[]; insecurities?: Insecurity[]; from: { fears: readonly Fear[]; insecurities: readonly Insecurity[] }; date: string }) =>
     request<SessionResponse>('/session/way', { method: 'PUT', body: JSON.stringify(body) }),
+  /**
+   * The order of the five areas and how hard each is, from the life map's Change the order (PUT /session/areas, 2026-12-01: it works on a
+   * signed plan too, and the person's order sticks). An empty order keeps the order kept (the one tap). `from` is the plan's `inputs.areas`
+   * as read (null for none), so a change made somewhere else answers 409 `changed` with what is kept, instead of being written over.
+   */
+  setAreas: (body: { order: AreaInputs['order']; struggle: AreaInputs['struggle']; from: AreaInputs | null }) =>
+    request<{ areas: AreaInputs }>('/session/areas', { method: 'PUT', body: JSON.stringify(body) }),
 };
 
 /** What a check saved or changed answers: the session, the suggested focus, the plan with this check, and the read-back drawn from it. */
@@ -92,11 +99,13 @@ const readAgain = (q: { state: { status: string; dataUpdatedAt: number } }) => q
  * then the parts draw nothing, since the screen they sit in says its own error line. A failed plan is read again on the next mount, focus or
  * reconnect.
  */
-export function useLifePlan(enabled = true) {
+export function useLifePlan(enabled = true, opts: { /** false: never read the plan for a band plan (Home's Start here, which a band user never sees). */ band?: boolean } = {}) {
   const token = useSession((s) => s.token);
   const date = todayLocal();
   const session = useQuery({ queryKey: ['session', date], queryFn: () => api.session(date), enabled: Boolean(token) && enabled, staleTime: PLAN_STALE_MS });
   const has = Boolean(session.data?.assessment);
-  const plan = useQuery({ queryKey: lifePlanKey(date), queryFn: () => lifePlanApi.planWays(date), enabled: Boolean(token) && enabled && has, staleTime: PLAN_STALE_MS, refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain });
+  // 2026-12-01, fix-b2: a reader that draws nothing for a band plan passes `band: false`, so the plan (Life's reads and the ways) is not read.
+  const skip = opts.band === false && Boolean(session.data?.assessment?.band);
+  const plan = useQuery({ queryKey: lifePlanKey(date), queryFn: () => lifePlanApi.planWays(date), enabled: Boolean(token) && enabled && has && !skip, staleTime: PLAN_STALE_MS, refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain });
   return { date, plan, has: session.data ? has : null, failed: session.isError || plan.isError };
 }

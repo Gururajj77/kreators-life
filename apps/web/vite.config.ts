@@ -57,7 +57,7 @@ export default defineConfig({
         id: '/today',
         name: 'kreators.app',
         short_name: 'kreators',
-        description: 'A daily game for the seven relationships, with a creator\'s tools built in.',
+        description: 'A daily game for your work and the six other relationships in your life.',
         // The light page's base (app.css): a manifest cannot change with the theme. index.html and lib/theme.ts carry both themes' colours.
         theme_color: '#eceffd',
         background_color: '#eceffd',
@@ -230,6 +230,10 @@ export default defineConfig({
           // The Done tasks page's sorts, views, periods and groups (2026-11-30; a subpath export that imports the rest of shared and that nothing
           // in the barrel imports, like blockHints, so no cycle), read only by the lazy page, so none of it is in the first download.
           if (id.includes('/packages/shared/src/doneList.ts')) return 'shared-done-list';
+          // The band finder's keys, rules and the app's own frame words (2026-12-01, round 12; a subpath export and a leaf: it imports only core
+          // and life), read by the band finder's lazy screens and the life plan's engine, never in the first download. The founder's table's
+          // words are never here: the Worker serves them (GET /band/words).
+          if (id.includes('/packages/shared/src/band.ts')) return 'shared-band';
           // The glossary (TERMS, about 20 kB of text) left the barrel on 2026-11-29: terms.ts is the subpath @kreators/shared/terms and a leaf (it imports nothing), read only by How it works, a glossary word on a lesson, lib/explain, Help and a feature page's How it works, all lazy.
           if (id.includes('/packages/shared/src/terms.ts')) return 'shared-terms';
           // eventJoin (an event attendee's paths and the public event's type, importing only a type) joined on 2026-11-07, since Shell reads it.

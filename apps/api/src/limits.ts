@@ -248,6 +248,22 @@ export const LIMITS = {
    * as a file under /assets/, the public site or AI chat; who may hold a session is the sign-up's rule (Invite only), not this limit's.
    */
   pillarReference: { max: 300, windowSec: 3600 },
+  /**
+   * Clear my pillars and Clear this pyramid (POST /pillars/clear and /pillars/:key/clear, 2026-12-01, clearPillars.ts), per person. Each asks
+   * in a sheet first and removes every pyramid node and open task in one batch, which writes every row it removes times its indexes, so ten
+   * an hour is room for a person who clears a few pillars one by one and a cap on a script.
+   */
+  clearPillars: { max: 10, windowSec: 3600 },
+  /**
+   * The band finder's words (GET /band/words, 2026-12-01, round 12), per person: one step's keys at a time (the picks, the reveal, the marker),
+   * as the 7RP reference is read. 300 an hour is far past a person going back and forth through a run; it bounds repeat reads.
+   */
+  bandWords: { max: 300, windowSec: 3600 },
+  /**
+   * Admin's Band finder (2026-12-01, round 12), per super admin: reading every line of the bank and saying OK is 295 writes, so 600 an hour
+   * leaves room for a full read and the pilot list's changes.
+   */
+  bandAdmin: { max: 600, windowSec: 3600 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
@@ -457,6 +473,8 @@ export const ROUTE_LIMITS: readonly {
   { method: 'PUT', path: '/session/check', limit: 'setup' },
   { method: 'PUT', path: '/session/practices', limit: 'prefs' },
   { method: 'PUT', path: '/session/way', limit: 'prefs' },
+  // Change the order of the five areas from the life map, a signed plan included (2026-12-01): one guarded write of the area inputs.
+  { method: 'PUT', path: '/session/areas', limit: 'prefs' },
   { method: 'GET', path: '/session/progress', limit: 'insights' },
   // A yes to the live call: a paid service, so it shares the checkout budget (a provider order is made only while payments are live).
   { method: 'POST', path: '/session/call', limit: 'checkout' },
@@ -487,6 +505,15 @@ export const ROUTE_LIMITS: readonly {
   { method: 'GET', path: '/internal/changelog', limit: 'devTools' },
   { method: 'GET', path: '/internal/funnel', limit: 'devTools' },
   { method: 'GET', path: '/pillars/:key/reference', limit: 'pillarReference' },
+  { method: 'POST', path: '/pillars/clear', limit: 'clearPillars' },
+  { method: 'POST', path: '/pillars/:key/clear', limit: 'clearPillars' },
+  // The band finder (2026-12-01, round 12): the words per person; the picks and the confirm as the session's own steps (`setup`, 20 an hour,
+  // so one run spends two of them with Your days the third); the pilot's yes and the marker as preferences.
+  { method: 'GET', path: '/band/words', limit: 'bandWords' },
+  { method: 'PUT', path: '/band/pilot', limit: 'prefs' },
+  { method: 'POST', path: '/band/checks', limit: 'setup' },
+  { method: 'PUT', path: '/band/checks/:id/confirm', limit: 'setup' },
+  { method: 'PUT', path: '/band/checks/:id/marker', limit: 'prefs' },
   // All tables (2026-11-13): reads per person, a download its own count (by the hour, then by the day: each row is its own check, the hourly
   // first, so a download it refuses never spends a day's place), and a change or an archive action as a preference (the route it is sent to
   // keeps its own limit too).
@@ -720,6 +747,12 @@ export const ROUTE_LIMITS: readonly {
   // Since 2026-11-10 staff reach it too, at /manage/connect: one count per person whichever door, and per address only for the key.
   { method: 'POST', path: '/admin/connect', limit: 'connect', when: 'session' },
   { method: 'DELETE', path: '/admin/connect/:id', limit: 'connect', when: 'session' },
+  // Admin's Band finder (2026-12-01, round 12): a super admin's own session only (the key gets 403 from the route), counted per person.
+  { method: 'PUT', path: '/admin/band/words/:key', limit: 'bandAdmin', when: 'session' },
+  { method: 'POST', path: '/admin/band/pilot', limit: 'bandAdmin', when: 'session' },
+  { method: 'PATCH', path: '/admin/band/pilot/:userId', limit: 'bandAdmin', when: 'session' },
+  { method: 'DELETE', path: '/admin/band/pilot/:userId', limit: 'bandAdmin', when: 'session' },
+  { method: 'PUT', path: '/admin/band/settings', limit: 'bandAdmin', when: 'session' },
   { method: 'POST', path: '/manage/connect', limit: 'connect' },
   { method: 'DELETE', path: '/manage/connect/:id', limit: 'connect' },
   { method: 'POST', path: '/me/suggestions/:id/answer', limit: 'intro' },

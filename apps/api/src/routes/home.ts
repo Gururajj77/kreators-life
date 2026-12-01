@@ -274,10 +274,11 @@ home.get('/brief', async (c) => {
           (SELECT COUNT(*) FROM routine_days WHERE user_id = ?1 AND day >= ?6 AND day <= ?2 AND done = 1) AS routine,
           (SELECT COUNT(*) FROM coach_notes WHERE student_id = ?1 AND created_at >= ?7) AS notes,
           (SELECT COUNT(*) FROM coach_links WHERE student_id = ?1 AND status = 'pending' AND asked_by != 'student') AS asks,
-          (SELECT COUNT(*) FROM reviews WHERE user_id = ?1 AND kind = 'week' AND period_start = ?8) AS reviewed`,
+          (SELECT COUNT(*) FROM reviews WHERE user_id = ?1 AND kind = 'week' AND period_start = ?8) AS reviewed,
+          EXISTS (SELECT 1 FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS banded`,
       )
       .bind(user.id, date, `${week}T00:00:00`, `${weekBefore}T00:00:00`, shiftDate(date, -1), week, new Date(Date.now() - 2 * 86_400_000).toISOString(), lastWeek.start)
-      .first<{ due: number; overdue: number; done_week: number; done_before: number; act: number; slipped: number; routine: number; notes: number; asks: number; reviewed: number }>(),
+      .first<{ due: number; overdue: number; done_week: number; done_before: number; act: number; slipped: number; routine: number; notes: number; asks: number; reviewed: number; banded: number }>(),
     db.prepare("SELECT kind, date, value FROM wellbeing_logs WHERE user_id = ? AND kind IN ('sleep','mood','stress') AND date >= ? AND date <= ?").bind(user.id, weekBefore, date).all<{ kind: string; date: string; value: number }>(),
     db
       .prepare(
@@ -334,7 +335,10 @@ home.get('/brief', async (c) => {
   const lastCheck = firsts?.last_check ? dayInZone(user.timezone, new Date(firsts.last_check)) : null;
   // Not when every area's own app is on: Start here then shows on Home whatever area leads, so the brief's line could never show and its
   // reads (Life's summary and up to 1,500 pyramid rows) would be paid for nothing on every Home open.
-  const planHere = checks > 0 && !apps.includes('life') && !Object.values(AREA_HOME).every((h) => apps.includes(h.app));
+  // Someone the band finder placed (2026-12-01, round 12) gets neither the monthly check's line nor the first area's step: the five areas
+  // leave Home for them (BAND-SPEC 3), and the monthly band check is workflow C's. So their plan is never read here.
+  const banded = counts?.banded === 1;
+  const planHere = !banded && checks > 0 && !apps.includes('life') && !Object.values(AREA_HOME).every((h) => apps.includes(h.app));
   const [changes, monthMade, unread, waitingAgency, bodyDay, planRead] = await Promise.all([
     agencyOn
       ? db
@@ -388,9 +392,9 @@ home.get('/brief', async (c) => {
   const isOn = (app: string) => apps.includes(app);
   const shownHere = planRead ? startHere(planRead.view, planRead.ways, isOn) : null;
   // Only a step Start here cannot show, and only one that opens where it is done (a task, a pillar page).
-  const planNext = shownHere && !startHereOnHome(shownHere.area, isOn) && shownHere.next.to ? { text: shownHere.line, to: shownHere.next.to } : null;
+  const planNext = !banded && shownHere && !startHereOnHome(shownHere.area, isOn) && shownHere.next.to ? { text: shownHere.line, to: shownHere.next.to } : null;
   // Due by the one rule (checkIsDue): the contract's monthly review as stored, which a missed check leaves in the past, else a month after the last check.
-  const lifePlan = checks > 0 ? { checkDue: checkIsDue({ checks, dueOn: nextCheckFrom(contract?.next_monthly ?? null, lastCheck) }, date), next: planNext } : undefined;
+  const lifePlan = checks > 0 ? { checkDue: banded ? false : checkIsDue({ checks, dueOn: nextCheckFrom(contract?.next_monthly ?? null, lastCheck) }, date), next: planNext } : undefined;
   const lp = levelProgress(user.xp);
   const when = next ? new Date(next.starts_at) : null;
   const hoursAway = when ? Math.round((when.getTime() - Date.now()) / 3600_000) : 0;

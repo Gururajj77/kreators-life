@@ -74,7 +74,7 @@ export function Explore() {
       <header className="pt-lg">
         <h1 className="type-hook text-display-1">Explore</h1>
         <p className="mt-xs m-0 max-w-[640px] text-callout text-ink-soft">
-          Search here, then sign in to join, apply or submit. You come straight back to the one you picked.
+          Find a gig, a content reward or an event. Sign in when one fits, and you’ll land right back on it.
         </p>
         <label className="mt-md block">
           <span className="sr-only">Search listings</span>
@@ -103,10 +103,10 @@ export function Explore() {
             the cards and the pager sit after it, outside, so a search never reads out every card. */}
         <div aria-live="polite">
           {results.isPending && <p className="m-0 text-callout text-ink-soft">Looking…</p>}
-          {results.isError && <ErrorLine e="Could not load listings. Try again in a moment." />}
+          {results.isError && <ErrorLine e="Couldn’t load the listings. Try again in a moment." />}
           {results.data && list.length === 0 && (
             <p className="m-0 rounded-tile bg-card p-md text-callout text-ink-soft shadow-toy-soft">
-              {debounced ? 'Nothing matches. Try fewer words, or a different type.' : 'Nothing here yet. The team adds new listings; check back soon.'}
+              {debounced ? 'Nothing matches. Try fewer words, or a different type.' : 'It’s quiet right now. As new listings go up, you’ll find them here.'}
             </p>
           )}
           {list.length > 0 && (

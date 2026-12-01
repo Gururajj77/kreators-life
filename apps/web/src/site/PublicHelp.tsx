@@ -73,7 +73,7 @@ export function PublicHelp() {
   const useIds = ids.slice(faq.length);
 
   return (
-    <LegalPage title="Help and answers" lede="The questions people ask first, how each app works, and the words we use. No account needed." reading={false}>
+    <LegalPage title="Help and answers" lede="Check what it costs, and who sees your journal, before you sign up. No account needed." reading={false}>
       <section className="mt-lg" aria-label="Search">
         <SiteSearch label="Search Help and the site" />
       </section>
@@ -83,7 +83,7 @@ export function PublicHelp() {
           <h2 id="faq-heading" className="m-0 text-title2">
             Fair questions
           </h2>
-          <p className="mt-xs m-0 text-subhead text-ink-soft">What people want to know before they start.</p>
+          <p className="mt-xs m-0 text-subhead text-ink-soft">What people ask us before they sign up.</p>
           <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
             {faq.map((f, i) => (
               <li key={f.q}>
@@ -100,7 +100,7 @@ export function PublicHelp() {
         <h2 id="use-heading" className="m-0 text-title2">
           Using kreators.app
         </h2>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">How the everyday parts work, once you are in.</p>
+        <p className="mt-xs m-0 text-subhead text-ink-soft">How the everyday stuff works, once you’re in.</p>
         <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
           {HELP_FAQ.map((f, i) => (
             <li key={f.q}>
@@ -116,11 +116,11 @@ export function PublicHelp() {
         <h2 id="apps-heading" className="m-0 text-title2">
           How each app works
         </h2>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">Each app in a line or two. Its own page has every step.</p>
+        <p className="mt-xs m-0 text-subhead text-ink-soft">Each app in a line or two. Tap through for every step.</p>
         <div className="mt-sm">
           <FilterSelect label="Group" value={group} items={GROUP_ITEMS} onChange={setGroup} />
         </div>
-        {how.failed && <p className="mt-sm m-0 text-subhead text-ink-soft">The steps could not load. Each app’s page has them.</p>}
+        {how.failed && <p className="mt-sm m-0 text-subhead text-ink-soft">The steps didn’t load. Each app’s page still has them.</p>}
         {shownGroups.map((g) => {
           const apps = SITE_FEATURES.filter((m) => m.group === g);
           return (
@@ -154,7 +154,7 @@ export function PublicHelp() {
           Words we use
         </h2>
         <p className="mt-xs m-0 text-subhead text-ink-soft">The words the app made up, in plain ones.</p>
-        {terms.failed && <p className="mt-sm m-0 text-subhead text-ink-soft">The words could not load. Try again in a moment.</p>}
+        {terms.failed && <p className="mt-sm m-0 text-subhead text-ink-soft">The words didn’t load. Try again in a moment.</p>}
         <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
           {words.map((g) => (
             <li key={g.name}>

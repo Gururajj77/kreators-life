@@ -52,6 +52,8 @@ export const MODULE_FOR_PREFIX: Record<string, readonly string[]> = {
   // Not listed on purpose: `me/org-invites` (the answer to a brand's ask onto its team, 2026-11-10) and `orgs` (a brand's own team). Core, on the Profile tab and in Army.
   // Not listed on purpose: `pillars` (the 7RP reference card on each pillar page, 2026-11-30, routes/pillars.ts). Core like /nodes: a
   // signed-in session only, its words only in the Worker.
+  // Not listed on purpose: `band` (the band finder, 2026-12-01, routes/band.ts). Core like /session, which it replaces for those it lets in:
+  // its own gate (a super admin, the pilot, or everyone once Admin opens it) is read on every route, and its words stay in the Worker.
   assistant: ['assistant'],
   // The feelings reader in the strategy session: the assistant's model, so the assistant's switch.
   'assistant/feelings': ['assistant'],

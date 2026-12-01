@@ -11,10 +11,21 @@ import { radioSegment } from './radioPill';
 
 export interface AreaCardProps {
   /**
-   * What the card starts from (the order the plan suggests, the ratings kept); none starts in the founder's order (LIFE_AREA_ORDER) with
-   * nothing rated. A draft wins over it.
+   * What the card starts from (the person's own order of all five, or the order the plan suggests, and the ratings kept); none starts in the
+   * founder's order (LIFE_AREA_ORDER) with nothing rated. A draft wins over it.
    */
   initial?: AreaInputs | null;
+  /**
+   * True when `initial`'s order is a suggestion, not the person's own (2026-12-01, the founder: "i cant change the order"): the card starts
+   * untouched, so sending it with no move sends no order and the order already given (the one tap) stays, instead of the suggestion being
+   * saved as theirs and fed back into the next suggestion.
+   */
+  suggested?: boolean;
+  /**
+   * The level of the card's two titles: 2 in the chat, where the card is a step of its own; deeper where it sits inside a page's section (the
+   * life map passes 4, two folds under What you filled; the round-12 review), so the page's outline and On this page stay true.
+   */
+  headingLevel?: 2 | 3 | 4;
   /** The setup chat's goals and blockers (`me.user.intake`), shown as suggestions the person can tap. */
   intake?: { goals?: readonly string[]; blockers?: readonly string[] } | null;
   /** Who the person is, from the setup chat (`me.user.identities`), for the same suggestions. */
@@ -62,15 +73,20 @@ const MOVE = 'toy toy-soft flex size-[44px] shrink-0 items-center justify-center
  * segments filling the row. What the setup chat heard is offered as suggestion lines, the action first, each used only on a tap. On a phone
  * the main button is a StickyAction, held above the chat's typing box while the card runs past the window.
  */
-export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, onDraft, onSend }: AreaCardProps) {
+export function AreaCard({ initial, suggested: suggestedProp = false, headingLevel = 2, intake, identities = NO_TAGS, draft = null, onDraft, onSend }: AreaCardProps) {
+  // Read once, like `initial`: the card's own order is drawn from them when it mounts, so its words never change under it while a page that
+  // holds it reads its plan again (the life map, round-12 review).
+  const [suggested] = useState(suggestedProp);
+  const Title = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
   const [v, setV] = useState<AreaInputs>(() => {
     const from = draft ?? initial;
     return { order: fullOrder(from?.order), struggle: { ...(from?.struggle ?? {}) } };
   });
   // Whether the person gave an order (2026-11-29, the fixer's review): a move, an order suggestion used, or an order sent before. A list
   // nobody moved is sent as no order, so the founder's display order never counts as the person's ranking ("5 area rankings should be by
-  // what matters most or where they struggle using a algo to decide the priority based on inputs").
-  const [touched, setTouched] = useState(() => (draft ? draft.touched : Boolean(initial?.order?.length)));
+  // what matters most or where they struggle using a algo to decide the priority based on inputs"). A suggested order starts untouched too
+  // (2026-12-01): only the person's own order of all five starts as given.
+  const [touched, setTouched] = useState(() => (draft ? draft.touched : Boolean(initial?.order?.length) && !suggested));
   const radios = useRef(new Map<string, HTMLInputElement>());
   // The struggle suggestions the person tapped: one reads as used only after its tap, never because a rating they gave matches it (the walk,
   // 2026-11-29). A rating changed by hand or cleared forgets the tap. A draft brings the taps back with the ratings they set.
@@ -118,7 +134,9 @@ export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, 
   const rated = LIFE_AREA_ORDER.filter((a) => typeof v.struggle[a] === 'number').length;
   const send = () => {
     const value: AreaInputs = { order: touched ? [...v.order] : [], struggle: Object.fromEntries(LIFE_AREA_ORDER.filter((a) => typeof v.struggle[a] === 'number').map((a) => [a, v.struggle[a]!])) };
-    onSend(value, areasSaid(value));
+    // A suggestion sent with no move keeps the order already given: said as that, never as "No order or struggles given."
+    const kept = suggested && !touched;
+    onSend(value, kept && !rated ? 'Keep the suggested order.' : areasSaid(value));
   };
   const hintRows = (kind: AreaHint['kind']) => {
     const mine = hints.filter((h) => h.kind === kind);
@@ -165,10 +183,16 @@ export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, 
     <div>
       {/* A labelled group, not a region: the chat's log holds many cards, and a named section would make each a landmark. */}
       <div role="group" aria-labelledby={`${ids}-order`} className="rounded-tile bg-card p-sm shadow-toy-soft">
-        <h2 id={`${ids}-order`} className="m-0 text-headline">
+        <Title id={`${ids}-order`} className="m-0 text-headline">
           What matters most to you?
-        </h2>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">Move the one that matters most to the top, or leave them as they are to skip this.</p>
+        </Title>
+        <p className="mt-xs m-0 text-subhead text-ink-soft">
+          {suggested
+            ? 'This is the order I suggest. Move any of them to make it your own, and it stays as you set it.'
+            : initial?.order?.length === LIFE_AREA_ORDER.length
+              ? 'This is your own order. Move any of them to change it.'
+              : 'Move the one that matters most to the top, or leave them as they are to skip this.'}
+        </p>
         {hintRows('order')}
         {/* The five in the person's order, each a row 44px or taller with its number, and Move up and Move down at its right: 44px each, for one
             thumb on a phone (the founder, 2026-11-29). It starts in the founder's own order (LIFE_AREA_ORDER) until the person moves one. */}
@@ -223,9 +247,9 @@ export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, 
       </div>
 
       <div role="group" aria-labelledby={`${ids}-hard`} className="mt-sm rounded-tile bg-card p-sm shadow-toy-soft">
-        <h2 id={`${ids}-hard`} className="m-0 text-headline">
+        <Title id={`${ids}-hard`} className="m-0 text-headline">
           How hard is each right now?
-        </h2>
+        </Title>
         <p className="mt-xs m-0 text-subhead text-ink-soft">1 is no struggle, 5 is the biggest. Skip one if you are not sure.</p>
         {hintRows('struggle')}
         <ul className="mt-sm m-0 flex list-none flex-col gap-sm p-0">
@@ -295,7 +319,7 @@ export function AreaCard({ initial, intake, identities = NO_TAGS, draft = null, 
       </div>
       {/* Held just above the typing box on a phone while the card runs past the window, so the thumb never scrolls back for it. */}
       <StickyAction label="Send what matters most">
-        <ChatActions full next={touched ? 'That is my order' : 'Next'} extra={rated ? `${rated} rated` : undefined} onNext={send} />
+        <ChatActions full next={touched ? 'That is my order' : suggested ? 'Keep this order' : 'Next'} extra={rated ? `${rated} rated` : undefined} onNext={send} />
       </StickyAction>
     </div>
   );

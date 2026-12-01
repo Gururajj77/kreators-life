@@ -73,6 +73,7 @@ import {
   type ScaleAnswers,
 } from '@kreators/shared/lifePlan';
 import { pillarWays, type PillarWay, type WayLayerRow, type WayTaskRow } from '@kreators/shared/lifePlanMap';
+import { areasFromBand, bandFocus, focusIsBand, isBandKey } from '@kreators/shared/band';
 import { parseSounds, placementsFromSounds, readBack, soundsPlaceNothing, soundsProblem, WEIGHING_KEYS, type Sounds } from '@kreators/shared/sessionSounds';
 import { HOLDS_UP, RELATIONSHIP_ABOUT, SOUND_LINE_TEXT, WEIGHING_LABELS, type SessionWords } from '../sessionWords';
 import type { AppEnv, UserRow } from '../env';
@@ -103,6 +104,9 @@ interface ARow {
   area_rank_json?: string | null;
   /** The short strategy session's answers (migration 0220, 2026-11-30): the weighing picks and the lines' marks, by key. NULL for a map walk. */
   sounds_json?: string | null;
+  /** The band finder's onboard row (migration 0229, 2026-12-01, round 12): the band check it came from and the band. NULL on every older row. */
+  band_check_id?: string | null;
+  band?: string | null;
   created_at: string;
 }
 interface PRow { relationship: RelationshipKey; core_level: number; floor_level: number; evidence: string }
@@ -206,6 +210,9 @@ async function latestRead(db: D1Database, userId: string, date: string, opts: { 
       away: parseAway(json<unknown>(a.away_json ?? '[]', [])),
       idealDay: parseIdealDay(ideal?.ideal_day_json ?? null),
       createdAt: a.created_at,
+      // Whether this row came from the band finder, and its band (2026-12-01, round 12): the owner's own reads only (`newest`), never a
+      // coach's `latest()`, so a coach never learns of a band in this workflow. Only on a band row, so everyone else's answer keeps its shape.
+      ...(opts.newest && a.band_check_id && isBandKey(a.band) ? { bandCheckId: a.band_check_id, band: a.band } : {}),
     };
   }
   const byDay = new Map(days.results.map((d) => [d.day, d]));
@@ -261,8 +268,10 @@ function routineDayProblem(date: unknown, today: unknown, zone: string, joined?:
 
 // `sounds_json` (2026-11-30, the short strategy session) rides every reading of the checks; the coach's (`coachPlanReads`, `lifePlanForCoach`)
 // and AI chat's (`lifePlanForAi`) builders return only their own fields, never `inputs`, so it never reaches either (sessionSounds.test.ts).
-const CHECK_COLUMNS = 'id, kind, created_at, insecurities_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, sounds_json';
-type CheckRow = Pick<ARow, 'id' | 'kind' | 'created_at' | 'insecurities_json' | 'away_json' | 'areas_json' | 'scale_json' | 'examples_json' | 'ideal_day_json' | 'area_rank_json' | 'sounds_json'>;
+// `band` (2026-12-01, round 12) says a check came from the band finder; the plan reads it only to count no move across a band check (the
+// movement guard in lifePlan.ts) and never hands it to a coach or AI chat.
+const CHECK_COLUMNS = 'id, kind, created_at, insecurities_json, away_json, areas_json, scale_json, examples_json, ideal_day_json, area_rank_json, sounds_json, band';
+type CheckRow = Pick<ARow, 'id' | 'kind' | 'created_at' | 'insecurities_json' | 'away_json' | 'areas_json' | 'scale_json' | 'examples_json' | 'ideal_day_json' | 'area_rank_json' | 'sounds_json' | 'band'>;
 /**
  * The placements of the newest checks. `+user_id` keeps the owner filter off the planner's index choice, so SQLite reads through the
  * (assessment_id, relationship) unique index, seven rows a check, instead of every placement the person ever made through idx_placements_user.
@@ -285,6 +294,7 @@ function checksOf(rows: readonly CheckRow[], ps: readonly CheckPRow[]) {
     idealDay: parseIdealDay(a.ideal_day_json ?? null),
     insecurities: json<Insecurity[]>(a.insecurities_json ?? '[]', []),
     away: parseAway(json<unknown>(a.away_json ?? '[]', [])),
+    band: isRelationshipKey(a.band) ? a.band : null,
   }));
 }
 /**
@@ -297,7 +307,7 @@ function checksOf(rows: readonly CheckRow[], ps: readonly CheckPRow[]) {
  */
 async function newestCheckRead(db: D1Database, userId: string, zone: string): Promise<NonNullable<SessionResponse['latestCheck']> | null> {
   const [row, ps] = await Promise.all([
-    db.prepare('SELECT id, kind, created_at, away_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(userId).first<{ id: string; kind: Assessment['kind']; created_at: string; away_json: string | null }>(),
+    db.prepare('SELECT id, kind, created_at, away_json, band FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(userId).first<{ id: string; kind: Assessment['kind']; created_at: string; away_json: string | null; band: string | null }>(),
     db.prepare(PLACEMENTS_OF_CHECKS).bind(userId, 1).all<CheckPRow>(),
   ]);
   if (!row) return null;
@@ -313,6 +323,8 @@ async function newestCheckRead(db: D1Database, userId: string, zone: string): Pr
         return { ...base, ...placementFlags(base) };
       }),
     away: parseAway(json<unknown>(row.away_json ?? '[]', [])),
+    // Only on a check the band finder made (2026-12-01, round 12), so everyone else's answer keeps its shape.
+    ...(isBandKey(row.band) ? { band: row.band } : {}),
   };
 }
 /**
@@ -651,11 +663,15 @@ session.post('/assessment', async (c) => {
   // A check made with the lines (2026-11-30) reads the latest onboard row too, for the fears it carries forward; still the same turn. So does
   // any check that leaves the fears out (the round-11 verify pass: the deep path's map walk sends none, since they are named on the life map).
   const carryFears = sounds !== null || body.fears === undefined;
-  const [before, deal, onboard] = await Promise.all([
+  // And whether a band stage is open (2026-12-01, round 12): someone the band finder placed takes it again, never the short session's lines,
+  // which would write an onboard check over their band. Still the same turn.
+  const [before, deal, onboard, banded] = await Promise.all([
     planReads(db, user, date, 1),
     db.prepare('SELECT id, next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; next_monthly: string }>(),
     (kind !== 'onboard' && away.length) || carryFears ? db.prepare("SELECT id, focus_json, fears_json, real_day_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; fears_json: string; real_day_json: string }>() : null,
+    db.prepare('SELECT 1 AS yes FROM band_stages WHERE user_id = ? AND ended_at IS NULL LIMIT 1').bind(user.id).first<{ yes: number }>(),
   ]);
+  if (banded) return c.json({ error: 'We changed how we find where you are. Open the strategy session again.', reason: 'band' }, 409);
   // The lines place each relationship not set aside that they say something of, carrying the check before this one forward where they say
   // nothing new (and never a false Up, placementsFromSounds): the same placements every reader of the map already reads.
   if (sounds) placements = placementsFromSounds(sounds, away, before.checks[0]?.placements ?? [], before.checks[0]?.away ?? []);
@@ -756,6 +772,11 @@ session.put('/away', async (c) => {
     db.prepare('SELECT id, away_json FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; away_json: string | null }>(),
   ]);
   if (!a) return c.json({ error: 'do the assessment first' }, 400);
+  // A band row (2026-12-01, round 12): the band itself is never set aside, and another pillar set aside or brought back changes only the away
+  // list. It holds no placements, so no Neutrality row is written, and its focus (the band and Yourself) never names Love, Teachers or Faith
+  // unless one of them is the band.
+  const bandRow = Boolean(a.band_check_id);
+  if (bandRow && a.band === k) return c.json({ error: 'Your band cannot be set aside.' }, 409);
   const on = body.away === true;
   const toggled = (raw: string | null | undefined) => {
     const was = parseAway(json<unknown>(raw ?? '[]', []));
@@ -764,8 +785,8 @@ session.put('/away', async (c) => {
   const focus = json<RelationshipKey[]>(a.focus_json, []).filter((x) => !on || x !== k);
   const band = levelByValue(AWAY_LEVEL)!.band;
   await db.batch([
-    db.prepare('UPDATE assessments SET away_json = ?, focus_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(toggled(a.away_json)), JSON.stringify(focus), a.id, user.id),
-    ...(on
+    db.prepare('UPDATE assessments SET away_json = ?, focus_json = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(toggled(a.away_json)), bandRow ? a.focus_json : JSON.stringify(focus), a.id, user.id),
+    ...(on && !bandRow
       ? [
           db
             .prepare(
@@ -793,10 +814,12 @@ session.put('/focus', async (c) => {
   if (!Array.isArray(body.focus)) return c.json({ error: 'Send the pillars to focus on as a list.' }, 400);
   if (!Array.isArray(body.from)) return c.json({ error: 'Send the focus you read.' }, 400);
   const [a, newest] = await Promise.all([
-    db.prepare("SELECT id, focus_json, away_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; away_json: string | null }>(),
+    db.prepare("SELECT id, focus_json, away_json, band_check_id FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1").bind(user.id).first<{ id: string; focus_json: string; away_json: string | null; band_check_id: string | null }>(),
     newestCheckRead(db, user.id, user.timezone),
   ]);
   if (!a || !newest) return c.json({ error: 'do the assessment first' }, 400);
+  // A band row's focus is the band and Yourself (2026-12-01, round 12): it changes only with a new run of the band finder.
+  if (a.band_check_id) return c.json({ error: 'Your band sets your focus. Take the band finder again to change it.' }, 409);
   const placed = new Set(newest.placements.map((p) => p.relationship).filter((k) => !newest.away.includes(k)));
   const focus = [...new Set(body.focus.filter(isRelationshipKey))].filter((k) => placed.has(k));
   if (focus.length === 0) return c.json({ error: 'pick at least one pillar to focus on' }, 400);
@@ -851,6 +874,10 @@ session.put('/check', async (c) => {
   const stored = read.checks[0];
   if (!stored || stored.id !== row.id) return c.json({ error: 'changed' }, 409);
   if (row.kind === 'onboard' && signed) return c.json({ error: 'Your plan is signed. Run the session again from your life map to change it.' }, 409);
+  // A band row (2026-12-01, round 12): only the days change here. Its map is the band (no placements, no lines), its areas change through
+  // PUT /session/areas and its focus is the band and Yourself, so the focus, the ranks it kept and the move-up notes stay as they are.
+  const bandRow = Boolean(row.band_check_id);
+  if (bandRow && (mapSent || sent(body.areas))) return c.json({ error: 'On a band check, only your days change here.' }, 400);
   const before = read.checks[1] ?? null;
   const sounds: Sounds | null = sent(body.sounds) ? parseSounds(body.sounds) : sent(body.scale) ? null : (stored.sounds ?? null);
   const scale: ScaleAnswers | null = sent(body.scale) ? parseScale(body.scale) : sent(body.sounds) ? null : (stored.scale ?? null);
@@ -883,7 +910,7 @@ session.put('/check', async (c) => {
   const insecurities = stored.insecurities ?? [];
   const problems = problemRelationships(placements, { picks: scale ? picksFromScale(scale) : undefined, insecurities, away });
   const ranks = areaPriority(areas ?? olderAreas?.inputs ?? null, { live: liveSignals(read.summary), problems });
-  const check = { id: row.id, kind: row.kind, at: row.created_at, placements, ranks: storedRanks(ranks), scale, examples, sounds, idealDay, insecurities, away };
+  const check = { id: row.id, kind: row.kind, at: row.created_at, placements, ranks: storedRanks(ranks), scale, examples, sounds, idealDay, insecurities, away, band: stored.band ?? null };
   const planWith = (res: SessionResponse | null) =>
     lifePlanView({
       checks: before ? [check, before] : [check],
@@ -895,14 +922,27 @@ session.put('/check', async (c) => {
       monthly: res?.contract?.nextMonthly ?? null,
     });
   const placed = placements.map((p) => p.relationship).filter((k) => !away.includes(k));
-  const focus = sounds || scale || areas ? suggestedFocus(planWith(null), placed) : json<RelationshipKey[]>(row.focus_json, []);
+  const focus = !bandRow && (sounds || scale || areas) ? suggestedFocus(planWith(null), placed) : json<RelationshipKey[]>(row.focus_json, []);
   // The move-up notes follow the check as it is now: a move up it no longer shows goes, one it shows now is written or its words renewed.
-  const ups = before ? moveUpNotes(movementBetween(before, check)) : [];
-  const was = before ? moveUpNotes(movementBetween(before, stored)) : [];
+  // None for a band row, whose map holds no levels to move.
+  const ups = before && !bandRow ? moveUpNotes(movementBetween(before, check)) : [];
+  const was = before && !bandRow ? moveUpNotes(movementBetween(before, stored)) : [];
   const stale = was.filter((w) => !ups.some((u) => u.relationship === w.relationship));
   const fresh = ups.filter((u) => !was.some((w) => w.relationship === u.relationship && w.title === u.title && w.body === u.body));
   const kept = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
-  const next = { away: JSON.stringify(away), areas: kept(areas), scale: kept(scale), examples: kept(examples), sounds: kept(sounds), ideal: kept(idealDay), real: JSON.stringify(realDay), focus: JSON.stringify(focus), ranks: JSON.stringify(storedRanks(ranks)) };
+  const next = {
+    away: JSON.stringify(away),
+    areas: kept(areas),
+    scale: kept(scale),
+    examples: kept(examples),
+    sounds: kept(sounds),
+    ideal: kept(idealDay),
+    real: JSON.stringify(realDay),
+    // A band row keeps its focus, its ranks and its areas byte for byte, so only the days move.
+    focus: bandRow ? row.focus_json : JSON.stringify(focus),
+    ranks: bandRow ? (row.area_rank_json ?? null) : JSON.stringify(storedRanks(ranks)),
+    ...(bandRow ? { away: row.away_json ?? JSON.stringify(away), areas: row.areas_json ?? null } : {}),
+  };
   // 'Newest' and 'not signed' were checked when read; they hold at the write too (the round-11 review): a check kept in another tab, or a plan
   // signed on this onboard check, between the read and the batch leaves this one as it is (409), never rewritten with its notes. Read through
   // assessments_user (user_id, created_at) and the person's few contracts.
@@ -1012,6 +1052,65 @@ session.put('/way', async (c) => {
   return c.json(await ownLatest(db, user, dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone), !viaAssistant(c)));
 });
 
+/**
+ * Change the order of the five areas, and how hard each is, at any time, a signed plan included (2026-12-01, the founder: "i cant change the
+ * order in the strategy session right now"; his answer 3: the five areas are reorderable and the person's order sticks). PUT /session/check
+ * refuses an onboard check once its plan is signed, so this door writes only the area inputs (`areas_json`): on the check the plan reads them
+ * from (the newest that holds them, `planReads`), else the newest onboard check. Nothing else of the check moves: the ranks it kept
+ * (`area_rank_json`) stay as they were that day, like its other numbers, while the plan's live ranking (GET /session?plan=1) reads the new
+ * order at once and the next check keeps it. An order left out or empty keeps the order kept (the one tap); a struggle left out keeps the
+ * ratings. `from` is what the screen read (the plan's `inputs.areas`, or null): a change since, in another tab or a newer check, answers 409
+ * `changed` with what is kept, and the write is guarded on the stored words and on no newer check holding area inputs. Owner only in every
+ * statement, never a call AI chat makes. Two round trips. Limit `prefs`.
+ */
+session.put('/areas', async (c) => {
+  if (viaAssistant(c)) return c.json({ error: 'AI chat cannot change your order of the five areas.' }, 403);
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  // `{ band: true, from }` (2026-12-01, round 12) puts back the order suggested from the person's band ("Use the order from your band").
+  const useBand = body.band === true;
+  if (!useBand && body.order === undefined && body.struggle === undefined) return c.json({ error: 'Send your order of the five areas, how hard each one is, or both.' }, 400);
+  const problem = useBand ? null : areaInputsProblem({ order: body.order ?? [], struggle: body.struggle ?? {} });
+  if (problem) return c.json({ error: problem }, 400);
+  if (body.from === undefined || (body.from !== null && areaInputsProblem(body.from))) return c.json({ error: 'Send the order you read.' }, 400);
+  type AreasRow = { id: string; created_at: string; areas_json: string | null; band: string | null };
+  const [withAreas, onboard] = await Promise.all([
+    db.prepare('SELECT id, created_at, areas_json, band FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<AreasRow>(),
+    db.prepare("SELECT id, created_at, areas_json, band FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(user.id).first<AreasRow>(),
+  ]);
+  const target = withAreas ?? onboard;
+  if (!target) return c.json({ error: 'Do the strategy session first.' }, 400);
+  // parseAreaInputs keeps the order as given and the ratings in the five's one order, so the same answer is always the same words.
+  const stored = parseAreaInputs(target.areas_json ?? null);
+  const said = (a: AreaInputs | null) => JSON.stringify(a ?? null);
+  if (said(body.from === null ? null : parseAreaInputs(body.from)) !== said(stored)) return c.json({ error: 'changed', areas: stored }, 409);
+  // The band's suggestion (`source: 'band'`, the contract's 5.1) holds until the person moves an area: an empty or missing order (a struggle
+  // only, or Keep this order) keeps it, a sent order of five is the person's own and sticks, and `{ band: true }` puts the suggestion back,
+  // only on a row the band finder made.
+  let next: AreaInputs;
+  if (useBand) {
+    if (!isBandKey(target.band)) return c.json({ error: 'That order did not come from your band.' }, 400);
+    next = parseAreaInputs({ order: areasFromBand(target.band), struggle: stored?.struggle ?? {}, source: 'band' }) ?? { order: areasFromBand(target.band), struggle: {}, source: 'band' };
+  } else {
+    const sent = parseAreaInputs({ order: body.order ?? [], struggle: body.struggle ?? {} });
+    const order = sent?.order.length ? sent.order : (stored?.order ?? []);
+    const struggle = body.struggle === undefined ? (stored?.struggle ?? {}) : (sent?.struggle ?? {});
+    const keepBand = stored?.source === 'band' && !sent?.order.length;
+    next = parseAreaInputs({ order, struggle, ...(keepBand ? { source: 'band' } : {}) }) ?? { order: [], struggle: {} };
+  }
+  const wrote = await db
+    .prepare('UPDATE assessments SET areas_json = ? WHERE id = ? AND user_id = ? AND areas_json IS ? AND NOT EXISTS (SELECT 1 FROM assessments n WHERE n.user_id = ? AND n.id != ? AND n.areas_json IS NOT NULL AND n.created_at >= ?)')
+    .bind(JSON.stringify(next), target.id, user.id, target.areas_json ?? null, user.id, target.id, target.created_at)
+    .run();
+  if (!wrote.meta.changes) {
+    // Changed between the read and the write: answer with what the plan reads now.
+    const now = await db.prepare('SELECT areas_json FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ areas_json: string }>();
+    return c.json({ error: 'changed', areas: parseAreaInputs(now?.areas_json ?? null) }, 409);
+  }
+  return c.json({ areas: next });
+});
+
 /** The plan: the focus the person settled on, the routine ramped from their day, the practices, and the signed contract. */
 session.post('/plan', async (c) => {
   const db = c.env.DB;
@@ -1025,12 +1124,17 @@ session.post('/plan', async (c) => {
   // "can be more than 2"; two at most before), never one set aside, at least one. A floor under Courage is only where the session suggests
   // starting. A key that is not placed on this map (a scale map leaves out a relationship with no tick) or is set aside is left out.
   const away = parseAway(json<unknown>(a.away_json ?? '[]', []));
+  // A band row (2026-12-01, round 12): the focus is the band and Yourself, signed as it stands; nothing else is offered, and the row holds no
+  // placements, so the placed-relationship filter does not apply.
+  const bandOfRow = isBandKey(a.band) && a.band_check_id ? a.band : null;
+  if (bandOfRow && !focusIsBand(Array.isArray(body.focus) ? body.focus : [], bandOfRow)) return c.json({ error: 'Your band sets the focus. Sign it as it stands.' }, 400);
   const placed = new Set(placements.map((p) => p.relationship).filter((k) => !away.includes(k)));
-  const focus = [...new Set((Array.isArray(body.focus) ? body.focus : []).filter(isRelationshipKey))].filter((k) => placed.has(k));
+  const focus = bandOfRow ? bandFocus(bandOfRow) : [...new Set((Array.isArray(body.focus) ? body.focus : []).filter(isRelationshipKey))].filter((k) => placed.has(k));
   if (focus.length === 0) return c.json({ error: 'pick at least one pillar to focus on' }, 400);
   const realDay = json<RealDay>(a.real_day_json, DEFAULT_REAL_DAY);
   // Built from the last day as it went; the weekly check later moves it toward the person's own ideal day when they gave one.
-  const routine: Routine = routineFor(realDay, 0, focus, placements, parseIdealDay(a.ideal_day_json ?? null));
+  // A band row's notes never name the map, which a band user does not have (fix-b1).
+  const routine: Routine = routineFor(realDay, 0, focus, bandOfRow ? [] : placements, parseIdealDay(a.ideal_day_json ?? null), { band: bandOfRow !== null });
   const practices = readPractices(body.practices, focus);
   const ct = (body.contract && typeof body.contract === 'object' ? body.contract : {}) as Record<string, unknown>;
   const signedName = str(ct.signedName, 80);
@@ -1049,7 +1153,8 @@ session.post('/plan', async (c) => {
     db.prepare('INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at, ramp_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), user.id, a.id, num(ct.minDays, CONTRACT_MIN_DAYS_DEFAULT, 1, 7) ?? CONTRACT_MIN_DAYS_DEFAULT, checkinTime, oneOf(ct.penalty, PENALTIES.map((p) => p.key) as unknown as readonly Contract['penalty'][], 'streak'), nextWeekly, nextMonthly, signedName, now, rampAtFor(nextWeekly, user.timezone)),
     // The contract's check-in time is the daily reminder: one time, one place. Its monthly review is when the monthly check's reminder
     // wakes, at nine that day in the person's zone (2026-11-30, step 5).
-    db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, checkRemindAt(nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
+    // No monthly reminder for a band user until workflow C builds the monthly band check (the lead's call).
+    db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, bandOfRow ? null : checkRemindAt(nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
   ]);
   return c.json(await ownLatest(db, user, today, !viaAssistant(c)), 201);
 });

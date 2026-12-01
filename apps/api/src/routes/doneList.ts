@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { DEFAULT_ZONE, DONE_PAGE_SIZE, DONE_PAGE_SIZES, LIFE_AREA_ORDER, type LifeAreaKey, type RelationshipKey } from '@kreators/shared';
-import { DONE_LIST_PREFIX, DONE_PILLAR_ORDER, DONE_SEARCH_MAX, doneComparePeriod, doneListPeriod, parseDoneKind, parseDoneSort, parseDoneView, type DoneListProject, type DoneListResponse, type DoneListSummary, type DoneListTask, type DoneSort, type DoneView } from '@kreators/shared/doneList';
+import { DONE_LIST_PREFIX, DONE_NO_PROJECT, DONE_PILLAR_ORDER, DONE_SEARCH_MAX, doneComparePeriod, doneListPeriod, parseDoneKind, parseDoneSort, parseDoneView, type DoneListProject, type DoneListResponse, type DoneListSummary, type DoneListTask, type DoneSort, type DoneView } from '@kreators/shared/doneList';
 import type { AppEnv } from '../env';
 import { DATE_RE, dayInZone, likeFit, pageOf, paged, personDay, toNode, type NodeRow } from '../db';
 import { dayPlan, loadBlocking } from '../timeBlocks';
@@ -88,13 +88,14 @@ doneList.get('/', async (c) => {
   const blocking = tagsNeedBlocks(tagsAsk) ? await loadBlocking(db, user.id, [today]) : null;
   const cut = readTaskCut((k) => c.req.query(k), blocking ? { blocks: blocking.blocks, slots: dayPlan(blocking, today).slots } : null);
   const projectAsk = c.req.query('project') ?? '';
-  const project = PROJECT_ID_RE.test(projectAsk) ? projectAsk : '';
+  // "No project" (2026-12-01): the ticks whose pyramid was cleared sit under none (Clear my pillars, clearPillars.ts).
+  const project = projectAsk === DONE_NO_PROJECT ? DONE_NO_PROJECT : PROJECT_ID_RE.test(projectAsk) ? projectAsk : '';
   const q = (c.req.query('q') ?? '').trim().slice(0, DONE_SEARCH_MAX).replace(/[%_]/g, '');
   const like = q ? `%${likeFit(q)}%` : '';
   // The typed values are bound, numbered after the window's three, and only those the cut uses (D1 takes exactly as many as the SQL names).
   const extra: string[] = [];
   const at = (v: string) => `?${3 + extra.push(v)}`;
-  const listCut = `${cut.sql('n.')}${project ? ` AND n.parent_id = ${at(project)}` : ''}${like ? ` AND n.title LIKE ${at(like)}` : ''}`;
+  const listCut = `${cut.sql('n.')}${project === DONE_NO_PROJECT ? ' AND n.parent_id IS NULL' : project ? ` AND n.parent_id = ${at(project)}` : ''}${like ? ` AND n.title LIKE ${at(like)}` : ''}`;
   const base = `FROM nodes AS n INDEXED BY idx_nodes_user_done WHERE n.user_id = ?1 AND n.kind = 'task' AND n.status = 'done' AND n.completed_at >= ?2 AND n.completed_at < ?3`;
   const binds = [user.id, fromTs, toTs, ...extra];
   const limitAt = `?${binds.length + 1}`;
@@ -133,7 +134,8 @@ doneList.get('/', async (c) => {
                   SUM(CASE WHEN n.due_date IS NOT NULL AND ${day} > n.due_date THEN 1 ELSE 0 END) AS late,
                   SUM(CASE WHEN n.priority IN (0, 1) THEN 1 ELSE 0 END) AS top,
                   SUM(CASE WHEN COALESCE(n.habit, CASE WHEN n.repeat_json IS NOT NULL THEN 1 ELSE 0 END) = 1 THEN 1 ELSE 0 END) AS habits,
-                  SUM(CASE WHEN n.for_review = 1 THEN 1 ELSE 0 END) AS review
+                  SUM(CASE WHEN n.for_review = 1 THEN 1 ELSE 0 END) AS review,
+                  SUM(CASE WHEN n.parent_id IS NULL THEN 1 ELSE 0 END) AS no_project
            ${base}`,
         )
         .bind(user.id, fromTs, toTs)
@@ -184,6 +186,6 @@ doneList.get('/', async (c) => {
       forReview: num('review'),
     };
   }
-  const res: DoneListResponse = { kind, period, today, summary, tasks, page, total: count ? (count.n ?? 0) : null, projects: projects ? projects.results : null, sort, view, tags: cut.key };
+  const res: DoneListResponse = { kind, period, today, summary, tasks, page, total: count ? (count.n ?? 0) : null, projects: projects ? projects.results : null, noProject: sums ? Number(sums.no_project ?? 0) > 0 : null, sort, view, tags: cut.key };
   return c.json(res);
 });

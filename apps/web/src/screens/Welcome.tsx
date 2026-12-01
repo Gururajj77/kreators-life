@@ -116,10 +116,10 @@ export function Welcome() {
       <div className="relative isolate flex flex-1 flex-col justify-center pt-xl">
         <Staircase />
         <h1 className="mt-lg text-display-2">
-          <TextReveal parts={[{ text: 'Seven relationships.' }, { br: true }, { text: 'One you.' }]} />
+          <TextReveal parts={[{ text: 'Tell us what' }, { br: true }, { text: 'you’re after.' }]} />
         </h1>
         <p className="mt-md text-headline text-ink-soft">
-          A daily game for all seven, with the apps a creator or an agency needs. Answer a few questions and the apps that fit you switch on.
+          Answer a few questions and you’ll see the apps that fit. The rest stay hidden until you want them.
         </p>
       </div>
       {/* Room above the gate: the hero shrinks to its words when the gate's card and the waitlist fill the screen. */}
@@ -160,7 +160,7 @@ export function Welcome() {
           </Link>
           {' '}or{' '}
           <Link to="/" className="underline underline-offset-4">
-            see what is inside first
+            see what’s inside first
           </Link>
         </p>
       </div>

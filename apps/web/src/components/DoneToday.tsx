@@ -1,4 +1,4 @@
-import { DONE_PAGE_SIZE, DONE_PAGE_SIZES, type Node } from '@kreators/shared';
+import { CLEARED_TICK_LOCK, DONE_PAGE_SIZE, DONE_PAGE_SIZES, type Node } from '@kreators/shared';
 import { AnimatePresence } from 'motion/react';
 import { api } from '../lib/api';
 import { clockTime } from '../lib/date';
@@ -47,13 +47,15 @@ export function DoneToday({ date, first, total, queue, onUntick, keep, area = ''
         <ul className="mt-xs flex list-none flex-col gap-xs p-0 m-0">
           <AnimatePresence initial={false}>
             {rows.map((t) => (
-              <TaskRow key={t.id} task={t} today={date} subtitle={t.completedAt ? `Done at ${clockTime(t.completedAt)}` : undefined} busy={queue.isPending(t.id)} hint={queue.hint(t.id)} onToggle={() => onUntick(t.id)} />
+              // A tick whose pyramid was cleared (no project) is never unticked: its box says so before a tap (the round-12 review).
+              <TaskRow key={t.id} task={t} today={date} subtitle={t.completedAt ? `Done at ${clockTime(t.completedAt)}` : undefined} busy={queue.isPending(t.id)} hint={queue.hint(t.id)} doneLock={t.parentId === null ? CLEARED_TICK_LOCK : null} onToggle={() => (t.parentId === null ? undefined : onUntick(t.id))} />
             ))}
           </AnimatePresence>
         </ul>
       )}
       <Pager page={page as Parameters<typeof Pager>[0]['page']} prefix="d" label="done tasks" only={DONE_PAGES} />
-      <p className="mt-xs m-0 text-caption text-ink-soft">Tap one to untick it; that takes back its xp.</p>
+      {/* Only while a row shown can be unticked: one whose pyramid was cleared says its own lock. */}
+      {rows.some((t) => t.parentId !== null) && <p className="mt-xs m-0 text-caption text-ink-soft">Tap one to untick it; that takes back its xp.</p>}
     </Fold>
     {all('mt-sm')}
     </>

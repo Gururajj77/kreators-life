@@ -537,11 +537,19 @@ function peopleNote(exposure: readonly string[], focus: readonly string[]): stri
   if (focus.length) return `One real conversation a day for ${namesInWords(focus, 'or')}.`;
   return 'One real conversation a day.';
 }
+/** The Learning and reflection block's note, from the coach's template. */
+const SKILLS_NOTE = 'A lesson, then the journal: mood, stress, where you were on the map today.';
+/**
+ * The same note for a plan signed on a band check (2026-12-01, round 12, fix-b1): a band user has no map, and the life map hides its parts
+ * for them, so the note never sends them looking for one.
+ */
+const SKILLS_NOTE_BAND = 'A lesson, then a few lines in your journal about how today went.';
 /**
  * The routine from the coach's template, ramped from the person's real day (the last day as it went), toward their ideal day when they gave
- * one (`ideal`), else toward 6:30 and 11:30. Pure, so it can be tested.
+ * one (`ideal`), else toward 6:30 and 11:30. `band` is set for a plan signed on a band check, whose notes never name the map. Pure, so it
+ * can be tested.
  */
-export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[], ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null): Routine {
+export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[], ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null, opts: { band?: boolean } = {}): Routine {
   const { wake, sleep } = rampedTimes({ wake: day.wake || DEFAULT_REAL_DAY.wake, sleep: day.sleep || DEFAULT_REAL_DAY.sleep }, weeksCompliant, ideal);
   const w = toMin(wake);
   const workStart = day.workStart || DEFAULT_REAL_DAY.workStart;
@@ -554,7 +562,7 @@ export function routineFor(day: RealDay, weeksCompliant: number, focus: Relation
     { key: 'nutrition', name: 'Food and water', start: lay.food.start, end: lay.food.end, steps: [], note: foodNoteFor(lay.food.end) },
     { key: 'work', name: 'Work', start: workStart, end: workEnd, steps: [], note: day.gym ? `Gym at ${day.gym}, before dinner.` : 'Gym before dinner if you train.' },
     { key: 'social', name: 'People', start: lay.people.start, end: lay.people.end, steps: [], note: peopleNote(exposure, focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())) },
-    { key: 'skills', name: 'Learning and reflection', start: lay.learning.start, end: lay.learning.end, steps: [], note: 'A lesson, then the journal: mood, stress, where you were on the map today.' },
+    { key: 'skills', name: 'Learning and reflection', start: lay.learning.start, end: lay.learning.end, steps: [], note: opts.band ? SKILLS_NOTE_BAND : SKILLS_NOTE },
     { key: 'sleep', name: 'Lights out', start: sleep, end: wake, steps: [], note: 'Evening line on the way down.' },
   ];
   const exceptional: RoutineBlock[] = general.map((b) =>
@@ -987,6 +995,13 @@ export interface Assessment {
   away?: RelationshipKey[];
   /** The day the person would like (2026-11-29), the weekly ramp's target; `realDay` is the last day as it went. Null before it was asked. */
   idealDay?: IdealDay | null;
+  /**
+   * Set on a check the band finder made (2026-12-01, round 12, migration 0229): the band check it came from and the band the person said yes
+   * to. Only on the owner's own reads (GET /session and the owner routes, never a coach's `latest()` or a call AI chat makes); null or absent
+   * on every older check, which reads as before. Screens read "banded" from `band`.
+   */
+  bandCheckId?: string | null;
+  band?: RelationshipKey | null;
   createdAt: string;
 }
 export interface RoutineDay {
@@ -1011,7 +1026,16 @@ export interface SessionResponse {
    * count from (`nextCheckFrom`), so Pillars' Do your monthly check card names the same due day as the server with no contract, whatever zone
    * the device is in (2026-11-30, round 11). An answer from before it has none.
    */
-  latestCheck?: { id: string; kind: Assessment['kind']; at: string; day?: string; placements: (Placement & PlacementFlags)[]; away: RelationshipKey[] } | null;
+  latestCheck?: {
+    id: string;
+    kind: Assessment['kind'];
+    at: string;
+    day?: string;
+    placements: (Placement & PlacementFlags)[];
+    away: RelationshipKey[];
+    /** The band of a check the band finder made (2026-12-01, round 12), else null or absent. */
+    band?: RelationshipKey | null;
+  } | null;
 }
 /**
  * The map as it stands now: the newest check's placements and set-aside list, else the onboard assessment's (an answer from before they rode

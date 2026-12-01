@@ -13,6 +13,7 @@ import type { AppPrefs, ModuleAccess, ModuleGroup, ModuleSetting } from './modul
 import type { LinkBlock, PublicSettings, Socials } from './profile.ts';
 import type { Intake } from './setup.ts';
 import type { PlanKey } from './assistant.ts';
+import type { BandBrief } from './band.ts';
 
 // ---------------------------------------------------------------------------
 // API shapes
@@ -80,6 +81,11 @@ export interface User {
   /** The settings inside an app that are on for them and that a table needs (`TableSwitch` in dataTables.ts: 'businessMetrics'), so the screen's
    * lists of tables follow them as the server does; optional so an older answer still reads. */
   tableSwitches?: string[];
+  /**
+   * The band finder (2026-12-01, round 12): whether it is open to the person, their open band stage and where they stand on the pilot
+   * (`bandBrief` in apps/api/src/band.ts). Never sent to a call AI chat makes; optional so an older answer still reads.
+   */
+  band?: BandBrief;
   avatarUrl: string;
   socials: Socials;
   publicSettings: PublicSettings;
@@ -415,6 +421,19 @@ export interface DoneTasksResponse {
 }
 /** GET /today/hidden (2026-11-12): the tasks hidden on the person's day, Until tomorrow first, ten a page (prefix `hd`), with the true count. */
 export type HiddenTasksResponse = DoneTasksResponse;
+
+/**
+ * Clear my pillars (2026-12-01, the founder: "there is no way to clear all entries in the pillars section"): POST /pillars/clear and, for one
+ * pillar, POST /pillars/:key/clear (apps/api/src/clearPillars.ts). What went, counted by the server, for the status line: `pyramids` the
+ * foundations removed (each holds one pyramid), `tasks` the tasks not ticked that went with them, `answers` the vibe check answers, `session`
+ * whether the strategy session's checks, routine or contract went too. A second send answers all four at nothing.
+ */
+export interface ClearPillarsResponse {
+  pyramids: number;
+  tasks: number;
+  answers: number;
+  session: boolean;
+}
 
 /** GET /today/waiting: the open tasks past the ones GET /today shows, in the same order, a page at a time (prefix `w`). */
 export interface TodayWaitingResponse {

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { BOOK_AUTHOR, BUMLING, formatCount, LIVE_CALL_CENTS, MODULE_BY_KEY, money, PAYMENTS_LIVE, PLAN_CURRENCY, planPriceLabel, RELATIONSHIPS, type RelationshipKey } from '@kreators/shared';
+import { BOOK_AUTHOR, BUMLING, formatCount, LIVE_CALL_CENTS, MIN_AGE, MODULE_BY_KEY, money, PAYMENTS_LIVE, PLAN_CURRENCY, planPriceLabel, RAMP_MINUTES, RELATIONSHIPS, type RelationshipKey } from '@kreators/shared';
 import { useQuery } from '@tanstack/react-query';
 import { m as motion } from 'motion/react';
 import { Link } from 'react-router';
@@ -50,14 +50,14 @@ const VILLAINS = [
     name: 'The Grind',
     icon: Tornado,
     does: 'One more video, one more hour. It takes your sleep first.',
-    costs: 'Tired work, and less of it.',
+    costs: 'You end up with tired work, and less of it.',
   },
   {
     key: 'scatter',
     name: 'The Scatter',
     icon: Puzzle,
     does: 'Ten apps, ten logins, and nothing talks to anything.',
-    costs: 'Hours lost looking, and chances missed.',
+    costs: 'You lose an hour hunting for one file, and a brand’s email sits unread.',
   },
   {
     key: 'silence',
@@ -78,7 +78,7 @@ const VILLAINS = [
     name: 'The Squeeze',
     icon: BatteryLow,
     does: 'Money comes late, or not at all. Brands want views; you want rent.',
-    costs: 'Stress that leaks into everything.',
+    costs: 'The worry comes home with you.',
   },
 ] as const;
 
@@ -96,36 +96,36 @@ const ANSWERS: {
   {
     villain: 'grind',
     pillar: 'self',
-    poster: ['Keep your energy.', 'So the work lasts.'],
-    how: 'A routine built from your real day, with wake-up and lights-out that move thirty minutes earlier for each week you keep it. Sleep, mood and stress feed a daily brief that says when sleep starts to dip. Focus sessions come with breaks, a quiet sound and a rating.',
+    poster: ['Go to bed.', 'The edit can wait till morning.'],
+    how: `Your routine starts from how your day really goes. Keep it for a week, and wake-up and lights-out move ${RAMP_MINUTES} minutes toward the day you’d like. Your daily brief tells you when your sleep starts to slip. Focus sessions come with breaks, and you can rate how each one went.`,
     apps: ['today', 'life', 'sleep', 'mindful'],
   },
   {
     villain: 'scatter',
     pillar: 'guru',
-    poster: ['One place.', 'One login.'],
-    how: 'Learning, paid work, brand campaigns, your clients, your shop and your money in one app. Only a few apps are on to start. The setup chat picks up to five more that fit, and you can hide any of them.',
+    poster: ['Log in once.', 'Not once for every app.'],
+    how: 'Learn, find paid work and run your clients from the same app. Your shop and your money are there too. Only a few apps are on at first. The setup chat shows the ones that fit you, and you can hide any of them in one tap.',
     apps: ['agency', 'school', 'work', 'shop', 'finance'],
   },
   {
     villain: 'silence',
     pillar: 'friendship',
-    poster: ['People in your corner.', 'Every week.'],
-    how: 'Small circles near you, run clubs, events and a kind community. A life coach if you want one, who sees only what you switch on for them. Card games, so a first meeting never starts with silence.',
+    poster: ['You don’t have to work alone.', 'Find a circle, a run club or a coach.'],
+    how: 'Sit at a small table with people near you, or join a run club. There are events too, and a community where you can ask anything. A life coach, if you want one, sees only the parts you leave switched on. And card games help with the awkward first hello.',
     apps: ['circles', 'run', 'party', 'community', 'cards', 'coaching'],
   },
   {
     villain: 'drift',
     pillar: 'divine',
-    poster: ['A big goal.', 'One tick today.'],
-    how: 'Seven pillars, each a pyramid from a foundation you will not let break down to today’s task. Plan my week spreads your tasks over seven days. Reviews each week and month show what moved. A quiz shows your strengths, so your next steps fit you.',
+    poster: ['Tick one task today.', 'That’s how the big goal moves.'],
+    how: 'Each pillar is a pyramid. It runs from a foundation you won’t give up, all the way down to today’s task. Plan my week spreads your tasks over the next seven days. A weekly and a monthly review show you what moved. A quiz finds your strengths, so your next steps fit you.',
     apps: ['tower', 'discover', 'reviews', 'journal'],
   },
   {
     villain: 'squeeze',
     pillar: 'servant_leader',
-    poster: ['See every way in.', 'And all that comes in.'],
-    how: 'Paid gigs and brand campaigns. Win pays for every verified view, once a reviewer checks it. Sell in your own shop: we take 5% of a sale, nothing up front. Agency makes the client invoice, with GST and TDS worked out. All your money sits in one picture.',
+    poster: ['You’ll know what’s coming in.', 'And who still owes you.'],
+    how: 'Apply for paid gigs, and say yes to the brand campaigns you’re offered. Win pays for each verified view, once a reviewer checks it. Your own shop costs nothing up front, and we take 5% of a sale. Agency writes the client invoice, with GST and TDS worked out for you. Finance adds up what came in and what went out.',
     apps: ['army', 'agency', 'shop', 'win', 'finance'],
   },
 ];
@@ -133,12 +133,12 @@ const ANSWERS: {
 const FIVE_WS = [
   {
     w: 'Who',
-    // The same people the hero's line and the About paragraph name, founders among them (2026-11-29).
-    text: 'Anyone 18 or over building something of their own: creators, freelancers, founders, small agencies and students.',
+    // Anyone old enough, by MIN_AGE; the hero's audience line names the people it is mostly for (2026-12-01).
+    text: `Anyone ${MIN_AGE} or over building something of their own. You don’t have to be a creator.`,
   },
   {
     w: 'What',
-    text: 'A daily game for the seven relationships, with a creator’s apps built in.',
+    text: 'A daily game for your seven relationships. Your work apps come with it.',
   },
   {
     w: 'When',
@@ -150,22 +150,22 @@ const FIVE_WS = [
   },
   {
     w: 'Why',
-    text: 'Let one relationship slide and the others feel it. Keep all seven moving and the work gets better too.',
+    text: 'When one relationship slides, the others feel it. A rough week at home shows up in your work.',
   },
 ];
 
-const BEFORE = ['Up at three, editing again', 'Big goals, no next step', 'Ten apps and no plan', 'Nobody to check in with', 'Money you cannot see coming'];
-const AFTER = ['A routine that fits your real day', 'Today’s task moves a big goal', 'One app, only what you use', 'Circles, clubs and a coach who check in', 'All your money in one place'];
+const BEFORE = ['Up at three, editing again', 'Big goals, no next step', 'Ten apps and no plan', 'Nobody to check in with', 'Money you can’t see coming'];
+const AFTER = ['A bedtime you’re working toward', 'A big goal, and today’s step toward it','Only the apps you use show up', 'People to check in with', 'Money you can see coming'];
 
 // Even rows (lib/bento.ts): the live numbers in one row from the tablet, the free parts two to a row; a phone stacks both, like every bento.
 const LIVE_COLS = { base: 1, sm: 4 } as const;
 const FREE_COLS = { base: 1, sm: 2 } as const;
 
 const FREE = [
-  'The daily game: check in, a small act, a task',
-  'Your seven pillars and the strategy session',
+  'Your check-in, small act and every task you tick',
+  'Your seven pillars, and the chat that maps them',
   'Every app you switch on, from School to Agency',
-  'The assistant’s quick taps, and Help',
+  'Help, and the assistant’s ready-made choices',
 ];
 
 /** The one line that says what it is and what it costs. Word for word in the hero. */
@@ -267,7 +267,7 @@ export function Home() {
           <SevenKnot className="hero-knot-place z-10 mt-md w-[65%] max-w-[270px] self-center md:mt-0 md:w-auto md:max-w-none" />
           <div className="hero-side relative z-10 mt-lg md:mt-0">
             <p className="type-context m-0 text-callout text-ink-soft">
-              Your work is one of seven relationships. kreators.app is a daily game that keeps all seven moving.
+              Your work is one of seven relationships. Starve the rest and it suffers too. kreators.app keeps them all moving.
             </p>
             {/* The page's one main action. The header already says Go to app, so someone signed in is offered Daily instead. */}
             <div className="mt-md">
@@ -320,7 +320,7 @@ export function Home() {
             </Link>
           </li>
           <li className="night-card flex flex-col items-center justify-center rounded-tile p-md text-center text-on-fill">
-            <p className="m-0 text-headline">Seven guides, one for each relationship</p>
+            <p className="m-0 text-headline">Every relationship gets its own guide</p>
             <div className="mt-sm flex justify-center" aria-hidden="true">
               {RELATIONSHIPS.map((r, i) => (
                 // Smaller while three cards share a tablet's width, so all seven stay inside the card.
@@ -351,14 +351,14 @@ export function Home() {
         {/* The problem is the heading of the villains under it (the founder, 2026-11-05: not a band of its own in half the screen): the
             eyebrow, the hook and its two lines over the five cards, at the page's width, the lines kept to a reading measure. */}
         <motion.div {...rise}>
-          <p className={eyebrow}>The problem</p>
+          <p className={eyebrow}>Where your week goes</p>
           <h2 id="problem-heading" className={h2}>
             The work grows. <em>The rest of your life slips.</em>
           </h2>
           <p className="type-context type-measure mt-md m-0 text-lede text-ink-soft">
-            Creators are told to post more and never stop. Sleep, friends, family, health and faith pay for it.
+            You’re told to post more. So sleep goes first, then the call home you keep putting off.
           </p>
-          <p className="mt-sm m-0 text-callout font-medium">It isn’t you. It’s the setup: five villains at once, mostly alone.</p>
+          <p className="mt-sm m-0 text-callout font-medium">It isn’t you. It’s the setup. Five villains hit at once, and you mostly face them alone.</p>
         </motion.div>
         {/* Five cells, no hole and no tall empty box (the Grind used to be two rows tall with nothing in its middle): on a laptop three
             across then two across, so the cells in a row are one width and one height and none is a wide box stretched by narrow
@@ -378,11 +378,11 @@ export function Home() {
                 <h3 className="m-0 text-title2 font-medium text-balance">{v.name}</h3>
               </CardHead>
               <p className="mt-xs m-0 text-balance text-callout">{v.does}</p>
-              <p className="mt-auto m-0 pt-sm text-balance text-subhead text-ink-soft">Costs: {v.costs}</p>
+              <p className="mt-auto m-0 pt-sm text-balance text-subhead text-ink-soft">{v.costs}</p>
             </SpotlightCard>
           ))}
         </ul>
-        <p className="mt-md m-0 text-callout font-medium">Each one has a fix.</p>
+        <p className="mt-md m-0 text-callout font-medium">You can beat all five. The first step is a short chat.</p>
       </section>
 
       {/* S: the story and the solution. You are the hero; the app is the map and the guides. */}
@@ -392,20 +392,20 @@ export function Home() {
         </GuideLine>
         {/* The story is told as a story, in short paragraphs, so the density check reads it as a reading block (data-reading). */}
         <motion.div {...rise} data-reading className="rounded-card bg-card p-md shadow-toy-soft md:p-lg">
-          <p className={eyebrow}>The story</p>
+          <p className={eyebrow}>How it starts</p>
           <h2 id="story-heading" className={h2}>
             {/* Each sentence its own line at every width (the founder, 2026-11-05): the second starts under the first, never after it. */}
             <span className="block">You are the hero.</span> <em className="block">Every hero needs a guide.</em>
           </h2>
           <p className="type-context type-measure mt-md m-0 text-lede text-ink-soft">
-            Seven guides walk with you, one for each relationship, and Bumling shows you around.
+            Your first few days go like this.
           </p>
           {/* Three equal cells: the old wide first cell held two lines in a box made for four, so it read as an empty box. */}
           <ol className="mt-lg grid list-none gap-sm p-0 m-0 sm:grid-cols-3">
             {[
-              ['A short chat', 'Answer a few questions. It shows the apps that fit, and nothing else.'],
-              ['Your pillars', 'A short session maps your seven and builds a pyramid for the ones that need you most.'],
-              ['Three boxes a day', 'Check in, do one small act, tick one task. Every tick climbs your pyramid to the reason you started.'],
+              ['Start with a short chat', 'Tell Bumling what you want. You’ll see the apps that fit, and the rest stay hidden.'],
+              ['See what needs you', 'A second chat shows which of your relationships need work now, and builds your first pyramid.'],
+              ['Then three small things a day', 'Each day you check in, do one small act and tick one task. Every tick climbs your pyramid toward the reason you started.'],
             ].map(([t, d], i) => (
               <SpotlightCard as="li" index={i} key={t} className="rounded-tile bg-paper p-md">
                 <p className="m-0 text-title1 type-figure leading-none text-ink-mute" aria-hidden="true">
@@ -454,9 +454,9 @@ export function Home() {
       <section id="tackle" className="mt-2xl scroll-mt-lg" aria-labelledby="tackle-heading">
         <motion.div {...rise} className="flex flex-wrap items-end justify-between gap-sm">
           <div className="type-measure">
-            <p className={eyebrow}>The fix</p>
+            <p className={eyebrow}>Back to those villains</p>
             <h2 id="tackle-heading" className={h2}>
-              How you beat each villain
+              Here’s how you beat each one
             </h2>
           </div>
         </motion.div>
@@ -474,7 +474,7 @@ export function Home() {
                 <div className="p-xs md:p-sm">
                   <h3 className="m-0 flex items-center gap-xs text-title3 font-medium text-balance">
                     <Icon icon={v.icon} size={24} className="text-ink-soft" />
-                    How you beat {v.name}
+                    {v.name}
                   </h3>
                   {/* The rules behind the fix: under a fold on a phone, so the card reads as the promise and the apps; open from md up. */}
                   <Fold title="How it works" className="mt-sm md:hidden">
@@ -510,12 +510,12 @@ export function Home() {
       {/* Still the solution: the founder's three books, the courses made from them, and where to read more. */}
       <section id="books" className="mt-2xl scroll-mt-lg" aria-labelledby="books-heading">
         <motion.div {...rise} className="type-measure">
-          <p className={eyebrow}>The books</p>
+          <p className={eyebrow}>Where the idea comes from</p>
           <h2 id="books-heading" className={h2}>
             Three books, <em>three courses</em>
           </h2>
           <p className="type-context mt-sm m-0 text-lede text-ink-soft">
-            By {BOOK_AUTHOR}, the founder of kreators.app.
+            {BOOK_AUTHOR}, who founded kreators.app, wrote all three. He left college to live as a monk and came back with one idea: seven relationships make a life.
           </p>
         </motion.div>
         <BookShelf className="mt-md" href={(b) => `/features/books#${b.slug}`} />
@@ -528,12 +528,12 @@ export function Home() {
       {/* T: the change. Before and after, and the real numbers so far. */}
       <section id="change" className="mt-2xl scroll-mt-lg" aria-labelledby="change-heading">
         <motion.div {...rise} className="type-measure">
-          <p className={eyebrow}>The change</p>
+          <p className={eyebrow}>Day by day</p>
           <h2 id="change-heading" className={h2}>
-            What changes
+            It adds up one tick at a time
           </h2>
           <p className="type-context mt-sm m-0 text-lede text-ink-soft">
-            Today, a tick. On Sunday, your first week review. Each month, a look back<span className="hidden md:inline"> with the numbers next to the month before</span>.
+            Today it’s one task. By Sunday you can look back on the whole week<span className="hidden md:inline">, and see each month next to the one before</span>.
           </p>
         </motion.div>
         <div className="bento mt-md">
@@ -580,7 +580,7 @@ export function Home() {
         </div>
         )}
         <Link to="/explore" className={`${SITE_SECONDARY} mt-md`}>
-          See what is open right now
+          See what’s open right now
           <SiteArrow />
         </Link>
       </section>
@@ -592,7 +592,7 @@ export function Home() {
         </GuideLine>
         <motion.div {...rise} className="relative rounded-card bg-card p-md shadow-toy-soft md:p-lg">
           <BorderBeam />
-          <p className={eyebrow}>The offer</p>
+          <p className={eyebrow}>What you pay</p>
           <h2 id="offer-heading" className={h2}>
             Free to start. <em>Free to stay.</em>
           </h2>
@@ -606,22 +606,22 @@ export function Home() {
             ))}
           </ul>
           {/* What costs money, as three short facts, then the way to see more. */}
-          <p className="type-measure mt-md m-0 text-subhead">Three things cost money:</p>
+          <p className="type-measure mt-md m-0 text-subhead">And three things that do cost money:</p>
           <ul className="type-measure mt-xs m-0 grid list-disc gap-xs pl-md text-subhead text-ink-soft">
             <li>
-              Typing to the assistant needs a plan from {planPriceLabel('pro')}
+              Typing to the assistant needs a plan, from {planPriceLabel('pro')}
               {PAYMENTS_LIVE ? '' : '. Plans are not on sale yet, so nothing is charged'}.
             </li>
-            <li>The Shop takes 5% of each sale you make.</li>
+            <li>Sell in the Shop and we take 5% of each sale.</li>
             <li>
-              An optional live call with a coach costs {money(LIVE_CALL_CENTS, PLAN_CURRENCY)}
-              {PAYMENTS_LIVE ? '' : '. It is not on sale yet, so nothing is charged'}.
+              If you ask for one, a live call with a coach costs {money(LIVE_CALL_CENTS, PLAN_CURRENCY)}
+              {PAYMENTS_LIVE ? '' : '. It’s not on sale yet either'}.
             </li>
           </ul>
           <p className="type-measure mt-xs m-0 text-balance text-subhead text-ink-soft">
-            Hide any app, export your data or delete your account, from the Profile tab.{' '}
+            From the Profile tab you can hide apps you don’t use, export your data or delete your account.{' '}
             <Link to="/pricing" className={SITE_LINK_INLINE}>
-              See pricing
+              See full pricing
             </Link>
           </p>
         </motion.div>

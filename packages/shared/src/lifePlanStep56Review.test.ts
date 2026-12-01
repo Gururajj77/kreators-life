@@ -58,7 +58,8 @@ describe('the monthly check’s chat', () => {
 
 describe('the brief reads the plan only where its line can show', () => {
   it('never while every area’s own app is on, since Start here then shows on Home whatever area leads', () => {
-    expect(api('routes/home.ts')).toMatch(/const planHere = checks > 0 && !apps\.includes\('life'\) && !Object\.values\(AREA_HOME\)\.every\(\(h\) => apps\.includes\(h\.app\)\);/);
+    // A band plan reads none of it either (2026-12-01, round 12, workflow B: Start here leaves Home for a band user), so `!banded && ` may lead.
+    expect(api('routes/home.ts')).toMatch(/const planHere = (?:!banded && )?checks > 0 && !apps\.includes\('life'\) && !Object\.values\(AREA_HOME\)\.every\(\(h\) => apps\.includes\(h\.app\)\);/);
   });
   it('and says due by the one rule, from the contract’s review as stored', () => {
     expect(api('routes/home.ts')).toMatch(/checkIsDue\(\{ checks, dueOn: nextCheckFrom\(contract\?\.next_monthly \?\? null, lastCheck\) \}, date\)/);

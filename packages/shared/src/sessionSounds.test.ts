@@ -369,8 +369,10 @@ describe('one area tapped, the first pyramid and the usual day', () => {
     const ps = KEYS.map((k) => P(k, 250, 250));
     const was = storedRanks(areaPriority(before));
     const now = storedRanks(areaPriority(same));
-    // The review's case: an order of one took the other four's points, and Financial and Emotional swapped with nothing changed.
-    expect(storedRanks(areaPriority({ order: ['emotional'], struggle: { financial: 4 } })).find((r) => r.area === 'financial')!.rank).not.toBe(was.find((r) => r.area === 'financial')!.rank);
+    // The review's case: an order of one drops the other four's places, so a rank moves with nothing changed. Since 2026-12-01 a full order
+    // is the ranking itself (the founder: the person's order sticks), so the case is shown with Financial put fifth, which one tap would lift.
+    const fifth = parseAreaInputs({ order: ['emotional', 'physical', 'mental', 'spiritual', 'financial'], struggle: { financial: 4 } })!;
+    expect(storedRanks(areaPriority({ order: ['emotional'], struggle: { financial: 4 } })).find((r) => r.area === 'financial')!.rank).not.toBe(storedRanks(areaPriority(fifth)).find((r) => r.area === 'financial')!.rank);
     const moved = movementBetween({ at: '2026-10-01T00:00:00Z', placements: ps, ranks: was }, { at: '2026-11-01T00:00:00Z', placements: ps, ranks: now });
     expect(moved.events.filter((e) => e.kind === 'rank')).toEqual([]);
     // Another area tapped moves to the top; the rest keep their order.

@@ -179,7 +179,15 @@ export interface MonthTask {
   /** When it can first be ticked (a new task waits a few minutes). */
   readyAt: string | null;
   completedAt: string | null;
+  /** True for a tick whose pyramid was cleared (no project, Clear my pillars, 2026-12-01): it can never be unticked (`CLEARED_TICK_LOCK`). */
+  cleared?: boolean;
 }
+/**
+ * Why a ticked task whose pyramid was cleared (Clear my pillars, 2026-12-01; it has no project to go back to) is never unticked: the words
+ * the server answers (POST /nodes/:id/uncomplete, the assistant's Undo) and every box that shows such a tick (Done today, the month's day
+ * sheet, the Done tasks page, a pillar page's done tasks), so the box says it before a tap, never an error after one (the round-12 review).
+ */
+export const CLEARED_TICK_LOCK = 'Its pyramid was cleared, so this tick stays.';
 /** The projects a new task can go under (a task needs one). */
 export interface MonthProject {
   id: string;

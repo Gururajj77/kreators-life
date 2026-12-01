@@ -24,6 +24,7 @@ import { adminDiscounts } from './adminDiscounts';
 import { adminAgency } from './adminAgency';
 import { adminConnect, teamCoachLink } from './adminConnect';
 import { adminInvites } from './invites';
+import { adminBand } from './adminBand';
 import { revokeIfCannotInvite } from '../invites';
 import { cancelEventSeats } from './party';
 import { routeTurn } from '../cronTick';
@@ -343,6 +344,8 @@ admin.route('/agency', adminAgency);
 admin.route('/connect', adminConnect);
 // ---- Invites: the Invite only switch, every code and the waitlist (routes/invites.ts)
 admin.route('/invites', adminInvites);
+// ---- Band finder: the words bank's review, the pilot and the switch to open it (routes/adminBand.ts; a super admin's session only)
+admin.route('/band', adminBand);
 
 // ---- orders: search, the timeline, a refund
 interface AdminOrderRow extends OrderRow { owner_name: string; owner_handle: string | null; buyer_email: string | null; platform_fee_points: number; provider_payment_id: string | null }

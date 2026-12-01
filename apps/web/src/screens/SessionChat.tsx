@@ -32,6 +32,7 @@ import {
   parseExamples,
   parseScale,
   placementsFromScale,
+  rankSaysWhy,
   type AreaInputs,
   type ExampleAnswers,
   type ExampleLevelKey,
@@ -131,6 +132,8 @@ type Stage =
   | { part: 'examples'; checks: ExampleAsk[] }
   | { part: 'readback' }
   | { part: 'area' }
+  // The order of the five, right after it is saved, with Change the order under it (2026-12-01: the door sits where the order is).
+  | { part: 'order' }
   // Change the order carries its card's number, so a failed save of its own (`saveAreas`) asks that same card again with its draft (the
   // verify pass, 2026-11-30); in the monthly check it saves with the check, whose failure goes back to the lines.
   | { part: 'areaEdit'; card: number }
@@ -150,6 +153,7 @@ const PART_OF: Record<Stage['part'], PartKey> = {
   examples: 'map',
   readback: 'readback',
   area: 'area',
+  order: 'area',
   areaEdit: 'area',
   days: 'days',
   sign: 'plan',
@@ -246,6 +250,8 @@ function wordsFrom(nodes: readonly PillarNode[], k: RelationshipKey): Partial<Re
 }
 /** A check's answer from the older call (lib/api.ts types it without the read-back the server sends). */
 const asCheck = (r: unknown) => r as CheckAnswer;
+/** What the person said about the five areas, as the server keeps it (the plan's newest inputs), else as this chat last sent it. */
+const ownAreas = (d: Data): AreaInputs | null => d.plan?.inputs.areas ?? d.areas ?? null;
 
 /**
  * What moved since the last check, for the monthly check: each move as the life map lists it, its tag first (a move up is Up and good, a move
@@ -386,9 +392,10 @@ export function SessionChat() {
         setChat((c) => ({ ...c, ask: next.ask }));
       }
     },
-    // The scope is part of it: lines written before the account loaded would land in the wrong chat.
+    // The scope is part of it: lines written before the account loaded would land in the wrong chat. So is `round` (2026-12-01): Start over
+    // forgets the kept refs, and a `say` kept on the old `ids` and `timers` repeated turn keys and left its timers where Start over cannot stop them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [reduce, scope],
+    [reduce, scope, round],
   );
   const wait = (text: string) => say(host, [], { ask: { kind: 'wait', text } });
 
@@ -558,20 +565,28 @@ export function SessionChat() {
       ask: {
         kind: 'chips',
         chips: LIFE_AREA_ORDER.map((a) => ({ label: LIFE_AREAS[a].name, value: a, icon: LIFE_AREAS[a].icon, blurb: a === lastPick ? `Your pick last time. ${LIFE_AREAS[a].blurb}` : LIFE_AREAS[a].blurb })),
-        more: 'The five hold each other up, from physical to spiritual. I suggest the order for the rest from what you told me, and what you log moves it later.',
-        ...(monthly ? { links: [{ label: 'Change the order', value: '__order' }] } : {}),
+        more: 'The five hold each other up, from physical to spiritual. Tap Change the order to put all five in your own order: once you move one, it stays as you set it. Until then I suggest the rest from what you told me and what you log.',
+        // In the session too, not only the monthly check (2026-12-01, the founder: "i cant change the order in the strategy session").
+        links: [{ label: 'Change the order', value: '__order' }],
       },
     });
   };
 
   /**
-   * Change the order: all five, and how hard each is, in the full card (prefilled with the order suggested). `again` is the number of a card
-   * whose save failed: asked again under that number, it comes back with its draft (the moves, the ratings and the suggestions it used), as a
-   * failed days save and a failed signing bring theirs back. Any other ask is a new card that starts from its own answers.
+   * Change the order: all five, and how hard each is, in the full card. It starts from the person's own order when they gave all five
+   * (2026-12-01: the order sticks), else from the order suggested with the card untouched (`suggested`), so sending it with no move keeps the
+   * order already given (the one tap) and never saves the suggestion as theirs. `again` is the number of a card whose save failed: asked again
+   * under that number, it comes back with its draft (the moves, the ratings and the suggestions it used), as a failed days save and a failed
+   * signing bring theirs back. Any other ask is a new card that starts from its own answers.
    */
   const goAreaEdit = (data: Data, again?: number) => {
-    const order = data.plan ? [...data.plan.areas].sort((a, b) => a.rank - b.rank).map((r) => r.area) : (data.areas?.order ?? []);
-    const initial: AreaInputs = { order: order.length === 5 ? order : [...LIFE_AREA_ORDER], struggle: { ...(data.areas?.struggle ?? {}) } };
+    const own = ownAreas(data);
+    const full = (own?.order.length ?? 0) === LIFE_AREA_ORDER.length;
+    const suggestion = data.plan ? [...data.plan.areas].sort((a, b) => a.rank - b.rank).map((r) => r.area) : [];
+    // A suggestion only when the ranks say something about the person (`rankSaysWhy`): in a full tie the "suggestion" is the usual order
+    // alone, which is never offered as a priority (the round-12 review), so the card starts in the usual order, untouched, with Next.
+    const suggested = !full && suggestion.length === LIFE_AREA_ORDER.length && (data.plan?.areas.some(rankSaysWhy) ?? false);
+    const initial: AreaInputs = { order: full ? [...own!.order] : suggested ? suggestion : [], struggle: { ...(own?.struggle ?? {}) } };
     const n = again ?? nextCard();
     say(host, ['Move the areas into your own order, and say how hard each one is right now, if you like.'], {
       stage: { part: 'areaEdit', card: n },
@@ -579,9 +594,9 @@ export function SessionChat() {
       ask: {
         kind: 'form',
         render: (send) => (
-          <AreaCard initial={initial} intake={me.data?.user.intake ?? null} identities={me.data?.user.identities ?? []} draft={draftOf<AreaDraft>(n)} onDraft={keepDraft(n)} onSend={send} />
+          <AreaCard initial={initial} suggested={suggested} intake={me.data?.user.intake ?? null} identities={me.data?.user.identities ?? []} draft={draftOf<AreaDraft>(n)} onDraft={keepDraft(n)} onSend={send} />
         ),
-        more: 'Your order and how hard each area is decide which area comes first in your plan. What you log counts too, so the order moves over time.',
+        more: 'Once you move one, your order is the order of your plan, and it stays as you set it. Until then I suggest one from how hard each area is, what you log and your map.',
       },
     });
   };
@@ -601,7 +616,9 @@ export function SessionChat() {
         keepAnswer(r);
         const next: Data = { ...data, areas, plan: r.plan ?? data.plan, readBack: r.readBack ?? data.readBack, suggested: r.suggestedFocus ?? data.suggested };
         const first = areas.order[0];
-        goDays(next, [lead(first ? LIFE_AREAS[first].name : ''), ...(r.plan ? [{ node: <AreaOrderCard areas={r.plan.areas} /> }] : [])]);
+        // The order as the server keeps it now, then Change the order right under it (2026-12-01: the door sits where the order is).
+        if (r.plan) return goOrder(next, [lead(first ? LIFE_AREAS[first].name : ''), { node: <AreaOrderCard areas={r.plan.areas} /> }]);
+        goDays(next, [lead(first ? LIFE_AREAS[first].name : '')]);
       })
       .catch((e) => {
         if (changedElsewhere(e)) return;
@@ -611,8 +628,28 @@ export function SessionChat() {
       });
   };
 
-  /** Step 5: the last day and the day you would like. */
-  const goDays = (data: Data, lead: (string | { node: ReactNode })[] = []) => {
+  /**
+   * The order of the five as just saved, with one tap on and "Change the order" under it (2026-12-01, the founder: "i cant change the order in
+   * the strategy session"). Before, the order sat in raised cards that did nothing, and its only door was a small link under the days card.
+   */
+  const goOrder = (data: Data, lines: (string | { node: ReactNode })[]) => {
+    say(host, lines, {
+      stage: { part: 'order' },
+      data,
+      ask: {
+        kind: 'chips',
+        chips: [{ label: 'Looks right', value: 'ok' }],
+        more: 'Tap Change the order to put all five in your own order and say how hard each one is. Once you move one, your order stays as you set it.',
+        links: [{ label: 'Change the order', value: '__order' }],
+      },
+    });
+  };
+
+  /**
+   * Step 5: the last day and the day you would like. `door` puts Change the order under the card when the order was not just shown with its
+   * own (Carry on, a failed save), so the chat offers one door at a time.
+   */
+  const goDays = (data: Data, lead: (string | { node: ReactNode })[] = [], door = true) => {
     const n = nextCard();
     say(host, [...lead, 'Last one: your days. On your last day, when did you wake up and turn the lights out? And when would you like to?'], {
       stage: { part: 'days' },
@@ -621,7 +658,7 @@ export function SessionChat() {
         kind: 'form',
         render: (send) => <DaysForm lean initial={draftOf<DaysDraft>(n) ?? { last: data.realDay, ideal: data.idealDay }} onDraft={keepDraft(n)} onSend={send} />,
         more: `Each week you keep your routine, wake-up and lights out move thirty minutes toward the times you’d like, until you get there. Work hours are optional; until you set them, your routine uses ${clockOf(DEFAULT_REAL_DAY.workStart)} to ${clockOf(DEFAULT_REAL_DAY.workEnd)}.`,
-        ...(data.plan ? { links: [{ label: 'Change the order', value: '__order' }] } : {}),
+        ...(door && data.plan ? { links: [{ label: 'Change the order', value: '__order' }] } : {}),
       },
     });
   };
@@ -1136,19 +1173,32 @@ export function SessionChat() {
         keep(data);
         return submitCheck(data);
       }
-      return saveAreas(d, tapped, (n) => `Got it: ${n} first. Here’s the order I suggest for all five, from what you told me.`);
+      return saveAreas(d, tapped, (n) => `Got it: ${n} first. ${tapped.order.length === LIFE_AREA_ORDER.length ? 'Here’s your order for all five, with it on top.' : 'Here’s the order I suggest for all five, from what you told me.'}`);
     }
 
+    if (s.part === 'order') return goDays(d, [], false);
+
     if (s.part === 'areaEdit') {
-      const areas = parseAreaInputs(obj) ?? { order: [], struggle: {} };
+      // A card sent with no move (a suggestion kept) sends no order: the order already given (the one tap) stays, never emptied (2026-12-01).
+      const sent = parseAreaInputs(obj);
+      const areas: AreaInputs = { order: sent?.order.length ? sent.order : (ownAreas(d)?.order ?? []), struggle: sent?.struggle ?? {} };
       if (monthly) {
         const data: Data = { ...d, areas };
         keep(data);
         return submitCheck(data);
       }
+      // Nothing given and nothing kept before (the card sent untouched, nothing rated): nothing to save. The order the plan suggests shows only
+      // when its ranks say something; in a full tie the usual order is never shown as a suggestion (the round-12 review), so it goes on to
+      // the days with no "Saved" line.
+      const own = ownAreas(d);
+      if (!areas.order.length && !Object.keys(areas.struggle).length && !own?.order.length && !Object.keys(own?.struggle ?? {}).length) {
+        if (d.plan?.areas.some(rankSaysWhy)) return goOrder(d, ['Here’s the order I suggest for now.', { node: <AreaOrderCard areas={d.plan.areas} /> }]);
+        return goDays(d, ['No problem. I’ll leave the order for now.']);
+      }
       // A failed save asks the same card again under its own number, so its moves, ratings and used suggestions come back as sent.
       const card = s.card;
-      return saveAreas(d, areas, () => 'Saved. Here’s your order now.', () => goAreaEdit(d, card));
+      // "Your order" only when it is theirs (all five given); else the suggestion as it stands now.
+      return saveAreas(d, areas, () => (areas.order.length === LIFE_AREA_ORDER.length ? 'Saved. Here’s your order now.' : 'Saved. Here’s the order I suggest now.'), () => goAreaEdit(d, card));
     }
 
     if (s.part === 'days') return saveDays(d, obj as unknown as DaysValue);

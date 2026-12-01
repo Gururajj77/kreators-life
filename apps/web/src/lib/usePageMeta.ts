@@ -8,7 +8,7 @@ declare const __SITE_URL__: string;
 /** What the shell (index.html) says before a page sets its own; put back when a site page leaves, so an app screen never keeps its words. */
 const SHELL_TITLE = 'kreators.app';
 const SHELL_DESCRIPTION =
-  'kreators.app: grow your work without losing your life. A daily game for the seven relationships that make a life, with the tools a creator needs built in. One small act a day, for all seven. Free to start, free to stay.';
+  'kreators.app turns your work and the six other relationships in your life into a daily game. One small act a day, for all seven. Free to start, free to stay.';
 
 let loading: Promise<SiteMeta> | null = null;
 let loaded: SiteMeta | null = null;

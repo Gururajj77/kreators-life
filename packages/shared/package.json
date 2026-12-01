@@ -38,7 +38,8 @@
     "./levelExamples": "./src/levelExamples.ts",
     "./lifePlanWords": "./src/lifePlanWords.ts",
     "./sessionSounds": "./src/sessionSounds.ts",
-    "./doneList": "./src/doneList.ts"
+    "./doneList": "./src/doneList.ts",
+    "./band": "./src/band.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

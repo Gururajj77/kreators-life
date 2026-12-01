@@ -4,6 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { AnimatePresence } from 'motion/react';
 import { ArrowUpRight } from 'lucide-react';
 import {
+  CLEARED_TICK_LOCK,
   DONE_PAGE_SIZE,
   DONE_PAGE_SIZES,
   LIFE_AREA_ORDER,
@@ -28,7 +29,7 @@ import {
   type Period,
   type RelationshipKey,
 } from '@kreators/shared';
-import { DONE_LIST_PREFIX, DONE_PILLAR_ORDER, DONE_SEARCH_MAX, DONE_SORTS, DONE_SORT_WORDS, DONE_VIEWS, DONE_VIEW_WORDS, doneGroups, onTimeShare, parseDoneKind, parseDoneSort, parseDoneView, type DoneListResponse, type DoneListTask, type DoneSort, type DoneView } from '@kreators/shared/doneList';
+import { DONE_LIST_PREFIX, DONE_NO_PROJECT, DONE_PILLAR_ORDER, DONE_SEARCH_MAX, DONE_SORTS, DONE_SORT_WORDS, DONE_VIEWS, DONE_VIEW_WORDS, doneGroups, onTimeShare, parseDoneKind, parseDoneSort, parseDoneView, type DoneListResponse, type DoneListTask, type DoneSort, type DoneView } from '@kreators/shared/doneList';
 import { Screen } from '../components/Screen';
 import { BackLink } from '../components/PageHeader';
 import { Hero, HeroNumber } from '../components/Hero';
@@ -164,12 +165,12 @@ export function DoneTasks() {
   const q = useAuthed(
     ['doneList', askText],
     async (): Promise<DoneListResponse> => {
-      const known = knownPart<Pick<DoneListResponse, 'summary' | 'projects'>>(qc, numbersKey);
+      const known = knownPart<Pick<DoneListResponse, 'summary' | 'projects' | 'noProject'>>(qc, numbersKey);
       const knownTotal = knownPart<number>(qc, countKey);
       const r = await api.doneList(`${askText}${known ? '' : '&numbers=1'}${knownTotal === undefined ? '&count=1' : ''}`);
-      if (r.summary && r.projects) qc.setQueryData(numbersKey, { summary: r.summary, projects: r.projects });
+      if (r.summary && r.projects) qc.setQueryData(numbersKey, { summary: r.summary, projects: r.projects, noProject: r.noProject ?? null });
       if (r.total !== null) qc.setQueryData(countKey, r.total);
-      return { ...r, summary: r.summary ?? known?.summary ?? null, projects: r.projects ?? known?.projects ?? null, total: r.total ?? knownTotal ?? null };
+      return { ...r, summary: r.summary ?? known?.summary ?? null, projects: r.projects ?? known?.projects ?? null, noProject: r.noProject ?? known?.noProject ?? null, total: r.total ?? knownTotal ?? null };
     },
     true,
     true,
@@ -224,6 +225,8 @@ export function DoneTasks() {
 
   // Every project the list can be cut by: those in the period, the one picked first when the pillar picked hides it.
   const projectItems = [{ key: '', label: 'Every project' }, ...(data?.projects ?? []).filter((p) => !cut.pillar || p.relationship === cut.pillar || p.id === project).map((p) => ({ key: p.id, label: p.title }))];
+  // "No project" (2026-12-01): ticks whose pyramid was cleared (Clear my pillars) sit under none, last, as By project lists them.
+  if (data?.noProject || project === DONE_NO_PROJECT) projectItems.push({ key: DONE_NO_PROJECT, label: 'No project' });
   if (project && !projectItems.some((p) => p.key === project)) projectItems.push({ key: project, label: 'The project you picked' });
   const kindChip = cut.kind ? { token: `kind:${cut.kind}`, words: openTag(cut.kind) } : null;
 
@@ -418,7 +421,8 @@ export function DoneTasks() {
                       <div key={`${g.key}-${gi}`}>
                         <div className="flex flex-wrap items-center justify-between gap-x-sm">
                           <h3 className="min-w-0 flex-[1_1_14rem] text-headline">{groupTitle(g.key, g.tasks, data.view)}</h3>
-                          {data.view !== 'day' && (
+                          {/* No project (ticks a clear kept) mixes pillars, so it names none; each row keeps its own link (round 12's browser pass). */}
+                          {data.view !== 'day' && !(data.view === 'project' && g.key === '') && (
                             <SeeAll to={`/realm/${rel.key}`}>{data.view === 'pillar' ? `Open ${rel.name}` : rel.name}</SeeAll>
                           )}
                         </div>
@@ -426,7 +430,8 @@ export function DoneTasks() {
                           <AnimatePresence initial={false}>
                             {g.tasks.map((t) => {
                               const r = RELATIONSHIP_BY_KEY[t.relationship];
-                              const mine = t.doneDay === data.today;
+                              // Today's ticks can be undone here, never one whose pyramid was cleared (it has no project to go back to).
+                              const mine = t.doneDay === data.today && t.parentId !== null;
                               return (
                                 <TaskRow
                                   key={t.id}
@@ -437,7 +442,7 @@ export function DoneTasks() {
                                   busy={queue.isPending(t.id)}
                                   hint={queue.hint(t.id)}
                                   onToggle={() => (mine ? untick(t) : undefined)}
-                                  doneLock={mine ? null : `Done ${dayLabel(t.doneDay)}. Only today’s ticks can be undone.`}
+                                  doneLock={mine ? null : t.parentId === null ? CLEARED_TICK_LOCK : `Done ${dayLabel(t.doneDay)}. Only today’s ticks can be undone.`}
                                   mark={t.xp > 0 ? <StatusTag tone="warn">{`${formatCount(t.xp)} xp`}</StatusTag> : undefined}
                                   aside={
                                     // Level with the card's first line, as the box is on its left (the box's column is 56px tall).

@@ -10,6 +10,8 @@ import { IDENTITY_BY_KEY, matchSetup, SETUP_BLOCKER_BY_KEY, SETUP_GOAL_BY_KEY } 
 import type { SetupAnswers } from './setup.ts';
 // A type only: sessionSounds.ts reads this file at run time, so the two must never import each other's values (no cycle).
 import type { Sounds } from './sessionSounds.ts';
+// The band finder’s leaf (2026-12-01, round 12): it imports only core.ts and life.ts, so reading it here makes no cycle.
+import { BAND_RANK_REASON } from './band.ts';
 
 // ---------------------------------------------------------------------------
 // The life plan (2026-11-29, the founder): the engine under the strategy session, the monthly check, Home and Life. One subpath export,
@@ -17,12 +19,16 @@ import type { Sounds } from './sessionSounds.ts';
 // blockHints, so no cycle. Rules only, no model, pure and tested (lifePlan.test.ts).
 //
 // - Each of the five areas of life lives in its own app (`AREA_HOME`) and is served by some of the seven pillars (`AREA_PILLARS`).
-// - The person says what matters most (the five in their order) and how much each is a struggle (1 to 5); `areaPriority` mixes that with the
-//   area's live score from its app and the problem relationships whose pillar serves it into one ranking, with its reasons in words. A tie goes
-//   to `LIFE_AREA_ORDER` (each area holds up the next, so an earlier one wins). Screens keep `LIFE_AREA_ORDER` for display and show the rank.
+// - The person says what matters most (the five in their order) and how much each is a struggle (1 to 5). Once they put all five in order,
+//   that order IS the ranking and it sticks (2026-12-01, the founder: the five areas are reorderable and the person's order sticks); how
+//   hard each is, its live score and the problem relationships stay as the reasons under each. Until then `areaPriority` suggests a ranking,
+//   mixing what they said with the area's live score from its app and the problem relationships whose pillar serves it, with its reasons in
+//   words. A tie goes to `LIFE_AREA_ORDER` (each area holds up the next, so an earlier one wins). Screens keep `LIFE_AREA_ORDER` for display
+//   and show the rank.
 // - The map is one walk of the sixteen feelings: for each, the relationships where it shows up, any number or none (`ScaleAnswers`). A
 //   relationship with no tick has no placement. `placementFromPicks` (session.ts) stays the one rule from ticks to a core and a floor.
-// - `problemRelationships` is every relationship with a feeling below Courage, any number, in the order to work on them.
+// - `problemRelationships` is every relationship with a feeling below Courage, any number, in the order to work on them: bottom up, from
+//   Servitude to Faith (2026-12-01, the founder: priority comes from the bottom, and the five areas never reorder the relationships).
 // - Three example situations, marked Often, Sometimes or Not really, take the place of one question about last week (`examplesNeeded`).
 // - `movementBetween` says what moved between two checks, in level names ("Family: Fear to Courage").
 // ---------------------------------------------------------------------------
@@ -111,6 +117,12 @@ export interface AreaInputs {
   order: LifeAreaKey[];
   /** How much each area is a struggle, 1 (not at all) to 5 (the biggest). An area left out was not said. */
   struggle: Partial<Record<LifeAreaKey, number>>;
+  /**
+   * `'band'`: the order is the band finder’s suggestion (`areasFromBand`), not the person’s own (2026-12-01, round 12, workflow B; the
+   * founder’s answer 3: suggested from the band, reorderable, and the person’s order sticks). Only with all five; absent for an order the
+   * person gave. Until they move an area the order follows the band; once they move one it is theirs (PUT /session/areas).
+   */
+  source?: 'band';
 }
 /**
  * Why the area inputs cannot be kept, in words, or null. The one check, for the route and the screen: `order` is empty, the one area that
@@ -134,6 +146,11 @@ export function areaInputsProblem(raw: unknown): string | null {
       if (seen.size !== 1 && seen.size !== LIFE_AREA_ORDER.length) return 'Pick the one area that matters most, or put all five in order.';
     }
   }
+  // An order from the band finder (2026-12-01, round 12): `source` absent or null for the person’s own, 'band' only with all five.
+  if (v.source !== undefined && v.source !== null) {
+    if (v.source !== 'band') return 'That order did not come from your band.';
+    if (!Array.isArray(v.order) || v.order.length !== LIFE_AREA_ORDER.length) return 'An order from your band holds all five areas.';
+  }
   if (v.struggle !== undefined && v.struggle !== null) {
     if (!isObject(v.struggle)) return 'Rate how hard each area is, from 1 to 5.';
     for (const [k, n] of Object.entries(v.struggle)) {
@@ -151,7 +168,7 @@ export function parseAreaInputs(raw: unknown): AreaInputs | null {
   const struggle: Partial<Record<LifeAreaKey, number>> = {};
   if (isObject(v.struggle)) for (const a of LIFE_AREA_ORDER) if (typeof v.struggle[a] === 'number') struggle[a] = v.struggle[a] as number;
   if (order.length === 0 && Object.keys(struggle).length === 0) return null;
-  return { order, struggle };
+  return v.source === 'band' ? { order, struggle, source: 'band' } : { order, struggle };
 }
 
 // ---------------------------------------------------------------------------
@@ -190,7 +207,10 @@ export interface AreaRank {
   area: LifeAreaKey;
   /** 1 is the area to work on first. */
   rank: number;
-  /** The parts added up; ties go to LIFE_AREA_ORDER. */
+  /**
+   * The parts added up: the suggestion's weighing. Without the person's own order of all five the highest points rank first, a tie to
+   * LIFE_AREA_ORDER; with it, the rank is their place (`ordered`) and the points only say how the suggestion would have weighed it.
+   */
   points: number;
   parts: AreaRankParts;
   /** Where the person put it in what matters most, from 1, or null. */
@@ -207,9 +227,23 @@ export interface AreaRank {
    * The one reason that says most about this rank, for a screen with room for one line (2026-11-29, the fixer's review): the line of the part
    * that adds the most points, among the parts that differ from area to area (how high it matters, a struggle rated, a score logged, a
    * relationship below Courage), a tie going to the struggle, then the map, then the score, then the order. "Nothing logged" and "did not
-   * rate" are the same for every area, so they lead only when nothing else has a line.
+   * rate" are the same for every area, so they lead only when nothing else has a line. With the person's own order of all five the rank is
+   * their place, which always matches the order's own line ("Second on what matters most to you."), so that line is left out of the pick
+   * whenever a struggle, the map or a score says something about the area, and leads only when none does (2026-12-01, the round-12 review;
+   * `leadPartOf` reads it the same way).
    */
   lead: string;
+  /**
+   * True when the person put all five in order, so this rank is their own place and sticks (2026-12-01, the founder: "the person's order
+   * sticks"); absent or false for a suggested rank. A kept rank (`StoredRank`) does not carry it.
+   */
+  ordered?: boolean;
+  /**
+   * True when the order is the band finder’s suggestion (`AreaInputs.source === 'band'`, all five; 2026-12-01, round 12): the rank is the
+   * area's place in that order, `mattersAt` is null and `ordered` absent, and `BAND_RANK_REASON` is its first reason (the lead when nothing
+   * else tells). Absent otherwise.
+   */
+  byBand?: boolean;
 }
 /**
  * The signals from Life's summary: an area counts only once one of its parts holds what the person logged, and then only by the mean of
@@ -227,15 +261,23 @@ export function liveSignals(summary: Pick<LifeSummary, 'areas'> | null | undefin
 }
 /** How far under Courage a floor sits, 0 (just under) to 1 (Shame). */
 const depthUnder = (floor: number) => Math.max(0, Math.min(1, (COURAGE - floor) / (COURAGE - 20)));
-/**
- * The five areas in the order to work on them. One score an area, from the person's own inputs and the live signals, each part a whole
- * number of points with its reason; the highest first, a tie to the earlier area in LIFE_AREA_ORDER. Pure: the same inputs give the same
- * ranking, and a changed struggle, score or problem relationship can move it.
- */
 /** Which part's line leads when two add the same points. */
 const LEAD_TIE: readonly (keyof AreaRankParts)[] = ['struggle', 'problems', 'live', 'matters'];
+/**
+ * The five areas in the order to work on them. Once the person put all five in order, that order IS the ranking (rank = their place) and it
+ * sticks, whatever the struggle, the live scores and the map say (2026-12-01, the founder's answer 3: the five areas are reorderable and the
+ * person's order sticks): those stay only as the reasons under each, the lead still the one that says most. Without a full order (the one
+ * tap, or none) it is a suggestion: one score an area, from the person's own inputs and the live signals, each part a whole number of points
+ * with its reason; the highest first, a tie to the earlier area in LIFE_AREA_ORDER, so a changed struggle, score or problem relationship can
+ * move it. Pure: the same inputs give the same ranking.
+ */
 export function areaPriority(inputs: AreaInputs | null | undefined, signals: AreaSignals = {}): AreaRank[] {
   const order = inputs?.order ?? [];
+  // The person's own order of all five: each area once (parseAreaInputs refuses anything else, but a caller may pass any list).
+  const full = LIFE_AREA_ORDER.every((a) => order.includes(a));
+  // The band finder’s suggested order (2026-12-01, round 12): the rank is the place, as for the person’s own, but nothing says it is what
+  // matters most to them, so it adds no points and carries its own reason first.
+  const byBand = full && inputs?.source === 'band';
   const W = AREA_WEIGHTS;
   const anyRated = LIFE_AREA_ORDER.some((a) => {
     const s = inputs?.struggle?.[a];
@@ -247,8 +289,9 @@ export function areaPriority(inputs: AreaInputs | null | undefined, signals: Are
     const telling: { part: keyof AreaRankParts; line: string }[] = [];
     const name = areaName(area);
     const at = order.indexOf(area);
-    const mattersAt = at >= 0 ? at + 1 : null;
+    const mattersAt = !byBand && at >= 0 ? at + 1 : null;
     const matters = mattersAt ? Math.round((W.matters * (LIFE_AREA_ORDER.length - mattersAt)) / (LIFE_AREA_ORDER.length - 1)) : 0;
+    if (byBand) reasons.push(BAND_RANK_REASON);
     if (mattersAt) reasons.push(`${cap(rankWord(mattersAt))} on what matters most to you.`);
     if (mattersAt) telling.push({ part: 'matters', line: reasons[reasons.length - 1]! });
     const s = inputs?.struggle?.[area];
@@ -278,12 +321,23 @@ export function areaPriority(inputs: AreaInputs | null | undefined, signals: Are
     if (problemKeys.length) reasons.push(`On your map, ${listOf(problemKeys.map(nameOf))} ${problemKeys.length === 1 ? 'drops' : 'drop'} below Courage.`);
     if (problemKeys.length) telling.push({ part: 'problems', line: reasons[reasons.length - 1]! });
     const parts = { matters, struggle, live, problems };
-    const lead = telling.length ? telling.reduce((best, t) => (parts[t.part] > parts[best.part] || (parts[t.part] === parts[best.part] && LEAD_TIE.indexOf(t.part) < LEAD_TIE.indexOf(best.part)) ? t : best)).line : (reasons[0] ?? '');
-    return { area, i, points: matters + struggle + live + problems, parts, mattersAt, struggle: struggleIn, score: sig ? sig.score : null, problems: problemKeys, reasons, lead };
+    // With the person's own order of all five, the order's own line ("First on what matters most to you.") only repeats the rank, so a
+    // struggle, the map or a score leads whenever one tells (2026-12-01, the round-12 review); the order's line leads only when nothing else does.
+    const pool = full && telling.some((t) => t.part !== 'matters') ? telling.filter((t) => t.part !== 'matters') : telling;
+    const lead = pool.length ? pool.reduce((best, t) => (parts[t.part] > parts[best.part] || (parts[t.part] === parts[best.part] && LEAD_TIE.indexOf(t.part) < LEAD_TIE.indexOf(best.part)) ? t : best)).line : (reasons[0] ?? '');
+    return { area, i, at, points: matters + struggle + live + problems, parts, mattersAt, struggle: struggleIn, score: sig ? sig.score : null, problems: problemKeys, reasons, lead };
   });
+  if (byBand) {
+    // The band’s place, never moved by the points, until the person moves an area (then it is their own order, above).
+    return rows.sort((a, b) => a.at - b.at || a.i - b.i).map(({ i: _i, at: _at, ...r }, n) => ({ ...r, rank: n + 1, byBand: true }));
+  }
+  if (full) {
+    // Their place, never moved by the points: the order they gave is the order to work on them.
+    return rows.sort((a, b) => (a.mattersAt ?? 9) - (b.mattersAt ?? 9) || a.i - b.i).map(({ i: _i, at: _at, ...r }, at) => ({ ...r, rank: at + 1, ordered: true }));
+  }
   return rows
     .sort((a, b) => b.points - a.points || a.i - b.i)
-    .map(({ i: _i, ...r }, at) => ({ ...r, rank: at + 1 }));
+    .map(({ i: _i, at: _at, ...r }, at) => ({ ...r, rank: at + 1 }));
 }
 /** The ranking in the one order of the five, for screens that list them as always and show the rank beside each. */
 export const ranksInOrder = (ranks: readonly AreaRank[]): AreaRank[] => LIFE_AREA_ORDER.map((a) => ranks.find((r) => r.area === a)).filter((r): r is AreaRank => Boolean(r));
@@ -388,18 +442,17 @@ export interface ProblemRelationship {
   lowCount: number;
   /** What weighs there, the insecurities named for it added up (each out of ten). */
   weight: number;
-  /** The best rank among the areas its pillar serves, or null with no ranking. */
+  /** The best rank among the areas its pillar serves, or null with no ranking: a reason only, never the order (2026-12-01). */
   areaRank: number | null;
   areas: LifeAreaKey[];
   reason: string;
 }
 /**
  * Every relationship with a feeling below Courage (its floor, after `placementFlags`), any number, never only two (2026-11-29, the founder:
- * "the problem relationships that need fixing can be more than 2"). The scale decides which relationships are problems; the ranking of the
- * five areas decides the order to work on them (the founder accepted that the ranking moves the suggested focus pillars): the best rank among
- * the areas it serves first, then how low, then how many low feelings, then what weighs there, then the seven's order. Depth still counts in
- * the rank, since `areaPriority` adds each problem to the areas its pillar serves. With no ranking, how low leads. A pillar set aside
- * (`away`) is never one.
+ * "the problem relationships that need fixing can be more than 2"). The scale decides which relationships are problems, and the order to work
+ * on them is bottom up, the seven's own order from Servitude to Faith, then how low the floor is (2026-12-01, the founder: priority comes from
+ * the bottom, each relationship holds up the one above it, and the five areas never reorder the relationships). The area ranking no longer
+ * leads it: `areaRank` stays only as a reason ("It holds up Financial, your second area."). A pillar set aside (`away`) is never one.
  */
 export function problemRelationships(
   placements: readonly Placement[],
@@ -428,7 +481,7 @@ export function problemRelationships(
       return { relationship: p.relationship, floor: f.floor, lowCount, weight, areaRank, areas, reason: bits.join(' '), seat };
     });
   return rows
-    .sort((a, b) => (a.areaRank ?? 9) - (b.areaRank ?? 9) || a.floor - b.floor || b.lowCount - a.lowCount || b.weight - a.weight || a.seat - b.seat)
+    .sort((a, b) => a.seat - b.seat || a.floor - b.floor)
     .map(({ seat: _seat, ...r }) => r);
 }
 
@@ -541,6 +594,11 @@ export interface PlanCheck {
    * never read as a move: setting one aside is not progress, and bringing one back is not a drop.
    */
   away?: readonly RelationshipKey[];
+  /**
+   * The band of a check the band finder made (2026-12-01, round 12), else null or absent. Such a check holds no placements, so no move is read
+   * across it until workflow C defines how a band moves (`movementBetween` answers no events when either check has one).
+   */
+  band?: RelationshipKey | null;
 }
 export interface MovementEvent {
   kind: 'floor' | 'core' | 'placed' | 'unplaced' | 'rank' | 'struggle';
@@ -570,6 +628,9 @@ export interface Movement {
  * as placed.
  */
 export function movementBetween(prev: PlanCheck, latest: PlanCheck): Movement {
+  // A band check (2026-12-01, round 12) holds no placements and its ranks are the band’s order: nothing is read as a move across it, either way,
+  // until workflow C says how a band moves.
+  if (prev.band || latest.band) return { from: prev.at, to: latest.at, events: [], cleared: [] };
   const events: MovementEvent[] = [];
   const cleared: RelationshipKey[] = [];
   const flagsOf = (c: PlanCheck) => new Map(c.placements.map((p) => [p.relationship, placementFlags(p)]));
@@ -991,7 +1052,8 @@ export interface AppSuggestion {
  * Courage. With none of these the rank is the usual order alone (a full tie), so no screen presents it as a priority (Start here, an area's
  * ordinal line, a rank tag, the plan's suggested app; 2026-11-29, the step-4 review).
  */
-export const rankSaysWhy = (r: Pick<AreaRank, 'mattersAt' | 'struggle' | 'score' | 'problems'>): boolean => r.mattersAt !== null || r.struggle !== null || r.score !== null || r.problems.length > 0;
+export const rankSaysWhy = (r: Pick<AreaRank, 'mattersAt' | 'struggle' | 'score' | 'problems'> & { byBand?: boolean }): boolean =>
+  r.byBand === true || r.mattersAt !== null || r.struggle !== null || r.score !== null || r.problems.length > 0;
 /**
  * The apps to suggest showing (2026-11-29, the founder: "allow the setup chats answers to be updated later based on the goals later, but show
  * them as suggestions", and his yes to the ranking moving which apps are suggested): the apps `matchSetup` picks for the answers as they are
@@ -1053,6 +1115,12 @@ export interface LifePlanInputs {
    */
   placements: Placement[];
   away: RelationshipKey[];
+  /**
+   * The band of the newest check when the band finder made it (2026-12-01, round 12), else null. Screens read a band plan from it: the areas
+   * follow the band’s order until moved, and a band plan has no due check and no "Next check on" until workflow C. Optional only so an
+   * answer from before it still reads.
+   */
+  band?: RelationshipKey | null;
 }
 export interface LifePlanView {
   inputs: LifePlanInputs;
@@ -1081,8 +1149,10 @@ export interface ProgressCheck {
   /** `away`: set aside on this check, so its Neutrality is the rule's, not a level the person picked. */
   levels: { relationship: RelationshipKey; core: number; floor: number; capped: boolean; away: boolean }[];
   ranks: StoredRank[] | null;
-  /** What moved since the check before it (none for the first). */
+  /** What moved since the check before it (none for the first; none across a band check, `movementBetween`). */
   moved: MovementEvent[];
+  /** The band of a check the band finder made (2026-12-01, round 12); absent on every other check. */
+  band?: RelationshipKey | null;
 }
 export interface LifePlanProgress {
   /** Newest first, at most PROGRESS_CHECKS. */
@@ -1123,6 +1193,8 @@ export function lifePlanView(input: {
   const lastDay = own && DATE_PATTERN.test(own) ? own : null;
   const monthly = input.monthly && DATE_PATTERN.test(input.monthly) ? input.monthly : null;
   const stored = input.dueMonthly === undefined ? monthly : input.dueMonthly && DATE_PATTERN.test(input.dueMonthly) ? input.dueMonthly : null;
+  // A band check (2026-12-01, round 12) has no monthly check yet: no day it falls due and no "Next check on" until workflow C builds one.
+  const band = latest?.band ?? null;
   return {
     inputs: {
       checkId: latest?.id ?? null,
@@ -1135,6 +1207,7 @@ export function lifePlanView(input: {
       sounds: latest?.sounds ?? null,
       placements: [...placements],
       away: [...away],
+      band,
     },
     areas,
     problems,
@@ -1142,8 +1215,8 @@ export function lifePlanView(input: {
     suggested: { pillars: suggestedPillars(problems, areas, away), apps: suggestedApps(areas) },
     checks: input.checkCount,
     lastCheck: lastDay,
-    nextCheck: nextCheckFrom(monthly, lastDay),
-    dueOn: nextCheckFrom(stored, lastDay),
+    nextCheck: band ? null : nextCheckFrom(monthly, lastDay),
+    dueOn: band ? null : nextCheckFrom(stored, lastDay),
   };
 }
 /**
@@ -1165,6 +1238,7 @@ export function lifePlanProgress(checks: readonly (PlanCheck & { id: string; kin
         }),
         ranks: c.ranks ? [...c.ranks] : null,
         moved: older ? movementBetween(older, c).events : [],
+        ...(c.band ? { band: c.band } : {}),
       };
     }),
     more: checks.length > max,

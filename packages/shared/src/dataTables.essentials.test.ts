@@ -38,8 +38,8 @@ const ESSENTIALS = ['daily', 'pillars', 'rewards', 'account', 'invites'];
 describe('All tables: Essentials, edited and removed by their owner (2026-11-14)', () => {
   it('says for every one of its tables how a row is edited and removed here, or why not', () => {
     const mine = DATA_TABLES.filter((x) => ESSENTIALS.includes(x.group));
-    // The Brain dump joined Daily on 2026-11-29.
-    expect(mine.length).toBe(32);
+    // The Brain dump joined Daily on 2026-11-29; Band checks and Band stages joined Pillars on 2026-12-01 (round 12, workflow B).
+    expect(mine.length).toBe(34);
     for (const x of mine) {
       expect(tableEditable(x) || Boolean(x.noEditWhy), `${x.key} edit`).toBe(true);
       expect(Boolean(x.remove) || Boolean(x.noRemoveWhy), `${x.key} remove`).toBe(true);

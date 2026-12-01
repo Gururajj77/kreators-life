@@ -225,14 +225,14 @@ export const REFUNDS_TEXT: readonly PolicyBlock[] = [
 
 /**
  * The four cards at the top of /pricing: name, price, line. The brands' card ends with the business's email on the page (`email`); the
- * build's static copy passes none, since that address is a Worker variable, and the line then stops at "priced per brief."
+ * build's static copy passes none, since that address is a Worker variable, and the line then stops at "priced on its brief."
  */
 export function pricingCards(email?: string): [string, string, string][] {
   return [
-    ['Play', 'Free', 'The daily game, your seven pillars and every app you switch on, Agency included.'],
-    ['Sell', '5% of each sale', `In the shop, with nothing up front. Refer a creator and earn ${Math.round(AFFILIATE_SHARE * 100)}% of their referred sales.`],
-    ['Assistant', `From ${money(PLANS.pro.priceCents, PLAN_CURRENCY)}`, `Typing to it needs a plan: ${PLAN_PRICES}, each for ${PLAN_DAYS} days. Tapping its ready-made choices stays free.${PAYMENTS_LIVE ? '' : ' Plans are not on sale yet.'}`],
-    ['Brands', 'Per campaign', `Campaigns and content-reward pools are priced per brief.${email ? ` Write to ${email}.` : ''}`],
+    ['Play', 'Free', 'You get the daily game, all seven pillars and every app you switch on, Agency too.'],
+    ['Sell', '5% of each sale', `You pay nothing up front. Share someone else’s product with your code and earn ${Math.round(AFFILIATE_SHARE * 100)}% of the points from each sale it brings.`],
+    ['Assistant', `From ${money(PLANS.pro.priceCents, PLAN_CURRENCY)}`, `You need a plan to type to it (${PLAN_PRICES}, each for ${PLAN_DAYS} days). Its ready-made choices stay free to tap.${PAYMENTS_LIVE ? '' : ' Plans are not on sale yet.'}`],
+    ['Brands', 'Per campaign', `Each campaign or content-reward pool is priced on its brief.${email ? ` Write to ${email} to talk it through.` : ''}`],
   ];
 }
 

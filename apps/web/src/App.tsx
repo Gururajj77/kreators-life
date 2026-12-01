@@ -135,7 +135,9 @@ const StudioProduct = lazyNamed(() => import('./screens/StudioProduct'), 'Studio
 const Tools = lazyNamed(() => import('./screens/Tools'), 'Tools');
 const Tower = lazyNamed(() => import('./screens/Tower'), 'Tower');
 const VibeCheck = lazyNamed(() => import('./screens/VibeCheck'), 'VibeCheck');
-const SessionChat = lazyNamed(() => import('./screens/SessionChat'), 'SessionChat');
+// /session (2026-12-01, round 12): the band finder for someone its gate lets in, the short session for everyone else; SessionChat's own lazy
+// import lives in SessionRoute.
+const SessionRoute = lazyNamed(() => import('./components/band/SessionRoute'), 'SessionRoute');
 const Wellbeing = lazyNamed(() => import('./screens/Wellbeing'), 'Wellbeing');
 const Reward = lazyNamed(() => import('./screens/Win'), 'Reward');
 const Win = lazyNamed(() => import('./screens/Win'), 'Win');
@@ -526,7 +528,7 @@ const router = createBrowserRouter([
     element: <RequireSession />,
     children: [
       { path: '/onboarding', element: <SetupChat /> },
-      { path: '/session', element: <SessionChat /> },
+      { path: '/session', element: <SessionRoute /> },
     ],
   },
   // The app: everything behind a session.

@@ -19,6 +19,8 @@ interface Props {
   /** When set, the layers are buttons and this one is outlined. */
   selected?: NodeKind | null;
   onSelect?: (kind: NodeKind) => void;
+  /** The line under the stack on how a tick glows up. Off for every pyramid but the last when several stand together (the band finder's two). */
+  caption?: boolean;
   className?: string;
 }
 
@@ -28,7 +30,7 @@ interface Props {
  * foundation, so it is plain that one small tick makes the whole pyramid stronger. Tap the stack to see it
  * again. Drawn with GSAP; honours reduced motion.
  */
-export function Pyramid({ relationship, words = {}, autoplay = false, compact = false, selected = null, onSelect, className = '' }: Props) {
+export function Pyramid({ relationship, words = {}, autoplay = false, compact = false, selected = null, onSelect, caption = true, className = '' }: Props) {
   const rel = RELATIONSHIP_BY_KEY[relationship];
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<NodeKind | null>(null);
@@ -164,9 +166,11 @@ export function Pyramid({ relationship, words = {}, autoplay = false, compact = 
         </ol>
       )}
 
-      <p className="mt-sm m-0 text-center text-subhead text-ink-soft">
-        Tick the task at the point and the glow runs up to the foundation. {onSelect ? 'Tap a layer to read about it.' : 'Tap the pyramid to see it again.'}
-      </p>
+      {caption && (
+        <p className="mt-sm m-0 text-center text-subhead text-ink-soft">
+          Tick the task at the point and the glow runs up to the foundation. {onSelect ? 'Tap a layer to read about it.' : 'Tap the pyramid to see it again.'}
+        </p>
+      )}
     </div>
   );
 }

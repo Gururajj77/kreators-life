@@ -990,7 +990,8 @@ function AppOff({ table, apps }: { table: DataTable; apps: readonly string[] }) 
     const sw = TABLE_SWITCHES[table.needsSwitch];
     return (
       <Screen howTo={false}>
-        <AppCover cover="tables" back={{ to: '/tables', label: 'All tables' }} title={table.name} lede={`Turn on ${sw.name} in ${sw.where} to open this table.`} />
+        {/* A switch with its own words says them (2026-12-01, round 12: the band finder's tables open once a band check exists). */}
+        <AppCover cover="tables" back={{ to: '/tables', label: 'All tables' }} title={table.name} lede={sw.off ?? `Turn on ${sw.name} in ${sw.where} to open this table.`} />
         <p className="mt-lg m-0">
           <Link to={sw.path} className="inline-flex min-h-[44px] items-center text-subhead font-semibold underline underline-offset-4">
             Open {sw.where}

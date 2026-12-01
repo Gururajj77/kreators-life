@@ -67,6 +67,7 @@ import {
   type PlanCheck,
 } from './lifePlan';
 import { EXAMPLE_KEYS, EXAMPLES } from './levelExamples';
+import { oneAreaTapped } from './sessionSounds';
 
 const P = (relationship: RelationshipKey, core: number, floor: number, evidence = ''): Placement => ({ relationship, core, floor, evidence });
 /** A check's own day in India, as the server's `dayInZone` gives it. */
@@ -146,15 +147,62 @@ describe('the ranking of the five areas', () => {
     expect(ranks[0]!.parts.matters).toBe(AREA_WEIGHTS.matters);
     expect(ranks[4]!.parts.matters).toBe(0);
   });
-  it('moves when a struggle changes', () => {
-    const before = areaPriority(inputs);
-    const after = areaPriority({ ...inputs, struggle: { ...inputs.struggle, spiritual: 5 } });
+  it('moves when a struggle changes, while the person has not put all five in order (one tap, or none)', () => {
+    // 2026-12-01: this case used the full order below and pinned the weighted ranking moving under it. The founder's answer 3 (the person's
+    // order sticks) made a full order the ranking itself, so the suggestion's moves are held here with the one tap instead.
+    const tap: AreaInputs = { order: ['physical'], struggle: inputs.struggle };
+    const before = areaPriority(tap);
+    const after = areaPriority({ ...tap, struggle: { ...tap.struggle, spiritual: 5 } });
     expect(before[0]!.area).toBe('physical');
     expect(before.find((r) => r.area === 'spiritual')!.rank).toBe(5);
-    expect(after.find((r) => r.area === 'spiritual')!.rank).toBe(3);
+    expect(after.find((r) => r.area === 'spiritual')!.rank).toBe(2);
     expect(after.find((r) => r.area === 'spiritual')!.reasons.join(' ')).toMatch(/the biggest struggle/);
+    expect(after.some((r) => r.ordered)).toBe(false);
     // With nothing said about what matters, the struggles alone decide.
     expect(areaPriority({ order: [], struggle: { mental: 5, physical: 3 } }).map((r) => r.area).slice(0, 2)).toEqual(['mental', 'physical']);
+  });
+  it('a full order in, the same order out, whatever the struggles, the live scores and the map say (2026-12-01, the founder: the order sticks)', () => {
+    const orders: AreaInputs['order'][] = [
+      ['mental', 'spiritual', 'emotional', 'financial', 'physical'],
+      ['spiritual', 'physical', 'financial', 'emotional', 'mental'],
+      [...LIFE_AREA_ORDER].reverse(),
+      [...LIFE_AREA_ORDER],
+    ];
+    const struggles: AreaInputs['struggle'][] = [{}, { physical: 5, spiritual: 1 }, { mental: 1, emotional: 5, financial: 5, spiritual: 4, physical: 3 }];
+    const lives = [{}, { emotional: { score: 5, logged: 3 }, mental: { score: 99, logged: 2 } }, { physical: { score: 0, logged: 1 } }];
+    const problems = [[], [{ relationship: 'parent_child' as const, floor: 20 }, { relationship: 'servant_leader' as const, floor: 30 }], [{ relationship: 'divine' as const, floor: 20 }, { relationship: 'self' as const, floor: 175 }]];
+    for (const order of orders)
+      for (const struggle of struggles)
+        for (const live of lives)
+          for (const p of problems) {
+            const ranks = areaPriority({ order, struggle }, { live, problems: p });
+            expect(ranks.map((r) => r.area)).toEqual(order);
+            expect(ranks.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5]);
+            for (const r of ranks) {
+              expect(r.ordered).toBe(true);
+              expect(r.mattersAt).toBe(r.rank);
+              // The struggle, the score and the map stay as reasons under each.
+              expect(r.reasons[0]).toMatch(/on what matters most to you\.$/);
+              if (r.struggle !== null) expect(r.reasons.join(' ')).toMatch(/You rated it /);
+              if (r.problems.length) expect(r.reasons.join(' ')).toMatch(/On your map, /);
+            }
+          }
+    // The founder's walk (order-bug, 2026-12-01): Mental moved first, Family and Servitude low on the map, nothing logged. The weighted
+    // ranking put Emotional first and Mental second; his order now comes back exactly.
+    const walked = areaPriority(
+      { order: ['mental', 'spiritual', 'emotional', 'financial', 'physical'], struggle: {} },
+      { problems: [{ relationship: 'parent_child', floor: 30 }, { relationship: 'servant_leader', floor: 50 }] },
+    );
+    expect(walked.map((r) => r.area)).toEqual(['mental', 'spiritual', 'emotional', 'financial', 'physical']);
+  });
+  it('keeps a full order through the monthly check’s one tap (oneAreaTapped keeps the rest behind the tapped area)', () => {
+    const before: AreaInputs = { order: ['mental', 'spiritual', 'emotional', 'financial', 'physical'], struggle: { emotional: 5 } };
+    const problems = [{ relationship: 'parent_child' as const, floor: 20 }];
+    // The same first area tapped again: the same five, the same ranking.
+    const same = oneAreaTapped('mental', before);
+    expect(areaPriority(same, { problems }).map((r) => r.area)).toEqual(before.order);
+    // Another one tapped: it goes first and the rest keep the person's order.
+    expect(areaPriority(oneAreaTapped('financial', before), { problems }).map((r) => r.area)).toEqual(['financial', 'mental', 'spiritual', 'emotional', 'physical']);
   });
   it('an area left unrated beside rated ones counts as some struggle, never as none', () => {
     const ranks = areaPriority({ order: [], struggle: { physical: 2 } });
@@ -254,33 +302,37 @@ describe('the scale', () => {
 
 describe('the problem relationships', () => {
   const map = [P('servant_leader', 310, 150), P('friendship', 250, 100), P('parent_child', 310, 20), P('lover_partner', 200, 200), P('self', 350, 100), P('guru', 400, 250), P('divine', 250, 100)];
-  it('lists every relationship below Courage, more than two, lowest first', () => {
+  // 2026-12-01: these three cases pinned the old order (how low first, then the area ranking leading). The founder's call: priority comes
+  // from the bottom and the five areas never reorder the relationships, so they now hold the order bottom up, with the count, what weighs and
+  // the area's rank kept only as reasons.
+  it('lists every relationship below Courage, more than two, bottom up from Servitude', () => {
     const out = problemRelationships(map);
-    expect(out.map((p) => p.relationship)).toEqual(['parent_child', 'friendship', 'self', 'divine', 'servant_leader']);
-    expect(out[0]!.reason).toMatch(/^Drops to Shame under stress, below Courage\./);
+    expect(out.map((p) => p.relationship)).toEqual(['servant_leader', 'friendship', 'parent_child', 'self', 'divine']);
+    expect(out.find((p) => p.relationship === 'parent_child')!.reason).toMatch(/^Drops to Shame under stress, below Courage\./);
   });
-  it('then by how many low feelings, what weighs there and the rank of the area it serves', () => {
+  it('how many low feelings, what weighs there and the rank of the area it serves are reasons, never the order', () => {
+    const bottomUp = ['servant_leader', 'friendship', 'parent_child', 'self', 'divine'];
     const picks = { self: [50, 100, 350], friendship: [100, 250], divine: [100, 250] };
     const byCount = problemRelationships(map, { picks });
-    expect(byCount.slice(1, 4).map((p) => p.relationship)).toEqual(['self', 'friendship', 'divine']);
+    expect(byCount.map((p) => p.relationship)).toEqual(bottomUp);
     expect(byCount.find((p) => p.relationship === 'self')!.lowCount).toBe(2);
     const byWeight = problemRelationships(map, { insecurities: [{ text: 'faith', weight: 8, relationship: 'divine' }] });
-    expect(byWeight.slice(1, 4).map((p) => p.relationship)).toEqual(['divine', 'friendship', 'self']);
+    expect(byWeight.map((p) => p.relationship)).toEqual(bottomUp);
     expect(byWeight.find((p) => p.relationship === 'divine')!.reason).toMatch(/weighs here \(a lot\)/);
     const ranks = areaPriority({ order: ['spiritual', 'physical', 'mental', 'emotional', 'financial'], struggle: {} });
     const byArea = problemRelationships(map, { ranks });
-    // The area ranking leads (Spiritual first, then Physical), then how low inside the same area.
-    expect(byArea.map((p) => p.relationship)).toEqual(['divine', 'self', 'parent_child', 'friendship', 'servant_leader']);
+    expect(byArea.map((p) => p.relationship)).toEqual(bottomUp);
+    expect(byArea.find((p) => p.relationship === 'divine')!.areaRank).toBe(1);
     expect(byArea.find((p) => p.relationship === 'divine')!.reason).toMatch(/holds up Spiritual, your first area/);
   });
-  it('the ranking moves which problem relationship is suggested first', () => {
-    const placements = [P('friendship', 250, 150), P('servant_leader', 250, 175)];
+  it('the area ranking never moves which problem relationship is suggested first', () => {
+    const placements = [P('divine', 250, 20), P('servant_leader', 250, 175)];
     const unranked = problemRelationships(placements);
-    expect(unranked.map((p) => p.relationship)).toEqual(['friendship', 'servant_leader']);
-    const ranks = areaPriority({ order: ['financial', 'physical', 'mental', 'spiritual', 'emotional'], struggle: { financial: 5 } }, { problems: unranked });
-    expect(ranks[0]!.area).toBe('financial');
+    expect(unranked.map((p) => p.relationship)).toEqual(['servant_leader', 'divine']);
+    const ranks = areaPriority({ order: ['spiritual', 'physical', 'mental', 'emotional', 'financial'], struggle: { spiritual: 5 } }, { problems: unranked });
+    expect(ranks[0]!.area).toBe('spiritual');
     const ranked = problemRelationships(placements, { ranks });
-    expect(ranked.map((p) => p.relationship)).toEqual(['servant_leader', 'friendship']);
+    expect(ranked.map((p) => p.relationship)).toEqual(['servant_leader', 'divine']);
     expect(suggestedPillars(ranked, ranks)[0]).toBe('servant_leader');
   });
   it('never lists a pillar set aside, nor a capped high core’s floor that sits over Courage', () => {
@@ -486,7 +538,7 @@ describe('what the plan answers', () => {
     expect(view.problems.find((p) => p.relationship === 'parent_child')!.weight).toBe(0);
     expect(view.problems.map((p) => p.reason).join(' ')).not.toMatch(/weighs here/);
     // With no check yet, the fallback is all there is.
-    expect(lifePlanView({ checks: [onboard], areas: null, summary: null, checkCount: 1, dayOf: inIndia }).problems[0]!.reason).toMatch(/weighs here/);
+    expect(lifePlanView({ checks: [onboard], areas: null, summary: null, checkCount: 1, dayOf: inIndia }).problems.find((p) => p.relationship === 'parent_child')!.reason).toMatch(/weighs here/);
   });
   it('suggests no pillar set aside, and every app in rank order', () => {
     const ranks = areaPriority(null);

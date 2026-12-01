@@ -218,6 +218,13 @@ export async function deleteAccount(db: D1Database, userId: string, env: { CLICK
     db.prepare('DELETE FROM routines WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM contracts WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM routine_days WHERE user_id = ?').bind(userId),
+    // The band finder (2026-12-01, round 12): their runs, stages and place on the pilot go; a pilot row a super admin added stays without who
+    // added it, and a super admin's reads of the bank's lines stay for the team without who read them.
+    db.prepare('DELETE FROM band_checks WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM band_stages WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM band_pilot WHERE user_id = ?').bind(userId),
+    db.prepare('UPDATE band_pilot SET added_by = NULL WHERE added_by = ?').bind(userId),
+    db.prepare('UPDATE band_word_reviews SET reviewer_id = NULL WHERE reviewer_id = ?').bind(userId),
     // An ask for the live call goes; one that was paid stays for the books with its amount and loses who it was for.
     db.prepare("DELETE FROM call_requests WHERE user_id = ? AND status NOT IN ('paid', 'booked', 'done')").bind(userId),
     db.prepare('UPDATE call_requests SET user_id = NULL WHERE user_id = ?').bind(userId),

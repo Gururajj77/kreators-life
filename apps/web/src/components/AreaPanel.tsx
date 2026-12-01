@@ -1,7 +1,9 @@
-import { LIFE_AREAS, RELATIONSHIP_BY_KEY, type LifeAreaKey, type RelationshipKey } from '@kreators/shared';
+import { LIFE_AREAS, RELATIONSHIP_BY_KEY, type LifeAreaKey, type RelationshipKey, type SessionResponse } from '@kreators/shared';
+import { BAND_STATE_WORDS } from '@kreators/shared/band';
 import { AREA_HOME, AREA_PILLARS } from '@kreators/shared/lifePlan';
 import { areaFacts, areaPillarSteps, areaRankLede, areaRankOf, hasPlan, rankTagWords, rankTells, startHere, startHereOnHome, type AreaPillarStep } from '@kreators/shared/lifePlanAreas';
 import { rankLine, rankSeries } from '@kreators/shared/lifePlanMap';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -48,6 +50,15 @@ function WayLink({ to, on = 'paper', className = '', children }: { to: string; o
   );
 }
 
+/**
+ * Whether the onboard row came from the band finder (2026-12-01, round 12), read from the session answer `useLifePlan` already holds (it
+ * re-renders this part when that lands), so Start here never holds a room it then gives back.
+ */
+function useBanded(date: string): boolean {
+  const qc = useQueryClient();
+  return Boolean(qc.getQueryData<SessionResponse>(['session', date])?.assessment?.band);
+}
+
 /** One pillar that holds the area up: where it is now and its next step up (two sentences, each kept whole), then the way there. */
 function PillarStepRow({ step }: { step: AreaPillarStep }) {
   const k = step.relationship;
@@ -57,10 +68,15 @@ function PillarStepRow({ step }: { step: AreaPillarStep }) {
         <Avatar relationship={k} size={36} decorative still />
         <span className="min-w-0 flex-1 text-card-title">{relName(k)}</span>
         {step.state === 'needs' && <StatusTag tone="warm">Needs work</StatusTag>}
+        {/* With a band (2026-12-01, round 12): each pillar's place on the band's path, in words. */}
+        {step.state === 'band' && step.band && <StatusTag tone="calm">{BAND_STATE_WORDS[step.band]}</StatusTag>}
       </div>
-      <p className="mt-xs m-0 text-card-note text-ink-soft">
-        {step.now && <span className="inline-block">{step.now}</span>} <span className="inline-block">{step.step}</span>
-      </p>
+      {/* A band's state is the tag above alone (2026-12-01, fix-b2): its step line says the same words, so it is left out. */}
+      {step.state !== 'band' && (
+        <p className="mt-xs m-0 text-card-note text-ink-soft">
+          {step.now && <span className="inline-block">{step.now}</span>} <span className="inline-block">{step.step}</span>
+        </p>
+      )}
       {step.way && (
         <WayLink to={step.way.to} on="card" className="mt-xs">
           <span className="text-ink-soft">{step.way.lead}</span>
@@ -82,7 +98,10 @@ function RankHistory({ area }: { area: LifeAreaKey }) {
       </Busy>
     );
   }
-  const ranks = rankSeries(q.data, area);
+  // Only the checks made the same way as the newest one (2026-12-01, fix-b2): a band check's order is never set against an older check's ranks,
+  // the rule reviewPlanFor keeps.
+  const side = Boolean(q.data.checks[0]?.band);
+  const ranks = rankSeries({ ...q.data, checks: q.data.checks.filter((c) => Boolean(c.band) === side) }, area);
   const line = rankLine(ranks);
   if (!line) return <p className="m-0 text-subhead text-ink-soft">Your checks kept no ranks yet. The next one will.</p>;
   return (
@@ -146,7 +165,8 @@ export function AreaPanel({ area }: { area: LifeAreaKey }) {
         )}
       </div>
       {/* The rank's own history sits right under the rank it explains, never after the pillars, where it would read as the last one's. */}
-      {view.checks >= 2 && (
+      {/* Not while the plan comes from the band finder (fix-b2): its ranks are the band's order, and moves across it are workflow C's. */}
+      {view.checks >= 2 && !view.inputs.band && (
         <Fold title="Its rank, check by check" closeLabel={`Close the ${meta.name.toLowerCase()} rank by check`} className="mt-xs">
           <RankHistory area={area} />
         </Fold>
@@ -167,9 +187,12 @@ export function AreaPanel({ area }: { area: LifeAreaKey }) {
  * step, which opens where it is done, with a link to the app the area lives in. The five cards under it keep their one order.
  */
 export function StartHere() {
-  const { plan, has, failed } = useLifePlan();
+  const { date, plan, has, failed } = useLifePlan();
   const isOn = useIsOn();
+  const banded = useBanded(date);
   if (failed || !has) return null;
+  // Start here by area leaves for someone with a band (2026-12-01, round 12, the founder's answer 3: the five areas never reorder the work).
+  if (banded || plan.data?.plan.inputs.band) return null;
   if (!plan.data) {
     return (
       <Busy label="Loading where to start" className="mt-lg">
@@ -230,8 +253,10 @@ export function AreaRankTag({ area, className = '' }: { area: LifeAreaKey; class
 export function HomeStartHere() {
   const isOn = useIsOn();
   const could = isOn('life') || Object.values(AREA_HOME).some((h) => isOn(h.app));
-  const { plan, has, failed } = useLifePlan(could);
-  if (!could || failed || !has) return null;
+  // The plan is never read for someone with a band (fix-b2, 2026-12-01): Start here leaves Home for them, so the read would draw nothing.
+  const { date, plan, has, failed } = useLifePlan(could, { band: false });
+  const banded = useBanded(date);
+  if (!could || failed || !has || banded) return null;
   if (!plan.data) {
     // The room is held only while Life is on, when the line nearly always lands; with only an area's app on it may not (that app can be
     // off for the area ranked first), and a held room that then goes would shrink the brief. The line is the brief's last group either way.
@@ -242,6 +267,8 @@ export function HomeStartHere() {
       </Busy>
     );
   }
+  // No Start here by area on Home for someone with a band (2026-12-01, round 12: the five areas leave Home).
+  if (plan.data.plan.inputs.band) return null;
   const s = startHere(plan.data.plan, plan.data.ways ?? [], isOn);
   if (!s || !s.home || !startHereOnHome(s.area, isOn)) return null;
   const rel = RELATIONSHIP_BY_KEY[LIFE_AREAS[s.area].relationship];

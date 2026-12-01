@@ -43,26 +43,34 @@ export interface AreaFilled {
   of?: number;
   /** How hard they said it is, 1 to 5, or null. */
   struggle: number | null;
+  /** True when the order is the band finder’s suggestion, not the person’s own (`AreaInputs.source`, 2026-12-01, round 12). */
+  suggested?: boolean;
 }
 /** The five areas as the person filled them, always in LIFE_AREA_ORDER (the founder's order on screens), each with its own order number. */
 export const areasFilled = (inputs: AreaInputs | null | undefined): AreaFilled[] =>
   LIFE_AREA_ORDER.map((area) => {
     const i = inputs?.order.indexOf(area) ?? -1;
     const s = inputs?.struggle[area];
-    return { area, at: i >= 0 ? i + 1 : null, of: inputs?.order.length ?? 0, struggle: typeof s === 'number' && s >= 1 && s <= 5 ? s : null };
+    const row: AreaFilled = { area, at: i >= 0 ? i + 1 : null, of: inputs?.order.length ?? 0, struggle: typeof s === 'number' && s >= 1 && s <= 5 ? s : null };
+    return inputs?.source === 'band' ? { ...row, suggested: true } : row;
   });
 /** The line beside the fold's title: "Financial first, Emotional hardest". */
 export function areasHint(inputs: AreaInputs | null | undefined): string {
   const rows = areasFilled(inputs);
   const first = rows.find((r) => r.at === 1);
   const hardest = rows.filter((r) => r.struggle !== null).sort((a, b) => b.struggle! - a.struggle!)[0];
-  const bits = [first ? `${areaName(first.area)} first` : '', hardest ? (hardest.struggle! > 1 ? `${areaName(hardest.area)} hardest` : 'nothing is a struggle') : ''].filter(Boolean);
+  const hard = hardest ? (hardest.struggle! > 1 ? `${areaName(hardest.area)} hardest` : 'nothing is a struggle') : '';
+  // The band finder’s order (2026-12-01, round 12): never said as the person’s first, since they did not put it there.
+  if (inputs?.source === 'band') return ['Suggested from your band', hard].filter(Boolean).join(', ');
+  const bits = [first ? `${areaName(first.area)} first` : '', hard].filter(Boolean);
   return bits.length ? cap(bits.join(', ')) : 'Not given';
 }
 /** The line under an area: "3rd on what matters. A big struggle." */
 export function areaFilledLine(row: AreaFilled): string {
   // One area tapped (2026-11-30, the short strategy session): it matters most, the other four were not picked, and nothing was rated.
   if (row.of === 1) return [row.at ? 'Matters most.' : 'Not picked.', row.struggle ? `${struggleWord(row.struggle)}.` : ''].filter(Boolean).join(' ');
+  // The band finder’s order (2026-12-01, round 12): "2nd in the order from your band. Not rated."
+  if (row.suggested && row.at) return [`${ordinal(row.at)} in the order from your band.`, row.struggle ? `${struggleWord(row.struggle)}.` : 'Not rated.'].join(' ');
   const bits = [row.at ? `${ordinal(row.at)} on what matters.` : 'Not put in order.', row.struggle ? `${struggleWord(row.struggle)}.` : 'Not rated.'];
   return bits.join(' ');
 }
@@ -71,7 +79,7 @@ export interface WalkRow {
   relationship: RelationshipKey;
   /** `placed` on the map, `away` (set aside) or `unplaced` (no feeling ticked for it this time). */
   state: 'placed' | 'away' | 'unplaced';
-  /** The feelings ticked for it, by band top down (At ease first), each band's highest first; empty bands left out. Empty for a map placed one by one. */
+  /** The feelings ticked for it, by band top down (At ease first), each band’s highest first; empty bands left out. Empty for a map placed one by one. */
   bands: { band: MapBand; levels: number[] }[];
   /** Where it drops under stress and where it usually sits, after the evidence rule; null when not placed. */
   floor: number | null;
@@ -80,7 +88,7 @@ export interface WalkRow {
   needsWork: boolean;
 }
 /**
- * The map walk as it was filled, one row a relationship in the seven's order: the feelings ticked for it by band, and the floor and core the
+ * The map walk as it was filled, one row a relationship in the seven’s order: the feelings ticked for it by band, and the floor and core the
  * map gave it (from `placements`, the life map's own, after `placementFlags`). With no scale (a map placed one by one, before 2026-11-29) the
  * bands are empty and the rows say where each was placed.
  */

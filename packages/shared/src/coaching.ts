@@ -118,7 +118,7 @@ export interface CoachNote {
   createdAt: string;
 }
 
-export type CoachLogAction = 'link.ask' | 'link.yes' | 'link.no' | 'link.end' | 'link.admin' | 'link.join' | 'share.change' | 'patterns.ask' | 'note.add' | 'note.remove' | 'task.add' | 'task.edit' | 'invite.renew' | 'invite.close' | 'invite.email';
+export type CoachLogAction = 'link.ask' | 'link.yes' | 'link.no' | 'link.end' | 'link.admin' | 'link.join' | 'share.change' | 'patterns.ask' | 'note.add' | 'note.remove' | 'task.add' | 'task.edit' | 'invite.renew' | 'invite.close' | 'invite.email' | 'pillars.clear';
 /** One line of the change log: who did what, in plain words, and when. */
 export interface CoachLogEntry {
   id: string;
@@ -267,6 +267,11 @@ export interface CoachLifePlan {
   moves: { at: string; event: CoachPlanMove }[];
   /** True when there are older checks than the moves reach. */
   more: boolean;
+  /**
+   * Their newest check places nothing on the map (2026-12-01, round 12 fix-b2: a check the band finder made; the word is never sent to a
+   * coach in workflow B). `needsWork` and `moves` are then empty because there is no map, never because nothing needs work.
+   */
+  mapless?: true;
 }
 
 /** A coach's view of one student. Each part is null when the student does not share it. */

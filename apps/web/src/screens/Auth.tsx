@@ -108,7 +108,7 @@ export function Auth({ mode }: { mode: 'signin' | 'signup' }) {
         <Avatar relationship="friendship" size={72} />
         <h1 className="type-large mt-md">{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h1>
         <p className="mt-xs m-0 text-callout text-ink-soft">
-          {mode === 'signup' ? (hasSession ? 'Everything on this phone comes with you. Add an email so it survives a new phone.' : `An email, a password, a phone number and your date of birth. You need to be ${MIN_AGE} or older.`) : 'Sign in to pick up where you left off.'}
+          {mode === 'signup' ? (hasSession ? 'Everything you’ve done so far comes with you. Add an email, and it follows you to your next phone or laptop.' : `It’s one short form. You need to be ${MIN_AGE} or older.`) : 'Sign in to pick up where you left off.'}
         </p>
       </div>
       {mode === 'signin' && pushedOut() && (
@@ -163,7 +163,7 @@ export function Auth({ mode }: { mode: 'signin' | 'signup' }) {
             <InviteDoor field={{ value: invite, onChange: setInvite }} />
           </Suspense>
         )}
-        {go.isError && <ErrorLine e={go.error instanceof Error ? go.error.message : 'That did not work. Check your connection and try again.'} />}
+        {go.isError && <ErrorLine e={go.error instanceof Error ? go.error.message : 'That didn’t work. Check your connection and try again.'} />}
         {/* The first open problem, read out once when it appears (the button stays off until every field passes). */}
         {mode === 'signup' && (
           <p role="status" className="sr-only">

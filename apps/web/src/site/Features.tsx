@@ -42,7 +42,7 @@ export function Features() {
           <h1 className="type-hook mt-sm text-display-1">Everything a creator needs, <em>one switch at a time</em></h1>
           {/* Two sentences, each kept whole: where they wrap, the break falls after the full stop. */}
           <p className="type-context type-measure mt-md m-0 text-lede text-ink-soft">
-            <span className="inline-block">Courses, gigs and money in one place.</span> <span className="inline-block">Keep only the apps you use.</span>
+            <span className="inline-block">Bill a client before lunch.</span> <span className="inline-block">Write in your journal before bed.</span>
           </p>
         </div>
         {/* Bumling, the app's own guide, keeps the header from sitting all on the left. */}
@@ -90,7 +90,7 @@ export function Features() {
           Books
         </h2>
         <p className="type-measure mt-xs m-0 text-callout text-ink-soft">
-          Three books by {BOOK_AUTHOR}. Each one is a course in{' '}
+          {BOOK_AUTHOR} wrote these three books, and each one is also a course in{' '}
           <Link to="/features/school" className={SITE_LINK_INLINE}>
             School
           </Link>

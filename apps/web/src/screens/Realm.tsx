@@ -50,7 +50,7 @@ import { EmergenceSlot } from '../components/EmergenceSlot';
 import { Pager, usePage } from '../components/Pager';
 import { SeeAll } from '../components/Section';
 import { SkeletonList } from '../components/Skeleton';
-import { DONE_PAGE_SIZE, DONE_PAGE_SIZES, formatCount, HIDDEN_ALWAYS, matchesTaskTags, parseLifeArea, parseTaskTags, taskHiddenOn, taskTagOn, taskTagsKey, toggleTaskTag, type Node as TaskNode } from '@kreators/shared';
+import { CLEARED_TICK_LOCK, DONE_PAGE_SIZE, DONE_PAGE_SIZES, formatCount, HIDDEN_ALWAYS, matchesTaskTags, parseLifeArea, parseTaskTags, taskHiddenOn, taskTagOn, taskTagsKey, toggleTaskTag, type Node as TaskNode } from '@kreators/shared';
 import { TagChips } from '../components/TagChips';
 import { TagFilterHint } from '../components/TagFilterHint';
 import { TagFilterContext, tagChips, tagSentence, type TagFilter } from '../lib/taskTagFilter';
@@ -68,6 +68,8 @@ const AddTaskForm = lazyNamed(() => import('../components/TaskMonth'), 'AddTaskF
 const PillarPlanLine = lazyNamed(() => import('../components/PillarPlanLine'), 'PillarPlanLine');
 // The 7RP reference (2026-11-30): its own small chunk, fetched the first time its fold opens; the words come from the Worker.
 const PillarReference = lazyNamed(() => import('../components/PillarReference'), 'PillarReference');
+// Clear this pyramid (2026-12-01): its button, sheet and calls are one small chunk of their own.
+const ClearPillars = lazyNamed(() => import('../components/ClearPillars'), 'ClearPillars');
 
 /** The layers above the tasks, top down like the pyramid: the foundation first, projects last. */
 const RUNGS = KINDS.filter((k) => k !== 'task');
@@ -97,7 +99,8 @@ function DoneTasks({ relationship, today, queue, onToggle, onEdit }: { relations
       <ul className="flex list-none flex-col gap-xs p-0 m-0">
         <AnimatePresence initial={false}>
           {q.data.tasks.map((n) => (
-            <TaskRow key={n.id} task={n} today={today} pillarTag={false} busy={queue.isPending(n.id)} hint={queue.hint(n.id)} onToggle={() => onToggle(n)} onEdit={() => onEdit(n)} />
+            // A tick whose pyramid was cleared (no project) is never unticked: its box says so before a tap (the round-12 review).
+            <TaskRow key={n.id} task={n} today={today} pillarTag={false} busy={queue.isPending(n.id)} hint={queue.hint(n.id)} doneLock={n.parentId === null ? CLEARED_TICK_LOCK : null} onToggle={() => (n.parentId === null ? undefined : onToggle(n))} onEdit={() => onEdit(n)} />
           ))}
         </AnimatePresence>
       </ul>
@@ -127,6 +130,8 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
   const [params] = useSearchParams();
   const [addOpen, setAddOpen] = useState(params.get('add') === '1');
   const [added, setAdded] = useState<string | null>(null);
+  // The line Clear this pyramid leaves under the hero for this visit (2026-12-01).
+  const [cleared, setCleared] = useState<string | null>(null);
   const fail = (e: unknown) => setNotice(e instanceof Error ? e.message : 'That did not work. Try again.');
 
   const state = me.data?.relationships.find((r) => r.key === relationship);
@@ -228,6 +233,24 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
       celebrate({ title: `${rel.character} is awake`, color: rel.color });
     },
   });
+  // The pillar's done tasks in their fold, with the link to the Done tasks page: at the foot of the layers while the pyramid stands, and on
+  // their own under the Set up card once it was cleared (2026-12-01), since a clear keeps every tick (the round-12 review).
+  const doneFold = (
+    <Fold
+      className="rounded-tile bg-card shadow-toy-soft"
+      defaultOpen={params.has('dnpage') || params.has('dnsize')}
+      title={
+        <span className="flex items-center gap-sm py-xs">
+          <span className="flex size-[32px] shrink-0 items-center justify-center rounded-pill bg-r4 text-on-fill" aria-hidden="true">
+            <Icon icon={Check} size={16} strokeWidth={3} />
+          </span>
+          <span className="min-w-0 flex-1 text-headline">Done tasks {doneTasks.length}</span>
+        </span>
+      }
+    >
+      <DoneTasks relationship={relationship} today={today} queue={queue} onToggle={toggle} onEdit={setEditing} />
+    </Fold>
+  );
 
   return (
     <>
@@ -288,6 +311,7 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
         }
       >
         {notice && <ErrorLine e={notice} className="mt-md" />}
+        {cleared && <p className="mt-md m-0 text-subhead font-semibold">{cleared}</p>}
 
         {nodesQ.isError && !nodesQ.data && <ErrorLine e="Could not load this pillar. Try again in a moment." className="mt-md" />}
 
@@ -309,6 +333,10 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
             </div>
           </section>
         )}
+
+        {/* With no pyramid (its pillar cleared, 2026-12-01) the ticks it kept still show here, with their link to the Done tasks page, under
+            the Set up card (the round-12 review); with a pyramid they sit at the foot of its layers, as before. */}
+        {nodesQ.data && !built && doneTasks.length > 0 && <div className="mt-lg">{doneFold}</div>}
 
         {built && (
           <>
@@ -512,24 +540,7 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
                     </li>
                   );
                 })}
-                {doneTasks.length > 0 && (
-                  <li>
-                    <Fold
-                      className="rounded-tile bg-card shadow-toy-soft"
-                      defaultOpen={params.has('dnpage') || params.has('dnsize')}
-                      title={
-                        <span className="flex items-center gap-sm py-xs">
-                          <span className="flex size-[32px] shrink-0 items-center justify-center rounded-pill bg-r4 text-on-fill" aria-hidden="true">
-                            <Icon icon={Check} size={16} strokeWidth={3} />
-                          </span>
-                          <span className="min-w-0 flex-1 text-headline">Done tasks {doneTasks.length}</span>
-                        </span>
-                      }
-                    >
-                      <DoneTasks relationship={relationship} today={today} queue={queue} onToggle={toggle} onEdit={setEditing} />
-                    </Fold>
-                  </li>
-                )}
+                {doneTasks.length > 0 && <li>{doneFold}</li>}
               </ol>
             </section>
           </>
@@ -542,6 +553,12 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
           </Suspense>
         </Fold>
         <EmergenceSlot app="pillar" rel={relationship} max={2} />
+        {/* Clear this pyramid (2026-12-01), the page's foot: only while this pillar has a pyramid or a task not ticked. Its ticked tasks stay. */}
+        {/* Its vibe check answers count too (the route clears them), so a pillar answered and not yet built can be cleared on its own
+            (the round-12 review). */}
+        <Suspense fallback={null}>
+          <ClearPillars relationship={relationship} has={nodes.some((n) => !(n.kind === 'task' && n.status === 'done')) || Boolean(state?.answered)} onCleared={setCleared} />
+        </Suspense>
       </Screen>
 
       <AddSheet kind={adding} relationship={relationship} nodes={nodes} onClose={() => setAdding(null)} />

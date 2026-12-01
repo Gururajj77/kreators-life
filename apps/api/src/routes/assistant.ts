@@ -22,6 +22,7 @@ import {
 import type { AppEnv } from '../env';
 import { accountOf, creditAccount, spend, usedToday } from '../credits';
 import { newId, nowIso } from '../db';
+import { UNTICK_CLEARED } from '../clearPillars';
 import { ToolError, type Req } from '../assistant/dispatch';
 import { closeRun, dateFrom, fit, ioFor as ioWith, markStop, openRun, parseToolArgs, runIdOf, stopAsked as stopMarked, toolsOn, zoneFrom, type AppFetch } from '../assistant/run';
 import { latestExtras, latestProfile, settingsOf } from './discover';
@@ -430,6 +431,10 @@ export function assistantRoutes(appFetch: AppFetch) {
       // receipt keeps 'done' and loses its Undo.
       const already = req.method === 'DELETE' || /\/(un)?complete$/.test(req.path);
       if (a.status === 409 && !already) return c.json({ error: 'It was changed since, so it stays as it is now.', receipt: toReceipt(await settle(db, row, { undo_json: '' })) }, 409);
+      // Gone since (Clear my pillars, 2026-12-01, or a delete on its own screen): nothing is left to undo, so it says so in words and the
+      // receipt loses its Undo, never the route's bare "not found". A tick whose pyramid was cleared stays ticked, said the same way.
+      if (a.status === 404) return c.json({ error: 'It is already gone, so there is nothing to undo.', receipt: toReceipt(await settle(db, row, { undo_json: '' })) }, 409);
+      if (a.status === 400 && a.data?.error === UNTICK_CLEARED) return c.json({ error: UNTICK_CLEARED, receipt: toReceipt(await settle(db, row, { undo_json: '' })) }, 409);
       if (!a.ok && a.status !== 409) throw new ToolError(typeof a.data?.error === 'string' ? a.data.error : `That did not work (${a.status}).`);
       return c.json({ receipt: toReceipt(await settle(db, row, { status: 'undone', undo_json: '' })) });
     } catch (e) {

@@ -103,8 +103,8 @@ function LostDots({ className = '' }: { className?: string }) {
   );
 }
 
-const HEADING = 'This page is not here';
-const LINE = 'The link may be old, or the address has a typo.';
+const HEADING = 'We can’t find it';
+const LINE = 'Maybe the link’s old, or the address has a typo.';
 
 /**
  * Every address nobody has (2026-11-29, the founder: "unknown addresses need 404 page … 2 buttons go back to home page and give a search

@@ -1,4 +1,6 @@
 import { usePillarAccent } from '../lib/usePillarAccent';
+import { useQuery } from '@tanstack/react-query';
+import { publicApi } from '../lib/api';
 import gsap from 'gsap';
 import type { CSSProperties } from 'react';
 import { BOOK_BY_SLUG, LIFE_AREA_ORDER, LIFE_AREAS, RELATIONSHIPS, type AppModule } from '@kreators/shared';
@@ -262,6 +264,8 @@ export function SevenRP() {
     );
   const [pick, setPick] = useParamState('pillar', RELATIONSHIPS[0]!.key);
   const entry = useAppEntry();
+  // Whether joining needs an invite code, only for a visitor: the close's line under Start free says so while it does (the same query as Home's).
+  const join = useQuery({ queryKey: ['site', 'join'], queryFn: publicApi.join, enabled: entry !== '/home', staleTime: 5 * 60_000 });
   const rise = useRise();
 
   const sevenPicks: Choice[] = RELATIONSHIPS.map((r) => ({
@@ -306,9 +310,11 @@ export function SevenRP() {
           </h1>
           <p className="mt-md m-0 max-w-[520px] text-balance text-headline text-ink-soft">
             {/* What the name means, said once where the name is (the founder, 2026-11-29: "7 rp is 7 relationships pyramid"); each part kept
-                whole, so a narrow column breaks after the colon and the full stop on purpose (the rectangle rule). The founder's inclusion idea,
-                one line and never a row of his table (2026-11-30): each relationship holds up the one above it. */}
-            <Phrases text="7RP is the 7 Relationships Pyramid: seven relationships, each a pillar with its own guide. Each one holds up the one above it. Pick one to see its apps." at={/(?<=[:.]) /} />
+                whole, so a narrow column breaks after each full stop on purpose (the rectangle rule). The founder's inclusion idea,
+                one line and never a row of his table (2026-11-30): each relationship holds up the one above it. Round 12 (2026-12-01, the
+                founder's ask for a human voice): the definition names the seven in his own words ("seven relationships make a life", the
+                books' lede), so "Each one" has something to point to, and nothing is added to his model. */}
+            <Phrases text="7RP is the 7 Relationships Pyramid, the seven relationships that make a life. Each one holds up the one above it. Pick one below to see its apps." at={/(?<=[:.]) /} />
           </p>
           <Segmented
             className="mt-md"
@@ -372,7 +378,23 @@ export function SevenRP() {
               Find out <br className="sm:hidden" />
               where <em>yours stand</em>
             </h2>
-            <p className="type-measure m-0 mt-sm text-callout text-on-fill">A short chat maps all seven, then builds a plan for the ones that need you most.</p>
+            {/* True to the first screen the button opens (the voice guide's rule 16). Without a session, Start free opens Welcome: the invite
+                gate while Invite only is on (built from the switch, as Home and /pricing are), then the setup chat, whose first card makes the
+                account; the strategy session, offered on its last card, shows which relationships need work. With a session (any token, a
+                device still in setup too) Go to app opens the app, so the line says the step from there: Pillars, where the session starts and,
+                after it, the life map shows what it found. Each sentence kept whole, so a narrow card breaks after its full stop on purpose. */}
+            <p className="type-measure m-0 mt-sm text-callout text-on-fill">
+              <Phrases
+                text={
+                  entry === '/home'
+                    ? 'Once you’re in, open your Pillars tab. A short session there shows which relationships need you now.'
+                    : join.data?.inviteOnly
+                      ? 'You’ll need an invite code first. Then you’ll make your account in a short chat, and a second one shows which relationships need you now.'
+                      : 'You’ll make your account in a short chat. Then a second one shows which relationships need you now.'
+                }
+                at={/(?<=\.) /}
+              />
+            </p>
             <Link to={entry === '/home' ? '/home' : '/start'} className={`${SITE_PRIMARY_ON_GLASS} mt-md`} data-main-action="">
               {entry === '/home' ? 'Go to app' : 'Start free'}
             </Link>

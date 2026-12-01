@@ -30,6 +30,12 @@ export interface SignCardProps {
   /** Only the focus (Change my focus): no deal, no signing. */
   focusOnly?: boolean;
   /**
+   * A focus that is not the person's to tick (2026-12-01, round 12, the band finder: the band and Yourself): `line` stands in for the chips
+   * ("Work on Family and Yourself."), `note` is its status line ("Both pyramids are built when you sign."), the focus sent is `initial`, and
+   * while `waiting` holds words (Change the order open on the same card) signing waits, with those words as its line.
+   */
+  fixed?: { line: string; note: string; waiting?: string | null } | null;
+  /**
    * The card's own draft (`onDraft`), when a word asked in the typing box draws it again, or Change my last answer brings it back: its ticks,
    * the deal and a typed name win over `initial` and `deal` (the verify pass, 2026-11-30).
    */
@@ -60,7 +66,7 @@ const card = (on: boolean) => `toy toy-flat w-full rounded-tile border-2 p-sm te
  * in one line with its three controls in a closed "Change the deal" fold, and one button that signs it with the account's name (the lead's
  * call: one tap, the name shown on the button). With no name on the account, a name field asks for it.
  */
-export function SignCard({ choices, initial, built, name, deal, again = false, focusOnly = false, draft = null, onDraft, onSend }: SignCardProps) {
+export function SignCard({ choices, initial, built, name, deal, again = false, focusOnly = false, fixed = null, draft = null, onDraft, onSend }: SignCardProps) {
   const ordered = RELATIONSHIPS.map((r) => r.key).filter((k) => choices.includes(k));
   const [focus, setFocus] = useState<RelationshipKey[]>(() => {
     const start = ordered.filter((k) => (draft?.focus ?? initial).includes(k));
@@ -83,7 +89,8 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, c, typed]);
   const ids = useId();
-  const picked = ordered.filter((k) => focus.includes(k));
+  // A fixed focus is always `initial`, never a tick or a draft's.
+  const picked = ordered.filter((k) => (fixed ? initial : focus).includes(k));
   const toggle = (k: RelationshipKey) => setFocus((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]));
   const first = firstToBuild(picked, built);
   const lowest = picked[0] ?? null;
@@ -99,16 +106,24 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
   const signer = (name.trim() || typed.trim()).slice(0, 80);
   // The button says the first name only, so a long name never runs past it; the whole name is the signature.
   const short = signer.split(/\s+/)[0] ?? signer;
-  const focusWords = `Work on ${listOf(picked.map(nameOf))}.`;
+  const focusWords = fixed ? fixed.line : `Work on ${listOf(picked.map(nameOf))}.`;
   const dealWords = `${c.minDays} days a week, check-in at ${clockOf(c.checkinTime)}.`;
   const send = () => {
-    if (!picked.length) return;
+    if (!picked.length || fixed?.waiting) return;
     if (focusOnly) return onSend({ focus: picked, contract: { ...c, signedName: signer } }, focusWords);
     if (!signer) return;
     onSend({ focus: picked, contract: { ...c, signedName: signer } }, `${focusWords} ${dealWords} Signed ${signer}.`);
   };
   return (
     <div>
+      {fixed ? (
+        <div>
+          <p className="m-0 text-subhead font-semibold">{fixed.line}</p>
+          <p role="status" className="mt-xs m-0 text-subhead text-ink-soft">
+            {fixed.waiting || fixed.note}
+          </p>
+        </div>
+      ) : (
       <div role="group" aria-labelledby={`${ids}-work`}>
         <p id={`${ids}-work`} className="m-0 text-subhead font-semibold">
           Work on
@@ -128,6 +143,7 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
           {firstLine}
         </p>
       </div>
+      )}
       {!focusOnly && (
         <>
           <p className="mt-sm m-0 text-subhead">
@@ -172,7 +188,7 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
         </>
       )}
       <StickyAction label={focusOnly ? 'Save your focus' : 'Sign your plan'}>
-        <ChatActions full next={focusOnly ? 'Save my focus' : name.trim() ? `Sign it as ${short}` : 'Sign it'} ready={picked.length > 0 && (focusOnly || Boolean(signer))} onNext={send} />
+        <ChatActions full next={focusOnly ? 'Save my focus' : name.trim() ? `Sign it as ${short}` : 'Sign it'} ready={picked.length > 0 && (focusOnly || Boolean(signer)) && !fixed?.waiting} onNext={send} />
       </StickyAction>
       {!focusOnly && (
         <p className="mt-xs m-0 text-center text-caption text-ink-soft">

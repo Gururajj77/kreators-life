@@ -20,6 +20,8 @@ import type { AppEnv } from '../env';
 import { badgeState, badgesFor, badLink, DELETED_NAME_PROBLEM, keptStats, getUser, honorKeys, httpUrl, inBatches, isDeletedName, isStaff, LINK_PROBLEM, newFriendCode, newId, nowIso, objectBody, parseModules, randomCode, str, toUser, publicOf } from '../db';
 import { appsOn, resolveAccess } from '../access';
 import { tableSwitchesOn } from '../tablesShare';
+import { bandBrief } from '../band';
+import { viaAssistant } from '../aiOpen';
 import { hashPassword, randomHex, safeEqual } from './auth';
 import { limitHit, sendEmail, tooMany, track } from '../ops';
 import { asStoredHash, bearerOf, sessionKey } from '../sessions';
@@ -42,7 +44,7 @@ me.get('/', async (c) => {
   }
   // The badges' own reads (what was earned before, what the team gave) go out with the rest, waiting only on the counts.
   const statsP = keptStats(db, user);
-  const [scores, counts, stats, honors, resolved, unread, orgs, answeredRows, switches, held] = await Promise.all([
+  const [scores, counts, stats, honors, resolved, unread, orgs, answeredRows, switches, held, band] = await Promise.all([
     db
       .prepare('SELECT relationship, score, xp FROM relationship_scores WHERE user_id = ?')
       .bind(user.id)
@@ -62,6 +64,8 @@ me.get('/', async (c) => {
     tableSwitchesOn(db, user.id),
     // The badges: what the counts earn, what was earned before, and what the team gave. New ones are written down here.
     badgeState(db, user, { stats: statsP }),
+    // The band finder's gate, open stage and pilot state (2026-12-01, round 12): one statement in the same turn; never for AI chat.
+    viaAssistant(c) ? null : bandBrief(db, user),
   ]);
 
   const scoreBy = new Map(scores.results.map((s) => [s.relationship, s]));
@@ -91,6 +95,7 @@ me.get('/', async (c) => {
       ...toUser(user),
       aiTables: tablesShownNow(parseAiTables(user.ai_tables_json ?? null), [...appsOn(resolved.access), ...switches]),
       tableSwitches: switches.map((k) => k.replace(/^switch:/, '')),
+      ...(band ? { band } : {}),
     },
     relationships,
     badges: held.keys,
@@ -500,6 +505,12 @@ async function exportAll(c: Context<AppEnv>) {
     ['contracts', 'SELECT * FROM contracts WHERE user_id = ?'],
     ['routineDays', 'SELECT * FROM routine_days WHERE user_id = ?'],
     ['callRequests', 'SELECT id, status, amount_cents, currency, created_at, paid_at FROM call_requests WHERE user_id = ?'],
+    // The band finder (2026-12-01, round 12): each run by band keys only (never a word of the bank, nor the run's own name or the words'
+    // hash), the stages, the team's read of their band while on the pilot, and a super admin's reads of the bank's lines.
+    ['bandChecks', 'SELECT id, kind, bank, picks_json, scores_json, ranking_json, margin, clear, heavy, finding, alternative, confirmed, how, marker, stage_id, created_at, confirmed_at, marked_at FROM band_checks WHERE user_id = ?'],
+    ['bandStages', 'SELECT * FROM band_stages WHERE user_id = ?'],
+    ['bandPilot', 'SELECT read, since, agreed_at, added_at FROM band_pilot WHERE user_id = ?'],
+    ['bandWordReviews', 'SELECT key, status, note, founder, reviewed_at FROM band_word_reviews WHERE reviewer_id = ?'],
     ['brands', 'SELECT * FROM brands WHERE owner_id = ?'],
     ['brandSources', 'SELECT s.* FROM brand_sources s JOIN brands b ON b.id = s.brand_id WHERE b.owner_id = ?'],
     ['brandPieces', 'SELECT p.* FROM brand_pieces p JOIN brands b ON b.id = p.brand_id WHERE b.owner_id = ?'],
@@ -803,6 +814,9 @@ me.post('/reset', async (c) => {
     db.prepare('DELETE FROM routines WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM contracts WHERE user_id = ?').bind(user.id),
     db.prepare('DELETE FROM routine_days WHERE user_id = ?').bind(user.id),
+    // The band finder's runs and stages go with the session's checks (2026-12-01, round 12); a place on the pilot stays, as the team asked it.
+    db.prepare('DELETE FROM band_checks WHERE user_id = ?').bind(user.id),
+    db.prepare('DELETE FROM band_stages WHERE user_id = ?').bind(user.id),
     // Starting over clears what the assistant did; a plan and its credits are paid for, so they stay, and so do unlocked card games and an ask for the live call. Attendee claims
     // and run entries stay too: clearing them would let the same event's code, or the same run, pay again. A life
     // coach stays as well, with the notes and the change log: that is a person, not progress. The tasks a coach

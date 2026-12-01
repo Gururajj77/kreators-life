@@ -1,5 +1,5 @@
-import { LIFE_AREAS, levelByValue, MAP_BAND_META, MODULES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, SCORE_LABEL, SCORECARD, weightWord, type Assessment, type Fear, type Insecurity, type RelationshipKey, type SessionResponse } from '@kreators/shared';
-import { areaHome, checkIsDue, EXAMPLE_MARKS, rankWord, ranksInOrder, type ExampleMark, type LifePlanProgress } from '@kreators/shared/lifePlan';
+import { LIFE_AREA_ORDER, LIFE_AREAS, levelByValue, MAP_BAND_META, MODULES, RELATIONSHIP_BY_KEY, RELATIONSHIPS, SCORE_LABEL, SCORECARD, weightWord, type Assessment, type Fear, type Insecurity, type RelationshipKey, type SessionResponse } from '@kreators/shared';
+import { areaHome, checkIsDue, EXAMPLE_MARKS, rankSaysWhy, rankWord, ranksInOrder, type AreaInputs, type ExampleMark, type LifePlanProgress } from '@kreators/shared/lifePlan';
 import { idealMoves } from '@kreators/shared/lifePlanCards';
 import {
   areaFilledLine,
@@ -36,14 +36,15 @@ import { levelLineFor } from '@kreators/shared/levelLines';
 import { soundsHint, SOUND_LINE_BY_KEY, SOUND_LINE_KEYS, SOUND_MARKS, type SessionWords, type Sounds } from '@kreators/shared/sessionSounds';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Star } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { lifePlanApi, useSessionWords } from '../lib/lifePlanApi';
 import { evenGrid, evenTile } from '../lib/bento';
+import { lazyNamed } from '../lib/lazy';
 import { clockOf, longDate } from '../lib/date';
 import { useModules } from '../lib/modules';
-import { isLifePlanKey, isSessionDayKey, useAuthed, useRereadLifePlan } from '../lib/queries';
+import { isLifePlanKey, isSessionDayKey, useAuthed, useMe, useRereadLifePlan } from '../lib/queries';
 import { AppIcon } from './AppIcon';
 import { Avatar } from './Avatar';
 import { Sparkline } from './Charts';
@@ -68,6 +69,9 @@ import { WayForm } from './session/WayForm';
 
 const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 const relName = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
+// The session's areas card, for Change the order under What matters most (2026-12-01): fetched once that fold opens, so the life map's chunk
+// never carries it or the chat parts it draws with.
+const AreaCard = lazyNamed(() => import('./session/AreaCard'), 'AreaCard');
 
 /** True once the element has come within a screen or so of the window, and then for good. */
 function useNear<T extends Element>(): [(el: T | null) => void, boolean] {
@@ -202,7 +206,8 @@ export function LifePlanNow({ date, assessment }: { date: string; assessment: As
               </ul>
             )}
             <h3 className="mt-md m-0 text-title3">Your five areas today</h3>
-            <p className="mt-xs m-0 text-subhead text-ink-soft">Ranks move as what you log changes. Each opens the app that looks after it.</p>
+            {/* Once the person put all five in order the ranks are theirs and stay (2026-12-01); only a suggested order moves with what is logged. */}
+            <p className="mt-xs m-0 text-subhead text-ink-soft">{plan.areas.some((r) => r.ordered) ? 'In your own order. Each opens the app that looks after it.' : 'Ranks move as what you log changes. Each opens the app that looks after it.'}</p>
             <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
               {ranksInOrder(plan.areas).map((r) => {
                 const area = LIFE_AREAS[r.area];
@@ -547,10 +552,13 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
   // The walk's spans from the newest check, the one its ticks came from (the onboard assessment's while the plan has not loaded or failed).
   const away = inputs?.away ?? a.away ?? [];
   const walked = Boolean(inputs?.scale);
+  // A band check (2026-12-01, round 12, workflow B): no walk and no lines, but its five areas, in the order the band suggests until moved.
+  const banded = Boolean(inputs?.band);
   // A check made with the short session's lines (2026-11-30): What you said shows what was said, in place of a walk worked out from it.
   const said = inputs?.sounds ?? null;
   const words = useSessionWords(Boolean(said));
   const qc = useQueryClient();
+  const me = useMe();
   const rereadPlan = useRereadLifePlan();
   // Name what holds you back (2026-11-30): fears and what weighs, changed here through PUT /session/way, whose answer is the session kept now.
   // Guarded on both lists as the form read them (`from`), so a tab opened earlier answers 409 and reads them again (the verify pass, 2026-11-30).
@@ -573,6 +581,52 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
     const res = await qc.fetchQuery({ queryKey: ['session', date], queryFn: () => api.session(date), staleTime: 0 });
     afterWay();
     return wayOf(res);
+  };
+  // Change the order (2026-12-01, the founder: "i cant change the order in the strategy session"; his answer 3: the person's order sticks):
+  // the session's own AreaCard, inline under What matters most, saved through PUT /session/areas, which works on a signed plan too. It starts
+  // from the person's own order when they gave all five, else from the order the plan suggests with the card untouched, so sending it with
+  // no move keeps the one tap. Guarded on what this screen read (`from`): another tab's change answers 409, read again and said.
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [orderSaid, setOrderSaid] = useState('');
+  const [orderError, setOrderError] = useState<unknown>(null);
+  const orderSending = useRef(false);
+  // The status line takes the keyboard's place after another tab's change (a 409): the card under the focused button is drawn again from
+  // the order read now, so focus would fall to the page (the round-12 review).
+  const orderSaidRef = useRef<HTMLParagraphElement>(null);
+  const ownAreas = inputs?.areas ?? null;
+  // An order a band suggested (`source: 'band'`) is never the person's own, so the card starts from it untouched (round 12, workflow B).
+  const fromBand = ownAreas?.source === 'band';
+  const ownFull = !fromBand && (ownAreas?.order.length ?? 0) === LIFE_AREA_ORDER.length;
+  const suggestedOrder = q.data ? [...q.data.plan.areas].sort((x, y) => x.rank - y.rank).map((r) => r.area) : [];
+  // A suggestion only when the ranks say something about the person; in a full tie the usual order is never offered as one (the round-12
+  // review), so the card starts in it untouched, with Next.
+  const orderSuggested = fromBand || (!ownFull && suggestedOrder.length === LIFE_AREA_ORDER.length && (q.data?.plan.areas.some(rankSaysWhy) ?? false));
+  const orderStart: AreaInputs = {
+    order: ownFull ? [...ownAreas!.order] : orderSuggested ? suggestedOrder : [],
+    struggle: { ...(ownAreas?.struggle ?? {}) },
+  };
+  const saveOrder = async (v: AreaInputs) => {
+    if (orderSending.current) return;
+    orderSending.current = true;
+    setOrderError(null);
+    setOrderSaid('');
+    try {
+      // An empty order (a suggestion kept with no move) keeps the order already given; the server keeps it the same way.
+      // An order the band suggested is sent only once moved: sent back untouched it would become the person's own.
+      await lifePlanApi.setAreas({ order: v.order.length ? v.order : fromBand ? [] : (ownAreas?.order ?? []), struggle: v.struggle, from: ownAreas });
+      setOrderOpen(false);
+      await rereadPlan();
+      void qc.invalidateQueries({ queryKey: ['brief'], refetchType: 'none' });
+      setOrderSaid(v.order.length === LIFE_AREA_ORDER.length ? 'Saved. Your plan follows your order now.' : 'Saved.');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        await rereadPlan();
+        setOrderSaid('Changed somewhere else. Reloaded.');
+        requestAnimationFrame(() => orderSaidRef.current?.focus({ preventScroll: true }));
+      } else setOrderError(e);
+    } finally {
+      orderSending.current = false;
+    }
   };
   const walk = walkRows(inputs?.scale ?? null, away, inputs?.placements ?? a.placements);
   const sets = exampleSets(inputs?.examples);
@@ -614,7 +668,7 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
         ) : (
           <div className="flex flex-col gap-xs">
             {q.isError && <ErrorLine e="Some of your answers did not load. Try again in a moment." />}
-            {(walked || said) && (
+            {(walked || said || banded) && (
               <Fold title="What matters most" hint={areasHint(inputs?.areas)}>
                 <ul className="m-0 flex list-none flex-col gap-xs p-0" aria-label="The five areas, each with where you put it on what matters most">
                   {areasFilled(inputs?.areas).map((r) => (
@@ -629,6 +683,19 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
                     </li>
                   ))}
                 </ul>
+                {/* In the page before its words come, so they are said; it takes room only once it holds them. */}
+                <p ref={orderSaidRef} tabIndex={-1} role="status" className="m-0 text-footnote text-ink-soft [&:not(:empty)]:mt-xs">
+                  {orderSaid}
+                </p>
+                <Fold title="Change the order" open={orderOpen} onOpenChange={setOrderOpen} className="mt-sm">
+                  <Suspense fallback={<Skeleton className="h-[480px] w-full" />}>
+                    {/* Keyed on the order the person kept, never on the live suggestion: a read of the plan that moves the suggestion (a
+                        mood logged in another tab, then a refocus) must not draw the card again and drop the moves in progress. Its titles
+                        are h4s: the card sits two folds deep under What you filled (round-12 review). */}
+                    <AreaCard key={JSON.stringify(ownAreas ?? null)} initial={orderStart} suggested={orderSuggested} headingLevel={4} intake={me.data?.user.intake ?? null} identities={me.data?.user.identities ?? []} onSend={(v: AreaInputs) => void saveOrder(v)} />
+                  </Suspense>
+                  {orderError !== null && <ErrorLine e={orderError} className="mt-xs" />}
+                </Fold>
               </Fold>
             )}
             {said && (
@@ -637,7 +704,7 @@ export function LifePlanFilled({ date, assessment: a }: { date: string; assessme
                 {words.isError && <ErrorLine e="The lines did not load. Try again in a moment." className="mt-xs" />}
               </Fold>
             )}
-            {!said && (
+            {!said && !banded && (
             <Fold title={walked ? 'Your map walk' : 'Your map'} hint={walkHint(walk)}>
               <ul className="m-0 flex list-none flex-col gap-xs p-0">
                 {walk.map((w) => (

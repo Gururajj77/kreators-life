@@ -74,18 +74,18 @@ export function EventsList() {
     <SiteLayout>
       <header className="pt-lg">
         <h1 className="type-hook text-display-1">Events</h1>
-        <p className="mt-xs m-0 max-w-[640px] text-callout text-ink-soft">Meetups, workshops and days you can join. Pick one to save your seat.</p>
+        <p className="mt-xs m-0 max-w-[640px] text-callout text-ink-soft">Meet people in person, or join from your sofa. Pick one and save your seat.</p>
       </header>
       <section className="mt-lg" aria-label="Upcoming events">
         {/* The one short status a screen reader hears on a load or a page turn; the cards themselves are read when someone moves into them. */}
         <p className="sr-only" role="status">
-          {q.data ? (list.length ? `${list.length} ${list.length === 1 ? 'event' : 'events'} on this page` : 'No events are open right now.') : ''}
+          {q.data ? (list.length ? `${list.length} ${list.length === 1 ? 'event' : 'events'} on this page` : 'No events are on right now.') : ''}
         </p>
         {q.isPending && <SkeletonList count={3} label="Loading events" />}
-        {q.isError && <ErrorLine e="Could not load the events. Try again in a moment." />}
+        {q.isError && <ErrorLine e="Couldn’t load the events. Try again in a moment." />}
         {q.data && list.length === 0 && (
           <div className="rounded-card bg-card p-md shadow-toy-soft">
-            <p className="m-0 text-callout text-ink-soft">No events are open right now. Check back soon.</p>
+            <p className="m-0 text-callout text-ink-soft">Nothing’s on right now. When someone posts a public event, you’ll see it here.</p>
             <Link to="/explore" className={`${SITE_LINK} text-subhead`}>
               See everything in Explore
             </Link>
@@ -193,8 +193,8 @@ export function EventLanding() {
     return (
       <SiteLayout wide={false}>
         <header className="pt-lg">
-          <h1 className="type-hook text-display-2">{out ? 'Not open here' : 'Could not load this event'}</h1>
-          <p className="mt-xs m-0 text-callout text-ink-soft">{out ? 'This event is not public, or it is gone.' : errorText(q.error)}</p>
+          <h1 className="type-hook text-display-2">{out ? 'Not open here' : 'Couldn’t load this event'}</h1>
+          <p className="mt-xs m-0 text-callout text-ink-soft">{out ? 'This event isn’t public, or it’s gone.' : errorText(q.error)}</p>
         </header>
         <Link to="/events" className={`mt-md ${SITE_SECONDARY}`}>
           See upcoming events
@@ -217,7 +217,7 @@ export function EventLanding() {
   const full = e.seatsLeft === 0;
   const label = full ? 'Join the waitlist' : 'Join this event';
   const ready = signedIn || (formReady && (Boolean(token) || !gate.data?.inviteOnly || invite.trim().length > 0));
-  const caption = paid ? `The ticket is ${priceLine(e)}. You pay in the app, only when you say yes.` : full ? 'The room is full. You go on the waitlist and hear if a seat opens.' : 'Free. You land on the event, with its chat one tap away.';
+  const caption = paid ? `The ticket is ${priceLine(e)}. You’ll pay in the app, and only once you say yes.` : full ? 'It’s full. You’ll go on the waitlist, and we’ll tell you if a seat opens.' : 'It’s free. You’ll land on the event, with its chat one tap away.';
 
   return (
     <SiteLayout wide={false}>
@@ -253,7 +253,7 @@ export function EventLanding() {
       {/* One main action. A visitor signs up right here; a signed-in person joins in one tap. */}
       <section className="mt-lg" aria-labelledby="join-heading">
         <h2 id="join-heading" className="text-title2">
-          {over ? (e.status === 'cancelled' ? 'This event was cancelled' : 'This event is over') : signedIn ? 'Coming?' : 'Join in a minute'}
+          {over ? (e.status === 'cancelled' ? 'This event was cancelled' : 'This event is over') : signedIn ? 'Coming?' : 'Want to come?'}
         </h2>
         {over ? (
           <Link to="/events" className={`mt-sm ${SITE_SECONDARY}`}>

@@ -63,9 +63,14 @@ describe('the rank card says the reason that decided the rank', () => {
     const problems = problemRelationships([{ relationship: 'divine', core: 20, floor: 20, evidence: '' }]);
     const ranks = areaPriority({ order: ['physical', 'financial', 'mental', 'emotional', 'spiritual'], struggle: { spiritual: 5 } }, { problems });
     const spiritual = ranks.find((r) => r.area === 'spiritual')!;
-    expect(spiritual.rank).toBe(1);
+    // 2026-12-01 (the founder: the person's order sticks): a full order is the ranking, so Spiritual stays fifth where they put it; this
+    // case pinned it first. Its lead is still the fact that says most about it, and the one tap below still lets the struggle lead the rank.
+    expect(spiritual.rank).toBe(5);
     expect(spiritual.reasons[0]).toBe('Fifth on what matters most to you.');
     expect(spiritual.lead).toBe('You rated it the biggest struggle.');
+    const tapped = areaPriority({ order: ['physical'], struggle: { spiritual: 5 } }, { problems }).find((r) => r.area === 'spiritual')!;
+    expect(tapped.rank).toBe(1);
+    expect(tapped.lead).toBe('You rated it the biggest struggle.');
     // The order leads only where it gives the most, and "nothing logged" never leads while another part has a line.
     expect(ranks.find((r) => r.area === 'physical')!.lead).toBe('First on what matters most to you.');
     for (const r of ranks) expect(r.lead).not.toMatch(/Nothing logged/);

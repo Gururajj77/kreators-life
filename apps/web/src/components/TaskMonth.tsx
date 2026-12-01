@@ -1,4 +1,4 @@
-import { PRIORITIES, RELATIONSHIP_BY_KEY, MONTH_TASKS_MAX, isoWeekday, monthGrid, monthShift, priorityTag, timeLabel, type KindDay, type MonthProject, type MonthTask, type TodayMonthResponse, LOCALE } from '@kreators/shared';
+import { CLEARED_TICK_LOCK, PRIORITIES, RELATIONSHIP_BY_KEY, MONTH_TASKS_MAX, isoWeekday, monthGrid, monthShift, priorityTag, timeLabel, type KindDay, type MonthProject, type MonthTask, type TodayMonthResponse, LOCALE } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -178,9 +178,12 @@ function DayTask({ t, today, queue }: { t: MonthTask; today: string; queue: Retu
   const early = !done && Boolean(t.doDate && t.doDate > today);
   const due = done ? null : dueLabel(t.dueDate, today);
   const when = [t.time ? clockOf(t.time) : null, t.estimateMin ? `${t.estimateMin} min` : null].filter(Boolean).join(' · ');
+  // A tick whose pyramid was cleared is never unticked (no project to go back to): its box says so before a tap (the round-12 review).
+  const cleared = done && t.cleared === true;
   const tick = () =>
     queue.run(t.id, async () => {
       if (done) {
+        if (cleared) return;
         await api.uncomplete(t.id);
         return;
       }
@@ -198,7 +201,7 @@ function DayTask({ t, today, queue }: { t: MonthTask; today: string; queue: Retu
         busy={queue.isPending(t.id)}
         hint={queue.hint(t.id)}
         strike
-        lockedMessage={early ? `For ${dueLabel(t.doDate, today)?.text.toLowerCase() ?? t.doDate}. Tick it on the day.` : wait > 0 ? `Ready in ${wait} ${wait === 1 ? 'minute' : 'minutes'}. Do it first, then tick it.` : null}
+        lockedMessage={cleared ? CLEARED_TICK_LOCK : early ? `For ${dueLabel(t.doDate, today)?.text.toLowerCase() ?? t.doDate}. Tick it on the day.` : wait > 0 ? `Ready in ${wait} ${wait === 1 ? 'minute' : 'minutes'}. Do it first, then tick it.` : null}
         badge={
           <span className="flex flex-wrap justify-end gap-xs">
             <PriorityChip priority={t.priority} />

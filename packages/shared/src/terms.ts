@@ -129,7 +129,7 @@ export const TERMS: Record<string, string> = {
   piece: 'Something Content wrote for a brand: an audit, a plan, a calendar, ideas, hooks, a script, posts, or a breakdown.',
   'strategy session': 'The setup for your pillars, in Pillars, whenever you want it: a few minutes on what weighs on you and a few everyday lines, then what needs work, the one area that matters most, your days and a plan you sign, with your first pyramid built.',
   'area of life': 'One of the five areas of life: physical, financial, mental, emotional or spiritual. A task can carry one, and the strategy session ranks all five for you.',
-  'what matters most': 'Your own order of the five areas of life, first to fifth. The strategy session mixes it with how hard each one is, what you log and your map, so the ranking moves as those change.',
+  'what matters most': 'Your own order of the five areas of life, first to fifth. Once you put all five in order, that is your ranking and it stays. Until then the strategy session suggests one from how hard each is, what you log and your map.',
   struggle: 'How hard an area of life is for you right now, from 1, not a struggle, to 5, the biggest struggle. You say it in the strategy session.',
   'needs work': 'A relationship that drops below Courage under stress, from the lines you marked or your map. Any number can need work, and each one starts ticked in your focus.',
   'example check': 'Three everyday examples for a relationship you place at Inner light or higher when you walk the whole map. Mark each often, sometimes or not really. If two happen, your answer stands; if not, the map holds it at Acceptance for now.',

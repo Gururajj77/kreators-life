@@ -221,7 +221,7 @@ export const HOW_TO: Record<string, HowTo> = {
       'Physical is sleep, movement, breath and, once you log it in Fitness, eating. Financial is this month’s money, budgets, invoices and goals. Mental is stress, tasks done and learning. Emotional is mood, journal and the people pillars. Spiritual is stillness, small acts and the top two pillars.',
       'A part with nothing logged does not count against you. Tap any part to go where you act on it. A task you tag with an area counts toward it, five in seven days for full marks.',
       'The score is private to you. Pick a period to compare it with the one before.',
-      'After the strategy session, each area shows its rank today, and Start here names the first one and its next step. Ranks move with what matters most to you, how hard each area is, what you log and your map. Each area also lives in its own app: physical in Fitness, financial in Finance, mental in Stress, emotional in Mood and spiritual in Mindfulness.',
+      'After the strategy session, each area shows its rank today, and Start here names the first one and its next step. Put all five in your own order and the ranks keep it; until then they move with how hard each area is, what you log and your map. Each area also lives in its own app: physical in Fitness, financial in Finance, mental in Stress, emotional in Mood and spiritual in Mindfulness.',
     ],
     terms: ['five areas of life', 'life score', 'period', 'what matters most', 'struggle'],
   },

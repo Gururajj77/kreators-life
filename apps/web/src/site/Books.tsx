@@ -194,7 +194,7 @@ export function Books() {
       </ul>
 
       <p className="type-measure mt-lg m-0 text-subhead text-ink-soft">
-        Each lesson marks what comes from the book, and anything it adds is the app’s own.
+        Each lesson names the chapter it comes from. Where we add a tip of our own, it says so.
       </p>
     </SiteLayout>
   );

@@ -58,7 +58,8 @@ describe('Pillars: one solid action and one way to the monthly check', () => {
     expect(card).not.toContain('bg-ink');
     expect(card).toContain('bg-card');
     expect(tower()).toContain('<LifeMapPanel checkDue={due} />');
-    expect(read(`${WEB}components/LifeMapPanel.tsx`)).toMatch(/\{!checkDue && \(\s*<Link to="\/session\?check=monthly"/);
+    // A band user has no monthly check yet (2026-12-01, round 12, workflow B), so the link may also wait on `!banded`.
+    expect(read(`${WEB}components/LifeMapPanel.tsx`)).toMatch(/\{!checkDue && (?:!banded && )?\(\s*<Link to="\/session\?check=monthly"/);
   });
   it('the card, the glossary and Help describe the same short check', () => {
     const card = between(tower(), 'function CheckDueCard(', '\n}\n');

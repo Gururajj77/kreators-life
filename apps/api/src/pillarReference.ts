@@ -351,6 +351,8 @@ const CARD_CARE: Partial<Record<RelationshipKey, Partial<Record<ReferenceFieldKe
 };
 
 export interface ReferenceField {
+  /** The field's own key (2026-12-01, the picture card), so the card can place it beside the picture it belongs to. */
+  key: ReferenceFieldKey;
   label: string;
   value: string;
   /** A plain line under the value (the scale's, the sounds'). */
@@ -368,6 +370,149 @@ export interface PillarReferenceCard {
   source: string;
   credit: string;
   groups: ReferenceGroup[];
+  /** What the pictures draw by (2026-12-01): keys for the art and short pieces of the card's own words. */
+  visual: ReferenceVisual;
+}
+
+/**
+ * The picture card (2026-12-01, the founder: "the 7rp table data inside each pillar is so blandly mentioned make it graphical and add more
+ * visuals to each of them so it becomes more engaging"). The web draws five pictures from this block and the fields above, so the art holds
+ * no word of the table: a key names a drawing or an icon, and every text in it is a piece cut from this card's own values (a clause, a list
+ * item, a sentence), never a new word, so the never list, the dashes and the copy check that hold the values hold these too
+ * (`referenceVisualTexts` lists them for scripts/reference/check.mjs). Which centre, element, practice, emblem and animal belong to which
+ * relationship stays here in the Worker, never in a web chunk or shared.
+ */
+export const REFERENCE_ELEMENTS = ['water', 'wood', 'earth', 'fire', 'metal'] as const;
+export type ReferenceElement = (typeof REFERENCE_ELEMENTS)[number];
+/** The kind of practice, for its icon: a walk, moving, the morning sun, a hug, the voice, a still sit, the open sky. */
+export const REFERENCE_PRACTICES = ['walk', 'move', 'sun', 'hug', 'voice', 'still', 'sky'] as const;
+export type ReferencePractice = (typeof REFERENCE_PRACTICES)[number];
+/** The main archetype of Pearson and Mark's twelve the card names first, for the archetype card's emblem. */
+export const REFERENCE_EMBLEMS = ['orphan', 'lover', 'hero', 'caregiver', 'creator', 'sage', 'magician'] as const;
+export type ReferenceEmblem = (typeof REFERENCE_EMBLEMS)[number];
+/** The animal line's mark: one of the Five Animal Frolics on four feet, the crane, or none (watching your thoughts, or breath). */
+export const REFERENCE_ANIMALS = ['paw', 'bird', 'watch', 'breath'] as const;
+export type ReferenceAnimal = (typeof REFERENCE_ANIMALS)[number];
+
+export interface ReferenceVisual {
+  /** The centre's place on the body column: 0 at the base of the spine, 6 at the top of the head. */
+  centre: number;
+  /** The top's three chips, each the first words of its field: "Red", "Root", "Water" ("None" where Chinese medicine has none). */
+  chips: { colour: string; centre: string; element: string };
+  /** The element's key for its glyph, or null where Chinese medicine has none. */
+  element: ReferenceElement | null;
+  /** The seed sound shown large ("LAM"), and the rest of its first sentence when there is more ("or silence"). */
+  seed: { sound: string; also: string | null };
+  /** The qigong sound's letters ("CHOO"; the crown shares HEEE, which its line says). */
+  qigong: string | null;
+  animal: ReferenceAnimal;
+  /** What it is about, as tags. */
+  about: string[];
+  /** Traits without their Focus sentence, and the focus words as tags. */
+  traits: { lead: string; focus: string[] };
+  emblem: ReferenceEmblem;
+  /** The core shadow's words, as tags on the flip card's front. */
+  shadow: string[];
+  /** Emotion transformed, cut into its two ends: the shadow side and the light side the flip card names. */
+  transformed: { from: string; to: string };
+  /** Its part of the scale, as its two ends in words (never a ladder of levels, never a number). */
+  scale: { from: string; to: string };
+  /** Recode, one step a sentence, cut here rather than on the web. */
+  steps: string[];
+  practice: ReferencePractice;
+}
+
+/** Each relationship's keys for the art, bottom of the 7RP to the top. */
+const VISUAL_KEYS: Readonly<Record<RelationshipKey, { centre: number; practice: ReferencePractice; emblem: ReferenceEmblem; animal: ReferenceAnimal }>> = {
+  servant_leader: { centre: 0, practice: 'walk', emblem: 'orphan', animal: 'paw' },
+  friendship: { centre: 1, practice: 'move', emblem: 'lover', animal: 'paw' },
+  parent_child: { centre: 2, practice: 'sun', emblem: 'hero', animal: 'paw' },
+  lover_partner: { centre: 3, practice: 'hug', emblem: 'caregiver', animal: 'paw' },
+  self: { centre: 4, practice: 'voice', emblem: 'creator', animal: 'bird' },
+  guru: { centre: 5, practice: 'still', emblem: 'sage', animal: 'watch' },
+  divine: { centre: 6, practice: 'sky', emblem: 'magician', animal: 'breath' },
+};
+
+/** A value's sentences, at a space after a full stop, question or exclamation mark (closing quotes kept with it), never inside a quote. */
+export function referenceSentences(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '“') depth += 1;
+    else if (ch === '”') depth = Math.max(0, depth - 1);
+    else if (ch === ' ' && depth === 0 && /[.!?][”’"')]*$/.test(text.slice(start, i))) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start));
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+/** The words before the first full stop or comma: "Root, Muladhara. …" is "Root". */
+const firstClause = (v: string) => (v.split(/[.,]/)[0] ?? v).trim();
+/** A list written as "a, b, c." as its items. */
+const listOf = (v: string) =>
+  v
+    .replace(/\.$/, '')
+    .split(', ')
+    .map((s) => s.trim())
+    .filter(Boolean);
+/** "From fear to grounded power and safety." or "Shame to Fear." as its two ends, or the whole line at both ends if it ever reads otherwise. */
+function ends(v: string, lead: string): { from: string; to: string } {
+  const m = new RegExp(`^${lead}(.+?) to (.+?)\\.?$`).exec(v.trim());
+  return m?.[1] && m[2] ? { from: m[1].trim(), to: m[2].trim() } : { from: v, to: v };
+}
+
+/** The picture card's block for one card. */
+export function referenceVisual(key: RelationshipKey): ReferenceVisual {
+  const card = REFERENCE_CARDS[key];
+  const keys = VISUAL_KEYS[key];
+  const element = firstClause(card.element);
+  const elementWord = element.startsWith('None') ? 'None' : element;
+  const elementKey = REFERENCE_ELEMENTS.find((e) => e === elementWord.toLowerCase()) ?? null;
+  const seedFirst = (referenceSentences(card.seed)[0] ?? card.seed).replace(/\.$/, '');
+  const seedSound = /^[A-Z]+/.exec(seedFirst)?.[0] ?? seedFirst;
+  const seedAlso = seedFirst.slice(seedSound.length).replace(/^,\s*/, '').trim();
+  const traits = /^(.*?)\s*Focus: (.+)$/.exec(card.traits);
+  return {
+    centre: keys.centre,
+    chips: { colour: firstClause(card.colour), centre: firstClause(card.chakra), element: elementWord },
+    element: elementKey,
+    seed: { sound: seedSound, also: seedAlso || null },
+    qigong: /(?<![A-Za-z])[A-Z]{3,}(?![A-Za-z])/.exec(card.qigong)?.[0] ?? null,
+    animal: keys.animal,
+    about: listOf(card.about),
+    traits: traits?.[1] && traits[2] ? { lead: traits[1].trim(), focus: listOf(traits[2]) } : { lead: card.traits, focus: [] },
+    emblem: keys.emblem,
+    shadow: listOf(card.coreShadow),
+    transformed: ends(card.transformed, 'From '),
+    scale: ends(card.scale, ''),
+    steps: referenceSentences(card.recode),
+    practice: keys.practice,
+  };
+}
+
+/** Every text the picture block holds, for the reference check: each must be words of its own card, and passes the same never list. */
+export function referenceVisualTexts(v: ReferenceVisual): string[] {
+  return [
+    v.chips.colour,
+    v.chips.centre,
+    v.chips.element,
+    v.seed.sound,
+    ...(v.seed.also ? [v.seed.also] : []),
+    ...(v.qigong ? [v.qigong] : []),
+    ...v.about,
+    v.traits.lead,
+    ...v.traits.focus,
+    ...v.shadow,
+    v.transformed.from,
+    v.transformed.to,
+    v.scale.from,
+    v.scale.to,
+    ...v.steps,
+  ];
 }
 
 /** One pillar's card, in its four groups. The key must be one of the seven (the route reads it through RELATIONSHIP_BY_KEY first). */
@@ -383,8 +528,9 @@ export function pillarReference(key: RelationshipKey): PillarReferenceCard {
       title: g.title,
       fields: REFERENCE_FIELDS.filter((f) => f.group === g.key).map((f): ReferenceField => {
         const care = ('care' in f ? f.care : undefined) ?? extra[f.key];
-        return { label: f.label, value: card[f.key], ...('note' in f ? { note: f.note } : {}), ...(care ? { care } : {}) };
+        return { key: f.key, label: f.label, value: card[f.key], ...('note' in f ? { note: f.note } : {}), ...(care ? { care } : {}) };
       }),
     })),
+    visual: referenceVisual(key),
   };
 }

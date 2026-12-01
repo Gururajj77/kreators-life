@@ -1,7 +1,8 @@
 // Holds the 7RP reference (apps/api/src/pillarReference.ts, 2026-11-30) to its promises. Prints one line per problem and nothing when it is
 // clean, as scan.sh expects. Run: node --experimental-strip-types --no-warnings scripts/reference/check.mjs
 //
-// - Every relationship has a card, every card every field, every group at least one field.
+// - Every relationship has a card, every card every field, every group at least one field. The picture card's texts (referenceVisualTexts,
+//   2026-12-01, round 12) are each words of their own card, and pass every word check below with the rest of it.
 // - No word of the never list (round 11's traditions research, part d) in any line a card shows, as a whole word: claims about the body,
 //   illness names, brain and hormone words, deity names and weekdays, game roles, fate and blame lines, the trademarked map name.
 //   "must" and "should" only inside a quoted belief (Backstory, The illusion explained), never as an instruction. Every form of a claim word
@@ -19,6 +20,13 @@
 //   archetype, and a line of 16 letters or more, is also looked for without its own full stop. A self-check plants each way of copying a
 //   line it must find, a made line of 16 letters as a heading with no stop, and a short line's everyday phrase it must pass: one made for
 //   it, and a card's own while the cards hold one.
+//
+// The band finder's words bank (apps/api/src/bandWords.ts, 2026-12-01, round 12) is written from the same table and held to the same
+// promises: the never list over every text, choice, evening question and skip reason, with no "must" or "should" at all (it quotes no
+// belief), no em or en dash and no emoji; Flesch 60 or above for each step's sentences, bank by bank (a one-word label, such as a feeling
+// or a marker step, is held to three words of three syllables or fewer instead, since Flesch reads a lone common word like "Grateful" below
+// zero); and its words stay in the Worker: no file the walk reads imports it (shared's tests may, as bandWords.test.ts does), and no
+// sentence of it of 20 characters or more is copied there, looked for exactly as a card's lines are.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,9 +35,14 @@ import {
   pillarReference,
   REFERENCE_BELIEF_FIELDS,
   REFERENCE_CARDS,
+  REFERENCE_ELEMENTS,
+  REFERENCE_EMBLEMS,
   REFERENCE_FIELDS,
   REFERENCE_GROUPS,
+  REFERENCE_PRACTICES,
+  referenceVisualTexts,
 } from '../../apps/api/src/pillarReference.ts';
+import { BAND_NEITHER, BAND_WORDS } from '../../apps/api/src/bandWords.ts';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 const problems = [];
@@ -175,6 +188,8 @@ function linesOf(key) {
       if (f.care) out.push({ where: `${f.label} (care line)`, text: f.care });
     }
   }
+  // The picture card's texts (2026-12-01, round 12): each a piece cut from the card's own values, held to the same never list.
+  for (const t of referenceVisualTexts(card.visual)) out.push({ where: 'picture', text: t });
   return { card, out };
 }
 
@@ -184,6 +199,7 @@ for (const r of RELATIONSHIPS) {
   for (const f of fieldKeys) if (typeof raw[f] !== 'string' || !raw[f].trim()) say(`${r.name}: "${f}" is empty`);
   for (const f of Object.keys(raw)) if (!fieldKeys.includes(f)) say(`${r.name}: "${f}" is not a field any group shows`);
   const { card, out } = linesOf(r.key);
+  for (const t of referenceVisualTexts(card.visual)) if (!fieldKeys.some((k) => raw[k].includes(t))) say(`${r.name}: the picture's "${t}" is not words of its own card`);
   if (card.key !== r.key) say(`${r.name}: the card answers for ${card.key}`);
   const shown = card.groups.map((g) => g.key);
   if (JSON.stringify(shown) !== JSON.stringify(groupKeys)) say(`${r.name}: the groups are ${shown.join(', ')}, not ${groupKeys.join(', ')}`);
@@ -200,8 +216,51 @@ for (const r of RELATIONSHIPS) {
   if (ease < 60) say(`${r.name}: reads at Flesch ${ease}, under 60`);
 }
 
+// ---------------------------------------------------------------- the band words bank (round 12)
+/** Every piece of words an item holds, each with where it sits: its text, its choices, an evening card's question, a skip reason. */
+const bandParts = (w) => [
+  { where: 'text', text: w.text },
+  ...(w.choices ?? []).map((c, i) => ({ where: `choice ${i + 1}`, text: c })),
+  ...(w.follow ? [{ where: 'question for the shadow choice', text: w.follow }] : []),
+  ...(w.skipReason ? [{ where: 'skip reason', text: w.skipReason }] : []),
+];
+/** A label (a gift word, a feeling, a marker step, a practice's name) has no stop; a sentence ends with one. */
+const isBandLabel = (t) => !/[.!?…]$/.test(t);
+/** Each step's sentences, bank by bank (`t.a`, `t.b`, `s.a`, `m.b` …; a stem shared by both banks goes with its step's first part). */
+const bandGroups = new Map();
+if (!Array.isArray(BAND_WORDS) || !BAND_WORDS.length) say('the band words bank holds no item');
+for (const w of BAND_WORDS) {
+  if (typeof w.text !== 'string' || !w.text.trim()) say(`band words, ${w.key}: the text is empty`);
+  const group = /^(?:t|s|m)\.[ab](?=\.)/.exec(w.key)?.[0] ?? w.key.split('.')[0];
+  for (const p of bandParts(w)) {
+    if (typeof p.text !== 'string') continue;
+    for (const x of claimProblems(p.text)) say(`band words, ${w.key} ${p.where}: ${x}`);
+    for (const m of p.text.matchAll(ORDER_RE)) say(`band words, ${w.key} ${p.where}: "${m[0]}" (the bank quotes no belief)`);
+    if (DASH_RE.test(p.text)) say(`band words, ${w.key} ${p.where}: an em or en dash`);
+    if (EMOJI_RE.test(p.text)) say(`band words, ${w.key} ${p.where}: an emoji`);
+    if (p.where === 'skip reason' || p.text === BAND_NEITHER) continue;
+    if (isBandLabel(p.text)) {
+      const words = p.text.match(/[A-Za-z][A-Za-z']*/g) ?? [];
+      if (words.length > 3 || words.some((x) => syllables(x) > 3)) say(`band words, ${w.key} ${p.where}: the label "${p.text}" is longer than three words of three syllables`);
+      continue;
+    }
+    bandGroups.set(group, [...(bandGroups.get(group) ?? []), p.text]);
+  }
+}
+// A band's practice is only one the 7RP card already allows: its how is the card's own practice line, word for word.
+for (const r of RELATIONSHIPS) {
+  const how = BAND_WORDS.find((w) => w.key === `p.${r.key}.how`)?.text;
+  if (how !== REFERENCE_CARDS[r.key]?.practice) say(`band words, p.${r.key}.how: not the 7RP card's own practice line ("${REFERENCE_CARDS[r.key]?.practice}")`);
+}
+// An evening card's stem ends on an ellipsis, which ends it as a full stop would (the formula splits only on . ! ?).
+for (const [group, texts] of bandGroups) {
+  const ease = flesch(texts.join(' ').replace(/…/g, '.'));
+  if (ease < 60) say(`band words, ${group}: reads at Flesch ${ease}, under 60`);
+}
+
 // ---------------------------------------------------------------- the words stay in the Worker
-const TEXT = new Set(['.ts', '.tsx', '.mjs', '.js', '.json', '.md', '.txt', '.html', '.css', '.csv']);
+// Every kind of file a build can serve or bundle (2026-12-01, the review: .jsx, .cjs, .mts, .cts and an .svg under public/ were never read).
+const TEXT = new Set(['.ts', '.tsx', '.mts', '.cts', '.mjs', '.cjs', '.js', '.jsx', '.json', '.md', '.txt', '.html', '.css', '.csv', '.svg', '.xml', '.webmanifest']);
 function walk(dir, files = []) {
   let names;
   try {
@@ -210,7 +269,8 @@ function walk(dir, files = []) {
     return files;
   }
   for (const n of names) {
-    if (n === 'node_modules' || n === 'dist' || n.startsWith('.')) continue;
+    // A name that starts with a dot is read too (2026-12-01, the review): a module such as lib/.words.ts is bundled like any other.
+    if (n === 'node_modules' || n === 'dist' || n === '.git') continue;
     const p = join(dir, n);
     const st = statSync(p);
     if (st.isDirectory()) walk(p, files);
@@ -227,7 +287,31 @@ const outside = [
 ];
 /** The data module or its route by their own names (pillarReference, never the web's pillarReferenceApi; routes/pillars). Shared's tests may
  *  import other apps/api files (ladders, the funnel), never these. */
-const IMPORT_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]*\/(?:pillarReference|routes\/pillars)(?:\.ts)?)['"]/g;
+const IMPORT_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]*\/(?:pillarReference|routes\/pillars)(?:\.[cm]?[jt]sx?)?)['"]/g;
+/** The band words bank by its own name: no file the walk reads imports it, except shared's tests, which check it (bandWords.test.ts). Any
+ *  ending a bundler resolves counts (2026-12-01, the review: `bandWords.js` reaches bandWords.ts under moduleResolution Bundler). */
+const BAND_IMPORT_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]*\/bandWords(?:\.[cm]?[jt]sx?)?)['"]/g;
+/** Any Worker file at all (2026-12-01, the review): a route that imports the bank and is imported by a web file would put every line in a
+ *  chunk under /assets/ without naming the bank, so no file the walk reads takes code from apps/api, shared's tests aside. */
+const WORKER_IMPORT_RE = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"]((?:[^'"]*\/)?api\/src\/[^'"]*|@kreators\/api(?:\/[^'"]*)?)['"]/g;
+/**
+ * The art's key lists in the seven's order would say which relationship has which element, practice or archetype (2026-12-01, the review
+ * of the picture card): an object keeps its key order through a build, and the reference chunk opens with no session. So no file the walk
+ * reads lists all of a list's keys, as strings or object keys, in the Worker's order (Art.tsx writes them alphabetically).
+ */
+const KEY_ORDER = [
+  ['elements', REFERENCE_ELEMENTS],
+  ['practices', REFERENCE_PRACTICES],
+  ['archetype emblems', REFERENCE_EMBLEMS],
+];
+function keysInOrder(src, keys) {
+  const seen = [];
+  for (const m of src.matchAll(/['"]([a-z]+)['"]|\b([a-z]+)\s*:/g)) {
+    const k = m[1] ?? m[2];
+    if (keys.includes(k) && !seen.includes(k)) seen.push(k);
+  }
+  return seen.length === keys.length && seen.every((k, i) => k === keys[i]);
+}
 /** What would show a line was copied: every sentence of every value of 20 characters or more (so one lifted out of a longer value is found
  *  too), and each core archetype whole, however short (2026-11-30, round 11: whole values of 30 or more let a short value pass). */
 const SENTENCE_END = /(?<=[.!?][”"’)]?)\s+/u;
@@ -355,7 +439,30 @@ for (const line of [
   const n = needle(line);
   if (n.length > 0 && !lineOf.has(n)) lineOf.set(n, line);
 }
+/** The band words bank's lines: every sentence of 20 characters or more of a text, a choice or an evening question (round 12). A skip reason
+ *  is ours, said to the founder on the words page, so it is not looked for. A line the cards already hold (a practice) stays the card's. */
+const bandLines = BAND_WORDS.flatMap((w) => bandParts(w).filter((p) => p.where !== 'skip reason').map((p) => p.text))
+  .flatMap((v) => v.split(SENTENCE_END))
+  .map((s) => s.trim())
+  .filter((s) => s.length >= 20);
+/** The needles made from the bank, so a problem names where its line lives. */
+const fromBank = new Set();
+for (const line of bandLines) {
+  const n = needle(line);
+  if (n.length > 0 && !lineOf.has(n)) {
+    lineOf.set(n, line);
+    fromBank.add(n);
+  }
+}
+/** Where a needle's line lives, in words. */
+const whoseLine = (n) => (fromBank.has(n) ? 'the band words bank' : 'the 7RP reference');
 const needles = [...lineOf.keys()];
+// Every part of the bank of 20 characters or more is guarded by a needle from it.
+for (const w of BAND_WORDS) {
+  for (const p of bandParts(w)) {
+    if (p.where !== 'skip reason' && p.text.trim().length >= 20 && !needles.some((n) => needle(p.text).includes(n))) say(`band words, ${w.key} ${p.where}: no line of it is looked for outside the Worker`);
+  }
+}
 // Every value of 20 characters or more is guarded by a needle from it, and every core archetype by itself.
 for (const [key, card] of Object.entries(REFERENCE_CARDS)) {
   for (const [field, v] of Object.entries(card)) {
@@ -365,7 +472,7 @@ for (const [key, card] of Object.entries(REFERENCE_CARDS)) {
 }
 for (const n of needles) {
   const count = n.replace(/[.!?]/g, '').length;
-  if (count < NEEDLE_MIN_LETTERS) say(`a line of the 7RP reference is looked for as only ${count} letters ("${lineOf.get(n)}"), which other words could spell`);
+  if (count < NEEDLE_MIN_LETTERS) say(`a line of ${whoseLine(n)} is looked for as only ${count} letters ("${lineOf.get(n)}"), which other words could spell`);
 }
 const probes = new Map(needles.map((n) => [n, probeOf(n)]));
 /** The needles a file's text holds, compared as letters and stops in each of its forms. */
@@ -534,6 +641,9 @@ for (const file of outside) {
   }
   const rel = relative(ROOT, file);
   for (const m of src.matchAll(IMPORT_RE)) say(`${rel} imports ${m[1]}: the 7RP reference stays in the Worker`);
+  if (!/\.test\.ts$/.test(file)) for (const m of src.matchAll(BAND_IMPORT_RE)) say(`${rel} imports ${m[1]}: the band words bank stays in the Worker`);
+  if (!/\.test\.ts$/.test(file)) for (const m of src.matchAll(WORKER_IMPORT_RE)) say(`${rel} imports ${m[1]}: a file of the web app, shared or the site's build takes no Worker code`);
+  if (!/\.test\.ts$/.test(file)) for (const [what, keys] of KEY_ORDER) if (keysInOrder(src, keys)) say(`${rel} lists the 7RP card's ${what} in the seven's order: write them in another order, such as alphabetical`);
   let found;
   try {
     found = copiedIn(fileText(file, src));
@@ -543,7 +653,7 @@ for (const file of outside) {
   }
   for (const n of found) {
     const v = lineOf.get(n);
-    say(`${rel} holds a line of the 7RP reference ("${v.slice(0, 40)}${v.length > 40 ? '…' : ''}"): it stays in the Worker`);
+    say(`${rel} holds a line of ${whoseLine(n)} ("${v.slice(0, 40)}${v.length > 40 ? '…' : ''}"): it stays in the Worker`);
   }
 }
 

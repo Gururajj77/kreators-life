@@ -9,6 +9,7 @@ import type { LifePlanProgress, LifePlanView } from './lifePlan.ts';
 import { movesOf, moveTag, moveWords } from './lifePlanMap.ts';
 import type { CoachLifePlan } from './coaching.ts';
 import { levelLineFor } from './levelLines.ts';
+import { BAND_RANK_REASON } from './band.ts';
 
 // ---------------------------------------------------------------------------
 // The one life plan, read across the app (2026-11-30, the life plan's step 6 of 6; the founder: "ideally everything in the super app should
@@ -31,6 +32,12 @@ import { levelLineFor } from './levelLines.ts';
  * review of steps 5 and 6). The words are areaPriority's own.
  */
 const liveReason = (line: string): boolean => (line.startsWith('From ') && / score is \d+ of 100\.$/.test(line)) || line.startsWith('Nothing logged for ');
+/**
+ * An area’s reason as a coach or AI chat reads it: never one made from what was logged (`liveReason`), and never the band finder’s "Suggested
+ * from your band." (2026-12-01, round 12, workflow B: a coach and AI chat never read the word band until workflow C opens it behind today’s
+ * switches), so a band plan’s area says its rank alone.
+ */
+const sharedReason = (r: { lead: string; reasons: readonly string[] }): string => [r.lead, ...r.reasons].find((x) => x && !liveReason(x) && x !== BAND_RANK_REASON) ?? '';
 /**
  * An area's reason as its coach reads it (the round-10 review, 2026-11-30): `areaPriority` words each reason for the person ("You rated it
  * the biggest struggle."), and on the coach's page "you" is the coach, so the student is "they": "They rated it the biggest struggle.",
@@ -73,7 +80,7 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
   const areas = ranked
     ? LIFE_AREA_ORDER.map((a) => view.areas.find((r) => r.area === a))
         .filter((r): r is NonNullable<typeof r> => Boolean(r))
-        .map((r) => `${areaName(r.area)}: ${rankWord(r.rank)} of five to work on. ${[r.lead, ...r.reasons].find((x) => x && !liveReason(x)) ?? ''}`.trim())
+        .map((r) => `${areaName(r.area)}: ${rankWord(r.rank)} of five to work on. ${sharedReason(r)}`.trim())
     : ['The five areas tie today: nothing the person said, logged or placed ranks one above another yet.'];
   const needsWork = view.problems.map((p) => {
     const placed = view.inputs.placements.find((x) => x.relationship === p.relationship);
@@ -84,14 +91,20 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
     const step = up ? `Next step up: ${up.name}.${own ? ` For them it sounds like: “${own}”` : ''}` : 'It is at the top of the map.';
     return `${relName(p.relationship)}: ${now}. ${step}`;
   });
+  // A band plan (2026-12-01, round 12, workflow B) has no map placements and no moves yet. Its needs list says so in one neutral line (fix-b2),
+  // so an empty list is never read as "none needs work"; the word band is never in it.
+  const banded = Boolean(view.inputs.band);
   const placedCount = view.inputs.placements.filter((p) => !view.inputs.away.includes(p.relationship)).length;
-  if (needsWork.length === 0) needsWork.push(placedCount ? 'None: every relationship on the map is at Courage or above.' : 'Nothing is placed on the map yet.');
+  if (needsWork.length === 0)
+    needsWork.push(banded ? 'None listed: their newest check doesn’t place any relationship on the map.' : placedCount ? 'None: every relationship on the map is at Courage or above.' : 'Nothing is placed on the map yet.');
   // Never a rank's move: the ranks a check kept lean on Life's scores, which AI chat is not given (see `liveReason`).
   const moved = (view.movement?.events ?? []).filter((e) => e.kind !== 'rank');
   const on = view.lastCheck ?? '';
-  const moves = moved.length
-    ? moved.map((e) => `${on ? `${on}: ` : ''}${moveWords(e)} (${moveTag(e).word.toLowerCase()}).`)
-    : [view.checks <= 1 ? 'Moves show after the next check.' : 'Nothing moved between the last two checks.'];
+  const moves = banded
+    ? []
+    : moved.length
+      ? moved.map((e) => `${on ? `${on}: ` : ''}${moveWords(e)} (${moveTag(e).word.toLowerCase()}).`)
+      : [view.checks <= 1 ? 'Moves show after the next check.' : 'Nothing moved between the last two checks.'];
   const due = checkIsDue(view, today);
   const nextCheck = due
     ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check, above their pillar cards on Pillars.`
@@ -133,17 +146,22 @@ export function lifePlanForCoach(input: {
     ? []
     : LIFE_AREA_ORDER.map((a) => view.areas.find((r) => r.area === a))
         .filter((r): r is NonNullable<typeof r> => Boolean(r))
-        .map((r) => ({ area: r.area, rank: r.rank, lead: aboutThem([r.lead, ...r.reasons].find((x) => x && !liveReason(x)) ?? '') }));
+        .map((r) => ({ area: r.area, rank: r.rank, lead: aboutThem(sharedReason(r)) }));
   const needsWork = view.problems.map((p) => {
     const placed = view.inputs.placements.find((x) => x.relationship === p.relationship);
     const f = placed ? placementFlags(placed) : { floor: p.floor, core: p.floor };
     return { relationship: p.relationship, floor: f.floor, core: Math.max(f.floor, f.core), next: levelAbove(f.floor)?.value ?? null };
   });
   const progress = lifePlanProgress(input.checks.map((c) => ({ ...c, kind: c.kind ?? '' })));
-  const moves = movesOf(progress)
-    .filter((m) => m.event.kind !== 'rank')
-    .map((m) => ({ at: m.at, event: m.event }));
-  return { checks: view.checks, lastCheck: view.lastCheck, nextCheck: view.nextCheck, tied, areas, needsWork, moves, more: progress.more };
+  // A band plan (2026-12-01, round 12, workflow B): no moves yet and no next check (`lifePlanView` answers none for a band check).
+  const banded = Boolean(view.inputs.band);
+  const moves = banded
+    ? []
+    : movesOf(progress)
+        .filter((m) => m.event.kind !== 'rank')
+        .map((m) => ({ at: m.at, event: m.event }));
+  // `mapless` (fix-b2, 2026-12-01) tells the coach's screen the empty lists mean no map, never that nothing needs work.
+  return { checks: view.checks, lastCheck: view.lastCheck, nextCheck: banded ? null : view.nextCheck, tied, areas, needsWork: banded ? [] : needsWork, moves, more: progress.more, ...(banded ? { mapless: true as const } : {}) };
 }
 
 /**
@@ -160,10 +178,13 @@ export function reviewPlanFor(progress: Pick<LifePlanProgress, 'checks'>, period
   const inside = byEnd.filter((x) => x.day >= period.start);
   // A check whose ranks all tie (nothing said, logged or placed told the areas apart) kept the usual order only, so it says no rank: no
   // screen shows that order as a priority (the step-4 rule, `rankSaysWhy`). A kept rank holds points, struggle and score, never what matters.
-  const told = (ranks: LifePlanProgress['checks'][number]['ranks']) =>
-    Boolean(ranks?.length) && !ranks!.every((r) => r.points === ranks![0]!.points && r.struggle === null && r.score === null);
-  const before = dated.find((x) => x.day < period.start && told(x.c.ranks));
-  const after = byEnd.find((x) => told(x.c.ranks));
+  // A band check (2026-12-01, round 12, workflow B) keeps the band’s order, every area at the same points: that order is still a priority the
+  // person was shown, so it tells. A start and an end are compared only when both are band checks or neither is: a rank never "moves" across
+  // the change from the old way of finding where you are to the band.
+  const told = (c: LifePlanProgress['checks'][number]) =>
+    Boolean(c.ranks?.length) && (Boolean(c.band) || !c.ranks!.every((r) => r.points === c.ranks![0]!.points && r.struggle === null && r.score === null));
+  const after = byEnd.find((x) => told(x.c));
+  const before = dated.find((x) => x.day < period.start && told(x.c) && Boolean(x.c.band) === Boolean(after?.c.band));
   const rankAt = (x: (typeof dated)[number] | undefined, a: LifeAreaKey) => x?.c.ranks?.find((r) => r.area === a)?.rank ?? null;
   // A period still running has no end yet: its last ranks are the last check's (2026-11-30, the review of steps 5 and 6).
   const atEnd = opts.current ? 'at your last check' : 'at the end';

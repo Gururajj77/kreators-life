@@ -33,7 +33,7 @@ export function Forgot() {
       <div className="pt-xl">
         <Avatar relationship="friendship" size={72} />
         <h1 className="mt-md text-large-title">Forgot your password?</h1>
-        <p className="mt-xs m-0 text-callout text-ink-soft">Type your email and we will send you a link to choose a new password.</p>
+        <p className="mt-xs m-0 text-callout text-ink-soft">Type your email and we’ll send you a link to pick a new one.</p>
       </div>
       {send.isSuccess ? (
         <div className="mt-lg rounded-card bg-card p-md shadow-toy-soft">
@@ -59,7 +59,7 @@ export function Forgot() {
             <span className="block text-subhead font-semibold">Email</span>
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} className={FIELD_CARD} />
           </label>
-          {send.isError && <ErrorLine e={send.error instanceof Error ? send.error.message : 'That did not work. Check your connection and try again.'} />}
+          {send.isError && <ErrorLine e={send.error instanceof Error ? send.error.message : 'That didn’t work. Check your connection and try again.'} />}
           <Button type="submit" size="lg" full disabled={send.isPending || !email}>
             {send.isPending ? 'Sending' : 'Email me a reset link'}
           </Button>
@@ -81,7 +81,7 @@ export function ResetPassword() {
   const refresh = useRefreshAll();
   const setToken = useSession((s) => s.setToken);
   const token = new URLSearchParams(loc.search).get('token') ?? '';
-  usePageMeta(null, { title: token ? 'Choose a new password | kreators.app' : 'That link did not work | kreators.app' });
+  usePageMeta(null, { title: token ? 'Choose a new password | kreators.app' : 'That link didn’t work | kreators.app' });
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const reset = useMutation({
@@ -99,8 +99,8 @@ export function ResetPassword() {
     <Screen tabs={false}>
       <div className="pt-xl">
         <Avatar relationship="friendship" size={72} mood={token ? 'happy' : 'sleepy'} />
-        <h1 className="mt-md text-large-title">{token ? 'Choose a new password' : 'That link did not work'}</h1>
-        <p className="mt-xs m-0 text-callout text-ink-soft">{token ? 'Every other device is signed out once it is saved.' : 'It may have expired, or it was already used. Links work once, for thirty minutes.'}</p>
+        <h1 className="mt-md text-large-title">{token ? 'Choose a new password' : 'That link didn’t work'}</h1>
+        <p className="mt-xs m-0 text-callout text-ink-soft">{token ? 'Once you save it, we’ll sign you out on every other device.' : 'It may have run out, or been used already. Links work once, for thirty minutes.'}</p>
       </div>
       {token ? (
         <form
@@ -113,7 +113,7 @@ export function ResetPassword() {
         >
           <PasswordField label="New password" value={password} onChange={setPassword} autoComplete="new-password" hint={weak ?? 'Eight characters or more. Not your email, not one from the usual guess lists.'} bad={Boolean(weak)} />
           <PasswordField label="Password, once more" value={confirm} onChange={setConfirm} autoComplete="new-password" hint={mismatch ? 'The two do not match yet.' : undefined} bad={mismatch} />
-          {reset.isError && <ErrorLine e={reset.error instanceof Error ? reset.error.message.charAt(0).toUpperCase() + reset.error.message.slice(1) : 'That did not work. Check your connection and try again.'} />}
+          {reset.isError && <ErrorLine e={reset.error instanceof Error ? reset.error.message.charAt(0).toUpperCase() + reset.error.message.slice(1) : 'That didn’t work. Check your connection and try again.'} />}
           {/* The first open problem, read out once when it appears (the button stays off until both fields pass). */}
           <p role="status" className="sr-only">
             {weak ?? (mismatch ? 'The two passwords do not match yet.' : '')}

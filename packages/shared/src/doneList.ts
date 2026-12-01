@@ -13,6 +13,12 @@ import type { Period, PeriodKind } from './periods.ts';
 /** The page's list prefix in the address (`dlpage`, `dlsize`): 10, 25 or 50, ten by default, like every done list. */
 export const DONE_LIST_PREFIX = 'dl';
 
+/**
+ * The Project filter's "No project" (2026-12-01): the ticks whose pyramid was cleared (Clear my pillars) sit under no project, so `project=none`
+ * asks for them. Never a project's id (those are long random ids).
+ */
+export const DONE_NO_PROJECT = 'none';
+
 /** A period on the page: the six the reviews know, then All time. */
 export type DoneListKind = PeriodKind | 'all';
 export const DONE_LIST_KINDS: readonly DoneListKind[] = [...PERIOD_KINDS, 'all'];
@@ -119,6 +125,8 @@ export interface DoneListResponse {
   total: number | null;
   /** The projects that hold a task done in the period (and the one asked for, first), for the Project filter, with `numbers=1`; else null. */
   projects: DoneListProject[] | null;
+  /** Whether a task done in the period has no project (its pyramid was cleared), so the filter offers "No project"; with `numbers=1`, else null. */
+  noProject?: boolean | null;
   sort: DoneSort;
   view: DoneView;
   /** The tags cut as read (`taskTagsKey`), so the screen drops a block that is not the person's. */

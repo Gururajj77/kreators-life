@@ -64,11 +64,11 @@ export const WAITLIST_NAME_MAX = 60;
 export const WAITLIST_NOTE_MAX = 280;
 
 /** The words, one copy each. */
-export const INVITE_GATE_LINE = 'Joining is by invite for now. Enter your invite code, or join the waitlist.';
-export const INVITE_UNUSABLE = 'This invite code does not work. It may be used, expired or taken back.';
+export const INVITE_GATE_LINE = 'Joining is by invite for now. Type in your code, or join the waitlist.';
+export const INVITE_UNUSABLE = 'This invite code does not work. It may already be used, out of date or taken back.';
 /** Under the heading "This invite does not work" on /join/<code>, which already says the first half (2026-11-10). */
-export const INVITE_UNUSABLE_WHY = 'It may be used, expired or taken back. Try another code, or join the waitlist.';
-export const WAITLIST_DONE = 'You are on the waitlist. We will email you when there is a place.';
+export const INVITE_UNUSABLE_WHY = 'It may already be used, out of date or taken back. Try another code, or join the waitlist.';
+export const WAITLIST_DONE = 'You are on the waitlist. If the team says yes, we’ll email you an invite.';
 /** Why the code field is there, on Profile and Admin: who a join is credited to. */
 export const INVITE_CREDIT_LINE = 'People who join with your code are credited to you.';
 

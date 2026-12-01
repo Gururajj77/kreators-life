@@ -67,6 +67,7 @@ import { market } from './routes/market';
 import { run } from './routes/run';
 import { strategist } from './routes/strategist';
 import { session } from './routes/session';
+import { band } from './routes/band';
 import { assistantRoutes } from './routes/assistant';
 import { feelings } from './routes/feelings';
 import { credits } from './routes/credits';
@@ -304,6 +305,8 @@ app.route('/me/activity', activity);
 app.route('/me', me);
 app.route('/onboarding', onboarding);
 app.route('/session', session);
+// The band finder (2026-12-01, round 12): core, behind its own gate (a super admin, the pilot, or everyone once Admin opens it), routes/band.ts.
+app.route('/band', band);
 app.route('/nodes', nodes);
 // A pillar page's 7RP reference (2026-11-30): the founder's table, read only by someone signed in, core (pillarReference.ts).
 app.route('/pillars', pillars);

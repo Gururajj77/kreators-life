@@ -80,6 +80,8 @@ const AdminConnect = lazyNamed(() => import('../components/AdminConnect'), 'Admi
 const PersonConnectionsSheet = lazyNamed(() => import('../components/AdminConnect'), 'PersonConnectionsSheet');
 /** Invites (2026-11-10): the Invite only switch, the waitlist and every invite code, its own chunk. */
 const AdminInvites = lazyNamed(() => import('../components/AdminInvites'), 'AdminInvites');
+/** Band finder (2026-12-01, round 12): the words bank's review, the pilot and the switch, its own chunk; a super admin's session only. */
+const AdminBand = lazyNamed(() => import('../components/AdminBand'), 'AdminBand');
 const ADMIN_HONORS = HONORS.filter((h) => h.source === 'admin' && h.key !== 'pro');
 /** Where an older build kept the admin key for the tab. Kept only to remove that copy: the key now lives in memory (useKept). */
 const KEY_STORE = 'kreators.adminKey';
@@ -87,7 +89,7 @@ const KEY_STORE = 'kreators.adminKey';
 const APP_LIST_COLS = { base: 1, sm: 2, md: 3 } as const;
 const FUNNEL_COLS = { base: 1, md: 2 } as const;
 const PERMISSION_NAMES: Record<Permission, string> = { talent: 'Talent', cohorts: 'Cohorts', events: 'Events', finance: 'Finance', moderation: 'Moderation', support: 'Support', review: 'Review', mentor: 'Mentor', coach: 'Life coach', invite: 'Inviter' };
-const TAB_KEYS = ['people', 'connect', 'invites', 'flags', 'listings', 'coaches', 'codes', 'discounts', 'agencyhouse', 'orders', 'webhooks', 'kyc', 'ops', 'redemptions', 'audit'] as const;
+const TAB_KEYS = ['people', 'connect', 'invites', 'band', 'flags', 'listings', 'coaches', 'codes', 'discounts', 'agencyhouse', 'orders', 'webhooks', 'kyc', 'ops', 'redemptions', 'audit'] as const;
 type Tab = (typeof TAB_KEYS)[number];
 /** The tab in the address (an inbox note about a coach ask opens Life coaches), else People. */
 const asTab = (t: string): Tab => ((TAB_KEYS as readonly string[]).includes(t) ? (t as Tab) : 'people');
@@ -466,6 +468,8 @@ export function Admin() {
     ['people', 'People'],
     ['connect', 'Connect people'],
     ['invites', 'Invites'],
+    // The band finder's tools answer only a super admin's own session, so the tab shows only with one (never with the key alone).
+    ...(sessionAdmin ? ([['band', 'Band finder']] as [Tab, string][]) : []),
     ['listings', 'Listings'],
     ['redemptions', `Redemptions${waitingUpTo ? ` (${formatCount(waitingUpTo)}${rp?.more ? '+' : ''})` : ''}`],
     ['orders', 'Orders'],
@@ -1724,6 +1728,13 @@ export function Admin() {
               <AdminInvites adminKey={key} />
             </Suspense>
           )}
+
+          {tab === 'band' && sessionAdmin && (
+            <Suspense fallback={<p role="status" className="mt-md m-0 text-subhead text-ink-soft">Opening the band finder</p>}>
+              <AdminBand />
+            </Suspense>
+          )}
+          {tab === 'band' && !sessionAdmin && <p className="mt-md m-0 text-subhead text-ink-soft">Sign in as a super admin to open the band finder. The admin key can't open it.</p>}
 
           {tab === 'coaches' && (
             <section className="mt-md" aria-labelledby="coaches-heading">

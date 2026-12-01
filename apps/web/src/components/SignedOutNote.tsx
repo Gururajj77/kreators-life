@@ -3,10 +3,10 @@ import { useState } from 'react';
 
 /** What each reason says, in one or two short lines. */
 const LINES: Record<SignedOutReason, string> = {
-  devices: `You were signed out here. An account can be open on ${MAX_DEVICES} devices at once, and this was the oldest. Sign in again to carry on.`,
+  devices: `You were signed out here. An account can be open on ${MAX_DEVICES} devices at once, and this one was the oldest. Sign in again to carry on.`,
   expired: `You were signed out here after ${SESSION_IDLE_DAYS} days without a visit, to keep your account safe. Sign in again to carry on.`,
-  everywhere: 'You were signed out on every device from the Profile tab. Sign in again to carry on.',
-  closed: `Your account was closed after a year without a visit. Sign in within ${CLOSED_KEEP_DAYS} days of that to open it again, with nothing lost.`,
+  everywhere: 'Sign out everywhere was tapped on the Profile tab, so this device signed out too. Sign in again to carry on.',
+  closed: `Your account closed after a year without a visit. Sign in within ${CLOSED_KEEP_DAYS} days of it closing and you get everything back.`,
 };
 
 /** The reason the device holds (`kreators.signedOutNote`, written by lib/api.ts from a 401), or null. */

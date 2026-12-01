@@ -20,11 +20,20 @@ export function tablesChange(before: readonly string[], after: readonly string[]
 
 /**
  * The settings inside an app that are on for this person, as `switch:<key>` (TABLE_SWITCHES in dataTables.ts): Business metrics, Reviews' own
- * switch, whose tables list and open only while it is on, as its routes answer only then. One read of one row by its key; started in the same
- * turn as a route's other reads, the batch binding sends it with them. Added to the person's apps on wherever All tables reads them for the
+ * switch, whose tables list and open only while it is on, as its routes answer only then; and (round 12) the band finder taken, whose two
+ * tables list only for someone with a band check. One statement of two keyed reads; started in the same turn as a route's other reads, the
+ * batch binding sends it with them. Added to the person's apps on wherever All tables reads them for the
  * person themself (their own list and pages, AI chat's, GET /me); a coach or an admin never reaches these tables, so never reads them.
  */
 export async function tableSwitchesOn(db: D1Database, userId: string): Promise<string[]> {
-  const kpis = await db.prepare('SELECT enabled FROM kpi_prefs WHERE user_id = ?').bind(userId).first<{ enabled: number }>();
-  return kpis?.enabled === 1 ? [tableSwitchKey('businessMetrics')] : [];
+  // Since 2026-12-01 (round 12) also whether the person has taken the band finder: its two tables list only then. Still one read, the band's
+  // EXISTS through band_checks_user (user_id, created_at).
+  // GET /me reads this on every screen, so a Worker deployed a moment before migration 0227 falls back to Business metrics alone rather than
+  // failing the account's read (one more trip, only then).
+  const r = await db
+    .prepare('SELECT (SELECT enabled FROM kpi_prefs WHERE user_id = ?1) AS kpis, EXISTS (SELECT 1 FROM band_checks WHERE user_id = ?1) AS band')
+    .bind(userId)
+    .first<{ kpis: number | null; band: number }>()
+    .catch(() => db.prepare('SELECT enabled AS kpis, 0 AS band FROM kpi_prefs WHERE user_id = ?').bind(userId).first<{ kpis: number | null; band: number }>());
+  return [...(r?.kpis === 1 ? [tableSwitchKey('businessMetrics')] : []), ...(r?.band === 1 ? [tableSwitchKey('band')] : [])];
 }

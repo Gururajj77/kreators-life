@@ -9,7 +9,7 @@ import { HOW_TO } from '@kreators/shared/help';
  */
 export function FeatureHowTo({ moduleKey }: { moduleKey: string }) {
   const how = HOW_TO[moduleKey];
-  if (!how) return <p className="m-0 text-callout text-ink-soft">The steps for this app are inside the app.</p>;
+  if (!how) return <p className="m-0 text-callout text-ink-soft">Open the app, and its steps are at the foot of its main screen.</p>;
   const words = how.terms.filter((t) => TERMS[t]);
   return (
     <div className="flex flex-col gap-sm">

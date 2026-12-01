@@ -46,7 +46,7 @@ export function InviteDoor(p: { field: { value: string; onChange: (v: string) =>
 }
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const BAD_EMAIL = 'That email does not look right. It should look like name@example.com.';
+const BAD_EMAIL = 'That email doesn’t look right. It should look like name@example.com.';
 
 /** The waitlist: a name, an email and an optional line. The answer is the same for everyone, so it says nothing about anyone. */
 function Waitlist({ open }: { open: boolean }) {
@@ -142,7 +142,7 @@ export function InviteGate({ onCode, unusable = false, waitlistOpen = false }: {
       if (!r.ok) setProblem(INVITE_UNUSABLE);
       else await onCode(code);
     } catch (err) {
-      setProblem(errorText(err, 'That did not work. Check your connection and try again.'));
+      setProblem(errorText(err, 'That didn’t work. Check your connection and try again.'));
     } finally {
       going.current = false;
       setBusy(false);

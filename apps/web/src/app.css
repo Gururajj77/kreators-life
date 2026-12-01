@@ -7269,6 +7269,50 @@ body:has(section[aria-label='Finish setting up']) .back-to-top,
   }
 }
 
+/* The 7RP picture card (2026-12-01, the founder: "make it graphical"; components/PillarReference.tsx and components/reference/). Its five
+   tabs share their row in equal parts (the Segmented look, a real tablist), so the row is the card's width at 320 too, and in a column under
+   20rem their words step down to a caption. The climb on The way up is its numbered nodes joined by one line in the pillar's deep colour
+   (`--ref-line`, set on the list), drawn behind them. The body column's glow and the flip card turn about their own centre. Tokens only. */
+.ref-tabs.fx-seg {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+.ref-tabs.fx-seg > button {
+  padding-inline: calc(var(--spacing-xs) / 2);
+}
+@container (width < 20rem) {
+  .ref-tabs.fx-seg > button {
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    letter-spacing: var(--text-caption--letter-spacing);
+  }
+}
+.ref-climb > li {
+  position: relative;
+}
+/* Each step's line runs from its own node's centre to the next one's (the list's gap is --spacing-sm and a node is 24px), so a step that
+   wraps onto more lines never leaves the line short or long. */
+.ref-climb > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(var(--spacing-sm) - 1px);
+  top: var(--spacing-sm);
+  bottom: calc(-2 * var(--spacing-sm));
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--ref-line, var(--color-ink-mute)) 45%, transparent);
+}
+.ref-climb-node {
+  position: relative;
+  z-index: 1;
+}
+.ref-glow,
+.ref-flip {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 /* Windows contrast themes (forced colours, the accessibility pass of 2026-11-29): the browser drops fills, gradients and shadows and keeps
    borders and outlines, so a state drawn only with a fill vanished. The switch gains an edge and a knob in the system's text colour
    (Highlight when on, so its place and its colour both say on); anything picked, pressed, selected or current gains a Highlight outline

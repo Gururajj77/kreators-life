@@ -164,8 +164,11 @@ wellbeing.post('/focus', async (c) => {
   if (!dateNearOwnDay(date, user.timezone)) return c.json({ error: 'a round counts for today or yesterday' }, 400);
   if (body.clientRef !== undefined && (typeof body.clientRef !== 'string' || !REF_RE.test(body.clientRef))) return c.json({ error: 'clientRef is up to 64 letters, digits, colons or dashes' }, 400);
   const ref = typeof body.clientRef === 'string' ? body.clientRef : null;
-  const task = await ownTask(db, user.id, body.nodeId || undefined);
-  if (task === 'missing') return c.json({ error: 'that task is not yours' }, 404);
+  // A task that is gone (deleted, or its pyramid cleared while the clock ran or before Continue; the round-12 review) or never the person's:
+  // the round is still kept, with no task, so the minutes are never lost and no other person's task is ever named (its title is only read
+  // from the person's own row).
+  const found = await ownTask(db, user.id, body.nodeId || undefined);
+  const task = found === 'missing' ? null : found;
   const id = newId();
   const now = nowIso();
   const logId = body.mindful === true ? newId() : null;
@@ -188,7 +191,7 @@ wellbeing.patch('/focus/:id', async (c) => {
   const db = c.env.DB;
   const userId = c.get('user').id;
   const body = await c.req.json<{ quality?: unknown; minutes?: unknown; nodeId?: unknown }>().catch(() => ({}) as { quality?: unknown; minutes?: unknown; nodeId?: unknown });
-  const round = await db.prepare('SELECT id, log_id FROM focus_rounds WHERE id = ? AND user_id = ?').bind(c.req.param('id'), userId).first<{ id: string; log_id: string | null }>();
+  const round = await db.prepare('SELECT id, log_id, node_id FROM focus_rounds WHERE id = ? AND user_id = ?').bind(c.req.param('id'), userId).first<{ id: string; log_id: string | null; node_id: string | null }>();
   if (!round) return c.json({ error: 'not found' }, 404);
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -206,7 +209,9 @@ wellbeing.patch('/focus/:id', async (c) => {
     args.push(m);
     if (round.log_id) stmts.push(db.prepare("UPDATE wellbeing_logs SET value = ? WHERE id = ? AND user_id = ? AND kind = 'mindful'").bind(m, round.log_id, userId));
   }
-  if (body.nodeId !== undefined) {
+  // The task it already has, sent back unchanged (Change this session always sends it), is no change: a round whose task was deleted or
+  // cleared keeps its title, and its length can still be changed (the round-12 review). Any other task must be the person's own.
+  if (body.nodeId !== undefined && !(typeof body.nodeId === 'string' && body.nodeId !== '' && body.nodeId === round.node_id)) {
     const task = await ownTask(db, userId, body.nodeId);
     if (task === 'missing') return c.json({ error: 'that task is not yours' }, 404);
     sets.push('node_id = ?', 'title = ?');

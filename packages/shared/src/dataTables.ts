@@ -150,9 +150,22 @@ export type AppsOn = readonly string[];
  * `switch:<key>` (`tableSwitchKey`): the server adds it where it reads the person's apps (`tableSwitchesOn` in tablesShare.ts), GET /me sends
  * it as `user.tableSwitches`, and the screen's `useAppsOn` adds it, so every list and every check reads one list.
  */
-export type TableSwitch = 'businessMetrics';
-export const TABLE_SWITCHES: Readonly<Record<TableSwitch, { name: string; app: string; path: string; where: string }>> = {
+export type TableSwitch = 'businessMetrics' | 'band';
+/**
+ * `off`, when given, is what the owner reads in place of "Turn on <name> in <where> to open <table>." (2026-12-01, round 12): the band finder’s
+ * tables are on once the person has taken it, which is no switch they turn on.
+ */
+export const TABLE_SWITCHES: Readonly<Record<TableSwitch, { name: string; app: string; path: string; where: string; off?: string }>> = {
   businessMetrics: { name: 'Business metrics', app: 'reviews', path: '/reviews#metrics-heading', where: 'Reviews' },
+  // The band finder’s two tables (2026-12-01, round 12, workflow B) list only for a person with a band check (`tableSwitchesOn` in
+  // tablesShare.ts adds `switch:band` then), so nobody else’s All tables, Tables your coach can see or Tables AI chat can read changes.
+  band: {
+    name: 'the band finder',
+    app: 'tower',
+    path: '/session',
+    where: 'the strategy session',
+    off: 'Take the band finder in the strategy session to see this table.',
+  },
 };
 export const tableSwitchKey = (s: TableSwitch): string => `switch:${s}`;
 /** One cell on the wire: words, a number, yes or no, or nothing. Dates are YYYY-MM-DD, times HH:MM, instants ISO strings; money is integer cents. */
@@ -218,7 +231,7 @@ export type DeriveKey =
   | 'discoverResult' // discover_results.result_json -> one part of discoverProfile, by the column's key (strongest, quietest, traits, reasoning,
   //                   emotional): the words the assistant may be given, never an answer or a score
   | 'discoverAddOn' // discover_extras' kind and result_json -> the add-on's summary as extrasProfile says it: the type, the love languages each
-  //                  way, the mind's three bands, the design's type, authority, profile and life path. Never the birth date, time, place or name.
+  //                  way, the mind’s three bands, the design’s type, authority, profile and life path. Never the birth date, time, place or name.
   | 'answeredBy'; // a Companion line's model -> who answered, as the Companion says it ("the built-in model", a listed model's name)
 
 export const LEAF_DERIVES: readonly DeriveKey[] = ['weekdays', 'stringList', 'routineBlocks', 'pillarList', 'reviewAnswers', 'answered', 'splits', 'stepLabels'];
@@ -6712,7 +6725,7 @@ export const COACH_LOG_OPTIONS = opts([
   ['link.ask', 'Asked'], ['link.yes', 'Said yes'], ['link.no', 'Said no'], ['link.end', 'Ended'], ['link.admin', 'Linked by the team'],
   ['link.join', 'Joined by the invite link'], ['share.change', 'Sharing changed'], ['patterns.ask', 'Asked for Patterns'], ['note.add', 'Note left'],
   ['note.remove', 'Note taken back'], ['task.add', 'Task added'], ['task.edit', 'Task changed'], ['invite.renew', 'Invite link renewed'],
-  ['invite.close', 'Invite link closed'], ['invite.email', 'Invite emailed'],
+  ['invite.close', 'Invite link closed'], ['invite.email', 'Invite emailed'], ['pillars.clear', 'Pillars cleared'],
 ]);
 /** The six parts a student shares with a coach, their names and what a stored share that does not name one reads as (COACH_SHARE_PARTS,
  * COACH_SHARE_META, DEFAULT_COACH_SHARE in the barrel; a test holds them together). */
@@ -7114,6 +7127,75 @@ const LIVE_CALLS: DataTable = {
   ],
 };
 
+// The band finder (2026-12-01, round 12, workflow B; migrations 0227 and 0228). 'others' (the lead’s call, the founder may change it): a band is
+// self-reflection of the kind the founder made 'others' for Discover's results, so it never reaches a coach or a super admin, and AI chat reads
+// it only when the person switches the table on with Show to AI chat, on a model that keeps nothing. Listed only for a person with a band check
+// (`needsSwitch: 'band'`). Keys and band names only: never a line of the finder (those are the Worker’s), never a marker step’s name (the
+// labels "Step 1 of 3" are markerLabel’s in @kreators/shared/band, written here since this leaf imports nothing from it; a test holds them equal).
+const BAND_CHECK_KIND_OPTIONS = opts([['onboard', 'First check'], ['monthly', 'Monthly check']]);
+const BAND_HOW_OPTIONS = opts([['yes', 'Yes, that’s me'], ['alternative', 'The one close behind'], ['picked', 'Picked myself']], 'Not yet');
+const BAND_STAGE_HOW_OPTIONS = opts([['finder', 'From the band finder'], ['picked', 'Picked myself'], ['moved', 'Moved on']]);
+export const BAND_MARKER_OPTIONS = opts([['0', 'Step 1 of 3'], ['1', 'Step 2 of 3'], ['2', 'Step 3 of 3']], 'Not picked yet');
+const BAND_KEPT = 'A check keeps what you picked that day. Take the band finder again for a new one.';
+const BAND_STAYS = 'Your checks are your history. Clear my pillars, with the strategy session switch on, removes them.';
+
+const BAND_CHECKS: DataTable = {
+  key: 'bandChecks',
+  name: 'Band checks',
+  blurb: 'Each time you took the band finder, and the band you said yes to.',
+  group: 'pillars',
+  audience: 'others',
+  needs: ['tower'],
+  needsSwitch: 'band',
+  sqlTable: 'band_checks',
+  // Never the picks themselves, the scores, the run's name (`ref`) or the hash of the lines it was served.
+  from: 'band_checks t',
+  owner: 't.user_id = ?1',
+  idSql: 't.id',
+  defaultSort: { key: 'createdAt', dir: 'desc' },
+  read: 'sql',
+  readOnlyWhy: BAND_KEPT,
+  noEditWhy: BAND_KEPT,
+  noRemoveWhy: BAND_STAYS,
+  columns: [
+    c('kind', 'Kind', 'enum', 't.kind', { options: BAND_CHECK_KIND_OPTIONS, sortable: true, filter: 'pick', notNull: true }),
+    pillar('finding', 'Your picks pointed to', 't.finding', { notNull: true }),
+    pillar('alternative', 'Close behind', 't.alternative'),
+    c('clear', 'A clear lead', 'bool', 't.clear', { sortable: true, filter: 'pick', notNull: true }),
+    pillar('confirmed', 'Your band', 't.confirmed'),
+    c('how', 'How you chose', 'enum', 't.how', { options: BAND_HOW_OPTIONS, sortable: true, filter: 'pick' }),
+    c('marker', 'Inside your band', 'enum', 't.marker', { options: BAND_MARKER_OPTIONS, ordered: true, sortable: true, filter: 'pick' }),
+    stamp('createdAt', 'Taken on', 't.created_at'),
+  ],
+};
+
+const BAND_STAGES: DataTable = {
+  key: 'bandStages',
+  name: 'Band stages',
+  blurb: 'The band you worked on, and when.',
+  group: 'pillars',
+  audience: 'others',
+  needs: ['tower'],
+  needsSwitch: 'band',
+  sqlTable: 'band_stages',
+  // Never the circle's numbers (`circle_json`, workflow C's).
+  from: 'band_stages t',
+  owner: 't.user_id = ?1',
+  idSql: 't.id',
+  defaultSort: { key: 'startedAt', dir: 'desc' },
+  read: 'sql',
+  readOnlyWhy: BAND_KEPT,
+  noEditWhy: BAND_KEPT,
+  noRemoveWhy: BAND_STAYS,
+  columns: [
+    pillar('relationship', 'Band', 't.relationship', { notNull: true }),
+    c('how', 'How it started', 'enum', 't.how', { options: BAND_STAGE_HOW_OPTIONS, sortable: true, filter: 'pick', notNull: true }),
+    c('marker', 'Inside your band', 'enum', 't.marker', { options: BAND_MARKER_OPTIONS, ordered: true, sortable: true, filter: 'pick' }),
+    stamp('startedAt', 'Started', 't.started_at'),
+    c('endedAt', 'Ended', 'datetime', 't.ended_at', { sortable: true, filter: 'range' }),
+  ],
+};
+
 const PLAN: DataTable = {
   key: 'plan',
   name: 'Your plan',
@@ -7389,7 +7471,7 @@ const TEAM_MESSAGES: DataTable = {
 /** Every table, in its group's order, the groups in DATA_TABLE_GROUPS order. */
 export const DATA_TABLES: readonly DataTable[] = [
   TASKS, SUBTASKS, BRAIN_DUMP, NOT_TO_DO, NOT_TO_DO_DAYS, SMALL_ACTS, REMINDERS, KINDS_OF_DAY, TIME_BLOCKS, DAY_TEMPLATES,
-  PYRAMIDS, PILLAR_SCORES, XP_HISTORY, LIFE_MAP, LIFE_MAP_ANSWERS, VIBE_ANSWERS, ROUTINE, ROUTINE_DAYS, CONTRACT, LIVE_CALLS,
+  PYRAMIDS, PILLAR_SCORES, XP_HISTORY, LIFE_MAP, LIFE_MAP_ANSWERS, VIBE_ANSWERS, ROUTINE, ROUTINE_DAYS, CONTRACT, LIVE_CALLS, BAND_CHECKS, BAND_STAGES,
   REVIEWS, REVIEW_REMINDERS, REVIEW_TEMPLATES,
   BUSINESS_METRICS, BUSINESS_METRIC_VALUES,
   MOOD, SLEEP, STRESS, MINDFUL, MOVEMENT, EATING, WATER, FOCUS_SESSIONS, SUPPLEMENTS, SUPPLEMENT_DAYS,

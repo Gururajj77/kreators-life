@@ -126,7 +126,8 @@ function appOff(c: Ctx, table: DataTable, access: Record<string, ModuleAccess>, 
   // Its app is on and only the setting inside it is off (Business metrics in Reviews): say which switch, and where it is.
   if (table.needsSwitch && tableAppsOn({ ...table, needsSwitch: undefined }, on)) {
     const sw = TABLE_SWITCHES[table.needsSwitch];
-    return c.json({ error: `Turn on ${sw.name} in ${sw.where} to open ${table.name}.`, switchOff: table.needsSwitch }, 404);
+    // A switch that is no switch (the band finder: taken or not, 2026-12-01) says its own words.
+    return c.json({ error: sw.off ?? `Turn on ${sw.name} in ${sw.where} to open ${table.name}.`, switchOff: table.needsSwitch }, 404);
   }
   const name = (k: string) => MODULE_BY_KEY[k]?.name ?? k;
   const orList = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? 'its app') : `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}`);

@@ -2426,8 +2426,11 @@ section('Life plan engine: areas, the scale, examples, ideal day, movement');
   check('life plan: a high rating over a floor under Courage is settled by its three examples', n1.json.assessment?.scores?.parent_child === 6 && n1.json.assessment?.scores?.friendship === 8, n1.json?.assessment?.scores);
   check('life plan: the ideal day is kept beside the last day', JSON.stringify(n1.json.assessment?.idealDay) === JSON.stringify(idealDay) && n1.json.assessment?.realDay?.wake === '05:00', n1.json?.assessment?.idealDay);
   const plan1 = n1.json.plan ?? {};
-  check('life plan: every relationship below Courage is a problem, more than two, in the order of the areas they hold up, then lowest first', JSON.stringify(plan1.problems?.map((p) => p.relationship)) === '["servant_leader","friendship","parent_child"]' && /^Drops to Anger.*holds up Financial, your first area\./.test(plan1.problems?.[0]?.reason ?? ''), plan1.problems);
-  check('life plan: what matters most and the biggest struggle put Financial first, Emotional next', plan1.areas?.[0]?.area === 'financial' && plan1.areas?.[1]?.area === 'emotional' && plan1.areas?.every((r) => r.reasons?.length > 0 && r.points === r.parts.matters + r.parts.struggle + r.parts.live + r.parts.problems), plan1.areas?.map((r) => [r.area, r.points]));
+  // 2026-12-01 (the founder: priority comes from the bottom; the person's order of the five areas sticks): these two pinned the area
+  // ranking leading the relationships and the weighted ranking under a full order. Now the relationships go bottom up, and a full order is
+  // the ranking itself.
+  check('life plan: every relationship below Courage is a problem, more than two, bottom up from Servitude, the area it holds up a reason', JSON.stringify(plan1.problems?.map((p) => p.relationship)) === '["servant_leader","friendship","parent_child"]' && /^Drops to Anger.*holds up Financial, your first area\./.test(plan1.problems?.[0]?.reason ?? ''), plan1.problems);
+  check('life plan: the person’s order of all five is the ranking, whatever the struggles say', JSON.stringify(plan1.areas?.map((r) => r.area)) === JSON.stringify(areas.order) && plan1.areas?.every((r) => r.ordered === true && r.reasons?.length > 0 && r.points === r.parts.matters + r.parts.struggle + r.parts.live + r.parts.problems), plan1.areas?.map((r) => [r.area, r.points]));
   check('life plan: the suggested pillars start with the problems, the suggested apps with Finance', JSON.stringify(plan1.suggested?.pillars?.slice(0, 3)) === '["servant_leader","friendship","parent_child"]' && plan1.suggested?.apps?.[0] === 'finance', plan1.suggested);
   // The focus suggested is every relationship that needs work, any number (2026-11-29, the cap of two lifted), else the plan's first two.
   const focusRule = (plan) => (plan?.problems?.length ? plan.problems.map((p) => p.relationship) : (plan?.suggested?.pillars ?? []).slice(0, 2));
@@ -2443,16 +2446,17 @@ section('Life plan engine: areas, the scale, examples, ideal day, movement');
   const scale2 = { ...scale, 100: ['friendship'], 200: ['parent_child'], 310: ['servant_leader', 'parent_child'] };
   const n2 = await api('POST', '/session/assessment', { kind: 'monthly', scale: scale2, examples: { self: examples.self, guru: examples.guru }, areas: { order: areas.order, struggle: { financial: 1, emotional: 5 } } }, LP.token);
   const texts = (n2.json.plan?.movement?.events ?? []).map((e) => e.text);
-  check('life plan: a second check ranks again from what changed', n2.status === 201 && n2.json.plan?.areas?.[0]?.area === 'emotional', [n2.status, n2.json?.error, n2.json?.plan?.areas?.map((r) => r.area)]);
-  check('life plan: and says what moved, in level names', texts.includes('Family: Fear to Courage') && texts.includes('Emotional: second to first of your areas') && JSON.stringify(n2.json.plan?.movement?.cleared) === '["parent_child"]', texts);
+  // 2026-12-01: the same full order with new struggles keeps the person's order (it sticks); before, the struggles moved Emotional first.
+  check('life plan: a second check with the same order of all five keeps it, whatever the struggles say now', n2.status === 201 && JSON.stringify(n2.json.plan?.areas?.map((r) => r.area)) === JSON.stringify(areas.order), [n2.status, n2.json?.error, n2.json?.plan?.areas?.map((r) => r.area)]);
+  check('life plan: and says what moved, in level names, with no rank move nobody made', texts.includes('Family: Fear to Courage') && !(n2.json.plan?.movement?.events ?? []).some((e) => e.kind === 'rank') && JSON.stringify(n2.json.plan?.movement?.cleared) === '["parent_child"]', texts);
   check('life plan: a monthly check leaves the onboard map the session reads', placedBy(n2).parent_child?.floor === 100, placedBy(n2).parent_child);
   const g2 = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token);
-  check('life plan: the live ranking follows the newest check', g2.json.plan?.areas?.[0]?.area === 'emotional' && g2.json.plan?.checks === 2 && g2.json.plan?.movement?.cleared?.includes('parent_child') && JSON.stringify(g2.json.plan?.problems?.map((p) => p.relationship)) === '["friendship","servant_leader"]' && /^\d{4}-\d{2}-\d{2}$/.test(g2.json.plan?.nextCheck ?? ''), [g2.json?.plan?.areas?.[0], g2.json?.plan?.problems]);
+  check('life plan: the live ranking follows the newest check', g2.json.plan?.areas?.[0]?.area === 'financial' && g2.json.plan?.checks === 2 && g2.json.plan?.movement?.cleared?.includes('parent_child') && JSON.stringify(g2.json.plan?.problems?.map((p) => p.relationship)) === '["servant_leader","friendship"]' && /^\d{4}-\d{2}-\d{2}$/.test(g2.json.plan?.nextCheck ?? ''), [g2.json?.plan?.areas?.[0], g2.json?.plan?.problems]);
   check('life plan: the next check is the contract’s monthly review, one date with the life map', Boolean(g2.json.contract?.nextMonthly) && g2.json.plan?.nextCheck === g2.json.contract.nextMonthly, [g2.json?.plan?.nextCheck, g2.json?.contract?.nextMonthly]);
   check('life plan: a monthly check that did not ask what weighs carries the last answer forward', /weighs here/.test(g2.json.plan?.problems?.find((p) => p.relationship === 'servant_leader')?.reason ?? ''), g2.json?.plan?.problems);
   const pr = await api('GET', '/session/progress', undefined, LP.token);
   const [c0, c1] = pr.json.checks ?? [];
-  check('life plan: the progress lists each check, newest first, with its levels, its ranks and what moved', pr.status === 200 && pr.json.checks?.length === 2 && pr.json.more === false && c0?.kind === 'monthly' && c1?.kind === 'onboard' && c0.moved.some((e) => e.text === 'Family: Fear to Courage') && c1.moved.length === 0 && c0.ranks?.[0]?.area === 'emotional' && c1.ranks?.[0]?.area === 'financial' && c0.levels.find((l) => l.relationship === 'guru')?.capped === true, [pr.status, pr.json?.checks?.map((c) => [c.kind, c.ranks?.[0]?.area, c.moved.length])]);
+  check('life plan: the progress lists each check, newest first, with its levels, its ranks and what moved', pr.status === 200 && pr.json.checks?.length === 2 && pr.json.more === false && c0?.kind === 'monthly' && c1?.kind === 'onboard' && c0.moved.some((e) => e.text === 'Family: Fear to Courage') && c1.moved.length === 0 && c0.ranks?.[0]?.area === 'financial' && c1.ranks?.[0]?.area === 'financial' && c0.levels.find((l) => l.relationship === 'guru')?.capped === true, [pr.status, pr.json?.checks?.map((c) => [c.kind, c.ranks?.[0]?.area, c.moved.length])]);
   const asAi = { 'X-Kreators-Via': 'assistant' };
   const aiPlan = await api('GET', `/session?date=${today}&plan=1`, undefined, LP.token, asAi);
   const aiProgress = await api('GET', '/session/progress', undefined, LP.token, asAi);
@@ -2727,11 +2731,14 @@ section('Life plan step 4: areas in their apps and Start here');
   const emo = plan ? s4RankOf(plan, 'emotional') : null;
   check('areas: one read holds every part: the plan, its five ranks with their reasons and the way up each pillar, at most one round trip more than GET /session', g.status === 200 && s4HasPlan(plan) && plan.areas.length === 5 && emo?.rank === 1 && typeof emo.lead === 'string' && emo.lead.length > 0 && (tripsOf(g) === null || tripsOf(g) <= tripsOf(g0) + 1), [g.status, plan?.areas?.map((r) => [r.area, r.rank]), tripsOf(g0), tripsOf(g), rowsOf(g)]);
   const steps = plan ? s4Steps('emotional', plan, ways) : [];
-  check('areas: Mood’s panel lists the pillars that hold Emotional up, the ones below Courage first, each with its next step up', JSON.stringify(steps.map((s) => [s.relationship, s.state])) === '[["parent_child","needs"],["friendship","needs"],["lover_partner","unplaced"]]' && steps[0]?.step === 'Next step up: Desire.' && steps[1]?.step === 'Next step up: Pride.', steps.map((s) => [s.relationship, s.state, s.step]));
-  check('areas: and the way up Family is its own pyramid’s first task, which opens where it is done', steps[0]?.way?.kind === 'task' && steps[0].way.title === first?.title && (steps[0].way.to === `/today?task=${encodeURIComponent(first?.id ?? '')}` || steps[0].way.to === '/realm/parent_child#do-heading'), steps[0]?.way);
+  // 2026-12-01 (the founder: priority comes from the bottom): the ones below Courage go bottom up, so Friends comes before Family.
+  const famStep = steps.find((s) => s.relationship === 'parent_child');
+  check('areas: Mood’s panel lists the pillars that hold Emotional up, the ones below Courage first (bottom up), each with its next step up', JSON.stringify(steps.map((s) => [s.relationship, s.state])) === '[["friendship","needs"],["parent_child","needs"],["lover_partner","unplaced"]]' && steps[0]?.step === 'Next step up: Pride.' && steps[1]?.step === 'Next step up: Desire.', steps.map((s) => [s.relationship, s.state, s.step]));
+  check('areas: and the way up Family is its own pyramid’s first task, which opens where it is done', famStep?.way?.kind === 'task' && famStep.way.title === first?.title && (famStep.way.to === `/today?task=${encodeURIComponent(first?.id ?? '')}` || famStep.way.to === '/realm/parent_child#do-heading'), famStep?.way);
   check('areas: what the person said beside the reason, never said twice', Boolean(emo) && !s4Facts(emo).some((f) => emo.lead.includes(f.text.replace(/^You said: /, ''))), emo ? [emo.lead, s4Facts(emo)] : null);
   const s1 = plan ? s4StartHere(plan, ways, isOn) : null;
-  check('areas: Life’s Start here names Emotional, its reason and Family’s first task', s1?.area === 'emotional' && s1.lead === emo?.lead && s1.next.relationship === 'parent_child' && s1.next.text === `Next for Family: ${first?.title}` && s1.line.startsWith('Start with Emotional. '), s1);
+  // Bottom up (2026-12-01): Friends, the lower of the two below Courage, has no task yet, so its next step up comes first.
+  check('areas: Life’s Start here names Emotional, its reason and the lowest pillar’s next step up', s1?.area === 'emotional' && s1.lead === emo?.lead && s1.next.relationship === 'friendship' && s1.next.text === 'Next step up for Friends: Pride.' && s1.line.startsWith('Start with Emotional. '), s1);
   check('areas: Home shows it only while Life or the area’s own app is on: Life is on for a new account, Mood is not', isOn('life') && !isOn('mood') && s4OnHome('emotional', isOn) && !s4OnHome('emotional', () => false) && s1?.home?.app === 'life', [isOn('life'), isOn('mood'), s1?.home]);
   const moodOn = await api('PATCH', '/me/modules', { key: 'mood', on: true }, A4.token);
   const me2 = await api('GET', '/me', undefined, A4.token);
@@ -2931,7 +2938,7 @@ section('Life plan step 6: the plan read across the assistant, the brief, Plan m
   await api('PATCH', '/me/modules', { key: 'life', on: false }, S6.token);
   const lifeOff = await api('GET', `/home/brief?date=${today}&hour=9`, undefined, S6.token);
   const nextStep = (lifeOff.json?.brief?.actions ?? []).find((a) => a.key === 'plan-next');
-  check('step 6: with Life and the area’s own app off, the brief gives the first area’s next step, opening where it is done', lifeOff.status === 200 && /^Start with Emotional\. Next/.test(nextStep?.text ?? '') && /^\/(today\?task=|realm\/parent_child)/.test(nextStep?.to ?? ''), lifeOff.json?.brief?.actions);
+  check('step 6: with Life and the area’s own app off, the brief gives the first area’s next step, opening where it is done', lifeOff.status === 200 && /^Start with Emotional\. Next/.test(nextStep?.text ?? '') && /^\/(today\?task=|realm\/(friendship|parent_child))/.test(nextStep?.to ?? ''), lifeOff.json?.brief?.actions);
   check('step 6: and the plan’s reads ride the brief’s own batches, at most one round trip more', tripsOf(lifeOff) === null || tripsOf(lifeOff) <= tripsOf(lifeOn) + 1, [tripsOf(lifeOn), tripsOf(lifeOff)]);
   const month = await api('GET', `/home/brief?date=${later(31)}&hour=9`, undefined, S6.token);
   check('step 6: a month after the check, the brief says the monthly check is due, linking to it', (month.json?.brief?.actions ?? []).some((a) => a.key === 'plan-check' && a.to === '/session?check=monthly'), month.json?.brief?.actions);
@@ -4742,7 +4749,11 @@ section('Engagement');
   const frOld = await api('POST', '/wellbeing/focus', { minutes: 25, date: '2020-01-01' }, R.token);
   check('and counts for today or yesterday only', frOld.status === 400, frOld.status);
   const frGhost = await api('POST', '/wellbeing/focus', { minutes: 25, date: todayStr, nodeId: 'not-a-real-task' }, R.token);
-  check('a round can only point at your own task', frGhost.status === 404, frGhost.status);
+  // 2026-12-01 (round-12 fix-a1): a task that is gone (deleted, or its pyramid cleared) or not yours never loses the minutes: the round is kept
+  // with no task, never naming one. Taken back here so the totals below stay the two rounds that follow.
+  const ghostRow = frGhost.status === 201 ? ((await api('GET', `/wellbeing/focus/today?date=${todayStr}`, undefined, R.token)).json?.rounds ?? []).find((x) => x.id === frGhost.json?.id) : null;
+  check('a round can only point at your own task: one that is gone or not yours is kept with no task', frGhost.status === 201 && ghostRow && !ghostRow.nodeId && !ghostRow.title, [frGhost.status, ghostRow]);
+  if (frGhost.json?.id) await api('DELETE', `/wellbeing/focus/${frGhost.json.id}`, undefined, R.token);
   const frA = await api('POST', '/wellbeing/focus', { minutes: 25, date: todayStr }, R.token);
   const frB = await api('POST', '/wellbeing/focus', { minutes: 50, date: todayStr }, R.token);
   check('finished rounds are kept', frA.status === 201 && frB.status === 201, [frA.status, frB.status]);
@@ -11093,8 +11104,11 @@ section('All tables');
     const r = await tb(`/${key}`, O.token);
     check(`tables: an unknown table "${key}" answers 404`, r.status === 404, r.status);
   }
-  // Every app a table needs, on, so every table can be opened below.
-  const needed = [...new Set(TABLES_ALL.flatMap((t) => t.needs ?? []))];
+  // Every app a table needs, on, so every table can be opened below. A locked app (Pillars, which the band tables name since 2026-12-01) is
+  // always on and cannot be switched, so it is left out: PATCH /me/modules refuses the whole list for one locked key.
+  const needed = [...new Set(TABLES_ALL.flatMap((t) => t.needs ?? []))].filter((k) => !MODULES.find((m) => m.key === k)?.locked);
+  // The band finder's two tables list only for a person with a band check (`needsSwitch: 'band'`, round 12 workflow B); O has none.
+  const TABLES_OPEN_ALL = TABLES_ALL.filter((t) => t.needsSwitch !== 'band').length;
   const turned = await api('PATCH', '/me/modules', { changes: needed.map((key) => ({ key, on: true })) }, O.token);
   // Business metrics' tables need Reviews and its own switch (2026-11-14, `needsSwitch`): with Reviews on and the switch off they stay shut.
   const metricsShut = await tb('/businessMetrics?count=1', O.token);
@@ -11109,7 +11123,7 @@ section('All tables');
   const allOn = await appsOnOf(O.token);
   const openKeys = TABLES_ALL.filter((t) => tableOpenTo(t, 'owner', [], allOn)).map((t) => t.key);
   const relisted = ((await tb('', O.token)).json.groups ?? []).flatMap((g) => g.tables.map((t) => t.key));
-  check('tables: showing those apps lists their tables again', turned.status === 200 && relisted.join() === openKeys.join() && openKeys.length === TABLES_ALL.length, [turned.status, relisted.length, openKeys.length]);
+  check('tables: showing those apps lists their tables again', turned.status === 200 && relisted.join() === openKeys.join() && openKeys.length === TABLES_OPEN_ALL, [turned.status, relisted.length, openKeys.length]);
 
   // Every table opens for its owner on the real database, and none carries a secret.
   const SECRET = /password_hash|password_salt|"token"|signed_name|snapshot_json|portal_pass|friend_code|referral_code/i;
@@ -11119,7 +11133,7 @@ section('All tables');
     if (r.status === 200 && Array.isArray(r.json.rows) && typeof r.json.total === 'number' && !SECRET.test(JSON.stringify(r.json))) opened += 1;
     else check(`tables: ${t.key} opens for its owner with no secret in it`, false, [r.status, JSON.stringify(r.json).slice(0, 200)]);
   }
-  check('tables: every table opens for its owner, with a count', opened === openKeys.length && opened === TABLES_ALL.length, opened);
+  check('tables: every table opens for its owner, with a count', opened === openKeys.length && opened === TABLES_OPEN_ALL, opened);
 
   // Agency and Business metrics (2026-11-14, "Me and AI chat only"): made through Agency's and Reviews' own routes, read and changed here.
   {
@@ -14515,6 +14529,18 @@ section('Pillar reference: signed in only, no claims');
     check(`reference: ${key} says where the relationship sits is not where you are`, fields.find((f) => f.label === 'Its part of the scale')?.note === 'Where this relationship sits in the 7RP, not where you are.', fields.find((f) => f.label === 'Its part of the scale'));
     check(`reference: ${key} holds no word of the never list and no long dash`, !NEVER.test(text), text.match(NEVER)?.[0]);
     check(`reference: ${key} is never kept by a browser or a proxy`, r.headers.get('cache-control') === 'no-store', r.headers.get('cache-control'));
+    // The picture card (2026-12-01): keys for the art, and short pieces cut from the card's own words, never a word of their own.
+    const vis = r.json?.visual;
+    const values = fields.map((f) => f.value);
+    const pieces = vis ? [vis.chips?.colour, vis.chips?.centre, vis.chips?.element, vis.seed?.sound, vis.seed?.also, vis.qigong, ...(vis.about ?? []), vis.traits?.lead, ...(vis.traits?.focus ?? []), ...(vis.shadow ?? []), vis.transformed?.from, vis.transformed?.to, vis.scale?.from, vis.scale?.to, ...(vis.steps ?? [])].filter((x) => x != null) : [];
+    check(`reference: ${key} carries the keys its pictures draw by, and every field its own key`, Boolean(vis) && vis.centre === SEVEN.indexOf(key) && ['walk', 'move', 'sun', 'hug', 'voice', 'still', 'sky'].includes(vis.practice) && ['orphan', 'lover', 'hero', 'caregiver', 'creator', 'sage', 'magician'].includes(vis.emblem) && ['paw', 'bird', 'watch', 'breath'].includes(vis.animal) && (vis.element === null || ['water', 'wood', 'earth', 'fire', 'metal'].includes(vis.element)) && vis.steps?.length > 0 && fields.every((f) => typeof f.key === 'string' && f.key.length > 0), vis);
+    check(`reference: ${key}'s pictures hold only words cut from its own card`, pieces.length > 10 && pieces.every((p) => typeof p === 'string' && p.length > 0 && values.some((v) => v.includes(p))), pieces.filter((p) => !values.some((v) => v.includes(p))));
+  }
+  {
+    // Where the table departs from a tradition, the pictures show the tradition, as the words do: Water for Servitude, no element for Faith.
+    const base = await api('GET', '/pillars/servant_leader/reference', undefined, RP.token);
+    const top = await api('GET', '/pillars/divine/reference', undefined, RP.token);
+    check('reference: the pictures show the tradition where the table differs (Water for Servitude, no element for Faith)', base.json?.visual?.element === 'water' && base.json?.visual?.chips?.element === 'Water' && top.json?.visual?.element === null && top.json?.visual?.chips?.element === 'None', [base.json?.visual?.chips, top.json?.visual?.chips]);
   }
   const family = await api('GET', '/pillars/parent_child/reference', undefined, RP.token);
   const shows = (family.json?.groups ?? []).flatMap((g) => g.fields).find((f) => f.label === 'What they show you');
@@ -14527,6 +14553,22 @@ section('Pillar reference: signed in only, no claims');
   check('reference: a call the assistant marks is refused, so AI chat never reads it', marked.status === 403, marked.status);
   const tools = siteReadFile(new URL('../../apps/api/src/assistant/tools.ts', import.meta.url), 'utf8');
   check('reference: no assistant tool names the reference', !tools.includes('/pillars/') && !tools.includes('pillarReference'), 'apps/api/src/assistant/tools.ts');
+  // The picture card (2026-12-01) is drawn on the device: five pictures under a real tablist (arrow keys, Home and End), and one flip card
+  // whose button says which side shows and keeps both sides for a screen reader, swapping at once under reduced motion.
+  const refCard = siteReadFile(new URL('../../apps/web/src/components/PillarReference.tsx', import.meta.url), 'utf8');
+  const refFlip = siteReadFile(new URL('../../apps/web/src/components/reference/FlipCard.tsx', import.meta.url), 'utf8');
+  // The review of 2026-12-01: the check counts the five tabs, and holds that the flip only moves a side to `sr-only` (the side not shown is
+  // never `aria-hidden` or `inert`, so a screen reader still hears both), not just that those words appear somewhere in the files.
+  const refTabs = refCard.match(/\{ key: '[a-z]+', label: '[^']+', Panel: [A-Za-z]+Panel \}/g) ?? [];
+  const refFaces = refFlip.match(/className=\{light \? (?:'sr-only' : undefined|undefined : 'sr-only')\}/g) ?? [];
+  check('reference: the card is five pictures under a real tablist, and the flip is a pressed button that keeps both sides readable', refTabs.length === 5 && refCard.includes('role="tablist"') && refCard.includes('role="tabpanel"') && ['ArrowRight', 'ArrowLeft', 'Home', 'End'].every((k) => refCard.includes(k)) && refFlip.includes('aria-pressed={light}') && refFaces.length === 2 && !/aria-hidden|\binert\b/.test(refFlip) && refFlip.includes('prefersReducedMotion()'), { tabs: refTabs.length, faces: refFaces.length, files: 'PillarReference.tsx, reference/FlipCard.tsx' });
+  // The review's other card fixes (2026-12-01): the chips take their labels from the route ("Element (Chinese medicine)", never a bare
+  // "Element" beside the chakra), every wrapping row of tags fills its lines (no pill alone on the last), and the seed's extra words are
+  // Regular in ink-soft.
+  const refPanels = siteReadFile(new URL('../../apps/web/src/components/reference/Panels.tsx', import.meta.url), 'utf8');
+  const refParts = siteReadFile(new URL('../../apps/web/src/components/reference/parts.tsx', import.meta.url), 'utf8');
+  const refWraps = [...refPanels.matchAll(/<ul className="([^"]*flex-wrap[^"]*)"/g), ...refParts.matchAll(/<ul className="([^"]*flex-wrap[^"]*)"/g)].map((m) => m[1]);
+  check('reference: the chips are labelled by the route, every row of tags fills its lines, and the seed’s extra words are Regular', refPanels.includes('label: field.label') && !/label: '(?:Colour|Chakra|Element)'/.test(refPanels) && refWraps.length >= 3 && refWraps.every((c) => c.split(/\s+/).includes('fill-row-all')) && !/text-headline text-ink-soft/.test(refPanels), { wraps: refWraps });
 }
 
 section('Cognitive load: folds and short ledes on Daily, Home, Pillars and Profile');
@@ -14775,6 +14817,456 @@ section('Strategy session, short: round-11 fixes (skips, one tap, the days kept,
   check('short fixes: Help and the glossary tell the short session, not the old areas card and walk', helpText.includes('Pick what weighs on you most, then tap how often a few everyday lines sound like you') && helpText.includes('sign it in one tap') && !helpText.includes('Then walk the map once') && termsText.includes("'strategy session': 'The setup for your pillars, in Pillars, whenever you want it: a few minutes on what weighs on you") && !termsText.includes('You walk them once'), 'help.ts, terms.ts');
 }
 
+// Change the order (2026-12-01, round 12; the founder: "i cant change the order in the strategy session right now", and his answer 3: the
+// five areas are reorderable and the person's order sticks, and they never reorder the relationships). A full order is the ranking itself;
+// the relationships that need work go bottom up; after signing, PUT /session/areas changes the order, guarded on what was read.
+import { oneAreaTapped as orderTap } from '../../packages/shared/src/sessionSounds.ts';
+section('Change the order: the person’s order sticks');
+{
+  const CO = await signup(`order-sticks-${stamp}@smoke.test`, `Order-sticks-${stamp}-Kept9`, 'Order sticks person');
+  const CX = await signup(`order-other-${stamp}@smoke.test`, `Order-other-${stamp}-Kept9`, 'Order sticks other');
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+  const realDay = { wake: '07:30', sleep: '23:30', workStart: '10:00', workEnd: '18:30', evening: '', gym: '' };
+  const areasOf = (r) => JSON.stringify((r.json?.plan?.areas ?? []).map((x) => x.area));
+  const planOf = async (token) => api('GET', `/session?date=${today}&plan=1`, undefined, token);
+  // Servitude and Faith drop below Courage; nothing is logged. Spiritual first and Financial last: under the old rule the area order put
+  // Faith before Servitude, and the problem points pulled Financial and Spiritual up whatever the person moved.
+  const a = await api('POST', '/session/assessment', { sounds: { weighing: ['money'], marks: { 'servant_leader.1': 'often', 'divine.1': 'often', 'friendship.1': 'not_really', 'parent_child.1': 'not_really', 'lover_partner.1': 'not_really', 'self.1': 'not_really', 'guru.1': 'not_really' } }, away: [], realDay }, CO.token);
+  const checkId = a.json?.plan?.inputs?.checkId;
+  const tap = await api('PUT', '/session/check', { id: checkId, areas: { order: ['physical'] }, date: today }, CO.token);
+  check('order: one tap is a suggestion: the area tapped leads only by its points, and no rank is the person’s own yet', a.status === 201 && tap.status === 200 && (tap.json?.plan?.areas ?? []).every((r) => !r.ordered), [a.status, tap.status, tap.json?.error, areasOf(tap)]);
+  const mine = ['spiritual', 'mental', 'emotional', 'physical', 'financial'];
+  const full = await api('PUT', '/session/check', { id: checkId, areas: { order: mine, struggle: { financial: 5, mental: 1 } }, date: today }, CO.token);
+  const g1 = await planOf(CO.token);
+  check('order: a full order in, the same ranking out, whatever the struggles and the map say, and GET /session?plan=1 reads it back', full.status === 200 && areasOf(full) === JSON.stringify(mine) && areasOf(g1) === JSON.stringify(mine) && (g1.json?.plan?.areas ?? []).every((r, i) => r.rank === i + 1 && r.ordered === true && r.mattersAt === r.rank), [full.status, full.json?.error, areasOf(full), areasOf(g1)]);
+  check('order: the struggle and the map stay as reasons under each area', /You rated it the biggest struggle\./.test((g1.json?.plan?.areas ?? []).find((r) => r.area === 'financial')?.reasons?.join(' ') ?? '') && /On your map, Faith drops below Courage\./.test((g1.json?.plan?.areas ?? []).find((r) => r.area === 'spiritual')?.reasons?.join(' ') ?? ''), g1.json?.plan?.areas?.map((r) => r.reasons));
+  check('order: the relationships that need work go bottom up, never by the area order: Servitude before Faith', JSON.stringify((g1.json?.plan?.problems ?? []).map((p) => p.relationship)) === '["servant_leader","divine"]' && JSON.stringify(full.json?.suggestedFocus) === '["servant_leader","divine"]', [g1.json?.plan?.problems?.map((p) => p.relationship), full.json?.suggestedFocus]);
+  const resent = await api('PUT', '/session/check', { id: checkId, areas: { order: mine, struggle: { financial: 5, mental: 1 } }, date: today }, CO.token);
+  check('order: sending the same order again changes nothing (the old loop moved Financial up each time)', resent.status === 200 && areasOf(resent) === JSON.stringify(mine), [resent.status, areasOf(resent)]);
+  // A monthly check's one tap keeps the rest of the order behind the area tapped (oneAreaTapped, as the chat sends it).
+  // Signed, the onboard check can no longer change through PUT /session/check; PUT /session/areas is the door.
+  const signed = await api('POST', '/session/plan', { focus: ['servant_leader'], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Order sticks person' }, date: today }, CO.token);
+  const late = await api('PUT', '/session/check', { id: checkId, areas: { order: ['mental'] }, date: today }, CO.token);
+  check('order: once signed the check refuses a change through PUT /session/check, as before', signed.status === 201 && late.status === 409, [signed.status, signed.json?.error, late.status]);
+  const read = g1.json?.plan?.inputs?.areas;
+  const moved = ['mental', 'spiritual', 'emotional', 'financial', 'physical'];
+  const door = await api('PUT', '/session/areas', { order: moved, struggle: read?.struggle ?? {}, from: read }, CO.token);
+  const g2 = await planOf(CO.token);
+  check('order: after signing, PUT /session/areas changes the order, and the plan reads it at once, exactly', door.status === 200 && JSON.stringify(door.json?.areas?.order) === JSON.stringify(moved) && areasOf(g2) === JSON.stringify(moved) && g2.json?.plan?.inputs?.areasFrom === checkId, [door.status, door.json, areasOf(g2)]);
+  const pr = await api('GET', '/session/progress', undefined, CO.token);
+  check('order: the ranks the check kept stay as they were that day; the next check keeps the new order', JSON.stringify((pr.json?.checks?.[0]?.ranks ?? []).map((r) => r.area)) === JSON.stringify(mine), pr.json?.checks?.[0]?.ranks);
+  const stale = await api('PUT', '/session/areas', { order: mine, struggle: {}, from: read }, CO.token);
+  const g3 = await planOf(CO.token);
+  check('order: a save from a stale read answers 409 changed with what is kept, and writes nothing', stale.status === 409 && stale.json?.error === 'changed' && JSON.stringify(stale.json?.areas?.order) === JSON.stringify(moved) && areasOf(g3) === JSON.stringify(moved), [stale.status, stale.json, areasOf(g3)]);
+  const now = g2.json?.plan?.inputs?.areas;
+  const struggleOnly = await api('PUT', '/session/areas', { order: [], struggle: { physical: 4 }, from: now }, CO.token);
+  check('order: an empty order keeps the order kept, and the struggles change alone', struggleOnly.status === 200 && JSON.stringify(struggleOnly.json?.areas?.order) === JSON.stringify(moved) && JSON.stringify(struggleOnly.json?.areas?.struggle) === '{"physical":4}', [struggleOnly.status, struggleOnly.json]);
+  const kept = struggleOnly.json?.areas;
+  const refused = await Promise.all([
+    api('PUT', '/session/areas', { order: ['mental', 'physical'], struggle: {}, from: kept }, CO.token),
+    api('PUT', '/session/areas', { order: moved, struggle: { mental: 9 }, from: kept }, CO.token),
+    api('PUT', '/session/areas', { order: moved, struggle: {} }, CO.token),
+    api('PUT', '/session/areas', { from: kept }, CO.token),
+    api('PUT', '/session/areas', { order: ['constructor', 'mental', 'physical', 'financial', 'spiritual'], struggle: {}, from: kept }, CO.token),
+  ]);
+  check('order: refused in words: two to four areas, a rating off the scale, no order read, nothing sent, an area that is not one', refused.every((r) => r.status === 400 && typeof r.json?.error === 'string') && refused[0].json.error === 'Pick the one area that matters most, or put all five in order.' && refused[2].json.error === 'Send the order you read.' && refused[4].json.error === 'That is not one of the five areas.', refused.map((r) => [r.status, r.json?.error]));
+  const ai = await api('PUT', '/session/areas', { order: mine, struggle: {}, from: kept }, CO.token, asAi);
+  const nobody = await api('PUT', '/session/areas', { order: mine, struggle: {}, from: null });
+  const other = await api('PUT', '/session/areas', { order: mine, struggle: {}, from: kept }, CX.token);
+  const g4 = await planOf(CO.token);
+  check('order: AI chat is refused, a visitor needs a session, and another person changes only their own (none yet)', ai.status === 403 && nobody.status === 401 && other.status === 400 && other.json?.error === 'Do the strategy session first.' && areasOf(g4) === JSON.stringify(moved), [ai.status, nobody.status, other.status, other.json?.error, areasOf(g4)]);
+  check('order: the door is limited like the other life map saves', ROUTE_LIMITS.some((r) => r.method === 'PUT' && r.path === '/session/areas' && r.limit === 'prefs'), '');
+  // A monthly check: the one tap keeps the rest of the person's order behind the area tapped, as the chat sends it.
+  const tapped = orderTap('emotional', kept);
+  const month = await api('POST', '/session/assessment', { kind: 'monthly', sounds: { weighing: [], marks: { 'servant_leader.1': 'often', 'divine.1': 'often' } }, away: [], areas: tapped }, CO.token);
+  check('order: a monthly check’s one tap keeps the person’s order behind it, still theirs', month.status === 201 && areasOf(month) === JSON.stringify(['emotional', 'mental', 'spiritual', 'financial', 'physical']) && (month.json?.plan?.areas ?? []).every((r) => r.ordered === true), [month.status, month.json?.error, areasOf(month)]);
+  const afterMonth = await api('PUT', '/session/areas', { order: moved, struggle: kept?.struggle ?? {}, from: month.json?.plan?.inputs?.areas }, CO.token);
+  const g5 = await planOf(CO.token);
+  check('order: after a monthly check the door changes the check the plan reads its order from', afterMonth.status === 200 && areasOf(g5) === JSON.stringify(moved) && g5.json?.plan?.inputs?.areasFrom === month.json?.plan?.inputs?.checkId, [afterMonth.status, afterMonth.json?.error, areasOf(g5), g5.json?.plan?.inputs?.areasFrom]);
+  // The screens, read from their files.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const chatSrc = web('screens/SessionChat.tsx');
+  const orderCard = web('components/session/AreaOrderCard.tsx');
+  const areaCard = web('components/session/AreaCard.tsx');
+  const mapSrc = web('components/LifePlanMap.tsx');
+  check('order screens: Change the order sits under the order card and on the one tap in the session too, never only in the monthly check', chatSrc.includes("stage: { part: 'order' }") && chatSrc.includes("chips: [{ label: 'Looks right', value: 'ok' }]") && !chatSrc.includes("...(monthly ? { links: [{ label: 'Change the order', value: '__order' }] } : {})") && chatSrc.includes("...(door && data.plan ? { links: [{ label: 'Change the order', value: '__order' }] } : {})"), 'SessionChat.tsx');
+  check('order screens: the order card is flat rows, never raised cards that look like buttons', !orderCard.includes('shadow-toy') && !/\btoy\b/.test(orderCard) && orderCard.includes('rounded-tile bg-paper'), 'AreaOrderCard.tsx');
+  // 2026-12-01 (round-12 fix-a1): the chat passes `suggested` only when the ranks say something (a full tie is never a suggestion).
+  check('order screens: the card starts from the person’s own order, or from the suggestion untouched, so no move keeps the one tap', areaCard.includes('Boolean(initial?.order?.length) && !suggested') && chatSrc.includes('suggested={suggested}') && chatSrc.includes("order: sent?.order.length ? sent.order : (ownAreas(d)?.order ?? [])"), 'AreaCard.tsx, SessionChat.tsx');
+  check('order screens: the life map’s What matters most has Change the order inline (the card fetched when it opens), through PUT /session/areas, reading the plan again after', mapSrc.includes('<Fold title="Change the order"') && mapSrc.includes("lazyNamed(() => import('./session/AreaCard'), 'AreaCard')") && mapSrc.includes('lifePlanApi.setAreas(') && mapSrc.includes("setOrderSaid('Changed somewhere else. Reloaded.')") && mapSrc.includes('await rereadPlan();') && web('lib/lifePlanApi.ts').includes("'/session/areas'") && !web('lib/api.ts').includes('/session/areas'), 'LifePlanMap.tsx, lib/lifePlanApi.ts');
+}
+
+// Admin, Band finder (2026-12-01, round 12 workflow B; the founder's answer 5: nothing reaches everyone until he has read every line and 8
+// of 10 people he coached match his own read). A super admin's own session only; the words reach only this page. Bands are found only on
+// accounts made here, never the run's admin, and nothing assumes a fresh band_word_reviews (a kept database keeps earlier runs' reads).
+section('Band finder admin: words, pilot and the switch');
+{
+  const bandsAre = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+  const nameWords = ['Servitude', 'Friends', 'Family', 'Love', 'Yourself', 'Teachers', 'Faith'];
+  const asSession = (method, path, body, token = A.token) => api(method, path, body, token);
+  // The shared key alone, and staff, are refused on every route (the key with a staff session too).
+  const S = await signup(`band-staff-${stamp}@smoke.test`, `Band-staff-${stamp}-Kept9`, 'Band staff');
+  await admin('POST', `/admin/users/${S.user.id}/role`, { role: 'sub_admin' });
+  const routes = [['GET', '/admin/band/words'], ['PUT', '/admin/band/words/w'], ['GET', '/admin/band/person?who=x'], ['GET', '/admin/band/pilot'], ['POST', '/admin/band/pilot'], ['PATCH', '/admin/band/pilot/x'], ['DELETE', '/admin/band/pilot/x'], ['GET', '/admin/band/settings'], ['PUT', '/admin/band/settings']];
+  const byKey = await Promise.all(routes.map(([m, p]) => admin(m, p, m === 'GET' || m === 'DELETE' ? undefined : {})));
+  const byStaff = await Promise.all(routes.map(([m, p]) => api(m, p, m === 'GET' || m === 'DELETE' ? undefined : {}, S.token)));
+  const keyAndStaff = await api('GET', '/admin/band/words', undefined, S.token, { 'X-Admin-Key': ADMIN_KEY });
+  check('band admin: the admin key alone is refused on every route, in words', byKey.every((r) => r.status === 403 && /The admin key cannot/.test(r.json?.error ?? '')), byKey.map((r) => r.status));
+  check('band admin: staff are refused, with or without the key', byStaff.every((r) => r.status === 403) && keyAndStaff.status === 403, [byStaff.map((r) => r.status), keyAndStaff.status]);
+  await admin('POST', `/admin/users/${S.user.id}/role`, { role: 'user' });
+
+  // The words: every line with its hash, the column it came from, its siblings and the closest other band's line.
+  const words = await asSession('GET', '/admin/band/words');
+  const items = (words.json?.steps ?? []).flatMap((s) => s.items);
+  check('band admin: the run’s admin reads all 295 lines, grouped by step, each with a hash', words.status === 200 && words.json?.total === 295 && items.length === 295 && items.every((r) => /^[0-9a-f]{64}$/.test(r.hash ?? '') && Array.isArray(r.from) && r.from.length > 0) && (words.json?.steps ?? []).length === 11, [words.status, words.json?.total, items.length]);
+  check('band admin: the words page is never kept by a browser or a proxy', /no-store/.test(words.headers.get('cache-control') ?? ''), words.headers.get('cache-control'));
+  const set = items.find((r) => r.key === 't.a.3.parent_child');
+  const reveal = items.find((r) => r.key === 'r.parent_child.best');
+  check('band admin: a set line shows its two set-mates and lines from the same column; a slot shows the other six bands', set?.siblings?.filter((s) => s.same === 'set').length === 2 && set?.slot === 't.a.3.*' && reveal?.siblings?.filter((s) => s.same === 'slot').length === 6 && reveal.siblings.every((s) => s.band !== 'parent_child'), [set?.siblings?.map((s) => s.same), reveal?.siblings?.length]);
+  check('band admin: the closest other band’s line is named with the words it shares, never the same band', items.some((r) => r.closest) && items.every((r) => !r.closest || (r.closest.band !== r.band && r.closest.shared.length >= 2)), items.filter((r) => r.closest).length);
+  // No line carries pilot counts (2026-12-01, fix-b2): PILOT_ASK promises "Never the lines you pick", and a small pilot's count was one person's pick.
+  check('band admin: no line carries pilot counts, so a pilot person’s picks never show', items.every((r) => !('pilot' in r)), items.filter((r) => 'pilot' in r).length);
+  const first = items[0];
+  const okBefore = words.json?.ok ?? 0;
+  const refusals = await Promise.all([
+    asSession('PUT', `/admin/band/words/${first.key}`, { status: 'ok', hash: 'stale' }),
+    asSession('PUT', `/admin/band/words/${first.key}`, { status: 'change', note: '', hash: first.hash }),
+    asSession('PUT', `/admin/band/words/${first.key}`, { status: 'change', note: 'x'.repeat(501), hash: first.hash }),
+    asSession('PUT', '/admin/band/words/constructor', { status: 'ok', hash: first.hash }),
+    asSession('PUT', `/admin/band/words/${first.key}`, { status: 'maybe', hash: first.hash }),
+  ]);
+  check('band admin: a stale hash answers 409 with the line as it is now; no note, a long note, an unknown line and an unknown status are refused in words', refusals[0].status === 409 && refusals[0].json?.row?.key === first.key && refusals[0].json?.row?.hash === first.hash && refusals[1].status === 400 && refusals[1].json?.error === 'Say what to change.' && refusals[2].status === 400 && refusals[3].status === 404 && refusals[3].json?.error === 'That line is not in the bank.' && refusals[4].status === 400, refusals.map((r) => [r.status, r.json?.error]));
+  const ok = await asSession('PUT', `/admin/band/words/${first.key}`, { status: 'ok', hash: first.hash });
+  check('band admin: the run’s admin’s OK is kept, as not a founder’s, and moves no count', ok.status === 200 && ok.json?.row?.review?.status === 'ok' && ok.json?.row?.review?.founder === false && ok.json?.row?.review?.current === true && ok.json?.ok <= okBefore && ok.json?.total === 295, [ok.status, ok.json?.row?.review, ok.json?.ok, okBefore]);
+  const changed = await asSession('PUT', `/admin/band/words/${first.key}`, { status: 'change', note: 'Smoke: say it plainer.', hash: first.hash });
+  check('band admin: Change keeps the note, the newest read wins', changed.status === 200 && changed.json?.row?.review?.status === 'change' && changed.json?.row?.review?.note === 'Smoke: say it plainer.', changed.json?.row?.review);
+
+  // The pilot: found by email, @username and friend code (never shown an email); asked first, counted only after their yes and a check.
+  const P1 = await signup(`band-pilot1-${stamp}@smoke.test`, `Band-pilot1-${stamp}-Kept9`, 'Band pilot one');
+  const P2 = await signup(`band-pilot2-${stamp}@smoke.test`, `Band-pilot2-${stamp}-Kept9`, 'Band pilot two');
+  const P3 = await signup(`band-pilot3-${stamp}@smoke.test`, `Band-pilot3-${stamp}-Kept9`, 'Band pilot three');
+  const D = await signup(`band-gone-${stamp}@smoke.test`, `Band-gone-${stamp}-Kept9`, 'Band gone');
+  const p2Me = await me(P2.token);
+  const p3Me = await me(P3.token);
+  await admin('DELETE', `/admin/users/${D.user.id}`);
+  const look = await asSession('GET', `/admin/band/person?who=${encodeURIComponent(`band-pilot1-${stamp}@smoke.test`)}`);
+  check('band admin: the lookup shows a name and a handle, never an email', look.status === 200 && look.json?.person?.userId === P1.user.id && !JSON.stringify(look.json).includes('@smoke.test'), look.json);
+  const adds = [
+    await asSession('POST', '/admin/band/pilot', { who: `band-pilot1-${stamp}@smoke.test`, read: 'parent_child' }),
+    await asSession('POST', '/admin/band/pilot', { who: `@${p2Me.handle}`, read: 'lover_partner' }),
+    await asSession('POST', '/admin/band/pilot', { who: p3Me.friendCode, read: 'self' }),
+  ];
+  const addRefused = await Promise.all([
+    asSession('POST', '/admin/band/pilot', { who: `band-gone-${stamp}@smoke.test`, read: 'self' }),
+    asSession('POST', '/admin/band/pilot', { who: `band-pilot1-${stamp}@smoke.test`, read: 'self' }),
+    asSession('POST', '/admin/band/pilot', { who: `band-pilot3-${stamp}@smoke.test`, read: 'constructor' }),
+  ]);
+  check('band admin: a pilot person is added by email, @username or friend code, asked first', adds.every((r) => r.status === 201 && r.json?.person?.state === 'asked' && r.json.person.agreed === false && r.json.person.finding === null), adds.map((r) => [r.status, r.json?.error ?? r.json?.person?.state]));
+  check('band admin: a deleted member is nobody, twice is 409, and a read that is not a band is refused', addRefused[0].status === 404 && addRefused[0].json?.error === 'We could not find that person.' && addRefused[1].status === 409 && addRefused[1].json?.error === 'They are on the pilot already.' && addRefused[2].status === 400, addRefused.map((r) => [r.status, r.json?.error]));
+  // Their yes, then one run of the finder each (the same picks: Family leads clearly).
+  const picks = {
+    sets: [
+      { n: 1, most: 'lover_partner', least: 'servant_leader' }, { n: 2, most: 'parent_child', least: 'friendship' }, { n: 3, most: 'parent_child', least: 'guru' },
+      { n: 4, most: 'divine', least: 'self' }, { n: 5, most: 'self', least: 'servant_leader' }, { n: 6, most: 'friendship', least: 'guru' }, { n: 7, most: 'parent_child', least: 'servant_leader' },
+    ],
+    words: { most: ['parent_child', 'lover_partner'], least: ['guru', 'servant_leader'] },
+    situation: { most: 'parent_child', least: 'divine' },
+    feeling: null,
+  };
+  const runFor = async (P, n) => {
+    await api('PUT', '/band/pilot', { agree: true }, P.token);
+    const view = await api('GET', '/band', undefined, P.token);
+    return api('POST', '/band/checks', { ref: `band-admin-${stamp}-${n}`, kind: 'onboard', bank: view.json?.nextBank ?? 'a', ...picks }, P.token);
+  };
+  const ran = [await runFor(P1, 1), await runFor(P2, 2)];
+  const pilot = await asSession('GET', '/admin/band/pilot');
+  const row = (u) => (pilot.json?.people ?? []).find((p) => p.userId === u.user.id);
+  check('band admin: after their yes and a run, a person is counted with their finding and whether it matches your read', ran.every((r) => r.status === 201) && row(P1)?.state === 'counted' && row(P1)?.finding === 'parent_child' && row(P1)?.match === true && row(P1)?.ranking === null && row(P2)?.state === 'counted' && row(P2)?.match === false && Array.isArray(row(P2)?.ranking) && row(P2).ranking.length === 7, [ran.map((r) => r.status), row(P1), row(P2)]);
+  check('band admin: someone who has not said yes shows as asked, with nothing of theirs', row(P3)?.state === 'asked' && row(P3)?.finding === null && row(P3)?.ranking === null, row(P3));
+  check('band admin: the page counts findings and matches over counted people only', pilot.json?.withFinding >= 2 && pilot.json?.matches >= 1 && pilot.json.matches < pilot.json.withFinding + 1, [pilot.json?.withFinding, pilot.json?.matches]);
+  const words2 = await asSession('GET', '/admin/band/words');
+  const picked = (words2.json?.steps ?? []).flatMap((s) => s.items).find((r) => r.key === `t.${ran[0].json?.check?.bank ?? 'a'}.2.parent_child`);
+  check('band admin: with counted pilot people the words page still shows no pick of theirs, as a count or a name', picked && !('pilot' in picked) && !/"(most|least)":\d/.test(JSON.stringify(words2.json)) && !JSON.stringify(words2.json).includes(P1.user.id), picked && Object.keys(picked));
+  const again = await asSession('PATCH', `/admin/band/pilot/${P1.user.id}`, { again: true });
+  const reread = await asSession('PATCH', `/admin/band/pilot/${P2.user.id}`, { read: 'parent_child' });
+  const notOn = await asSession('PATCH', `/admin/band/pilot/${D.user.id}`, { again: true });
+  check('band admin: Ask them again waits for their next check; a new read can make a match; someone not on the pilot is 404', again.status === 200 && again.json?.person?.state === 'none' && reread.status === 200 && reread.json?.person?.match === true && notOn.status === 404, [again.json?.person?.state, reread.json?.person?.match, notOn.status]);
+  const audits = JSON.stringify(((await admin('GET', '/admin/audit?size=100')).json?.logs ?? []).filter((l) => /^band\./.test(l.action)));
+  check('band admin: pilot changes are audited, and the audit lines hold no band, read or finding', /band\.pilot\.add/.test(audits) && /band\.pilot\.read/.test(audits) && /band\.pilot\.again/.test(audits) && !bandsAre.some((b) => audits.includes(b)) && !nameWords.some((n) => audits.includes(`"${n}"`)), audits.slice(0, 400));
+
+  // The switch: refused in its own words while the flow is not built (the run's admin is not a founder either), closing always works.
+  const view = await asSession('GET', '/admin/band/settings');
+  const opening = await asSession('PUT', '/admin/band/settings', { open: true });
+  const closing = await asSession('PUT', '/admin/band/settings', { open: false });
+  const odd = await asSession('PUT', '/admin/band/settings', { open: 'yes' });
+  check('band admin: the switch reads not ready while the monthly check is not built, and the run’s admin is no founder', view.status === 200 && view.json?.ready?.flowReady === false && view.json?.canOpen === false && view.json?.founder === false && /^Not yet\./.test(view.json?.why ?? '') && view.json?.ready?.wordsTotal === 295, view.json);
+  check('band admin: opening answers 409 with the reason; closing always works and leaves it closed', opening.status === 409 && opening.json?.error === view.json?.why && closing.status === 200 && closing.json?.open === false && odd.status === 400, [opening.status, opening.json?.error, closing.status, odd.status]);
+  check('band admin: every write is limited per person', [['PUT', '/admin/band/words/:key'], ['POST', '/admin/band/pilot'], ['PATCH', '/admin/band/pilot/:userId'], ['DELETE', '/admin/band/pilot/:userId'], ['PUT', '/admin/band/settings']].every(([m, p]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === 'bandAdmin')), '');
+
+  // The screen: its own chunk, the session's token and never the key, and no word of the bank in its files.
+  const webBand = siteReadFile(new URL('../../apps/web/src/components/AdminBand.tsx', import.meta.url), 'utf8');
+  const webApi = siteReadFile(new URL('../../apps/web/src/lib/bandAdminApi.ts', import.meta.url), 'utf8');
+  const adminScreen = siteReadFile(new URL('../../apps/web/src/screens/Admin.tsx', import.meta.url), 'utf8');
+  // fix-b2 (2026-12-01): no pilot count per line on the screen, and the switch's "Not yet" line reads again after a line is marked or the pilot changes.
+  check('band admin screen: no pilot count per line, and the switch reads again after a review or a pilot change', !/row\.pilot|Pilot: most/.test(webBand) && webBand.includes('function Gate({ rev }: { rev: number })') && webBand.includes('}, [rev]);') && (webBand.match(/onChange\(\);/g) ?? []).length === 2 && webBand.includes('<Gate rev={rev} />'), '');
+  check('band admin screen: lazy, shown only with a super admin’s session, its calls through the session and never the key or a Worker file', adminScreen.includes("lazyNamed(() => import('../components/AdminBand'), 'AdminBand')") && adminScreen.includes("...(sessionAdmin ? ([['band', 'Band finder']]") && adminScreen.includes("{tab === 'band' && sessionAdmin && (") && !webApi.includes('adminRequest') && !webApi.includes('X-Admin-Key') && ![webBand, webApi].some((f) => /from\s*['"][^'"]*(?:api\/src|bandWords)/.test(f)) && !items.some((r) => r.text.length >= 20 && (webBand.includes(r.text) || webApi.includes(r.text))), '');
+
+  // Leave the kept database as it was: off the pilot (their checks stay theirs).
+  const gone = await Promise.all([P1, P2, P3].map((P) => asSession('DELETE', `/admin/band/pilot/${P.user.id}`)));
+  const twice = await asSession('DELETE', `/admin/band/pilot/${P1.user.id}`);
+  check('band admin: taking someone off the pilot works once, then they are not on it', gone.every((r) => r.status === 200) && twice.status === 404 && /band\.pilot\.remove/.test(JSON.stringify((await admin('GET', '/admin/audit?size=100')).json)), [gone.map((r) => r.status), twice.status]);
+}
+
+// The band finder, the person's side (2026-12-01, round 12 workflow B; apps/api/src/routes/band.ts): the gate and the pilot's yes, the words one
+// step at a time, the picks scored on the server, the confirm that writes the band row, the marker, and how the strategy session's routes treat
+// a band row. Bands are confirmed only on accounts made here, never the run's admin; the refusals are spread over a second account, since
+// `setup` is 20 an hour. The database itself is read only on the smoke server on 8788.
+import { BAND_WORDS as BAND_API_WORDS } from '../../apps/api/src/bandWords.ts';
+import { areasFromBand as bandApiAreasFromBand } from '../../packages/shared/src/band.ts';
+section('Band finder: gate, pilot yes, words, picks, confirm, marker and the plan');
+{
+  const [SL, FR, FA, LO, YO, TE, FT] = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+  const bandStateDir = new URL('./state/v3/d1/miniflare-D1DatabaseObject', import.meta.url).pathname;
+  let bandDb = null;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(bandStateDir)) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const file = privacyDirList(bandStateDir).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite')[0];
+    if (file) bandDb = new DatabaseSync(`${bandStateDir}/${file}`, { readOnly: true });
+  }
+  const bandSql = (q, ...args) => (bandDb ? bandDb.prepare(q).get(...args) : undefined);
+  const meBand = async (token) => (await api('GET', '/me', undefined, token)).json?.user?.band;
+  const words = (forWhat, token, checkId = '', headers) => api('GET', `/band/words?for=${forWhat}${checkId ? `&check=${checkId}` : ''}`, undefined, token, headers);
+  const pick = (token, ref, bank, picks, extra = {}) => api('POST', '/band/checks', { ref, kind: 'onboard', bank, ...picks, ...extra }, token);
+  const tablesOf = async (token) => ((await api('GET', '/tables', undefined, token)).json?.groups ?? []).flatMap((g) => g.tables.map((t) => t.key));
+  // Priya (the contract's 3.9): Family leads clearly. A guru run that leads clearly, which a heavy feeling moves down.
+  const priya = {
+    sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: FA, least: FR }, { n: 3, most: FA, least: TE }, { n: 4, most: FT, least: YO }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+    words: { most: [FA, LO], least: [TE, SL] },
+    situation: { most: FA, least: FT },
+  };
+  const guruRun = {
+    sets: [{ n: 1, most: FR, least: SL }, { n: 2, most: FA, least: YO }, { n: 3, most: TE, least: LO }, { n: 4, most: LO, least: FT }, { n: 5, most: TE, least: SL }, { n: 6, most: TE, least: FT }, { n: 7, most: FA, least: SL }],
+    words: { most: [TE, FA], least: [SL, FT] },
+    situation: { most: TE, least: LO },
+  };
+  const bankLines = BAND_API_WORDS.filter((w) => w.text.length >= 20).map((w) => w.text);
+
+  check('band: the routes have their limits', [['GET', '/band/words', 'bandWords'], ['PUT', '/band/pilot', 'prefs'], ['POST', '/band/checks', 'setup'], ['PUT', '/band/checks/:id/confirm', 'setup'], ['PUT', '/band/checks/:id/marker', 'prefs']].every(([m, p, l]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === l)) && LIMITS.bandWords?.max === 300, '');
+  check('band: needs a session', (await api('GET', '/band')).status === 401, '');
+
+  // Someone not on the pilot: the gate.
+  const U0 = await signup(`band-none-${stamp}@smoke.test`, `Band-none-${stamp}-Kept9`, 'Band none');
+  const u0Words = await words('picks', U0.token);
+  const u0Picks = await pick(U0.token, `band-${stamp}-u0`, 'a', priya);
+  check('band: someone not on the pilot is refused the words and the picks (reason band), and GET /me says so', u0Words.status === 403 && u0Words.json?.reason === 'band' && u0Picks.status === 403 && u0Picks.json?.reason === 'band' && (await meBand(U0.token))?.may === false, [u0Words.status, u0Words.json, u0Picks.status]);
+  check('band: All tables lists no band table without a band check', !(await tablesOf(U0.token)).some((k) => k === 'bandChecks' || k === 'bandStages'), '');
+  const u0View = await api('GET', '/band', undefined, U0.token);
+  check('band: GET /band answers anyone signed in, with nothing of a word', u0View.status === 200 && u0View.json?.may === false && u0View.json?.checks?.length === 0 && u0View.json?.nextBank === 'a', u0View.json);
+  // The run's admin is let in (never confirmed on).
+  const aBrief = await meBand(A.token);
+  const aWords = await words('picks', A.token);
+  check('band: a super admin is let in and reads the picks', aBrief?.may === true && aWords.status === 200, [aBrief, aWords.status]);
+
+  // A device-only account on the pilot: an email first.
+  // A device session from an address of its own (`anon` is ten an hour per address).
+  const devToken = (await api('POST', '/auth/anon', {}, null, { 'CF-Connecting-IP': `10.${((seed >> 16) + 97) & 255}.${(seed >> 8) & 255}.${(seed + 70) & 255}` })).json?.token;
+  const devId = (await api('GET', '/me', undefined, devToken)).json?.user?.id;
+  const devAdd = await api('POST', '/admin/band/pilot', { who: devId, read: FA }, A.token);
+  const devWords = await words('picks', devToken);
+  check('band: a device-only account on the pilot is asked for an email first', devAdd.status === 201 && devWords.status === 403 && devWords.json?.reason === 'email', [devAdd.status, devAdd.json, devWords.status, devWords.json]);
+
+  // P1: a short-session check first (with Faith set aside), then the pilot's yes, the words, the picks, the confirm, the marker and the plan.
+  const p1Email = `band-one-${stamp}@smoke.test`;
+  const P1 = await signup(p1Email, `Band-one-${stamp}-Kept9`, 'Band one');
+  const earlier = await api('POST', '/session/assessment', { sounds: { weighing: ['money'], marks: { 'self.1': 'often', 'guru.1': 'sometimes' } }, away: [FT] }, P1.token);
+  const p1Add = await api('POST', '/admin/band/pilot', { who: p1Email, read: FA }, A.token);
+  const asked = await meBand(P1.token);
+  const askWords = await words('picks', P1.token);
+  const askPicks = await pick(P1.token, `band-${stamp}-p1x`, 'a', priya);
+  check('band: a pilot person is asked first: GET /me says ask, and the words and picks wait for their yes', earlier.status === 201 && p1Add.status === 201 && asked?.pilot === 'ask' && asked?.may === true && askWords.status === 403 && askWords.json?.reason === 'pilot' && askPicks.status === 403 && askPicks.json?.reason === 'pilot', [earlier.status, p1Add.status, asked, askWords.json, askPicks.json]);
+  const yes = await api('PUT', '/band/pilot', { agree: true }, P1.token);
+  const yesAgain = await api('PUT', '/band/pilot', { agree: true }, P1.token);
+  check('band: their yes is kept once, and a second yes says the same', yes.status === 200 && yes.json?.pilot === 'yes' && yesAgain.status === 200 && yesAgain.json?.pilot === 'yes', [yes.status, yes.json, yesAgain.status]);
+  const picksWords = await words('picks', P1.token);
+  const pItems = Object.entries(picksWords.json?.items ?? {});
+  check('band: the picks’ words are the next bank’s 45, never the column, a step’s name or another step’s words, and never kept', picksWords.status === 200 && picksWords.json?.bank === 'a' && pItems.length === 45 && pItems.every(([k, v]) => /^(t\.a\.|w\.|w$|s\.a|f\.|f$)/.test(k) && !('from' in v) && !('skip' in v) && !('follow' in v)) && /no-store/.test(picksWords.headers.get('cache-control') ?? ''), [picksWords.status, pItems.length, picksWords.headers.get('cache-control')]);
+  const aiWords = await words('picks', P1.token, '', { 'X-Kreators-Via': 'assistant' });
+  const aiBand = await api('GET', '/band', undefined, P1.token, { 'X-Kreators-Via': 'assistant' });
+  const odd = await words('everything', P1.token);
+  check('band: AI chat is refused every band route, and an unknown kind of words is a 400 in words', aiWords.status === 403 && aiBand.status === 403 && odd.status === 400 && /picks, reveal or marker/.test(odd.json?.error ?? ''), [aiWords.status, aiBand.status, odd.status]);
+
+  // The picks: sent twice at once, one row; the same name again, the same row.
+  const ref1 = `band-${stamp}-p1a`;
+  const both = await Promise.all([pick(P1.token, ref1, 'a', priya), pick(P1.token, ref1, 'a', priya)]);
+  const third = await pick(P1.token, ref1, 'a', priya);
+  const made = both.find((r) => r.status === 201)?.json?.check ?? third.json?.check;
+  const p1View = await api('GET', '/band', undefined, P1.token);
+  check('band: picks sent twice at once make one check, and the same run sent again finds it', both.map((r) => r.status).sort().join() === '200,201' && third.status === 200 && third.json?.duplicate === true && third.json?.check?.id === made?.id && p1View.json?.checks?.length === 1 && p1View.json?.nextBank === 'b', [both.map((r) => [r.status, r.json?.duplicate]), third.status, p1View.json?.checks?.length]);
+  check('band: Priya’s picks point clearly to Family, with the lines she picked as most like her, by key', made?.finding === FA && made?.alternative === null && made?.clear === true && made?.closeBehind === false && JSON.stringify(made?.mostKeys) === JSON.stringify(['t.a.2.parent_child', 't.a.3.parent_child', 't.a.7.parent_child', 'w.parent_child']), made);
+  const reveal = await words('reveal', P1.token, made?.id);
+  const rKeys = Object.keys(reveal.json?.items ?? {});
+  check('band: the reveal’s words are the band’s three parts and the lines picked, 3 to 10', reveal.status === 200 && rKeys.length >= 3 && rKeys.length <= 10 && ['r.parent_child.best', 'r.parent_child.catch', 'r.parent_child.way', 't.a.2.parent_child', 'w.parent_child'].every((k) => rKeys.includes(k)), [reveal.status, rKeys]);
+  const markerEarly = await words('marker', P1.token, made?.id);
+  const markEarly = await api('PUT', `/band/checks/${made?.id}/marker`, { step: 1 }, P1.token);
+  const otherReveal = await words('reveal', A.token, made?.id);
+  check('band: the marker waits for the confirm, and another person’s check is nobody’s', markerEarly.status === 409 && markEarly.status === 409 && otherReveal.status === 404, [markerEarly.status, markEarly.status, otherReveal.status]);
+
+  // The confirm: one stage, one band row of the session, no monthly reminder.
+  const conf = await api('PUT', `/band/checks/${made?.id}/confirm`, { how: 'yes' }, P1.token);
+  const confOther = await api('PUT', `/band/checks/${made?.id}/confirm`, { how: 'picked', band: YO }, P1.token);
+  const confSame = await api('PUT', `/band/checks/${made?.id}/confirm`, { how: 'yes' }, P1.token);
+  check('band: yes opens a Family stage and writes the band row; another band on the same check is refused in words; the same yes is the same answer', conf.status === 200 && conf.json?.check?.confirmed === FA && conf.json?.stage?.relationship === FA && conf.json?.stage?.how === 'finder' && conf.json?.awayBack === null && typeof conf.json?.assessmentId === 'string' && confOther.status === 409 && /You said yes to Family on this check/.test(confOther.json?.error ?? '') && confSame.status === 200 && confSame.json?.assessmentId === conf.json?.assessmentId, [conf.status, conf.json, confOther.status, confOther.json, confSame.status]);
+  const mWords = await words('marker', P1.token, made?.id);
+  check('band: the marker’s words are the stem and three lines, with Family’s safety line beside them', mWords.status === 200 && Object.keys(mWords.json?.items ?? {}).length === 4 && Object.keys(mWords.json?.items ?? {}).every((k) => /^m\.(a\.)?parent_child/.test(k) && !k.endsWith('.name')) && /112/.test(mWords.json?.familySafety ?? ''), [mWords.status, Object.keys(mWords.json?.items ?? {}), mWords.json?.familySafety]);
+  const mark = await api('PUT', `/band/checks/${made?.id}/marker`, { step: 1 }, P1.token);
+  const markBad = await api('PUT', `/band/checks/${made?.id}/marker`, { step: 3 }, P1.token);
+  check('band: the marker sets the check and the stage; a step that is not one of three is refused', mark.status === 200 && mark.json?.check?.marker === 1 && mark.json?.stage?.marker === 1 && (await meBand(P1.token))?.stage?.marker === 1 && markBad.status === 400, [mark.status, mark.json, markBad.status]);
+  if (bandDb) {
+    const remind = bandSql('SELECT check_remind_at FROM users WHERE id = ?', P1.user.id);
+    check('band: the confirm clears the monthly reminder (no monthly note until the monthly band check)', remind && remind.check_remind_at === null, remind);
+  }
+
+  // The session as a band row reads.
+  const s1 = await api('GET', `/session?plan=1&date=${today}`, undefined, P1.token);
+  const a1 = s1.json?.assessment;
+  check('band: GET /session reads the band row: the band, its check, the band and Yourself as focus, no placements, Faith still set aside', s1.status === 200 && a1?.band === FA && a1?.bandCheckId === made?.id && [...(a1?.focus ?? [])].sort().join() === [FA, YO].sort().join() && a1?.placements?.length === 0 && JSON.stringify(a1?.away) === JSON.stringify([FT]), a1);
+  check('band: the plan follows the band: the areas suggested from it, no due check, and no move counted across the band check', s1.json?.plan?.inputs?.areas?.source === 'band' && JSON.stringify(s1.json?.plan?.inputs?.areas?.order) === JSON.stringify(bandApiAreasFromBand(FA)) && s1.json?.plan?.dueOn === null && s1.json?.plan?.nextCheck === null && (s1.json?.plan?.movement?.events ?? []).length === 0, [s1.json?.plan?.inputs?.areas, s1.json?.plan?.dueOn, s1.json?.plan?.nextCheck, s1.json?.plan?.movement]);
+  const from1 = s1.json?.plan?.inputs?.areas;
+  const keepOrder = await api('PUT', '/session/areas', { order: [], struggle: { physical: 4 }, from: from1 }, P1.token);
+  const own = ['spiritual', 'physical', 'mental', 'emotional', 'financial'];
+  const ownOrder = await api('PUT', '/session/areas', { order: own, from: keepOrder.json?.areas }, P1.token);
+  const backToBand = await api('PUT', '/session/areas', { band: true, from: ownOrder.json?.areas }, P1.token);
+  check('band: Change the order keeps the band’s order until an area moves, a moved order is the person’s own, and Use the order from your band puts it back', keepOrder.status === 200 && keepOrder.json?.areas?.source === 'band' && keepOrder.json?.areas?.struggle?.physical === 4 && ownOrder.status === 200 && ownOrder.json?.areas?.source === undefined && JSON.stringify(ownOrder.json?.areas?.order) === JSON.stringify(own) && backToBand.status === 200 && backToBand.json?.areas?.source === 'band' && JSON.stringify(backToBand.json?.areas?.order) === JSON.stringify(bandApiAreasFromBand(FA)) && backToBand.json?.areas?.struggle?.physical === 4, [keepOrder.status, keepOrder.json, ownOrder.status, ownOrder.json, backToBand.status, backToBand.json]);
+  const assessmentId = conf.json?.assessmentId;
+  const checkMap = await api('PUT', '/session/check', { id: assessmentId, sounds: { weighing: ['money'], marks: { 'self.1': 'often' } }, date: today }, P1.token);
+  const RD = { wake: '06:30', sleep: '22:30', workStart: '10:00', workEnd: '18:00', evening: '', gym: '' };
+  const days = await api('PUT', '/session/check', { id: assessmentId, realDay: RD, idealDay: { wake: '06:00', sleep: '22:00', workStart: '', workEnd: '' }, date: today }, P1.token);
+  check('band: on a band row only the days change: the lines are refused in words, and the days keep the focus', checkMap.status === 400 && checkMap.json?.error === 'On a band check, only your days change here.' && days.status === 200 && days.json?.assessment?.realDay?.wake === '06:30' && [...(days.json?.suggestedFocus ?? [])].sort().join() === [FA, YO].sort().join(), [checkMap.status, checkMap.json, days.status, days.json?.error]);
+  const again = await api('POST', '/session/assessment', { sounds: { weighing: ['money'], marks: { 'self.1': 'often' } } }, P1.token);
+  const focus = await api('PUT', '/session/focus', { focus: [YO], from: a1?.focus ?? [], date: today }, P1.token);
+  const awayBack = await api('PUT', '/session/away', { relationship: FT, away: false, date: today }, P1.token);
+  check('band: the short session, a new focus and a pillar’s Neutrality row are refused or skipped for a band row', again.status === 409 && again.json?.reason === 'band' && focus.status === 409 && /Your band sets your focus/.test(focus.json?.error ?? '') && awayBack.status === 200 && awayBack.json?.assessment?.away?.length === 0 && awayBack.json?.assessment?.placements?.length === 0 && [...(awayBack.json?.assessment?.focus ?? [])].sort().join() === [FA, YO].sort().join(), [again.status, again.json, focus.status, awayBack.status, awayBack.json?.assessment]);
+  const practices = { mantra: 'none', breathing: 'box', affirmation: `Band smoke line ${stamp}`, reading: '' };
+  const contract = { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Band one' };
+  const wrongFocus = await api('POST', '/session/plan', { focus: [YO], practices, contract, date: today }, P1.token);
+  const signed = await api('POST', '/session/plan', { focus: [YO, FA], practices, contract, date: today }, P1.token);
+  check('band: signing takes the band and Yourself as they stand, and nothing else', wrongFocus.status === 400 && /Your band sets the focus/.test(wrongFocus.json?.error ?? '') && signed.status === 201 && signed.json?.routine !== null, [wrongFocus.status, wrongFocus.json, signed.status, signed.json?.error]);
+  // A band user has no map, so the routine's notes never send them to one (fix-b1, 2026-12-01).
+  const bandNotes = [...(signed.json?.routine?.general ?? []), ...(signed.json?.routine?.exceptional ?? [])].map((b) => b.note ?? '');
+  check('band: a band plan’s routine never names the map in its notes', bandNotes.length > 0 && bandNotes.every((n) => !/\bmap\b/i.test(n)) && (signed.json?.routine?.general ?? []).some((b) => b.key === 'skills' && b.note === 'A lesson, then a few lines in your journal about how today went.'), bandNotes);
+  const answered = await api('POST', '/onboarding', { answers: [shortFoundation(FA), shortFoundation(YO)] }, P1.token);
+  const built = await api('POST', '/onboarding/build', { relationships: [FA, YO], date: today }, P1.token);
+  check('band: both pyramids build from their templates', answered.status === 200 && built.status === 201 && [FA, YO].every((k) => (built.json?.nodes ?? []).some((n) => n.kind === 'pillar' && n.relationship === k)), [answered.status, built.status, built.json?.error]);
+  const kept = (await api('GET', `/session?date=${today}`, undefined, P1.token)).json?.routine?.practices;
+  const resigned = await api('POST', '/session/plan', { focus: [FA, YO], practices: kept, contract, date: today }, P1.token);
+  check('band: a second signing keeps the practices it is sent', resigned.status === 201 && resigned.json?.routine?.practices?.affirmation === practices.affirmation, [resigned.status, resigned.json?.routine?.practices]);
+  if (bandDb) check('band: signing sets no monthly reminder for a band user', bandSql('SELECT check_remind_at FROM users WHERE id = ?', P1.user.id)?.check_remind_at === null, '');
+  const plus31 = new Date(Date.parse(`${today}T00:00:00Z`) + 31 * 86_400_000).toISOString().slice(0, 10);
+  await api('PATCH', '/me/modules', { key: 'life', on: false }, P1.token);
+  const brief = await api('GET', `/home/brief?date=${plus31}&hour=9`, undefined, P1.token);
+  await api('PATCH', '/me/modules', { key: 'life', on: true }, P1.token);
+  check('band: Home’s brief never offers the monthly check or the first area’s step to a band user', brief.status === 200 && !(brief.json?.brief?.actions ?? []).some((x) => x.key === 'plan-check' || x.key === 'plan-next'), brief.json?.brief?.actions);
+  check('band: All tables lists Band checks and Band stages once the finder was taken', (await tablesOf(P1.token)).filter((k) => k === 'bandChecks' || k === 'bandStages').length === 2, '');
+  const out = (await api('GET', '/me/export', undefined, P1.token)).json ?? {};
+  const outText = JSON.stringify(out);
+  check('band: the export holds the checks by key (never the run’s name or the words’ hash), the stage and the team’s read, and no line of the bank', out.bandChecks?.length === 1 && !('ref' in (out.bandChecks?.[0] ?? {})) && !('words_hash' in (out.bandChecks?.[0] ?? {})) && out.bandStages?.length === 1 && out.bandPilot?.[0]?.read === FA && !bankLines.some((t) => outText.includes(t)), [out.bandChecks?.length, out.bandStages?.length, out.bandPilot]);
+  const leave = await api('PUT', '/band/pilot', { agree: false }, P1.token);
+  const leaveAgain = await api('PUT', '/band/pilot', { agree: false }, P1.token);
+  check('band: leaving the pilot removes the row; a second time says they are not on it', leave.status === 200 && leave.json?.pilot === null && leaveAgain.status === 404, [leave.status, leave.json, leaveAgain.status]);
+  const kept1 = await api('POST', '/pillars/clear', { session: false }, P1.token);
+  const view1 = await api('GET', '/band', undefined, P1.token);
+  const cleared1 = await api('POST', '/pillars/clear', { session: true }, P1.token);
+  const view2 = await api('GET', '/band', undefined, P1.token);
+  check('band: Clear my pillars keeps the band with its switch off, and clears it with the switch on', kept1.status === 200 && view1.json?.checks?.length === 1 && view1.json?.stage !== null && cleared1.status === 200 && cleared1.json?.session === true && view2.json?.checks?.length === 0 && view2.json?.stage === null, [kept1.status, view1.json?.checks?.length, cleared1.json, view2.json?.checks?.length]);
+
+  // P2: the refusals, a heavy feeling, Let me pick, the band set aside, an erase and the delete.
+  const p2Email = `band-two-${stamp}@smoke.test`;
+  const P2 = await signup(p2Email, `Band-two-${stamp}-Kept9`, 'Band two');
+  await api('POST', '/admin/band/pilot', { who: p2Email, read: YO }, A.token);
+  await api('PUT', '/band/pilot', { agree: true }, P2.token);
+  const wrongBank = await pick(P2.token, `band-${stamp}-p2b`, 'b', priya);
+  const ctor = await pick(P2.token, `band-${stamp}-p2c`, 'a', { ...priya, sets: [{ n: 1, most: 'constructor', least: SL }, ...priya.sets.slice(1)] });
+  const outside = await pick(P2.token, `band-${stamp}-p2o`, 'a', { ...priya, situation: { most: SL, least: FT } });
+  const noFeeling = await pick(P2.token, `band-${stamp}-p2f`, 'a', guruRun);
+  const badRef = await pick(P2.token, 'x', 'a', priya);
+  check('band: a wrong bank answers 409 with the right one; "constructor", a situation band outside the four, a missing feeling and a bad run name are refused in words', wrongBank.status === 409 && wrongBank.json?.bank === 'a' && ctor.status === 400 && outside.status === 400 && /response most like you/.test(outside.json?.error ?? '') && noFeeling.status === 400 && noFeeling.json?.error === 'Pick the feeling that comes up most.' && badRef.status === 400, [wrongBank.status, wrongBank.json, ctor.status, outside.status, noFeeling.json, badRef.status]);
+  const heavy = await pick(P2.token, `band-${stamp}-p2h`, 'a', guruRun, { feeling: 'hopeless' });
+  const hv = heavy.json?.check;
+  check('band: a clear Teachers lead with a heavy feeling never finds Teachers or Faith, and keeps only that it was heavy', heavy.status === 201 && hv?.finding === FA && hv?.alternative === TE && hv?.heavy === true && hv?.closeBehind === false && (!bandDb || bandSql('SELECT heavy FROM band_checks WHERE id = ?', hv?.id)?.heavy === 1), [heavy.status, hv]);
+  // Two taps at once (fix-b1, 2026-12-01): each answers the same, and the check holds one band row of the session, never two.
+  const [picked, pickedTwin] = await Promise.all([api('PUT', `/band/checks/${hv?.id}/confirm`, { how: 'picked', band: LO }, P2.token), api('PUT', `/band/checks/${hv?.id}/confirm`, { how: 'picked', band: LO }, P2.token)]);
+  const twinRows = bandSql('SELECT COUNT(*) AS n FROM assessments WHERE user_id = ? AND band_check_id = ?', P2.user.id, hv?.id);
+  check('band: two confirms of one check sent together both answer the same band row, and the check holds one', picked.status === 200 && pickedTwin.status === 200 && typeof picked.json?.assessmentId === 'string' && pickedTwin.json?.assessmentId === picked.json?.assessmentId && (!bandDb || twinRows?.n === 1), [picked.status, pickedTwin.status, picked.json?.assessmentId, pickedTwin.json?.assessmentId, twinRows]);
+  const s2 = (await api('GET', `/session?plan=1&date=${today}`, undefined, P2.token)).json;
+  check('band: Let me pick opens the picked band; an account with no earlier day starts at 7am and 11pm', picked.status === 200 && picked.json?.check?.how === 'picked' && picked.json?.stage?.how === 'picked' && s2?.assessment?.band === LO && s2?.assessment?.realDay?.wake === '07:00' && s2?.assessment?.realDay?.sleep === '23:00' && s2?.plan?.inputs?.areas?.source === 'band', [picked.status, picked.json, s2?.assessment?.realDay]);
+  const awayBand = await api('PUT', '/session/away', { relationship: LO, away: true, date: today }, P2.token);
+  const awayOther = await api('PUT', '/session/away', { relationship: FT, away: true, date: today }, P2.token);
+  check('band: the band cannot be set aside; another pillar set aside writes no Neutrality row and leaves the focus', awayBand.status === 409 && awayBand.json?.error === 'Your band cannot be set aside.' && awayOther.status === 200 && JSON.stringify(awayOther.json?.assessment?.away) === JSON.stringify([FT]) && awayOther.json?.assessment?.placements?.length === 0 && [...(awayOther.json?.assessment?.focus ?? [])].sort().join() === [LO, YO].sort().join(), [awayBand.status, awayBand.json, awayOther.status, awayOther.json?.assessment]);
+  const erased = await api('POST', '/me/reset', {}, P2.token);
+  const afterErase = await api('GET', '/band', undefined, P2.token);
+  check('band: an erase of progress empties the band checks and stages, and the pilot place stays', erased.status === 200 && afterErase.json?.checks?.length === 0 && afterErase.json?.stage === null && afterErase.json?.pilot === 'yes' && afterErase.json?.nextBank === 'a', [erased.status, afterErase.json]);
+  const fresh = await pick(P2.token, `band-${stamp}-p2z`, 'a', priya);
+  const gone = await api('DELETE', '/me', { confirm: 'DELETE' }, P2.token);
+  if (bandDb) {
+    // Plain `?` three times (node:sqlite binds a positional argument to each `?`, and refuses one argument for a repeated `?1`).
+    const left = bandSql('SELECT (SELECT COUNT(*) FROM band_checks WHERE user_id = ?) + (SELECT COUNT(*) FROM band_stages WHERE user_id = ?) + (SELECT COUNT(*) FROM band_pilot WHERE user_id = ?) AS n', P2.user.id, P2.user.id, P2.user.id);
+    check('band: deleting the account removes the checks, the stages and the pilot row', fresh.status === 201 && gone.status === 200 && left?.n === 0, [fresh.status, gone.status, left]);
+  } else check('band: deleting the account answers', fresh.status === 201 && gone.status === 200, [fresh.status, gone.status]);
+  // The device account leaves the pilot list, so a kept database does not gather them.
+  await api('DELETE', `/admin/band/pilot/${devId}`, undefined, A.token);
+  bandDb?.close();
+}
+
+import { BAND_WORDS as SESSION_BAND_WORDS } from '../../apps/api/src/bandWords.ts';
+import { readdirSync as bandSessionReadDir } from 'node:fs';
+section('Band finder session: screens keep the table’s words in the Worker');
+{
+  // Round 12, workflow B (2026-12-01): the band finder's screens draw only what GET /band/words answers, held in memory. These read the
+  // screens' own files; the routes are checked in the section above, and the cards themselves in a browser (the lead's browser agent).
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const bandDir = new URL('../../apps/web/src/components/band/', import.meta.url);
+  const names = bandSessionReadDir(bandDir).filter((n) => /\.(tsx?|css)$/.test(n));
+  const srcs = [...names.map((n) => [n, siteReadFile(new URL(n, bandDir), 'utf8')]), ['lib/bandApi.ts', web('lib/bandApi.ts')]];
+  // Each sentence of 20 characters or more in the bank, as bandWords.test.ts and scripts/reference/check.mjs look for them.
+  const lines = [...new Set(SESSION_BAND_WORDS.flatMap((w) => [w.text, ...(w.choices ?? []), ...(w.follow ? [w.follow] : [])]).flatMap((t) => t.split(/(?<=[.!?…][’)]?)\s+/u)).filter((s) => s.length >= 20))];
+  const leaks = srcs.filter(([, t]) => /(?:from\s*|import\s*\(\s*)['"][^'"]*(?:bandWords|api\/src)[^'"]*['"]/.test(t) || lines.some((l) => t.includes(l))).map(([n]) => n);
+  check('band session: no file of the band finder’s screens imports the words bank or carries a line of it', names.length >= 9 && lines.length > 300 && leaks.length === 0, leaks);
+  check('band session: the screens read the words only through GET /band/words, and nothing goes to the tab’s storage', ['BandPicks.tsx', 'BandReveal.tsx', 'BandMarker.tsx'].every((n) => srcs.find(([x]) => x === n)?.[1].includes('useBandWords(')) && srcs.every(([, t]) => !/localStorage|sessionStorage/.test(t)), '');
+  const pick = web('components/band/BandPick.tsx');
+  check('band session: the pick circles are plain ink, never a band colour, the dot drawn in the colour made for ink', !/--color-r|--deep-|data-pillar/.test(pick) && pick.includes('var(--color-on-ink)') && pick.includes('var(--tick-empty)'), '');
+  const reveal = web('components/band/BandReveal.tsx');
+  check('band session: the reveal carries the session’s care line, the starting point line and the caption', ['SOUNDS_CARE_LINE', 'REVEAL_YOURS', 'REVEAL_CAPTION', 'BandPicture'].every((w) => reveal.includes(w)), '');
+  check('band session: no screen of it says frequency, the trademark, a Courage line or a number from the scale', srcs.every(([, t]) => !/frequency|Map of Consciousness|Courage|MapLadder|ConsciousnessMap/i.test(t)), '');
+  const picks = web('components/band/BandPicks.tsx');
+  check('band session: the picks show no count and no duration, and a screen moves on only after a pick, never on an arrow key', !/ of \$\{steps|Question \$\{|\$\{at \+ 1\}|minutes?/i.test(picks) && picks.includes('pruneBandDraft(') && pick.includes('aria-pressed={on}') && !/const pickFeeling[^}]*setAt\(/.test(picks), '');
+  const app = web('App.tsx');
+  const route = web('components/band/SessionRoute.tsx');
+  check('band session: /session is SessionRoute, which keeps the short session for everyone the gate does not let in', app.includes("{ path: '/session', element: <SessionRoute /> }") && !app.includes("import('./screens/SessionChat')") && route.includes("import('../../screens/SessionChat')") && route.includes('b?.stage || (b?.may && !old)'), '');
+  // SessionChat.tsx is not edited by workflow B (its sha256 before B is in R12/build/band-session-notes.md); it holds no band finder code.
+  check('band session: the short session’s own screen holds no band finder code', !/\bband/i.test(web('screens/SessionChat.tsx')), '');
+  const sign = web('components/session/SignCard.tsx');
+  const plan = web('components/band/BandPlanCard.tsx');
+  check('band session: the plan card fixes the focus to the band and Yourself, with Change the order in place, and signing waits while it is open', sign.includes('fixed?: { line: string; note: string; waiting?: string | null }') && plan.includes('bandFocus(band)') && plan.includes("waiting: orderOpen ? 'Save or close Change the order first.' : null") && plan.includes('Use the order from your band'), '');
+  const panel = web('components/LifeMapPanel.tsx');
+  const tower = web('screens/Tower.tsx');
+  check('band session: with a band, the life map draws the band card and leaves out the old checks, the map parts and the scale', panel.includes('{banded && <BandSummary band={banded} />}') && panel.includes('{!checkDue && !banded && (') && panel.includes('{!banded && (') && tower.includes('{!banded && (') && tower.includes('!banded && checkDue('), '');
+  // fix-b2 (2026-12-01, round 12 workflow B's review): the screens say what is true for a band user, and the session's own machinery holds.
+  const chatSrcB = web('screens/SessionChat.tsx');
+  const bandChat = web('components/band/BandSession.tsx');
+  const summary = web('components/band/BandSummary.tsx');
+  const areaPanel = web('components/AreaPanel.tsx');
+  const planApi = web('lib/lifePlanApi.ts');
+  const coachPlan = web('components/CoachLifePlan.tsx');
+  check('band fixes: a visit that asked for the map walk keeps it after the short session takes the walk off the address', route.includes('const oldVisit = useRef<boolean | null>(null);') && route.includes('if (oldVisit.current === null || asksOld) oldVisit.current = asksOld;') && route.includes("else if (params.has('fresh')) oldVisit.current = false;") && route.includes('const old = oldVisit.current;') && !route.includes("const old = params.get('check')"), '');
+  check('band fixes: Start over makes say again with the new kept refs, in both chats', bandChat.includes('[reduce, scope, round],') && chatSrcB.includes('[reduce, scope, round],'), '');
+  check('band fixes: the way off the pilot is on the intro and the picks, and leaving with the gate shut forgets this chat', bandChat.includes("const pilotHere = chat.stage.part === 'intro' || chat.stage.part === 'picks';") && bandChat.includes('<PilotLine className="mt-sm" onLeft={leftPilot} />') && bandChat.includes('if (!brief.may && !brief.stage) forgetKept(scope);') && summary.includes('onLeft?.(brief);'), '');
+  check('band fixes: the resume words say a yes moves the focus and signing again starts the routine and its streak again', bandChat.includes('Change my deal signs your plan again, so your routine and its streak start fresh from your times.') && !bandChat.includes('Change my deal keeps your band and your routine as they are.'), '');
+  check('band fixes: links into the life map’s Where you are now and How you have moved land on the band card', summary.includes('data-land="life-map-now-heading life-map-moved"'), '');
+  check('band fixes: an area app says a band state once, never shows a rank move across the switch, and Home never reads the plan for a band user', areaPanel.includes("{step.state !== 'band' && (") && areaPanel.includes('{view.checks >= 2 && !view.inputs.band && (') && areaPanel.includes('checks: q.data.checks.filter((c) => Boolean(c.band) === side)') && areaPanel.includes('useLifePlan(could, { band: false })') && planApi.includes("const skip = opts.band === false && Boolean(session.data?.assessment?.band);") && planApi.includes('enabled && has && !skip,'), '');
+  check('band fixes: Pillars says each card shows the map only when the cards draw one', tower.includes('{!banded && <span className={names.length ?') && tower.includes('banded={Boolean(assessment.band)}') && tower.includes("seen.assessment.band ? ':band'"), '');
+  check('band fixes: a coach of a student with no map reads no all-clear, no false moves and no monthly review', coachPlan.includes('const mapless = Boolean(plan.mapless);') && coachPlan.includes('{plan.checks > 1 && !mapless && (') && web('screens/CoachStudent.tsx').includes('monthly={!d.lifeMap?.plan?.mapless}'), '');
+}
+
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).
 await admin('POST', `/admin/users/${A.user.id}/role`, { role: 'user' });
 // And every other account this run raised through the key and left raised.
@@ -14836,6 +15328,205 @@ section('Round 11 verify: a stale tab, the session’s drafts and the brief’s 
 }
 
 // The guard: every route and tick this suite reached stays under the ceiling. On Workers Free the 51st D1 query of an invocation fails.
+section('Clear my pillars: removes the pyramids, keeps the ticks');
+{
+  // POST /pillars/clear and /pillars/:key/clear (2026-12-01, apps/api/src/clearPillars.ts): every pyramid and every task not ticked go, with
+  // their subtasks and the vibe check answers, and with `session` the strategy session's checks, routine and contract. Ticked tasks stay,
+  // moved out of their projects, so the Done tasks page lists them under No project; xp, points and badges never move.
+  const clEmail = `clear-${stamp}@smoke.test`;
+  const CL = await signup(clEmail, `Clear-${stamp}-Kept9`, 'Clear person');
+  const CO = await signup(`clear-other-${stamp}@smoke.test`, `Clear-other-${stamp}-Kept9`, 'Clear other');
+  const CK = await signup(`clear-coach-${stamp}@smoke.test`, `Clear-coach-${stamp}-Kept9`, 'Clear coach');
+  const nodesOf = async (token, q = '') => (await api('GET', `/nodes${q}`, undefined, token)).json?.nodes ?? [];
+  const meOf = async (token) => (await api('GET', '/me', undefined, token)).json;
+  const clearAll = (session, token = CL.token, headers) => api('POST', '/pillars/clear', session === undefined ? {} : { session }, token, headers);
+
+  check('clear my pillars: both doors have their own limit', ['/pillars/clear', '/pillars/:key/clear'].every((p) => ROUTE_LIMITS.some((r) => r.method === 'POST' && r.path === p && r.limit === 'clearPillars')) && LIMITS.clearPillars?.max === 10, '');
+  check('clear my pillars: needs a session', (await api('POST', '/pillars/clear', { session: false })).status === 401);
+  const ctor = await api('POST', '/pillars/constructor/clear', {}, CL.token);
+  check('clear my pillars: a pillar that is not one ("constructor") is a 404', ctor.status === 404, [ctor.status, ctor.json]);
+  const unsaid = await clearAll(undefined);
+  check('clear my pillars: whether to clear the session must be said, in words', unsaid.status === 400 && /strategy session/.test(unsaid.json?.error ?? ''), unsaid.json);
+  const viaAi = await clearAll(false, CL.token, { 'X-Kreators-Via': 'assistant' });
+  check('clear my pillars: AI chat is refused', viaAi.status === 403, viaAi.status);
+
+  // Two pyramids with their answers, a session with a contract, open, let-go and ticked tasks, subtasks, and a coach.
+  const answered = await api('POST', '/onboarding', { answers: [shortFoundation('self'), shortFoundation('guru')] }, CL.token);
+  const built = await api('POST', '/onboarding/build', { relationships: ['self', 'guru'], date: today, picks: { self: { project: 'Clear self project' }, guru: { project: 'Clear guru project' } } }, CL.token);
+  const proj = (k) => (built.json?.nodes ?? []).find((n) => n.kind === 'project' && n.relationship === k);
+  const tickable = (k) => (built.json?.nodes ?? []).find((n) => n.kind === 'task' && n.relationship === k && (!n.doDate || n.doDate <= today));
+  check('clear my pillars: two pyramids built from answers', answered.status === 200 && built.status === 201 && proj('self')?.id && proj('guru')?.id && tickable('self')?.id && tickable('guru')?.id, [answered.status, built.status]);
+  const open = await api('POST', '/nodes', { kind: 'task', parentId: proj('self')?.id, relationship: 'self', title: 'Clear smoke open task' }, CL.token);
+  const letGo = await api('POST', '/nodes', { kind: 'task', parentId: proj('guru')?.id, relationship: 'guru', title: 'Clear smoke let go' }, CL.token);
+  const openSub = await api('POST', `/nodes/${open.json?.node?.id}/subtasks`, { title: 'Clear smoke open step' }, CL.token);
+  const doneSub = await api('POST', `/nodes/${tickable('self')?.id}/subtasks`, { title: 'Clear smoke done step' }, CL.token);
+  const archived = await api('PATCH', `/nodes/${letGo.json?.node?.id}`, { status: 'archived' }, CL.token);
+  const ticks = [];
+  for (const k of ['self', 'guru']) ticks.push(await api('POST', `/nodes/${tickable(k)?.id}/complete`, { date: today }, CL.token));
+  check('clear my pillars: an open task, a let-go one, two subtasks and two ticks that paid', open.status === 201 && letGo.status === 201 && openSub.status === 201 && doneSub.status === 201 && archived.status === 200 && ticks.every((t) => t.status === 200 && t.json?.totalXp > 0), [open.status, letGo.status, openSub.status, doneSub.status, archived.status, ticks.map((t) => [t.status, t.json?.error])]);
+  const sounds = await api('POST', '/session/assessment', { sounds: { weighing: ['money'], marks: { 'self.1': 'often', 'guru.1': 'sometimes' } }, away: [] }, CL.token);
+  const signed = await api('POST', '/session/plan', { focus: sounds.json?.suggestedFocus ?? ['self'], practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Clear person' }, date: today }, CL.token);
+  check('clear my pillars: a session with a signed contract', sounds.status === 201 && signed.status === 201 && signed.json?.contract?.checkinTime === '21:00', [sounds.status, sounds.json?.error, signed.status, signed.json?.error]);
+  await admin('POST', `/admin/users/${CK.user.id}/permissions`, { permissions: ['coach'] });
+  const linked = await admin('POST', '/admin/coaching/links', { coachId: CK.user.id, student: clEmail, mode: 'link' });
+  check('clear my pillars: a coach linked to them', linked.status === 201 && linked.json?.link?.status === 'active', [linked.status, linked.json]);
+  // The other person's pyramid, which no clear here may touch.
+  await api('POST', '/onboarding/build', { relationships: ['self'], date: today, picks: { self: { project: 'Clear other project' } } }, CO.token);
+  const otherBefore = (await nodesOf(CO.token)).length;
+
+  // An assistant write on a task that will be cleared, for its Undo after (only with the stand-in model).
+  const aiStatus = await api('GET', '/assistant', undefined, CL.token);
+  const clMock = aiStatus.json?.model === 'smoke-mock';
+  let aiReceipt = null;
+  if (clMock) {
+    await admin('POST', `/admin/users/${CL.user.id}/plan`, { plan: 'pro', days: 30 });
+    const said = await api('POST', '/assistant', { messages: [{ role: 'user', text: `DO ${JSON.stringify([{ name: 'add_to_pyramid', args: { pillar: 'self', layer: 'task', title: 'Clear smoke from chat', under: proj('self')?.id, doDate: 'none' } }])}` }], context: { path: '/tower', date: today, timeZone: 'UTC' } }, CL.token);
+    aiReceipt = said.json?.receipts?.[0] ?? null;
+    check('clear my pillars: AI chat added a task with an Undo', aiReceipt?.status === 'done' && aiReceipt?.undo === true, said.json?.receipts);
+  } else console.log('  (no stand-in model on this server: the AI chat Undo check is left out)');
+
+  const before = await meOf(CL.token);
+  const nodesBefore = await nodesOf(CL.token);
+  const pyramidsBefore = nodesBefore.filter((n) => n.kind === 'pillar').length;
+  // GET /nodes leaves out what was let go: the one task let go above is added back.
+  const tasksBefore = nodesBefore.filter((n) => n.kind === 'task' && n.status !== 'done').length + 1;
+  const doneIds = nodesBefore.filter((n) => n.kind === 'task' && n.status === 'done').map((n) => n.id).sort();
+  const badgesBefore = [...(before?.badges ?? [])].sort();
+
+  // Clear every pillar, the session kept.
+  const first = await clearAll(false);
+  check('clear my pillars: the counts are what went: two pyramids and every task not ticked', first.status === 200 && first.json?.pyramids === 2 && pyramidsBefore === 2 && first.json?.tasks === tasksBefore && first.json?.answers > 0 && first.json?.session === false, [first.status, first.json, pyramidsBefore, tasksBefore]);
+  const after = await meOf(CL.token);
+  const nodesAfter = await nodesOf(CL.token);
+  check('clear my pillars: only the ticked tasks are left, each out of its project, its pillar kept', JSON.stringify(nodesAfter.map((n) => n.id).sort()) === JSON.stringify(doneIds) && nodesAfter.every((n) => n.kind === 'task' && n.status === 'done' && n.parentId === null) && nodesAfter.some((n) => n.relationship === 'guru'), nodesAfter.map((n) => [n.kind, n.status, n.parentId, n.relationship]));
+  check('clear my pillars: xp, points, the streak and badges never move', after?.user?.xp === before?.user?.xp && after?.user?.points === before?.user?.points && after?.user?.streak === before?.user?.streak && JSON.stringify([...(after?.badges ?? [])].sort()) === JSON.stringify(badgesBefore) && ['self', 'guru'].every((k) => after?.relationships?.find((r) => r.key === k)?.xp === before?.relationships?.find((r) => r.key === k)?.xp), [before?.user?.xp, after?.user?.xp, before?.user?.points, after?.user?.points]);
+  check('clear my pillars: no pyramid and no answer is left, and the vibe score is back to 0', ['self', 'guru'].every((k) => { const r = after?.relationships?.find((x) => x.key === k); return r?.pillars === 0 && r?.answered === false && r?.score === 0; }), after?.relationships);
+  const keptSteps = await api('GET', `/nodes/${tickable('self')?.id}/subtasks`, undefined, CL.token);
+  check('clear my pillars: a ticked task keeps its subtasks', keptSteps.status === 200 && (keptSteps.json?.subtasks ?? []).some((s) => s.title === 'Clear smoke done step'), [keptSteps.status, keptSteps.json]);
+  const sessKept = await api('GET', `/session?date=${today}`, undefined, CL.token);
+  check('clear my pillars: with the switch off the strategy session stays', sessKept.json?.assessment !== null && sessKept.json?.contract !== null && sessKept.json?.routine !== null, [sessKept.json?.assessment === null, sessKept.json?.contract === null]);
+  const untick = await api('POST', `/nodes/${tickable('self')?.id}/uncomplete`, {}, CL.token);
+  check('clear my pillars: a cleared tick cannot be unticked, said in words', untick.status === 400 && untick.json?.error === 'Its pyramid was cleared, so this tick stays.', [untick.status, untick.json]);
+  const pillarDone = await api('GET', '/nodes/done?relationship=self', undefined, CL.token);
+  check('clear my pillars: a pillar’s done tasks still list them', pillarDone.status === 200 && (pillarDone.json?.tasks ?? []).some((t) => t.id === tickable('self')?.id), [pillarDone.status, pillarDone.json?.total]);
+  const doneAll = await api('GET', `/today/done-list?day=${today}&kind=all&numbers=1&count=1`, undefined, CL.token);
+  const doneNone = await api('GET', `/today/done-list?day=${today}&kind=all&count=1&project=none`, undefined, CL.token);
+  const doneByProject = await api('GET', `/today/done-list?day=${today}&kind=all&view=project`, undefined, CL.token);
+  check('clear my pillars: Done tasks lists them under No project, in By project and the Project filter', doneAll.status === 200 && doneAll.json?.total === doneIds.length && doneAll.json?.noProject === true && doneNone.json?.total === doneIds.length && (doneByProject.json?.tasks ?? []).every((t) => t.projectTitle === null && t.parentId === null), [doneAll.status, doneAll.json?.total, doneAll.json?.noProject, doneNone.json?.total]);
+  const clLog = await api('GET', '/me/coach/log', undefined, CL.token);
+  const clearLines = (clLog.json?.log ?? []).filter((l) => l.action === 'pillars.clear');
+  check('clear my pillars: the coach’s log says it once', clearLines.length === 1 && /cleared their pillars/.test(clearLines[0]?.label ?? ''), clLog.json?.log?.map((l) => [l.action, l.label]));
+  if (clMock && aiReceipt) {
+    const undo = await api('POST', `/assistant/actions/${aiReceipt.id}/undo`, { date: today }, CL.token);
+    check('clear my pillars: an old AI chat Undo says the task is already gone, and loses its Undo', undo.status === 409 && undo.json?.error === 'It is already gone, so there is nothing to undo.' && undo.json?.receipt?.undo === false, [undo.status, undo.json]);
+  }
+
+  // A second send clears nothing, says so, and writes no second line.
+  const again = await clearAll(false);
+  const logAgain = await api('GET', '/me/coach/log', undefined, CL.token);
+  check('clear my pillars: a second send is safe: nothing more goes, and no second line', again.status === 200 && again.json?.pyramids === 0 && again.json?.tasks === 0 && again.json?.answers === 0 && again.json?.session === false && (logAgain.json?.log ?? []).filter((l) => l.action === 'pillars.clear').length === 1 && JSON.stringify((await nodesOf(CL.token)).map((n) => n.id).sort()) === JSON.stringify(doneIds), [again.status, again.json]);
+
+  // Clear this pyramid: one pillar only, the others and the session kept.
+  const rebuilt = await api('POST', '/onboarding/build', { relationships: ['self', 'guru'], date: today, picks: { self: { project: 'Clear self again' }, guru: { project: 'Clear guru again' } } }, CL.token);
+  const guruBefore = (await nodesOf(CL.token, '?relationship=guru')).filter((n) => !(n.kind === 'task' && n.status === 'done')).length;
+  const selfOpen = (await nodesOf(CL.token, '?relationship=self')).filter((n) => n.kind === 'task' && n.status !== 'done').length;
+  const one = await api('POST', '/pillars/self/clear', {}, CL.token);
+  const selfAfter = await nodesOf(CL.token, '?relationship=self');
+  const guruAfter = (await nodesOf(CL.token, '?relationship=guru')).filter((n) => !(n.kind === 'task' && n.status === 'done')).length;
+  const sessOne = await api('GET', `/session?date=${today}`, undefined, CL.token);
+  check('clear my pillars: Clear this pyramid takes one pillar’s pyramid and tasks, and leaves the rest and the session', rebuilt.status === 201 && one.status === 200 && one.json?.pyramids === 1 && one.json?.tasks === selfOpen && one.json?.session === false && selfAfter.every((n) => n.kind === 'task' && n.status === 'done') && guruAfter === guruBefore && guruBefore > 0 && sessOne.json?.assessment !== null, [rebuilt.status, one.status, one.json, selfOpen, guruBefore, guruAfter]);
+  const oneLog = await api('GET', '/me/coach/log', undefined, CL.token);
+  check('clear my pillars: the coach’s log names the pyramid', (oneLog.json?.log ?? []).some((l) => l.action === 'pillars.clear' && /cleared their Yourself pyramid/.test(l.label)), oneLog.json?.log?.map((l) => l.label));
+
+  // Every pillar with the session: the checks, routine and contract go; the check-in time stays.
+  const withSession = await clearAll(true);
+  const sessGone = await api('GET', `/session?date=${today}`, undefined, CL.token);
+  const meLast = await meOf(CL.token);
+  check('clear my pillars: with the switch on the strategy session goes too, and the check-in time stays', withSession.status === 200 && withSession.json?.pyramids === 1 && withSession.json?.session === true && sessGone.json?.assessment === null && sessGone.json?.contract === null && sessGone.json?.routine === null && meLast?.user?.reminderTime === '21:00' && meLast?.user?.xp === before?.user?.xp, [withSession.status, withSession.json, sessGone.json?.assessment === null, meLast?.user?.reminderTime]);
+  check('clear my pillars: another person’s pyramid is never touched', (await nodesOf(CO.token)).length === otherBefore && otherBefore > 0, otherBefore);
+}
+
+// The lock a cleared tick says (round 12, fix-a1): one copy in shared, read by the server and every box.
+import { CLEARED_TICK_LOCK as FIX_CLEARED_LOCK } from '../../packages/shared/src/index.ts';
+section('Round 12 fixes: Change the order and Clear my pillars');
+{
+  // The round-12 review's findings on Change the order and Clear my pillars (2026-12-01, fixer fix-a1): ranks kept before a full order was
+  // the ranking, put right by migration 0225; the lead under a full order; a coach hears of a clear only through a part they share; a focus
+  // round whose task went; a cleared tick locked before a tap; and the screens' words and places.
+  const FX = await signup(`fixa1-${stamp}@smoke.test`, `Fixa1-${stamp}-Kept9`, 'Fix person');
+  const FK = await signup(`fixa1-coach-${stamp}@smoke.test`, `Fixa1-coach-${stamp}-Kept9`, 'Fix coach');
+  const ORDER5 = ['mental', 'spiritual', 'emotional', 'financial', 'physical'];
+  // The lead under a full order: a struggle rated leads, never the order's own line, which only repeats the rank.
+  const onboard = await api('POST', '/session/assessment', { sounds: { weighing: [], marks: { 'self.1': 'often', 'parent_child.1': 'often' } }, away: [], areas: { order: ORDER5, struggle: { mental: 4 } } }, FX.token);
+  const mental = (onboard.json?.plan?.areas ?? []).find((r) => r.area === 'mental');
+  const spiritual = (onboard.json?.plan?.areas ?? []).find((r) => r.area === 'spiritual');
+  check('fix-a1: under a full order a struggle leads, never the order’s line; with nothing else it is the order', onboard.status === 201 && mental?.rank === 1 && mental?.ordered === true && mental?.lead === 'You rated it a big struggle.' && spiritual?.rank === 2 && /on what matters most to you\.$/.test(spiritual?.lead ?? ''), [onboard.status, onboard.json?.error, mental?.lead, spiritual?.lead]);
+
+  // Migration 0225, on this run's own database only: a check kept by the older weighted rule beside a full order is put right, so the next
+  // check shows no rank move nobody made.
+  if (ORIGIN !== 'http://127.0.0.1:8788' || !invitesStateExists(invitesState)) console.log('  (not this run’s own server, so the kept ranks are not planted)');
+  else {
+    const weighted = JSON.stringify([['emotional', 63], ['mental', 50], ['financial', 38], ['spiritual', 33], ['physical', 10]].map(([area, points], i) => ({ area, rank: i + 1, points, struggle: null, score: null })));
+    smokeDb(`UPDATE assessments SET area_rank_json = '${weighted}' WHERE user_id = '${FX.user.id}'`);
+    invitesExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', invitesState, '-y', '--file', 'migrations/0225_area_ranks_own_order.sql'], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' });
+    const month = await api('POST', '/session/assessment', { kind: 'monthly', sounds: { weighing: [], marks: { 'self.1': 'often', 'parent_child.1': 'often' } }, away: [], areas: { order: ORDER5, struggle: { mental: 4 } } }, FX.token);
+    const rankMoves = (month.json?.plan?.movement?.events ?? []).filter((e) => e.kind === 'rank');
+    const progress = await api('GET', `/session/progress?date=${today}`, undefined, FX.token);
+    const oldest = (progress.json?.checks ?? []).at(-1);
+    check('fix-a1: migration 0225 puts a kept ranking right for the person’s own order, and the next check shows no rank move', month.status === 201 && rankMoves.length === 0 && JSON.stringify([...(oldest?.ranks ?? [])].sort((a, b) => a.rank - b.rank).map((r) => r.area)) === JSON.stringify(ORDER5) && (oldest?.ranks ?? []).find((r) => r.area === 'emotional')?.points === 63, [month.status, month.json?.error, rankMoves.map((e) => e.text), oldest?.ranks]);
+  }
+
+  // A coach hears of a clear only through a part the student shares with them.
+  await api('POST', '/onboarding', { answers: [shortFoundation('self'), shortFoundation('guru')] }, FX.token);
+  const built = await api('POST', '/onboarding/build', { relationships: ['self', 'guru'], date: today, picks: { self: { project: 'Fix self project' }, guru: { project: 'Fix guru project' } } }, FX.token);
+  await admin('POST', `/admin/users/${FK.user.id}/permissions`, { permissions: ['coach'] });
+  const linked = await admin('POST', '/admin/coaching/links', { coachId: FK.user.id, student: `fixa1-${stamp}@smoke.test`, mode: 'link' });
+  const linkId = linked.json?.link?.id;
+  const shareOff = await api('PATCH', `/me/coach/links/${linkId}/share`, { pillars: false, routine: false, lifeMap: false }, FX.token);
+  // A task ticked on today, then its pyramid cleared: the month's day sheet marks it, and the focus rounds on another of its tasks stay usable.
+  const task = (k) => (built.json?.nodes ?? []).find((n) => n.kind === 'task' && n.relationship === k && (!n.doDate || n.doDate <= today));
+  const dated = await api('PATCH', `/nodes/${task('self')?.id}`, { doDate: today }, FX.token);
+  const ticked = await api('POST', `/nodes/${task('self')?.id}/complete`, { date: today }, FX.token);
+  const openTask = (built.json?.nodes ?? []).find((n) => n.kind === 'task' && n.relationship === 'self' && n.id !== task('self')?.id);
+  const round = await api('POST', '/wellbeing/focus', { minutes: 20, date: today, nodeId: openTask?.id }, FX.token);
+  check('fix-a1: a pyramid with a tick, a coach who sees no pillars, and a focus round on an open task', built.status === 201 && linked.status === 201 && shareOff.status === 200 && dated.status === 200 && ticked.status === 200 && round.status === 201 && openTask?.id, [built.status, linked.status, shareOff.status, dated.status, ticked.status, round.status]);
+  const one = await api('POST', '/pillars/self/clear', {}, FX.token);
+  const logOne = ((await api('GET', '/me/coach/log', undefined, FX.token)).json?.log ?? []).filter((l) => l.action === 'pillars.clear');
+  check('fix-a1: a coach who sees no pillars gets no line when a pyramid is cleared', one.status === 200 && one.json?.pyramids === 1 && logOne.length === 0, [one.status, logOne.map((l) => l.label)]);
+  const routineOn = await api('PATCH', `/me/coach/links/${linkId}/share`, { routine: true }, FX.token);
+  const all = await api('POST', '/pillars/clear', { session: true }, FX.token);
+  const logAll = ((await api('GET', '/me/coach/log', undefined, FX.token)).json?.log ?? []).filter((l) => l.action === 'pillars.clear');
+  check('fix-a1: a coach who sees only the routine hears that the session was cleared, never the pillars', routineOn.status === 200 && all.status === 200 && all.json?.session === true && logAll.length === 1 && /cleared their strategy session$/.test(logAll[0]?.label ?? '') && !/pillars/.test(logAll[0]?.label ?? ''), [routineOn.status, all.status, logAll.map((l) => l.label)]);
+
+  // The month's day sheet knows the tick was cleared, so its box says so before a tap; the untick is still refused in the same words.
+  const monthView = await api('GET', `/today/month?month=${today.slice(0, 7)}&day=${today}`, undefined, FX.token);
+  const kept = (monthView.json?.tasks ?? []).find((t) => t.id === task('self')?.id);
+  const untick = await api('POST', `/nodes/${task('self')?.id}/uncomplete`, {}, FX.token);
+  check('fix-a1: the month marks a cleared tick, and its untick is refused in the lock’s words', monthView.status === 200 && kept?.status === 'done' && kept?.cleared === true && untick.status === 400 && untick.json?.error === FIX_CLEARED_LOCK, [monthView.status, kept, untick.status, untick.json]);
+
+  // A focus round whose task went: its length can still be changed with the task sent back as it is, and a new round on it is kept with no task.
+  const edited = await api('PATCH', `/wellbeing/focus/${round.json?.id}`, { minutes: 30, nodeId: openTask?.id }, FX.token);
+  const again = await api('POST', '/wellbeing/focus', { minutes: 15, date: today, nodeId: openTask?.id }, FX.token);
+  const rows = (await api('GET', `/wellbeing/focus/today?date=${today}`, undefined, FX.token)).json?.rounds ?? [];
+  const first = rows.find((r) => r.id === round.json?.id);
+  const second = rows.find((r) => r.id === again.json?.id);
+  check('fix-a1: a round whose task was cleared changes its length, and Continue on it is kept with no task', edited.status === 200 && first?.minutes === 30 && first?.title !== '' && again.status === 201 && second && !second.nodeId && !second.title, [edited.status, edited.json, first, again.status, second]);
+  const other = await api('PATCH', `/wellbeing/focus/${round.json?.id}`, { nodeId: 'not-a-real-task' }, FX.token);
+  check('fix-a1: a round still can’t be pointed at a task that is not yours', other.status === 404, other.status);
+
+  // The screens, read from their files.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const chat = web('screens/SessionChat.tsx');
+  const mapSrc = web('components/LifePlanMap.tsx');
+  const realm = web('screens/Realm.tsx');
+  const clearSrc = web('components/ClearPillars.tsx');
+  check('fix-a1: a full tie is never offered as the order I suggest, in the session or on the life map', chat.includes('data.plan?.areas.some(rankSaysWhy)') && chat.includes('No problem. I’ll leave the order for now.') && mapSrc.includes('q.data?.plan.areas.some(rankSaysWhy)'), 'SessionChat.tsx, LifePlanMap.tsx');
+  check('fix-a1: the life map’s order card keeps its moves through a read of the plan, sits under h4 titles, and hands focus to its line after a 409', mapSrc.includes('key={JSON.stringify(ownAreas ?? null)}') && mapSrc.includes('headingLevel={4}') && mapSrc.includes('orderSaidRef.current?.focus(') && web('components/session/AreaCard.tsx').includes('const [suggested] = useState(suggestedProp);'), 'LifePlanMap.tsx, AreaCard.tsx');
+  check('fix-a1: a cleared tick is locked before a tap on Daily, the month, a pillar page and Done tasks', ['components/DoneToday.tsx', 'components/TaskMonth.tsx', 'screens/Realm.tsx', 'screens/DoneTasks.tsx'].every((f) => web(f).includes('CLEARED_TICK_LOCK')), '');
+  check('fix-a1: a pillar page shows its kept ticks once cleared, and Clear this pyramid counts its answers', realm.includes('nodesQ.data && !built && doneTasks.length > 0') && realm.includes('|| Boolean(state?.answered)'), 'Realm.tsx');
+  check('fix-a1: the clear sheets name the answers, the scores and the practices', clearSrc.includes('Your vibe check answers and the scores they gave go too.') && clearSrc.includes('its three questions and its score go too') && clearSrc.includes('routine, practices and contract'), 'ClearPillars.tsx');
+}
+
 section('D1 round trips');
 if (d1Routes.size === 0) console.log('  (this server has no D1_GUARD set, so nothing was counted)');
 else {

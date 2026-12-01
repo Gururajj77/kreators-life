@@ -17,11 +17,15 @@ const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
  */
 export function CoachLifePlan({ plan }: { plan: Plan }) {
   const since = plan.lastCheck ? longDate(plan.lastCheck) : null;
+  // Their newest check places nothing on the map (2026-12-01, round 12 fix-b2): the empty lists mean no map, so none of the map's claims is made.
+  const mapless = Boolean(plan.mapless);
   return (
     <>
       <h3 className="mt-md m-0 text-headline">Where they are now</h3>
       <p className="mt-xs m-0 text-subhead text-ink-soft">{since ? `From their newest check, on ${since}.` : 'From their newest check.'}</p>
-      {plan.needsWork.length === 0 ? (
+      {mapless ? (
+        <p className="mt-sm m-0 text-subhead text-ink-soft">Their newest check doesn’t place them on the map, so nothing shows here for now.</p>
+      ) : plan.needsWork.length === 0 ? (
         <p className="mt-sm m-0 text-subhead text-ink-soft">Nothing on their map drops below Courage.</p>
       ) : (
         <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
@@ -48,7 +52,7 @@ export function CoachLifePlan({ plan }: { plan: Plan }) {
       )}
 
       <h3 className="mt-md m-0 text-headline">Their five areas</h3>
-      <p className="mt-xs m-0 text-subhead text-ink-soft">Ranked from what they said and placed, never from what they logged.</p>
+      <p className="mt-xs m-0 text-subhead text-ink-soft">{mapless ? 'In the order their plan holds now, never from what they logged.' : 'Ranked from what they said and placed, never from what they logged.'}</p>
       {plan.tied ? (
         <p className="mt-sm m-0 text-subhead text-ink-soft">Nothing they said or placed ranks one area above another yet.</p>
       ) : (
@@ -70,10 +74,10 @@ export function CoachLifePlan({ plan }: { plan: Plan }) {
 
       <h3 className="mt-md m-0 text-headline">How they have moved</h3>
       <p className="mt-xs m-0 text-subhead text-ink-soft">
-        {plan.checks <= 1 ? 'Moves show once they do their next monthly check.' : `${plan.checks} checks so far.`}
+        {mapless ? 'No moves to show since their newest check.' : plan.checks <= 1 ? 'Moves show once they do their next monthly check.' : `${plan.checks} checks so far.`}
         {plan.nextCheck ? ` Next check on ${longDate(plan.nextCheck)}.` : ''}
       </p>
-      {plan.checks > 1 && (
+      {plan.checks > 1 && !mapless && (
         <div className="mt-sm">
           <MovesShown moves={plan.moves.map((m) => ({ checkId: m.at, at: m.at, event: m.event }))} empty="Nothing moved between their checks yet." />
         </div>

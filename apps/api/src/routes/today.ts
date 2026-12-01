@@ -675,6 +675,8 @@ today.get('/month', async (c) => {
       habit: taskIsHabit(n),
       readyAt: n.readyAt,
       completedAt: n.completedAt,
+      // A tick whose pyramid was cleared has no project and is never unticked: the day sheet's box says so before a tap (round-12 review).
+      ...(n.status === 'done' && n.parentId === null ? { cleared: true } : {}),
     };
   });
   const kb = kindRead.blocking;

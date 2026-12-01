@@ -16,7 +16,7 @@ const TITLES: Record<Kind, { title: string; lede: string; note?: string; action:
   privacy: { title: 'Privacy', lede: 'What we keep, who sees it, and how to take it or delete it.', note: VERSION_LINE, action: ['/contact', 'Ask about your data'], reading: true },
   refunds: { title: 'Refunds and cancellations', lede: 'How money and points come back when something goes wrong.', action: ['/contact', 'Ask for a refund'], reading: true },
   contact: { title: 'Contact', lede: 'A person answers. Help inside the app is fastest.', action: null, reading: false },
-  pricing: { title: 'Pricing', lede: 'Free to start, free to stay. A fee when you sell, and a plan for the assistant.', action: ['/start', 'Start free'], reading: false },
+  pricing: { title: 'Pricing', lede: 'Use it every day and never pay a rupee. Selling has a fee, and typing to the assistant needs a plan.', action: ['/start', 'Start free'], reading: false },
 };
 
 /** A run of words from policyText.ts: plain text, a link (with its tap area when it stands nearly alone) or a bold part. */
@@ -147,7 +147,7 @@ export function Policy({ kind }: { kind: Kind }) {
           <H>The fine print</H>
           <Bullets
             items={[
-              ...(join.data?.inviteOnly ? ['Joining is by invite for now: an invite code, or a place from the waitlist. Neither costs anything.'] : []),
+              ...(join.data?.inviteOnly ? ['For now you need an invite code. Join the waitlist and we can send you one, free.'] : []),
               ...PRICING_FINE_PRINT,
               <>
                 See also <A to="/refunds" hit>Refunds</A>.

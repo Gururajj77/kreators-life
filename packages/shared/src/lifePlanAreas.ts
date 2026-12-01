@@ -1,6 +1,6 @@
 import { RELATIONSHIP_BY_KEY, RELATIONSHIPS } from './core.ts';
 import type { RelationshipKey } from './core.ts';
-import { LIFE_AREAS } from './life.ts';
+import { LIFE_AREA_ORDER, LIFE_AREAS } from './life.ts';
 import type { LifeAreaKey } from './life.ts';
 import { MODULES } from './modules.ts';
 import { placementFlags } from './session.ts';
@@ -8,6 +8,9 @@ import { AREA_HOME, AREA_PILLARS, areaHome, levelAbove, rankSaysWhy, rankWord, s
 import type { AreaRank, AreaRankParts, LifePlanView } from './lifePlan.ts';
 import { nextStepWords, nowLine, ordinal, wayTaskLink } from './lifePlanMap.ts';
 import type { PillarWay } from './lifePlanMap.ts';
+// The band finder’s leaf (2026-12-01, round 12): it imports only core.ts and life.ts, so reading it here makes no cycle.
+import { BAND_STATE_WORDS, planFromBand } from './band.ts';
+import type { BandState } from './band.ts';
 
 // ---------------------------------------------------------------------------
 // The five areas in their own apps, and Start here (2026-11-29, the life plan's step 4; the founder: "all areas need to live under respective
@@ -48,12 +51,13 @@ const LEAD_TIE: readonly (keyof AreaRankParts)[] = ['struggle', 'problems', 'liv
  * Which part the rank's lead line comes from, worked out the way `areaPriority` picks it (the part that adds the most points among those that
  * say something about this area alone, a tie by LEAD_TIE), or null when none does. So a screen leaves out the fact the lead already says.
  */
-export function leadPartOf(r: Pick<AreaRank, 'mattersAt' | 'struggle' | 'score' | 'problems' | 'parts'>): keyof AreaRankParts | null {
+export function leadPartOf(r: Pick<AreaRank, 'mattersAt' | 'struggle' | 'score' | 'problems' | 'parts'> & { ordered?: boolean }): keyof AreaRankParts | null {
   const telling: (keyof AreaRankParts)[] = [];
-  if (r.mattersAt) telling.push('matters');
   if (r.struggle !== null) telling.push('struggle');
   if (r.score !== null) telling.push('live');
   if (r.problems.length) telling.push('problems');
+  // With the person's own order of all five, the order's line leads only when nothing else tells (areaPriority, 2026-12-01).
+  if (r.mattersAt && !(r.ordered && telling.length)) telling.push('matters');
   if (!telling.length) return null;
   return telling.reduce((best, t) => (r.parts[t] > r.parts[best] || (r.parts[t] === r.parts[best] && LEAD_TIE.indexOf(t) < LEAD_TIE.indexOf(best)) ? t : best));
 }
@@ -85,8 +89,13 @@ export interface AreaWay {
 }
 export interface AreaPillarStep {
   relationship: RelationshipKey;
-  /** `needs`: below Courage. `steady`: placed at Courage or above. `unplaced`: no feeling ticked for it this time. `away`: set aside. */
-  state: 'needs' | 'steady' | 'unplaced' | 'away';
+  /**
+   * `needs`: below Courage. `steady`: placed at Courage or above. `unplaced`: no feeling ticked for it this time. `away`: set aside. `band`: a
+   * band plan (2026-12-01, round 12), whose state in the plan is `band`.
+   */
+  state: 'needs' | 'steady' | 'unplaced' | 'away' | 'band';
+  /** On a band plan, the relationship’s state in it (now, alongside, next, later, base, loop), said in words by `BAND_STATE_WORDS`. */
+  band?: BandState;
   /** "Now: Fear under stress, Neutrality most days.", or null when it is not on the map. */
   now: string | null;
   /** "Next step up: Desire.", "You are at the top of the map.", "Not on your map this time." or "Set aside for now." */
@@ -116,8 +125,15 @@ export function areaPillarSteps(area: LifeAreaKey, view: Pick<LifePlanView, 'pro
   const at = (k: RelationshipKey) => RELATIONSHIPS.findIndex((r) => r.key === k);
   const order = [...needy, ...mine.filter((k) => !needy.includes(k)).sort((a, b) => at(a) - at(b))];
   const away = view.inputs.away ?? [];
+  // A band plan (2026-12-01, round 12, workflow B): no map placements, so each pillar says its state in the plan instead, and the way up
+  // shows for the band and Yourself (as for one that needs work) and for any other pillar with a pyramid.
+  const plan = view.inputs.band ? planFromBand(view.inputs.band) : null;
   return order.map((k): AreaPillarStep => {
     if (away.includes(k)) return { relationship: k, state: 'away', now: null, step: 'Set aside for now.', way: null };
+    if (plan) {
+      const state = plan.states[k];
+      return { relationship: k, state: 'band', band: state, now: null, step: `${BAND_STATE_WORDS[state]}.`, way: wayOf(k, ways.find((w) => w.relationship === k) ?? null, state === 'now' || state === 'alongside') };
+    }
     const p = (view.inputs.placements ?? []).find((x) => x.relationship === k);
     if (!p) return { relationship: k, state: 'unplaced', now: null, step: 'Not on your map this time.', way: null };
     const f = placementFlags(p);
@@ -139,11 +155,18 @@ export interface AreaNext {
  * all, logging in the area's own app (`appName`, null when that app is off).
  */
 export function areaNextStep(area: LifeAreaKey, view: Pick<LifePlanView, 'problems' | 'inputs'>, ways: readonly PillarWay[] = [], appName: string | null = null): AreaNext {
-  const steps = areaPillarSteps(area, view, ways).filter((s) => s.state === 'needs' || s.state === 'steady');
+  const all = areaPillarSteps(area, view, ways);
+  // A band plan (2026-12-01, round 12, workflow B): the band and Yourself first (as the ones that need work), the rest after them, and never
+  // the next step up from a floor, since a band plan places nothing on the map.
+  const mainNow = (s: AreaPillarStep) => s.band === 'now' || s.band === 'alongside';
+  const banded = Boolean(view.inputs.band);
+  const steps = banded
+    ? [...all.filter((s) => s.state === 'band' && mainNow(s)), ...all.filter((s) => s.state === 'band' && !mainNow(s))]
+    : all.filter((s) => s.state === 'needs' || s.state === 'steady');
   const task = (s: AreaPillarStep): AreaNext => ({ relationship: s.relationship, text: `Next for ${relName(s.relationship)}: ${s.way!.title}`, to: s.way!.to });
   const first = steps[0];
   if (first?.way?.kind === 'task') return task(first);
-  if (first?.state === 'needs') {
+  if (!banded && first?.state === 'needs') {
     const floor = placementFlags((view.inputs.placements ?? []).find((p) => p.relationship === first.relationship)!).floor;
     const up = levelAbove(floor);
     return { relationship: first.relationship, text: up ? `Next step up for ${relName(first.relationship)}: ${up.name}.` : `${relName(first.relationship)} is at the top of the map.`, to: first.way?.to ?? `/realm/${first.relationship}` };
@@ -152,7 +175,9 @@ export function areaNextStep(area: LifeAreaKey, view: Pick<LifePlanView, 'proble
   if (withTask) return task(withTask);
   const withProject = steps.find((s) => s.way?.kind === 'project');
   if (withProject) return { relationship: withProject.relationship, text: `Next for ${relName(withProject.relationship)}: add a task to ${withProject.way!.title}`, to: withProject.way!.to };
-  return { relationship: null, text: appName ? `Log in ${appName} today. Its rank moves with what you log.` : 'Log what you do today. Its rank moves with what you log.', to: null };
+  // Once the person put all five in order the rank is theirs and stays (2026-12-01), so only a suggested rank is said to move with a log.
+  const tail = (view.inputs.areas?.order.length ?? 0) === LIFE_AREA_ORDER.length ? '' : ' Its rank moves with what you log.';
+  return { relationship: null, text: appName ? `Log in ${appName} today.${tail}` : `Log what you do today.${tail}`, to: null };
 }
 
 export interface StartHere {

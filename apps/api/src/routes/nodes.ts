@@ -10,6 +10,7 @@ import { blockDayMinutes, parsePlaceDay, type BreakdownResponse, type PlaceDayRe
 import { breakdownTask, parseBreakdown } from '@kreators/shared/contentDays';
 import { afterInviteActive, inviteActiveStmts } from '../invites';
 import { dayBounds } from './today';
+import { UNTICK_CLEARED } from '../clearPillars';
 
 /** Whether a request names a block, by id or by name. */
 const namesBlock = (b: NodeBody): boolean => (b.timeBlockId !== undefined) || (b.timeBlock !== undefined);
@@ -732,14 +733,18 @@ nodes.post('/:id/uncomplete', async (c) => {
   if (row.kind !== 'task') return c.json({ error: 'only tasks can be unticked' }, 400);
   if (row.status === 'active') return c.json({ error: 'already not done', node: toNode(row) }, 409);
   if (row.status !== 'done') return c.json({ error: 'task is archived' }, 400);
+  // A tick whose pyramid was cleared (Clear my pillars, 2026-12-01) has no project: unticked, it would be an open task under nothing. A 400,
+  // so the row says it (a 409 reads as "already that way" and is not shown). The claim below holds it too, should a clear land in between.
+  if (row.parent_id === null) return c.json({ error: UNTICK_CLEARED }, 400);
 
   const now = nowIso();
   const claim = await db
-    .prepare("UPDATE nodes SET status = 'active', completed_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'done'")
+    .prepare("UPDATE nodes SET status = 'active', completed_at = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'done' AND parent_id IS NOT NULL")
     .bind(now, row.id, user.id)
     .run();
   if (claim.meta.changes !== 1) {
     const fresh = await getNode(db, user.id, row.id);
+    if (fresh?.status === 'done' && fresh.parent_id === null) return c.json({ error: UNTICK_CLEARED }, 400);
     return c.json({ error: 'already not done', node: fresh ? toNode(fresh) : null }, 409);
   }
 

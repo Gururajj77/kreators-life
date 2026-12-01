@@ -19,3 +19,4 @@ shubham.md
 videos
 scripts/cards/decks.json
 __pycache__
+*.tsbuildinfo

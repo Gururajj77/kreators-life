@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { RELATIONSHIP_BY_KEY, type RelationshipKey } from '@kreators/shared';
 import type { AppEnv } from '../env';
+import { clearPillars } from '../clearPillars';
+import { objectBody } from '../db';
 
 /**
  * A pillar's 7RP reference (2026-11-30, pillarReference.ts): GET /api/pillars/:key/reference, for someone signed in, core, so it answers
@@ -18,4 +20,25 @@ pillars.get('/:key/reference', async (c) => {
   const rel = RELATIONSHIP_BY_KEY[key as RelationshipKey];
   const { pillarReference } = await import('../pillarReference');
   return c.json({ ...pillarReference(rel.key), name: rel.name });
+});
+
+/**
+ * Clear my pillars (2026-12-01, clearPillars.ts): every pyramid and every task not ticked, the vibe check answers, and with `session: true` the
+ * strategy session's checks, routine and contract. `session` must be said either way, so a body that forgot it never clears the wrong amount.
+ * Core and owner only, no password (the sheet asks first), limit `clearPillars`; never AI chat (no tool names it, and a marked call is refused).
+ */
+pillars.post('/clear', async (c) => {
+  if (c.req.header('X-Kreators-Via') === 'assistant') return c.json({ error: 'AI chat cannot clear your pillars.' }, 403);
+  const body = await objectBody<{ session?: unknown }>(c);
+  if (typeof body.session !== 'boolean') return c.json({ error: 'Say whether to clear your strategy session too.' }, 400);
+  return c.json(await clearPillars(c.env.DB, c.get('user'), { relationship: null, session: body.session }));
+});
+
+/** Clear this pyramid: one pillar's pyramids and tasks not ticked, and its vibe check answers. The strategy session stays. */
+pillars.post('/:key/clear', async (c) => {
+  const key = c.req.param('key');
+  // Read through RELATIONSHIP_BY_KEY's own keys, so "constructor" or any other word is a plain 404, before anything else is read.
+  if (!Object.hasOwn(RELATIONSHIP_BY_KEY, key)) return c.json({ error: 'not found' }, 404);
+  if (c.req.header('X-Kreators-Via') === 'assistant') return c.json({ error: 'AI chat cannot clear your pillars.' }, 403);
+  return c.json(await clearPillars(c.env.DB, c.get('user'), { relationship: RELATIONSHIP_BY_KEY[key as RelationshipKey].key, session: false }));
 });

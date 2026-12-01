@@ -149,7 +149,8 @@ function ReviewFold({ r }: { r: CoachReview }) {
   );
 }
 
-function RoutinePart({ routine }: { routine: NonNullable<CoachStudentView['routine']> }) {
+/** `monthly` false when their newest check places nothing on the map (2026-12-01, fix-b2): no monthly check is built for it yet. */
+function RoutinePart({ routine, monthly = true }: { routine: NonNullable<CoachStudentView['routine']>; monthly?: boolean }) {
   const contract = routine.contract;
   return (
     <>
@@ -159,7 +160,7 @@ function RoutinePart({ routine }: { routine: NonNullable<CoachStudentView['routi
           <li>At least {contract.minDays} days a week. These seven days: {routine.week.done}.</li>
           <li>Check-in at {clockOf(contract.checkinTime)}.</li>
           <li>A short week: {PENALTIES.find((p) => p.key === contract.penalty)?.name.toLowerCase() ?? 'the streak breaks'}.</li>
-          <li>Weekly review on {longDate(contract.nextWeekly)}, monthly review on {longDate(contract.nextMonthly)}.</li>
+          <li>{monthly ? `Weekly review on ${longDate(contract.nextWeekly)}, monthly review on ${longDate(contract.nextMonthly)}.` : `Weekly review on ${longDate(contract.nextWeekly)}.`}</li>
         </ul>
       ) : (
         <p className="mt-sm m-0 text-subhead text-ink-soft">No contract signed yet.</p>
@@ -478,7 +479,7 @@ export function CoachStudent() {
 
       {d.routine && (
         <CoachFold sections={sections} k="routine" id="routine-heading" title="Routine and contract" hint={`${d.routine.week.done} of 7`} lede="The routine from their strategy session, and the plan they signed.">
-          <RoutinePart routine={d.routine} />
+          <RoutinePart routine={d.routine} monthly={!d.lifeMap?.plan?.mapless} />
         </CoachFold>
       )}
 

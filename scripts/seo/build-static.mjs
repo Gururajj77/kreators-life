@@ -272,7 +272,8 @@ function partsFor(page) {
       if (words.length) parts.push(['h3', 'Words we use'], ['ul', words.map((t) => [{ strong: t }, ` ${TERMS[t]}`])]);
     }
     const serves = copy.relationships.map((k) => RELATIONSHIP_BY_KEY[k]?.name).filter(Boolean);
-    if (serves.length) parts.push(['p', [`The relationships it serves: ${serves.join(', ')}.`]]);
+    // The page heads its pillar chips 'Which pillars it serves' (Feature.tsx), each a link to that pillar on /7rp, so the copy does too.
+    if (serves.length) parts.push(['h2', 'Which pillars it serves'], ['ul', copy.relationships.filter((k) => RELATIONSHIP_BY_KEY[k]).map((k) => [L(`/7rp?pillar=${k}`, RELATIONSHIP_BY_KEY[k].name)])]);
     const others = othersInGroup(slug);
     if (others.length) parts.push(['h2', 'More in this group'], ['ul', others.map((m) => [L(`/features/${m.key}`, m.name)])]);
     parts.push(['p', [L('/features', 'All features')]]);
@@ -572,38 +573,40 @@ ${rules}
 Sitemap: ${abs('/sitemap.xml')}
 `;
 
-const relationshipNames = RELATIONSHIPS.map((r) => r.name.toLowerCase()).join(', ');
-const pricingLine = `Free to start and free to stay. The Shop takes 5% of each sale. Typing to the assistant needs a plan from ${fromPrice}${NOT_YET ? ', not on sale yet' : ''}.`;
+const relationshipNames = RELATIONSHIPS.map((r) => r.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
+const pricingLine = `Using the daily game and every app costs nothing. Three things cost money. The Shop takes 5% of each sale, typing to the assistant needs a plan from ${fromPrice}, and an optional live call costs ${liveCall}.${NOT_YET ? ' Plans and the live call are not on sale yet.' : ''}`;
+/** "three" -> "Three", for a count that opens a line. */
+const capitalWord = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
 
 const llms = `# kreators.app
 
-> kreators.app is a daily game for the seven relationships that make a life, with the tools a creator needs built in. One small act a day, for all seven. Free to start, free to stay. It runs in the browser on a phone or laptop, India first, for people ${MIN_AGE} or over.
+> ${SITE_ANSWER.sentence} Courses, client work and a shop are there too, and you show only the ones you use. It runs in the browser on a phone or laptop, India first, for anyone ${MIN_AGE} or over.
 
 Key facts:
 
-- The seven relationships, each a pillar with its own guide: ${relationshipNames}.
-- 7RP is short for the 7 Relationships Pyramid: the seven relationships, each a pillar built as a pyramid from a foundation down to today's task.
-- The five areas of life, in order: ${shared.LIFE_AREA_ORDER.join(', ')}.
-- The daily ask: check in, do one small act, tick one task.
-- ${APP_COUNT} apps in ${appGroups.length} groups, each one a switch. Only a few are on to start.
+- The seven relationships are ${relationshipNames}. Each one is a pillar with its own guide.
+- 7RP is short for the 7 Relationships Pyramid. The seven stack up from ${RELATIONSHIPS[0].name.toLowerCase()} at the base, each one holding up the one above. And each pillar is its own pyramid, from a foundation down to today’s task.
+- The five areas of life always go in this order, since each one holds up the next: ${shared.LIFE_AREA_ORDER.join(', ')}.
+- Each day you check in, do one small act and tick one task, which takes a few minutes.
+- There are ${APP_COUNT} apps in ${countWord(appGroups.length)} groups. You start with a few on, and you can show or hide any of them in one tap.
 - ${pricingLine}
-${NOT_YET ? '- Points work today. Money checkout runs in test mode until payments are switched on.\n' : ''}- Joining may be by invite: while Invite only is on, a new account needs a code or a place from the waitlist.
+${NOT_YET ? '- Points already work. Money checkout runs in test mode until payments are switched on.\n' : ''}- While the team has Invite only on, a new account needs an invite code, or a place from the waitlist.
 - Your journal and wellbeing are never shown to brands, staff, the leaderboard or Club selection.
-- The name is written kreators.app, lowercase with the dot. It is built in India by BrandingBum, and its founder is ${shared.BOOK_AUTHOR}.
+- The name is written kreators.app, all lowercase, with the dot. It’s built in India by BrandingBum, and its founder is ${shared.BOOK_AUTHOR}.
 
 ## Start here
 
-- [Home](${llmsLink('/')}): The story, the five villains, how each is beaten, the offer and the FAQ.
-- [Features](${llmsLink('/features')}): Every app by group, one page each.
-- [7RP: the 7 Relationships Pyramid](${llmsLink('/7rp')}): The seven relationships, each pillar with its guide and the apps that serve it; also the five areas of life.
-- [Pricing](${llmsLink('/pricing')}): What is free and the three things that cost money.
-- [Help](${llmsLink('/help')}): The fair questions, how the app is used, how each app works in short, and the words it uses.
-- [Events](${abs('/events')}): Public meetups, workshops and days you can join.
-- [Explore](${llmsLink('/explore')}): Search content rewards, opportunities, events, programs, tools, campaigns and circles.
-- [Books](${llmsLink('/features/books')}): Three books by the founder, ${shared.BOOK_AUTHOR}, each with a course.
+- [Home](${llmsLink('/')}): What kreators.app is, who it’s for, and the fair questions.
+- [Features](${llmsLink('/features')}): Every app, grouped by what it’s for, with a page each.
+- [7RP: the 7 Relationships Pyramid](${llmsLink('/7rp')}): The seven relationships, each with its guide and the apps that serve it, plus the five areas of life.
+- [Pricing](${llmsLink('/pricing')}): What’s free, and the three things that cost money.
+- [Help](${llmsLink('/help')}): Answers to the questions people ask first, how each app works and the words the app uses.
+- [Events](${abs('/events')}): Public events you can join, in person or online.
+- [Explore](${llmsLink('/explore')}): Browse what’s open now, like content rewards, paid work and events.
+- [Books](${llmsLink('/features/books')}): ${capitalWord(countWord(BOOKS.length))} books by the founder, ${shared.BOOK_AUTHOR}, each with a free course.
 - [Full text for models](${abs('/llms-full.txt')}): Everything on this list in one plain-text file.
 
-Most links in this file open a page's words as plain text, each starting with the address of the page itself.
+Most links in this file open a page’s words as plain text, and each one starts with the address of its page.
 
 ${appGroups
   // Each note is the page's own head description ("Party on kreators.app: …"), so it says what the link holds; /features keeps the taglines.
@@ -612,8 +615,8 @@ ${appGroups
 
 ## Policies
 
-- [Terms of use](${llmsLink('/terms')}): Plain-language terms, ${MIN_AGE} or over, what points are.
-- [Privacy](${llmsLink('/privacy')}): What is kept and why, rights under India's DPDP Act 2023, and EU and UK rights.
+- [Terms of use](${llmsLink('/terms')}): The terms in plain words, including that you must be ${MIN_AGE} or over and what points are.
+- [Privacy](${llmsLink('/privacy')}): What we keep and why, your rights under India’s DPDP Act 2023, and EU and UK rights.
 - [Refunds](${llmsLink('/refunds')}): Money goes back the way you paid, through Razorpay.
 - [Contact](${llmsLink('/contact')}): The team, and the Grievance Officer for India.
 - [Subprocessors](${llmsLink('/subprocessors')}): Companies that handle personal data, what they do and where.
@@ -675,37 +678,34 @@ Short file: ${abs('/llms.txt')}
 
 ## What it is
 
-${SITE_ANSWER.sentence} Its line is "Grow your work without losing your life." Its touchstone is "One small act a day, for all seven. Free to start, free to stay."
-
-Your work is one of seven relationships. kreators.app is a daily game that keeps all seven moving. Let one relationship slide and the others feel it. Keep all seven moving and the work gets better too.
-
-- Who: anyone ${MIN_AGE} or over building something of their own: creators, freelancers, founders, small agencies and students. The seven relationships are for everyone, and the creator apps stay off until you want them.
-- When: a few minutes a day, and a short look back each week and month.
-- Where: on your phone or laptop, in the browser. Nothing to install.
-- Built in India by BrandingBum. India first: prices in Indian rupees, GST shown before you pay, Indian phone numbers by default.
+${SITE_ANSWER.sentence} The home page leads with "Grow your work without losing your life," and sums up the day in one line: "One small act a day, for all seven. Free to start, free to stay."
 
 ${SITE_ANSWER.about}
 
+- You don’t have to be a creator. The seven relationships are for everyone.
+- It takes a few minutes a day, plus a look back each week and month if you want one.
+- Prices are in rupees with GST shown before you pay, and phone numbers count as Indian unless you pick another country.
+
 ## How it starts
 
-1. A short chat. Answer a few questions. It shows the apps that fit, and nothing else.
-2. Your pillars. A short session maps your seven and builds a pyramid for the ones that need you most.
-3. Three boxes a day. Check in, do one small act, tick one task. Every tick climbs your pyramid to the reason you started.
+1. Start with a short chat. Tell Bumling what you want. You’ll see the apps that fit, and the rest stay hidden.
+2. See what needs you. A second chat shows which of your relationships need work now, and builds your first pyramid.
+3. Then three small things a day. Each day you check in, do one small act and tick one task. Every tick climbs your pyramid toward the reason you started.
 
-Each day: a tick. On Sunday: your first week review. Each month: a look back with the numbers next to the month before.
+Today it’s one task. By Sunday you can look back on the whole week, and see each month next to the one before.
 
 ## The seven relationships (pillars) and their guides
 
-7RP is short for the 7 Relationships Pyramid, the idea kreators.app is built on: the seven relationships below, together. Its page lists the apps for each: ${abs('/7rp')}
+7RP is short for the 7 Relationships Pyramid, the idea kreators.app is built on. It stacks the seven relationships listed here from the bottom up, each one holding up the one above. Its page lists the apps for each: ${abs('/7rp')}
 
-Each relationship is a pillar of your life, and each pillar is a pyramid. Tick a task and the whole pyramid grows. Its layers, top to bottom: a foundation you will not let break, a guiding principle you live by, a value goal for how you want to feel, a goal outcome you would see when it is real, a project, and tasks at the tip. Give a project a due day and it shows its pace: on track, slipping or behind.
+Each relationship is a pillar of your life, built as a pyramid that stands on its point. At the top is a foundation you won’t let break. Under it sit a guiding principle you live by and a value goal for how you want to feel. Then come a goal outcome you’d see when it’s real, and a project. Tasks sit at the tip, and when you tick one, the glow runs all the way up. Give a project a due day and it shows its pace: on track, slipping or behind.
 
 ${RELATIONSHIPS.map((r, i) => {
   const apps = appsFor(r.key).map((m) => featureName(m.key));
-  return `${i + 1}. ${r.name}. Guide: ${r.character}, ${r.role}. "${r.greeting}" Daily question: ${r.question}${apps.length ? ` Apps: ${apps.join(', ')}.` : ''}`;
+  return `${i + 1}. ${r.name}, with ${r.character}, ${r.role}. "${r.greeting}" It keeps asking: ${r.question}${apps.length ? ` Its apps: ${apps.join(', ')}.` : ''}`;
 }).join('\n')}
 
-The app's own guide is ${BUMLING.character}, ${BUMLING.role}. The seven relationships come from ${shared.BOOK_AUTHOR}'s book ${BOOKS[0].title}.
+The app’s own guide is ${BUMLING.character}, ${BUMLING.role}. The seven relationships come from ${shared.BOOK_AUTHOR}’s book ${BOOKS[0].title}.
 
 ## The five areas of life
 
@@ -713,25 +713,25 @@ Always in this order, since each one holds up the next:
 
 ${LIFE_AREA_ORDER.map((k, i) => `${i + 1}. ${LIFE_AREAS[k].name}: ${lowerFirst(LIFE_AREAS[k].blurb)}`).join('\n')}
 
-The Life app scores each one from what you already log. Only you see them.
+The Life app scores each one from what you already log, and nobody else sees the scores.
 
-## The problem it answers: five villains
+## Five villains, and what the app does about them
 
-- The Grind: one more video, one more hour. It takes your sleep first. Beaten by a routine built from your real day, a daily brief, and focus sessions with breaks (Daily, Life, Sleep, Mindfulness).
-- The Scatter: ten apps, ten logins, and nothing talks to anything. Beaten by one place and one login for learning, paid work, campaigns, clients, your shop and your money (Agency, School, Work, Shop, Finance).
-- The Silence: you work alone. Beaten by small circles, run clubs, events, a kind community, and a life coach if you want one (Circles, Kreators Run, Party, Community, Games, Coaching).
-- The Drift: goals sit in a note you never open. Beaten by seven pillars, Plan my week, weekly and monthly reviews, and a strengths quiz (Pillars, Discover, Reviews, Journal).
-- The Squeeze: money comes late, or not at all. Beaten by paid gigs and campaigns, Win's pay per verified view, your own shop at 5% of a sale, and Agency invoices with GST and TDS worked out (Army, Agency, Shop, Win, Finance).
+- The Grind: one more video, one more hour. It takes your sleep first. Go to bed. The edit can wait till morning. Your routine starts from how your day really goes, and your daily brief tells you when your sleep starts to slip (Daily, Life, Sleep, Mindfulness).
+- The Scatter: ten apps, ten logins, and nothing talks to anything. Log in once, not once for every app. Your clients and your money sit in the same place you learn (Agency, School, Work, Shop, Finance).
+- The Silence: you work alone. You don’t have to. Sit at a small table with people near you, or join a run club (Circles, Kreators Run, Party, Community, Games, Coaching).
+- The Drift: goals sit in a note you never open. Hang each goal on a pillar and break it down to one task for today. That’s how the big goal moves (Pillars, Discover, Reviews, Journal).
+- The Squeeze: money comes late, or not at all. Apply for paid gigs and say yes to brand campaigns. Win pays points for views a reviewer checked, Agency writes your GST invoices, and Finance shows who still owes you (Army, Agency, Shop, Win, Finance).
 
 ## The apps
 
-${APP_COUNT} apps in ${appGroups.length} groups. Each one is a switch. Only a few are on to start. The setup chat shows up to ${countWord(SETUP_APPS_MAX)} that fit what you tell it and hides the rest. Showing or hiding an app is one tap, and nothing is deleted.
+${APP_COUNT} apps in ${countWord(appGroups.length)} groups, and you start with only a few on. The setup chat shows up to ${countWord(SETUP_APPS_MAX)} that fit what you tell it and hides the rest. Showing or hiding an app later takes one tap, and nothing you made is deleted.
 
 ${appGroups.map((g) => `### ${g.name}\n\n${g.slugs.map(appLine).join('\n')}`).join('\n\n')}
 
 ## Words kreators.app uses
 
-The glossary the app's Help lists under Words we use.
+These are the words the app’s Help lists under Words we use.
 
 ${termGroups()
   .map((g) => `### ${g.name}\n\n${g.terms.map(([word, meaning]) => `- ${word}: ${meaning}`).join('\n')}`)
@@ -739,7 +739,7 @@ ${termGroups()
 
 ## How you earn xp and points
 
-What pays, as the app's own earning guide says it.
+Here’s what pays, as the app’s own earning guide says it.
 
 ${earningGuide()
   .map((g) => `### ${g.title}\n\n${g.lines.map((l) => `- ${l.what}: ${l.pays}. ${l.how}`).join('\n')}`)
@@ -759,9 +759,9 @@ ${metaForPath('/events')?.opening ?? metaForPath('/events')?.description ?? ''} 
 
 ## Joining
 
-You need to be ${MIN_AGE} or older. Sign-up asks for your date of birth and a phone number, and neither is ever shown to anyone else. One account can be signed in on up to ${countWord(MAX_DEVICES)} devices at once.
+You need to be ${MIN_AGE} or older. Sign-up asks for your date of birth and a phone number, and neither is ever shown to anyone else. You can stay signed in on up to ${countWord(MAX_DEVICES)} devices at once, and signing in on one more signs out the oldest.
 
-Joining may be by invite. While Invite only is on, a new account needs an invite code. Each code works once, for one account. No code? Join the waitlist, and we will email you when there is a place.
+While the team has Invite only on, a new account needs an invite code. Each code works once, for one account. If you don’t have one, join the waitlist, and we’ll email your invite when we can let you in.
 
 ## Questions people ask
 
@@ -776,7 +776,7 @@ ${SITE_FAQ.map((f) => `Q: ${f.q}\nA: ${f.a}`).join('\n\n')}
 
 ## The books
 
-${shared.BOOK_AUTHOR}, the founder of kreators.app, wrote three books. He left college to live as a monk and came back with this idea: seven relationships make a life. Each book has a course in School. Each lesson marks what comes from the book, and anything it adds is the app's own. The books are not sold for money on the site yet${bookCost ? `; each can be reserved for ${shared.formatCount(bookCost)} points in Rewards` : ''}.
+${shared.BOOK_AUTHOR}, the founder of kreators.app, wrote ${countWord(BOOKS.length)} books. He left college to live as a monk and came back with this idea: seven relationships make a life. Each book has a free course in School, and every lesson names the chapter it comes from. Where we add a tip of our own, the lesson says so. You can’t buy the books with money on the site yet${bookCost ? `, but you can reserve each one for ${shared.formatCount(bookCost)} points in Rewards` : ''}.
 
 ${bookLines}
 
@@ -814,7 +814,7 @@ ${[
 ## Contact
 
 - The business that runs kreators.app, its email and the Grievance Officer for India: ${abs('/contact')}
-- Help inside the app is fastest. A person answers.
+- Once you have an account, writing from Help inside the app is fastest, and a person answers.
 `;
 
 // Nothing is written until every check above passed.

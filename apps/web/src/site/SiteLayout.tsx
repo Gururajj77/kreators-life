@@ -170,8 +170,10 @@ export function SiteLayout({ children, wide = true, minimal = false }: { childre
             <div>
               <Logo />
               <div className="mt-sm rounded-tile bg-card-strong p-md shadow-toy-soft">
-                <p className="m-0 text-subhead font-medium text-ink">One small act a day, for all seven.</p>
-                <p className="mt-xs m-0 text-subhead text-ink-soft">A daily game for the seven relationships, with a creator’s tools built in. Free to start, free to stay.</p>
+                <p className="m-0 text-subhead font-medium text-ink">
+                  <span className="inline-block">Your work matters.</span> <span className="inline-block">So does the friend you keep meaning to call.</span>
+                </p>
+                <p className="mt-xs m-0 text-subhead text-ink-soft">On kreators.app, that call can sit on the same list as today’s edit.</p>
                 <Segmented
                   label="Theme"
                   value={themeMode}

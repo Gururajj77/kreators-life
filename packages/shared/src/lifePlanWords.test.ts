@@ -34,8 +34,9 @@ describe('AI chat’s words for the life plan', () => {
   });
   it('names every relationship that needs work with where it is and its next step up', () => {
     const w = lifePlanForAi(one, [], '2026-10-05')!;
-    expect(w.needsWork[0]).toMatch(/^Family: Fear under stress, Neutrality most days\. Next step up: Desire\. For them it sounds like: “[^”]+”$/);
-    expect(w.needsWork.some((l) => l.startsWith('Friends:'))).toBe(true);
+    // Bottom up (2026-12-01, the founder: priority comes from the bottom): Friends before Family.
+    expect(w.needsWork.map((l) => l.split(':')[0])).toEqual(['Friends', 'Family']);
+    expect(w.needsWork[1]).toMatch(/^Family: Fear under stress, Neutrality most days\. Next step up: Desire\. For them it sounds like: “[^”]+”$/);
     expect(w.needsWork.some((l) => l.startsWith('Yourself:'))).toBe(false);
     expect(w.focus).toBe('No focus picked yet.');
     expect(w.moves).toEqual(['Moves show after the next check.']);

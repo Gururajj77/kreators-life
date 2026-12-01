@@ -478,9 +478,12 @@ describe('All tables: the registry', () => {
       expect(t.needs.length, t.key).toBeGreaterThan(0);
       expect(new Set(t.needs).size, t.key).toBe(t.needs.length);
       for (const k of t.needs) {
-        // A real app the person can switch: a locked one is always on, so naming it would mean nothing.
+        // A real app the person can switch: a locked one is always on, so naming it would mean nothing, unless the table also needs a setting
+        // inside that app (`needsSwitch`), which is then the real gate: the band finder's two tables name Pillars, which is locked, with the
+        // switch `band` that is on once the person took the band finder (2026-12-01, round 12, workflow B).
         expect(MODULE_BY_KEY[k], `${t.key} needs ${k}`).toBeTruthy();
-        expect(MODULE_BY_KEY[k]!.locked, `${t.key} needs ${k}`).not.toBe(true);
+        const gatedBySwitch = Boolean(t.needsSwitch && TABLE_SWITCHES[t.needsSwitch].app === k);
+        expect(MODULE_BY_KEY[k]!.locked && !gatedBySwitch, `${t.key} needs ${k}`).not.toBe(true);
       }
       // At least one of its apps sits in the app group its category is drawn under.
       const appGroup = DATA_TABLE_GROUPS.find((g) => g.key === t.group)!.appGroup;
@@ -509,7 +512,8 @@ describe('All tables: the registry', () => {
       expect(tableAppsOn(t, [tableSwitchKey(t.needsSwitch!)]), t.key).toBe(false);
       expect(tableAppsOn(t, [sw.app, tableSwitchKey(t.needsSwitch!)]), t.key).toBe(true);
     }
-    expect(DATA_TABLES.filter((t) => t.needsSwitch).map((t) => t.key)).toEqual(['businessMetrics', 'businessMetricValues']);
+    // The band finder's two tables joined on 2026-12-01 (round 12, workflow B): listed only for a person with a band check.
+    expect(DATA_TABLES.filter((t) => t.needsSwitch).map((t) => t.key)).toEqual(['bandChecks', 'bandStages', 'businessMetrics', 'businessMetricValues']);
   });
 
   it('carries only the tables shown now, and a whole list leaves a hidden app’s table as it was', () => {

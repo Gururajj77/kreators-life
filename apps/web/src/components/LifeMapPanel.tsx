@@ -22,14 +22,21 @@ const LifePlanMoved = lazyNamed(() => import('./LifePlanMap'), 'LifePlanMoved');
 const LifePlanFilled = lazyNamed(() => import('./LifePlanMap'), 'LifePlanFilled');
 // The practices' editor (2026-11-30, the short strategy session: they left the session for the life map), fetched once its fold opens.
 const PracticesForm = lazyNamed(() => import('./session/PracticesForm'), 'PracticesForm');
+// Clear my pillars (2026-12-01), the life map's foot: its own small chunk.
+const ClearPillars = lazyNamed(() => import('./ClearPillars'), 'ClearPillars');
+// The band finder's card and the pilot line (2026-12-01, round 12, workflow B), in the band finder's own chunk.
+const BandSummary = lazyNamed(() => import('./band/BandSummary'), 'BandSummary');
+const PilotLine = lazyNamed(() => import('./band/BandSummary'), 'PilotLine');
 
 /**
  * Everything the strategy session found, as one section under the pillars (2026-11-29, the life plan's step 3): where each relationship is
  * now with its next step up and the way there, how you have moved between checks, the bars, what you filled (each group of answers in a
  * closed fold), the pillars set aside, the whole map, the routine, the practices and the contract. `checkDue` is Pillars' own answer: while
- * its check card shows above the pillars, the link to the check here steps aside, so it is never offered twice (round 11).
+ * its check card shows above the pillars, the link to the check here steps aside, so it is never offered twice (round 11). `clear` puts Clear my
+ * pillars at the map's foot (2026-12-01): for the map on a page of its own (Your plan). Pillars, which draws the map in its middle and the
+ * button at its own foot, leaves it off.
  */
-export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) {
+export function LifeMapPanel({ checkDue = false, clear = false }: { checkDue?: boolean; clear?: boolean } = {}) {
   const me = useMe();
   const date = todayLocal();
   const q = useAuthed(['session', date], () => api.session(date));
@@ -65,6 +72,10 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
   const built = new Set((me.data?.relationships ?? []).filter((r) => r.pillars > 0).map((r) => r.key));
   if (!a) return null;
   const focus = a.focus;
+  // A band (2026-12-01, round 12, workflow B): the newest onboard row came from the band finder, so it holds no placements. The parts that read
+  // the old map (Where you are now, How you have moved, Where each one sits, The whole map) and the old checks (the monthly check, the map
+  // walk) stand aside; the band's own card says the plan instead.
+  const banded = a.band ?? null;
   // The newest check's map (2026-11-30, the life plan's step 5): after a monthly check, Where each one sits, Part of your life? and the whole
   // map name where each relationship is now, as Where you are now does above them.
   const map = mapNow(d);
@@ -93,10 +104,15 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
         {`From your strategy session on ${when}${checked ? `, last checked on ${checked}` : ''}.`}
         <span className="hidden sm:inline"> Health lives inside Yourself; work, money and time live inside Servitude.</span>
       </p>
+      <Suspense fallback={null}>
+        {banded && <BandSummary band={banded} />}
+        {/* The band finder's pilot line, for someone who said yes to it, banded or not. */}
+        <PilotLine className="mt-sm" />
+      </Suspense>
       {/* Every width fills its lines (round 11: four buttons since Walk the whole map came made 3 + 1 on a laptop). */}
       <div className="fill-row-all mt-sm flex flex-wrap gap-xs">
         {/* The monthly check (2026-11-30, step 5): what weighs, a few lines, then what moved; the routine and contract stay. */}
-        {!checkDue && (
+        {!checkDue && !banded && (
           <Link to="/session?check=monthly" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
             Do your monthly check
           </Link>
@@ -105,9 +121,11 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
           Run the session again
         </Link>
         {/* The deep path (2026-11-30, the short session): the sixteen feelings walked once, its examples after it, then the same plan. */}
-        <Link to="/session?fresh=1&walk=1" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
-          Walk the whole map
-        </Link>
+        {!banded && (
+          <Link to="/session?fresh=1&walk=1" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
+            Walk the whole map
+          </Link>
+        )}
         {unbuilt.length > 0 && (
           <Link to={`/vibe-check?floors=${unbuilt.join(',')}`} className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-ink px-sm text-subhead font-semibold text-on-ink">
             Build the pillars for your focus
@@ -119,16 +137,20 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
       {/* The plan's one switch for AI chat (2026-11-30, the founder's yes), off by default, where people see their plan. */}
       <LifePlanAiSwitch className="mt-sm" />
 
-      <Suspense fallback={null}>
-        <LifePlanNow date={date} assessment={a} />
-        <LifePlanMoved date={date} />
-      </Suspense>
+      {!banded && (
+        <Suspense fallback={null}>
+          <LifePlanNow date={date} assessment={a} />
+          <LifePlanMoved date={date} />
+        </Suspense>
+      )}
 
       {/* Where each one sits, folded (the load audit, item 14): each pillar card above already draws the same floor-to-core bar. */}
-      <Fold id="place-heading" title="Where each one sits" hint={sitsHint} className="mt-lg">
-        <p className="m-0 mb-xs text-subhead text-ink-soft">The bar runs from where you drop under stress to where you usually live. The thin line is Courage.</p>
-        <PlacementChart placements={placements} focus={focus} away={away} />
-      </Fold>
+      {!banded && (
+        <Fold id="place-heading" title="Where each one sits" hint={sitsHint} className="mt-lg">
+          <p className="m-0 mb-xs text-subhead text-ink-soft">The bar runs from where you drop under stress to where you usually live. The thin line is Courage.</p>
+          <PlacementChart placements={placements} focus={focus} away={away} />
+        </Fold>
+      )}
 
       <Suspense fallback={null}>
         <LifePlanFilled date={date} assessment={a} />
@@ -139,9 +161,10 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
         <Fold id="away-heading" title="Part of your life?" hint={awayHint}>
           <p className="m-0 mb-xs text-subhead text-ink-soft">Set aside what is not part of your life right now.</p>
           <ul className="m-0 flex list-none flex-col gap-xs p-0">
-            {OPTIONAL_PILLARS.map((k) => (
+            {/* The band itself cannot be set aside (the server refuses it too). */}
+            {OPTIONAL_PILLARS.filter((k) => k !== banded).map((k) => (
               <li key={k}>
-                <Toggle on={away.includes(k)} disabled={setAway.isPending} onChange={(on) => setAway.mutate({ k, on })} label={`${RELATIONSHIP_BY_KEY[k].name}: not part of my life right now`} hint={away.includes(k) ? 'Set aside. Turn it off to bring it back. It stays at Neutrality until you place it again.' : undefined} />
+                <Toggle on={away.includes(k)} disabled={setAway.isPending} onChange={(on) => setAway.mutate({ k, on })} label={`${RELATIONSHIP_BY_KEY[k].name}: not part of my life right now`} hint={away.includes(k) ? (banded ? 'Set aside. Turn it off to bring it back.' : 'Set aside. Turn it off to bring it back. It stays at Neutrality until you place it again.') : undefined} />
               </li>
             ))}
           </ul>
@@ -149,17 +172,19 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
           <Fold title="What setting aside does" className="mt-sm">
             <ul className="m-0 flex list-disc flex-col gap-xs pl-md text-subhead text-ink-soft">
               <li>Love, teachers and faith can be set aside.</li>
-              <li>A pillar set aside sits at Neutrality, stays out of your focus and gets no pyramid.</li>
+              <li>{banded ? 'A pillar set aside stays out of your focus and gets no pyramid. The band finder still asks about it.' : 'A pillar set aside sits at Neutrality, stays out of your focus and gets no pyramid.'}</li>
               <li>Turn it back on here any time.</li>
             </ul>
           </Fold>
         </Fold>
 
         {/* The whole map, folded (the load audit, item 3). */}
-        <Fold id="ladder-heading" title="The whole map" hint="Sixteen levels in three bands">
-          <p className="m-0 mb-xs text-subhead text-ink-soft">The aim is every floor at Courage or above.</p>
-          <MapLadder placements={placements} />
-        </Fold>
+        {!banded && (
+          <Fold id="ladder-heading" title="The whole map" hint="Sixteen levels in three bands">
+            <p className="m-0 mb-xs text-subhead text-ink-soft">The aim is every floor at Courage or above.</p>
+            <MapLadder placements={placements} />
+          </Fold>
+        )}
 
         {d.routine && (
           <Fold id="routine-heading" title="Your routine" hint={routineHint}>
@@ -203,12 +228,19 @@ export function LifeMapPanel({ checkDue = false }: { checkDue?: boolean } = {}) 
               <li>A short week: {PENALTIES.find((p) => p.key === d.contract?.penalty)?.name.toLowerCase() ?? 'the streak breaks'}.</li>
               <li>{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</li>
               {d.contract.lastWeek && d.contract.lastWeek.end < date && d.contract.lastWeek.end >= addDays(date, -7) && <li>{routineWeekWords(d.contract.lastWeek, clockOf).line}</li>}
-              <li>Next weekly check on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.</li>
+              <li>
+                Next weekly check on {longDate(d.contract.nextWeekly)}.{!banded && ` Monthly review on ${longDate(d.contract.nextMonthly)}.`}
+              </li>
             </ul>
             <LiveCallLine />
           </Fold>
         )}
       </div>
+      {clear && (
+        <Suspense fallback={null}>
+          <ClearPillars has />
+        </Suspense>
+      )}
     </section>
   );
 }

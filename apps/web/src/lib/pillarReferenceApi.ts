@@ -9,6 +9,8 @@ import { useSession } from './store';
  * table says "Do not Share elsewhere"), so they are never in a web chunk; this file holds only their shape.
  */
 export interface ReferenceField {
+  /** The field's key (2026-12-01), so the picture card places it beside its picture; a field the card does not place is still shown. */
+  key: string;
   label: string;
   value: string;
   /** A plain line under the value. */
@@ -21,12 +23,40 @@ export interface ReferenceGroup {
   title: string;
   fields: ReferenceField[];
 }
+/** The keys the drawings use (generic art, never a word of the table): which element, practice, emblem and animal mark. */
+export type ReferenceElement = 'earth' | 'fire' | 'metal' | 'water' | 'wood';
+export type ReferencePractice = 'hug' | 'move' | 'sky' | 'still' | 'sun' | 'voice' | 'walk';
+export type ReferenceEmblem = 'caregiver' | 'creator' | 'hero' | 'lover' | 'magician' | 'orphan' | 'sage';
+export type ReferenceAnimal = 'bird' | 'breath' | 'paw' | 'watch';
+/**
+ * What the pictures draw by (2026-12-01, the picture card): keys for the art, and short pieces of the card's own words the Worker cut out
+ * (a clause, a list item, a sentence), so this file and the drawings hold none.
+ */
+export interface ReferenceVisual {
+  /** The centre's place on the body column, from its foot (0) to its crown (6), the seven bands' own order. */
+  centre: number;
+  chips: { colour: string; centre: string; element: string };
+  element: ReferenceElement | null;
+  seed: { sound: string; also: string | null };
+  qigong: string | null;
+  animal: ReferenceAnimal;
+  about: string[];
+  traits: { lead: string; focus: string[] };
+  emblem: ReferenceEmblem;
+  shadow: string[];
+  transformed: { from: string; to: string };
+  scale: { from: string; to: string };
+  steps: string[];
+  practice: ReferencePractice;
+}
 export interface PillarReferenceAnswer {
   key: RelationshipKey;
   name: string;
   source: string;
   credit: string;
   groups: ReferenceGroup[];
+  /** Absent only from a Worker older than the picture card; the card then shows its words as lines. */
+  visual?: ReferenceVisual;
 }
 
 /**
