@@ -112,6 +112,9 @@ const SAME_BANK_BEFORE =
   'SELECT * FROM band_checks WHERE user_id = ?1 AND bank = (SELECT bank FROM band_checks WHERE id = ?2 AND user_id = ?1) AND created_at < (SELECT created_at FROM band_checks WHERE id = ?2 AND user_id = ?1) ORDER BY created_at DESC, rowid DESC LIMIT 1';
 const NEWEST = 'SELECT * FROM band_checks WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1';
 const KINDS = new Set(['picks', 'reveal', 'marker', 'carry', 'compare']);
+/** Family's safety line (the 7RP card's own, read only when asked) when any of these items is about limits (`safety: 'family'`), else null. */
+const familyMarked = async (items: Record<string, { safety?: 'family' }>): Promise<string | null> =>
+  Object.values(items).some((i) => i.safety === 'family') ? (await import('../pillarReference')).REFERENCE_FAMILY_SAFETY : null;
 const setsOf = (row: BandCheckRow): SetPick[] => {
   try {
     const p = JSON.parse(row.picks_json) as { sets?: unknown };
@@ -145,7 +148,10 @@ band.get('/words', async (c) => {
     const pilotNo = refused(c, gate, true);
     if (pilotNo) return pilotNo;
     const bank = bankFor(Number(count?.n) || 0);
-    const answer: BandWordsAnswer = { for: 'picks', bank, checkId: null, items: bandWordsFor(bandPickKeys(bank)), familySafety: null };
+    const items = bandWordsFor(bandPickKeys(bank));
+    // Family's safety line beside a carried line about limits (round 12 C: `in.parent_child.2` carries `safety: 'family'`); the screen draws it
+    // only while such a line shows.
+    const answer: BandWordsAnswer = { for: 'picks', bank, checkId: null, items, familySafety: await familyMarked(items) };
     return c.json(answer);
   }
   const familyLine = async (b: RelationshipKey) => (b === 'parent_child' ? (await import('../pillarReference')).REFERENCE_FAMILY_SAFETY : null);
@@ -169,7 +175,8 @@ band.get('/words', async (c) => {
     const now = (check.carry ?? []).filter(isCarryKey);
     const then = before ? (bandCheckView(before).carry ?? []).filter(isCarryKey) : [];
     const lighter = then.filter((k) => !now.includes(k));
-    const answer: BandWordsAnswer = { for: 'carry', bank: check.bank, checkId: check.id, items: bandWordsFor([...now, ...lighter]), familySafety: null, lighter };
+    const items = bandWordsFor([...now, ...lighter]);
+    const answer: BandWordsAnswer = { for: 'carry', bank: check.bank, checkId: check.id, items, familySafety: await familyMarked(items), lighter };
     return c.json(answer);
   }
   if (kind === 'compare') {

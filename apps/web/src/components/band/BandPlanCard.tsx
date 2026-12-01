@@ -206,6 +206,12 @@ function WhatYouCarry({ carry }: { carry: { checkId: string; keys: readonly stri
           </li>
         ))}
       </ul>
+      {/* Family’s safety line, from the Worker, while a line about limits is among them (round 12 C), as BandMarker draws it. */}
+      {w.data?.familySafety && carry.keys.some((k) => w.data?.items[k]?.safety === 'family') && (
+        <p data-pillar="parent_child" className="mt-xs m-0 rounded-tile border-2 p-sm text-subhead" style={{ background: 'var(--soft-parent_child)', borderColor: 'var(--deep-parent_child)' }}>
+          {w.data.familySafety}
+        </p>
+      )}
       <p className="mt-xs m-0 text-caption text-ink-soft">Only you see these.</p>
     </section>
   );

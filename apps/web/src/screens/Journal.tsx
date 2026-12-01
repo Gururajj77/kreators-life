@@ -51,7 +51,7 @@ export function Journal() {
   const pg = usePage();
   const q = useJournal(pg.query);
   const refresh = useRefreshAll();
-  // A band (round 12): only then are the cards' and the questions' chunks fetched, so nobody without one downloads the band's words or code.
+  // A band (round 12): only then are the cards’ and the questions’ chunks fetched, so nobody without one downloads the band’s words or code.
   const banded = Boolean(useMe().data?.user.band?.stage);
   const [editing, setEditing] = useState<JournalEntry | null | 'new'>(null);
   // The calendar: the month on show, the day tapped, and the date a new entry is written for.

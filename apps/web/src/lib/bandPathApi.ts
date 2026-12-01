@@ -44,6 +44,8 @@ export interface BandPathView {
   carry: (PathLine & { lighter: boolean })[];
   /** The person's own lines (Addendum A1), as they wrote them, when the server sends them. */
   carryOwn?: { text: string; lighter?: boolean }[];
+  /** Family’s safety line while a carried line about limits is listed; absent from a Worker before it. */
+  carrySafety?: string | null;
   history: { id: string; day: string; kind: 'onboard' | 'monthly'; confirmed: RelationshipKey | null; side: MarkerSide | null; markerName: string | null }[];
   earlier: { count: number; first: string | null; last: string | null };
 }

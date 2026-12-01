@@ -113,7 +113,7 @@ describe('where the parts sit and read', () => {
     const api = web('lib/lifePlanApi.ts');
     // Where the reader is `useLifePlan` (the areas' parts), a mount, the tab's focus and a reconnect read the plan again only past its rest or
     // after a read that failed (round 11), never on being marked stale alone: the rule never tests `isInvalidated`, and none of the three is
-    // left at its default or at `rested` alone. (The life map's own parts on Pillars read the same key through `usePlan`, with the defaults.)
+    // left at its default or at `rested` alone. (The life map's own parts read the same key through `usePlan`, on the same five-minute rest with `readAgain` since 2026-12-01.)
     expect(api).toMatch(/const readAgain = \(q: \{ state: \{ status: string; dataUpdatedAt: number \} \}\) => q\.state\.status === 'error' \|\| rested\(q\);/);
     expect(api).toMatch(/refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain \}\)/);
     expect(api).not.toMatch(/refetchOnMount: rested|refetchOnWindowFocus: rested|refetchOnReconnect: rested|isInvalidated \|\|/);

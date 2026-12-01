@@ -71,6 +71,12 @@ export function BandSummary({ band }: { band: RelationshipKey }) {
               </li>
             ))}
           </ul>
+          {/* Family’s safety line while a line about limits is listed (round 12 C), as BandMarker draws it. */}
+          {path?.carrySafety && (
+            <p data-pillar="parent_child" className="mt-xs m-0 rounded-tile border-2 p-sm text-subhead" style={{ background: 'var(--soft-parent_child)', borderColor: 'var(--deep-parent_child)' }}>
+              {path.carrySafety}
+            </p>
+          )}
           <p className="mt-xs m-0 text-caption text-ink-soft">Only you see these.</p>
         </div>
       )}

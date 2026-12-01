@@ -151,12 +151,13 @@ export function BandPicks({ bank, withList = true, lastCarry = [], lastOwn = [],
       </div>
     );
   }
-  return <PicksSteps items={w.data.items} bank={w.data.bank} withList={withList} lastCarry={lastCarry} lastOwn={lastOwn} initial={initial} onDraft={onDraft} onSend={onSend} />;
+  return <PicksSteps items={w.data.items} bank={w.data.bank} familySafety={w.data.familySafety} withList={withList} lastCarry={lastCarry} lastOwn={lastOwn} initial={initial} onDraft={onDraft} onSend={onSend} />;
 }
 
 function PicksSteps({
   items,
   bank,
+  familySafety,
   withList,
   lastCarry,
   lastOwn,
@@ -166,6 +167,8 @@ function PicksSteps({
 }: {
   items: Record<string, BandWordItem>;
   bank: BankKey;
+  /** Family’s safety line, drawn beside a carried line about limits while one shows (round 12 C). */
+  familySafety: string | null;
   withList: boolean;
   lastCarry: readonly string[];
   lastOwn: readonly string[];
@@ -442,6 +445,7 @@ function PicksSteps({
         onAgain={answerAgain}
         onAddOwn={addOwn}
         onRemoveOwn={removeOwn}
+        safety={[...offered, ...lastLines].some((l) => items[l.key]?.safety === 'family') ? familySafety : null}
       />,
     );
   }

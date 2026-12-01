@@ -73,6 +73,8 @@ export interface BandPathView {
   carry: { key: string; text: string; lighter: boolean }[];
   /** The person's own carried lines (Addendum A1), as they wrote them, the same way: the newest check's, then the lighter ones. */
   carryOwn: { text: string; lighter: boolean }[];
+  /** Family's safety line while a carried line about limits is listed (`safety: 'family'`), else null. */
+  carrySafety: string | null;
   /** The newest twelve band checks, newest first. */
   history: { id: string; day: string; kind: 'onboard' | 'monthly'; confirmed: RelationshipKey | null; side: MarkerSide | null; markerName: string | null }[];
   /** Checks of the earlier way (no band check), never a move counted across. */
@@ -148,6 +150,7 @@ bandPath.get('/path', async (c) => {
   const practiceOn = p.routine ? holdsPractice(p.routine.general_json, p.band) : false;
   const name = wordOf(`p.${p.band}.name`);
   const how = wordOf(`p.${p.band}.how`);
+  const carried = carryLines(p.rows);
   const view: BandPathView = {
     stage: { ...stage, markerName: markerNameOf(p.band, stage.marker), seeKey: p.stage.see_key, startedDay: p.startedDay },
     circle: p.circle,
@@ -163,7 +166,8 @@ bandPath.get('/path', async (c) => {
     leftLine: p.offer ? moveLeftLine(p.offer, p.band) : null,
     due: p.due,
     practice: practiceOn && name && how ? { label: practiceLabel(p.band), name, how } : null,
-    ...carryLines(p.rows),
+    ...carried,
+    carrySafety: carried.carry.some((l) => BAND_WORD_BY_KEY[l.key]?.safety === 'family') ? (await import('../pillarReference')).REFERENCE_FAMILY_SAFETY : null,
     history: p.rows.map((r, i) => {
       const check = p.checks[i]!;
       return { id: check.id, day: check.day, kind: check.kind, confirmed: check.confirmed, side: check.marker === null ? null : markerSide(check.marker), markerName: markerNameOf(check.confirmed, check.marker) };

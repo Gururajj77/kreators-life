@@ -15979,6 +15979,9 @@ section('Band finder, more kinds of question: pairs, scale, your own answer, wha
   const w = await api('GET', '/band/words?for=picks', undefined, R.token);
   const items = Object.entries(w.json?.items ?? {});
   check('band r2: the picks’ words are 93 keys: the pairs, the scale, the direct questions, the band list and what you carry, never a column', w.status === 200 && items.length === 93 && ['pr', 'sc', 'd.days', 'd.stuck', 'in', 'in.again', 'bl.parent_child', 'in.parent_child.1', 'pr.a.parent_child.1', 'sc.a.parent_child'].every((k) => typeof w.json.items[k]?.text === 'string') && items.every(([, v]) => !('from' in v)) && !items.some(([k]) => /^(ji|jm|je|jq|c|p)\./.test(k)), [w.status, items.length]);
+  // c-integrate (2026-12-01): Family's carried line about limits carries its safety flag, and the answer carries Family's safety line with it,
+  // so the carry screen can say it beside that line (in plain ink there, before the reveal).
+  check('band r2: Family’s carried line about limits is marked, and the picks’ answer carries Family’s safety line', w.json?.items?.['in.parent_child.2']?.safety === 'family' && /112/.test(w.json?.familySafety ?? ''), [w.json?.items?.['in.parent_child.2']?.safety, w.json?.familySafety]);
 
   const agree = bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA);
   const [rule1, notShown, four, longOwn, emptyOwn, monthlyEarly] = await Promise.all([

@@ -11,16 +11,16 @@ export interface CarryLine {
   text: string;
 }
 
-/** A toggle for a whole line (Discover's Words, drawn as a tile in plain ink), `aria-pressed`. */
+/** A toggle for a whole line (Discover’s Words, drawn as a tile in plain ink), `aria-pressed`. */
 const toggleClass = (on: boolean) =>
   `toy flex min-h-[56px] w-full items-center gap-sm rounded-tile border-2 p-sm text-left text-callout disabled:opacity-60 ${on ? 'border-ink bg-ink text-on-ink' : 'toy-soft border-line bg-card text-ink'}`;
 
 /**
  * What you carry (2026-12-01, round 12 C; the founder: "what about insecurities", then "give option to add own insecurities as well"): six
  * lines from the leading bands as toggles in a column, up to three, a "None of these" toggle that clears them, and "Add your own", a one-line
- * field for a line in the person's own words (1 to 80 letters, `ownInsecurityProblem`, the server's own check), up to three in all with the
- * picked ones. At a monthly check each line carried last time, picked or the person's own, comes first with the question `in.again` and two
- * answers. Nothing here is scored; the person's own lines are theirs alone.
+ * field for a line in the person’s own words (1 to 80 letters, `ownInsecurityProblem`, the server’s own check), up to three in all with the
+ * picked ones. At a monthly check each line carried last time, picked or the person’s own, comes first with the question `in.again` and two
+ * answers. Nothing here is scored; the person’s own lines are theirs alone.
  */
 export function CarryScreen({
   stem,
@@ -36,6 +36,7 @@ export function CarryScreen({
   onAgain,
   onAddOwn,
   onRemoveOwn,
+  safety = null,
 }: {
   stem: string;
   againStem: string;
@@ -51,6 +52,9 @@ export function CarryScreen({
   onAgain: (key: string, v: 0 | 1) => void;
   onAddOwn: (text: string) => void;
   onRemoveOwn: (text: string) => void;
+  /** Family’s safety line (from the Worker), given only while a line about limits shows. In plain ink here, never Family’s colour: before
+   *  the reveal nothing says which line belongs to which band. */
+  safety?: string | null;
 }) {
   const ids = useId();
   const total = picked.length + own.length + last.filter((l) => again[l.key] === 0).length;
@@ -78,6 +82,9 @@ export function CarryScreen({
   };
   return (
     <div className="flex flex-col gap-sm">
+      {safety && (
+        <p className="m-0 rounded-tile border-2 border-line bg-card p-sm text-subhead">{safety}</p>
+      )}
       {last.length > 0 && (
         <div className="flex flex-col gap-xs">
           {last.map((l) => (
