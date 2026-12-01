@@ -62,9 +62,8 @@ A part with nothing logged sits in the middle. It does not drag her down.
 Life scores the five areas of life, always in this order: physical, financial, mental, emotional, spiritual. Each one holds up the next. When one fails, it pulls down the one after it.
 
 1. Riya opens **Life**. The hero shows her Life score, the average of the five areas.
-2. **The five areas, this week** shows a bar for each, and which went up or down.
-3. **This week, day by day** shows sleep, calm and mood as scores out of a hundred.
-4. Each area has its own card with a ring, its parts and a link to its tools.
+2. **This week, as charts** is a closed fold, with the biggest move beside it, like "Mental down 12". Inside, a bar for each area and the week day by day: sleep, calm and mood as scores out of a hundred.
+3. Each area has its own card with a ring, its parts and a link to its tools. The parts with a score come first. The rest wait in one quiet fold, like "2 more, not tracked yet".
 
 The parts come from what she already logs:
 
@@ -74,15 +73,17 @@ The parts come from what she already logs:
 - **Emotional:** Mood, Journal and People pillars.
 - **Spiritual:** Stillness, Small acts, and Teachers and faith.
 
-Each part is a link to the place she acts on it. A part with no data says "no data" and does not count against her.
+Each part is a link to the place she acts on it. A part with no data does not count against her.
 
 ## Where to start
 
 After the strategy session, her five areas are ranked by what matters most to her, how hard each one is, what she logs and her map.
 
-1. Right before the five area cards, Life shows **Start with Emotional**: the main reason and her next step, like "Next for Family: Call Mum". She taps the step to go where it is done.
+1. Right under the hero, Life shows **Start with Emotional**: the main reason and her next step, like "Next for Family: Call Mum". She taps the step to go where it is done.
 2. **Open Mood** at the card's foot opens the area's own app.
 3. The five cards keep their usual order. Each wears its rank today, like "First to work on".
+
+With a band from the band finder, her five areas follow the order on her plan card instead: the one her band suggests, or her own once she changes it. The rank tags show that order, and Start with stays away.
 
 ## Each area in its own app
 
@@ -101,7 +102,7 @@ Before the session, the part is one quiet line that points to it.
 
 Life has a quick way to log minutes. Fitness has the full one.
 
-1. Riya scrolls to **Log movement**.
+1. Riya opens **Log movement**, a fold on Life.
 2. She types 40 in the minutes box for her evening walk.
 3. She taps **Add minutes**.
 

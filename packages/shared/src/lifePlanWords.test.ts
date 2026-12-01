@@ -367,3 +367,31 @@ describe('the onboarding and Admin guide lessons teach the life plan as it works
     expect(mig).toMatch(new RegExp(LIFE_PLAN_AI_SWITCH));
   });
 });
+
+// A band for a coach and AI chat (2026-12-01, round 12, workflow C; C-CONTRACT 3.9): the band and the side of it, never a step's name, a
+// pick, the circle or a carried line; the monthly check falls due as for any plan, and its card sits above the bands on Pillars.
+describe('a band for a coach and AI chat', () => {
+  const AT = '2026-12-01T05:00:00.000Z';
+  const band = { order: ['emotional', 'physical', 'mental', 'spiritual', 'financial'] as const, struggle: {}, source: 'band' as const };
+  const view = lifePlanView({ checks: [{ id: 'b1', at: AT, placements: [], band: 'parent_child' }], areas: { checkId: 'b1', at: AT, inputs: { ...band, order: [...band.order] } }, summary: null, checkCount: 1, dayOf: day, monthly: '2026-12-31' });
+  it('AI chat reads the band and the side in one line', () => {
+    const ai = lifePlanForAi({ ...view, bandStage: { band: 'parent_child', marker: 1 } }, ['parent_child', 'self'], '2026-12-02')!;
+    expect(ai.band).toBe('They work on Family now, with Yourself alongside. Inside it, they are turning.');
+    expect(lifePlanForAi(view, [], '2026-12-02', { band: 'self', marker: 2 })!.band).toBe('They work on Yourself now. Inside it, they are on the light side.');
+    expect(lifePlanForAi(view, [], '2026-12-02', { band: 'lover_partner', marker: null })!.band).toBe('They work on Love now, with Yourself alongside.');
+    expect(lifePlanForAi(view, [], '2026-12-02')).not.toHaveProperty('band');
+    expect(ai.nextCheck).toBe('The next monthly check is on 2026-12-31.');
+    const due = lifePlanForAi({ ...view, bandStage: { band: 'parent_child', marker: 1 } }, [], '2027-01-05')!;
+    expect(due.nextCheck).toMatch(/above the bands on Pillars\.$/);
+    expect(lifePlanForAi(two, [], '2027-01-05')!.nextCheck).toMatch(/above their pillar cards on Pillars\.$/);
+  });
+  it('a coach reads the band, the side and since when, never a step’s name', () => {
+    const coach = lifePlanForCoach({ checks: [{ id: 'b1', at: AT, placements: [], band: 'parent_child' }], areas: null, checkCount: 1, dayOf: day, monthly: '2026-12-31', band: { band: 'parent_child', marker: 0, since: AT } })!;
+    expect(coach.band).toEqual({ band: 'parent_child', side: 'shadow', since: AT });
+    expect(coach.nextCheck).toBe('2026-12-31');
+    expect(coach.mapless).toBe(true);
+    expect(JSON.stringify(coach)).not.toMatch(/Worry|Trust|Turning|circle/);
+    expect(lifePlanForCoach({ checks: [{ id: 'b1', at: AT, placements: [], band: 'parent_child' }], areas: null, checkCount: 1, dayOf: day })).not.toHaveProperty('band');
+    expect(COACH_SHARE_META.lifeMap.blurb).toMatch(/the band you work on and where you sit inside it\./);
+  });
+});

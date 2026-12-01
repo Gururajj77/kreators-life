@@ -3,29 +3,41 @@ import { BAND_STATE_WORDS, bandBaseLine, bandLaterLine, bandPlanLine, PILOT_LINE
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { bandApi, BAND_KEY } from '../../lib/bandApi';
+import { useBandPath } from '../../lib/bandPathApi';
 import { keys, useMe } from '../../lib/queries';
 import { ErrorLine } from '../ErrorLine';
 import { TapTwice } from '../TapTwice';
+import { BandHistory } from './BandHistory';
 
 const nameOf = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
 
 /**
- * The life map's band card (2026-12-01, round 12, workflow B): the band being worked on and the plan it gives, every state in words, never
- * colour alone, and never the marker's name (that comes with workflow C through a Worker route).
+ * The life map's band card (2026-12-01, round 12, workflow B; grown in workflow C): the band being worked on and the plan it gives, every
+ * state in words, never colour alone; where the person sits inside the band (the marker's own name, the Worker's word, from the path), what
+ * they carry and what feels lighter now, and how they have moved between band checks. Drawn on Your plan; the path's words are held in memory only.
  */
 export function BandSummary({ band }: { band: RelationshipKey }) {
   const plan = planFromBand(band);
   const later = bandLaterLine(plan);
   const base = bandBaseLine(plan);
+  const q = useBandPath(true);
+  // The path of this band only: a stage moved on in another tab reads as none until this page reads the session again.
+  const path = q.data && q.data.stage.relationship === band ? q.data : null;
+  const marker = path?.stage.markerName ?? null;
+  const carried = path?.carry.filter((c) => !c.lighter) ?? [];
+  const lighter = path?.carry.filter((c) => c.lighter) ?? [];
+  const own = path?.carryOwn ?? [];
+  const carries = carried.length + lighter.length + own.length > 0;
   return (
     // The life map's Where you are now and How you have moved are not drawn for a band user (2026-12-01, fix-b2), so the links into them (an area
-    // app's Life map, Reviews' life plan, a move-up note) land on this card instead of the top of Pillars.
+    // app's Life map, Reviews' life plan, a move-up note) land on this card instead of the top of the page.
     <div data-pillar={band} data-land="life-map-now-heading life-map-moved" className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
       <h3 className="m-0 text-title3">Your band</h3>
       <p className="mt-xs m-0 text-subhead">{bandPlanLine(plan)}</p>
       <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0 text-subhead">
         <li>
-          <span className="font-semibold">{BAND_STATE_WORDS.now}:</span> {nameOf(plan.band)}.
+          <span className="font-semibold">{BAND_STATE_WORDS.now}:</span> {nameOf(plan.band)}
+          {marker ? `, ${marker}` : ''}.
           {plan.alongside && (
             <>
               {' '}
@@ -38,6 +50,31 @@ export function BandSummary({ band }: { band: RelationshipKey }) {
         {later && <li className="text-ink-soft">{later}</li>}
         {base && <li className="text-ink-soft">{base}</li>}
       </ul>
+      {carries && (
+        <div className="mt-md">
+          <h4 className="m-0 text-headline">What you carry</h4>
+          <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0 text-subhead">
+            {carried.map((c) => (
+              <li key={c.key}>‘{c.text}’</li>
+            ))}
+            {own.filter((o) => !o.lighter).map((o, i) => (
+              <li key={`own-${i}`}>‘{o.text}’</li>
+            ))}
+            {lighter.map((c) => (
+              <li key={c.key} className="text-ink-soft">
+                Lighter now: ‘{c.text}’
+              </li>
+            ))}
+            {own.filter((o) => o.lighter).map((o, i) => (
+              <li key={`own-lighter-${i}`} className="text-ink-soft">
+                Lighter now: ‘{o.text}’
+              </li>
+            ))}
+          </ul>
+          <p className="mt-xs m-0 text-caption text-ink-soft">Only you see these.</p>
+        </div>
+      )}
+      {path && <BandHistory path={path} />}
     </div>
   );
 }

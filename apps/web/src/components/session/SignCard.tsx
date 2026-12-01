@@ -30,6 +30,11 @@ export interface SignCardProps {
   /** Only the focus (Change my focus): no deal, no signing. */
   focusOnly?: boolean;
   /**
+   * Only the deal (Change my deal; 2026-12-01, round 12 C, workflow B's settled question: it updates the deal and never signs again): the
+   * three controls in sight, "Save my deal", and no focus or signature. The routine and its streak stay as they are.
+   */
+  dealOnly?: boolean;
+  /**
    * A focus that is not the person's to tick (2026-12-01, round 12, the band finder: the band and Yourself): `line` stands in for the chips
    * ("Work on Family and Yourself."), `note` is its status line ("Both pyramids are built when you sign."), the focus sent is `initial`, and
    * while `waiting` holds words (Change the order open on the same card) signing waits, with those words as its line.
@@ -66,7 +71,7 @@ const card = (on: boolean) => `toy toy-flat w-full rounded-tile border-2 p-sm te
  * in one line with its three controls in a closed "Change the deal" fold, and one button that signs it with the account's name (the lead's
  * call: one tap, the name shown on the button). With no name on the account, a name field asks for it.
  */
-export function SignCard({ choices, initial, built, name, deal, again = false, focusOnly = false, fixed = null, draft = null, onDraft, onSend }: SignCardProps) {
+export function SignCard({ choices, initial, built, name, deal, again = false, focusOnly = false, dealOnly = false, fixed = null, draft = null, onDraft, onSend }: SignCardProps) {
   const ordered = RELATIONSHIPS.map((r) => r.key).filter((k) => choices.includes(k));
   const [focus, setFocus] = useState<RelationshipKey[]>(() => {
     const start = ordered.filter((k) => (draft?.focus ?? initial).includes(k));
@@ -109,11 +114,59 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
   const focusWords = fixed ? fixed.line : `Work on ${listOf(picked.map(nameOf))}.`;
   const dealWords = `${c.minDays} days a week, check-in at ${clockOf(c.checkinTime)}.`;
   const send = () => {
+    if (dealOnly) return onSend({ focus: [], contract: { ...c, signedName: name.trim() } }, `My deal: ${dealWords} ${COSTS[c.penalty]}`);
     if (!picked.length || fixed?.waiting) return;
     if (focusOnly) return onSend({ focus: picked, contract: { ...c, signedName: signer } }, focusWords);
     if (!signer) return;
     onSend({ focus: picked, contract: { ...c, signedName: signer } }, `${focusWords} ${dealWords} Signed ${signer}.`);
   };
+  // The deal's three controls, in a closed fold on the sign card and in sight on Change my deal.
+  const dealControls = (
+    <>
+      <p id={`${ids}-days`} className="m-0 text-subhead font-semibold">
+        Days a week, at least
+      </p>
+      <div className="mt-xs flex flex-wrap gap-xs" role="group" aria-labelledby={`${ids}-days`}>
+        {[3, 4, 5, 6, 7].map((n) => (
+          <button key={n} type="button" aria-pressed={c.minDays === n} className={chip(c.minDays === n)} onClick={() => setC({ ...c, minDays: n })}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <label className="mt-sm block">
+        <span className="block text-subhead font-semibold">Daily check-in time</span>
+        <input type="time" value={c.checkinTime} onChange={(e) => setC({ ...c, checkinTime: e.target.value || '21:00' })} className={FIELD} />
+        <span className="mt-xs block text-caption text-ink-soft">A reminder lands in your inbox at this time on any day you have not checked in.</span>
+      </label>
+      <p id={`${ids}-week`} className="mt-sm m-0 text-subhead font-semibold">
+        When a week falls short
+      </p>
+      <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0" aria-labelledby={`${ids}-week`}>
+        {PENALTIES.map((p) => (
+          <li key={p.key}>
+            <button type="button" aria-pressed={c.penalty === p.key} onClick={() => setC({ ...c, penalty: p.key })} className={card(c.penalty === p.key)}>
+              <span className="block text-card-title">{p.name}</span>
+              <span className="block text-card-note text-ink-soft">{p.blurb}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+  if (dealOnly) {
+    return (
+      <div>
+        <p className="m-0 text-subhead">
+          <span className="font-semibold">Your deal:</span> {dealWords} {COSTS[c.penalty]}
+        </p>
+        <div className="mt-sm">{dealControls}</div>
+        <StickyAction label="Save your deal">
+          <ChatActions full next="Save my deal" onNext={send} />
+        </StickyAction>
+        <p className="mt-xs m-0 text-center text-caption text-ink-soft">Your routine and its streak stay as they are.</p>
+      </div>
+    );
+  }
   return (
     <div>
       {fixed ? (
@@ -150,34 +203,7 @@ export function SignCard({ choices, initial, built, name, deal, again = false, f
             <span className="font-semibold">Your deal:</span> {dealWords} {COSTS[c.penalty]}
           </p>
           <Fold title="Change the deal" className="mt-xs">
-            <p id={`${ids}-days`} className="m-0 text-subhead font-semibold">
-              Days a week, at least
-            </p>
-            <div className="mt-xs flex flex-wrap gap-xs" role="group" aria-labelledby={`${ids}-days`}>
-              {[3, 4, 5, 6, 7].map((n) => (
-                <button key={n} type="button" aria-pressed={c.minDays === n} className={chip(c.minDays === n)} onClick={() => setC({ ...c, minDays: n })}>
-                  {n}
-                </button>
-              ))}
-            </div>
-            <label className="mt-sm block">
-              <span className="block text-subhead font-semibold">Daily check-in time</span>
-              <input type="time" value={c.checkinTime} onChange={(e) => setC({ ...c, checkinTime: e.target.value || '21:00' })} className={FIELD} />
-              <span className="mt-xs block text-caption text-ink-soft">A reminder lands in your inbox at this time on any day you have not checked in.</span>
-            </label>
-            <p id={`${ids}-week`} className="mt-sm m-0 text-subhead font-semibold">
-              When a week falls short
-            </p>
-            <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0" aria-labelledby={`${ids}-week`}>
-              {PENALTIES.map((p) => (
-                <li key={p.key}>
-                  <button type="button" aria-pressed={c.penalty === p.key} onClick={() => setC({ ...c, penalty: p.key })} className={card(c.penalty === p.key)}>
-                    <span className="block text-card-title">{p.name}</span>
-                    <span className="block text-card-note text-ink-soft">{p.blurb}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {dealControls}
           </Fold>
           {!name.trim() && (
             <label className="mt-sm block">

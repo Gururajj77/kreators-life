@@ -549,7 +549,17 @@ const SKILLS_NOTE_BAND = 'A lesson, then a few lines in your journal about how t
  * one (`ideal`), else toward 6:30 and 11:30. `band` is set for a plan signed on a band check, whose notes never name the map. Pure, so it
  * can be tested.
  */
-export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[], ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null, opts: { band?: boolean } = {}): Routine {
+/**
+ * The band's practice step's minutes (2026-12-01, round 12, workflow C): `PRACTICE_MINUTES` in @kreators/shared/bandPath, written here since
+ * the barrel never imports that leaf at run time (bandPath.test.ts holds the two equal).
+ */
+const PRACTICE_STEP_MINUTES = 5;
+/**
+ * `opts.practice` (2026-12-01, round 12, workflow C): a band plan's practice step, by its label only ("Family’s practice", `practiceLabel` in
+ * @kreators/shared/bandPath; never the practice's words, which are the founder's table's): the general morning gets it right after the
+ * breathing step, five minutes; the exceptional morning is unchanged. `opts.band` keeps fix-b1's Learning and reflection note.
+ */
+export function routineFor(day: RealDay, weeksCompliant: number, focus: RelationshipKey[], placements: Placement[], ideal?: Pick<IdealDay, 'wake' | 'sleep'> | null, opts: { band?: boolean; practice?: string | null } = {}): Routine {
   const { wake, sleep } = rampedTimes({ wake: day.wake || DEFAULT_REAL_DAY.wake, sleep: day.sleep || DEFAULT_REAL_DAY.sleep }, weeksCompliant, ideal);
   const w = toMin(wake);
   const workStart = day.workStart || DEFAULT_REAL_DAY.workStart;
@@ -557,8 +567,14 @@ export function routineFor(day: RealDay, weeksCompliant: number, focus: Relation
   const lay = dayLayout({ wake, sleep, workStart, workEnd });
   const exposure = placements.filter((p) => placementFlags(p).required).map((p) => RELATIONSHIP_BY_KEY[p.relationship].name.toLowerCase());
   const morningSteps = ['Mantra, five to ten minutes', 'Three breathing rounds', 'Two minutes of seeing the day go well', 'Ten minutes of movement', 'One page of reading'];
+  const morningMinutes = [10, 3, 2, 10, 5];
+  const practice = typeof opts.practice === 'string' ? opts.practice.trim() : '';
+  if (practice && !morningSteps.includes(practice)) {
+    morningSteps.splice(2, 0, practice);
+    morningMinutes.splice(2, 0, PRACTICE_STEP_MINUTES);
+  }
   const general: RoutineBlock[] = [
-    { key: 'morning', name: 'Morning routine', start: wake, end: toHHMM(w + 60), steps: morningSteps, minutes: [10, 3, 2, 10, 5], note: 'Done only when every step is ticked.' },
+    { key: 'morning', name: 'Morning routine', start: wake, end: toHHMM(w + 60), steps: morningSteps, minutes: morningMinutes, note: 'Done only when every step is ticked.' },
     { key: 'nutrition', name: 'Food and water', start: lay.food.start, end: lay.food.end, steps: [], note: foodNoteFor(lay.food.end) },
     { key: 'work', name: 'Work', start: workStart, end: workEnd, steps: [], note: day.gym ? `Gym at ${day.gym}, before dinner.` : 'Gym before dinner if you train.' },
     { key: 'social', name: 'People', start: lay.people.start, end: lay.people.end, steps: [], note: peopleNote(exposure, focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())) },

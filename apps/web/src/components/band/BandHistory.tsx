@@ -1,23 +1,21 @@
 import { RELATIONSHIP_BY_KEY, type RelationshipKey } from '@kreators/shared';
 import { bandIndex } from '@kreators/shared/band';
-import { MARKER_SIDE_WORDS, type MarkerSide } from '@kreators/shared/bandPath';
+import { MARKER_SIDE_WORDS, pathMoveWords, type MarkerSide } from '@kreators/shared/bandPath';
 import { longDate } from '../../lib/date';
 import type { BandPathView } from '../../lib/bandPathApi';
 
 const nameOf = (k: RelationshipKey) => RELATIONSHIP_BY_KEY[k].name;
-/** A side after "from" or "to": "the shadow side", "turning", "the light side". */
-const sideAfter = (s: MarkerSide) => MARKER_SIDE_WORDS[s].replace(/^on /, '');
 const LOVE: RelationshipKey = 'lover_partner';
 
-/** The move between an older check and a newer one, in words, or null when nothing moved. Exported for Reviews' path, which words moves alike. */
-export function bandMoveWords(older: { confirmed: RelationshipKey | null; side: MarkerSide | null }, newer: { confirmed: RelationshipKey | null; side: MarkerSide | null }): string | null {
+/** The move between an older check and a newer one, in the words Reviews' path uses (`pathMoveWords`), or null when nothing moved. */
+function moveBetween(older: { confirmed: RelationshipKey | null; side: MarkerSide | null }, newer: { confirmed: RelationshipKey | null; side: MarkerSide | null }): string | null {
   if (!older.confirmed || !newer.confirmed) return null;
   if (older.confirmed !== newer.confirmed) {
-    // Up the bands, or after Faith the loop back to Love, is moving on; anything else is a switch the person said yes to.
+    // Up the bands, or after Faith the loop back to Love, is moving on; anything else is a change the person said yes to.
     const up = bandIndex(newer.confirmed) > bandIndex(older.confirmed) || (older.confirmed === 'divine' && newer.confirmed === LOVE);
-    return up ? `Moved on from ${nameOf(older.confirmed)} to ${nameOf(newer.confirmed)}.` : `Switched from ${nameOf(older.confirmed)} to ${nameOf(newer.confirmed)}.`;
+    return pathMoveWords({ kind: up ? 'moved' : 'switched', band: older.confirmed, to: newer.confirmed });
   }
-  if (older.side && newer.side && older.side !== newer.side) return `${nameOf(newer.confirmed)}: from ${sideAfter(older.side)} to ${sideAfter(newer.side)}.`;
+  if (older.side && newer.side && older.side !== newer.side) return pathMoveWords({ kind: 'marker', band: newer.confirmed, from: older.side, toSide: newer.side });
   return null;
 }
 
@@ -38,7 +36,7 @@ export function BandHistory({ path }: { path: BandPathView }) {
         <ol className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
           {rows.map((h, i) => {
             const older = rows[i + 1];
-            const moved = older ? bandMoveWords(older, h) : null;
+            const moved = older ? moveBetween(older, h) : null;
             return (
               <li key={h.id} className="rounded-tile bg-paper p-sm text-subhead">
                 <span className="block">

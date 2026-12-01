@@ -74,21 +74,6 @@ export function areaHints(s: AreaSuggestions | null | undefined): AreaHint[] {
   }
   return out;
 }
-/** With four in order, the fifth can only go last, so it is put there: one tap fewer. */
-function withLast(order: LifeAreaKey[]): LifeAreaKey[] {
-  if (order.length !== LIFE_AREA_ORDER.length - 1) return order;
-  const left = LIFE_AREA_ORDER.find((a) => !order.includes(a));
-  return left ? [...order, left] : order;
-}
-/**
- * One tap on an area in the tap order of what matters most: an area not yet numbered takes the next number (and with four numbered the last
- * one takes fifth by itself); a numbered one is taken out and those after it move up one, never filled again by itself.
- */
-export function tapAreaOrder(order: readonly LifeAreaKey[], area: LifeAreaKey): LifeAreaKey[] {
-  if (!AREA_BY_KEY[area]) return [...order];
-  if (order.includes(area)) return order.filter((a) => a !== area);
-  return withLast([...order, area]);
-}
 /** All five once: the order given, then the rest in the one order of the five. */
 const allFive = (order: readonly LifeAreaKey[]): LifeAreaKey[] => [...order.filter((a, i) => AREA_BY_KEY[a] && order.indexOf(a) === i), ...LIFE_AREA_ORDER.filter((a) => !order.includes(a))];
 /**
@@ -109,14 +94,16 @@ export function hintUsed(inputs: AreaInputs, hint: AreaHint): boolean {
   return Boolean(hint.area) && inputs.struggle[hint.area!] === hint.struggle;
 }
 /**
- * The area card's answer as the person's line in the chat: "Most to least: Financial, Mental, Physical, Emotional and Spiritual.", then on a
- * line of its own "Financial is a big struggle, and Mental is some struggle." Struggles are said hardest first; one not rated is left out.
+ * The area card's answer as the person's line in the chat: "Most to least:", then on a line of its own "Financial, Mental, Physical, Emotional
+ * and Spiritual.", then on another "Financial is a big struggle, and Mental is some struggle." Struggles are said hardest first; one not rated
+ * is left out. The order starts its own line (2026-12-01, the lead's to-do list r9-04: at 360 the order wrapped under its label into a ragged
+ * block; a typed line break is a break on purpose to rectText and the rag probe).
  */
 export function areasSaid(inputs: AreaInputs): string {
   const bits: string[] = [];
   // One area tapped (2026-11-30, the short strategy session) is what matters most, never an order of one.
   if (inputs.order.length === 1) bits.push(`Matters most: ${areaName(inputs.order[0]!)}.`);
-  else if (inputs.order.length) bits.push(`Most to least: ${listOf(inputs.order.map(areaName))}.`);
+  else if (inputs.order.length) bits.push(`Most to least:\n${listOf(inputs.order.map(areaName))}.`);
   const rated = LIFE_AREA_ORDER.map((a, i) => ({ a, i, s: inputs.struggle[a] }))
     .filter((x): x is { a: LifeAreaKey; i: number; s: number } => typeof x.s === 'number' && x.s >= 1 && x.s <= 5)
     .sort((x, y) => y.s - x.s || x.i - y.i);

@@ -21,6 +21,7 @@ import {
   type PeriodNumbers,
   type RelationshipKey,
   type TemplateSlot,
+  taskHiddenOn,
   zonedToUtc,
 } from '@kreators/shared';
 import { insightsForEvery } from '@kreators/shared/insights';
@@ -116,7 +117,7 @@ insights.get('/', async (c) => {
     // Past the cap, the open tasks touched most recently; handed over in the order they were made (rowid), the order the unordered
     // read always gave, so the open task a habit card picks (`mates[0]`, `habitOf`) never changes between two made in one batch.
     db
-      .prepare("SELECT * FROM (SELECT rowid AS rid, id, title, relationship, parent_id, (repeat_json IS NOT NULL) AS repeats, habit, COALESCE(do_date, due_date) AS open_day FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 1000) ORDER BY rid")
+      .prepare("SELECT * FROM (SELECT rowid AS rid, id, title, relationship, parent_id, (repeat_json IS NOT NULL) AS repeats, habit, COALESCE(do_date, due_date) AS open_day, hidden_until FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 1000) ORDER BY rid")
       .bind(uid),
     db.prepare("SELECT id, relationship FROM nodes WHERE user_id = ? AND kind = 'project' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 500").bind(uid),
     db.prepare("SELECT relationship, SUM(amount) AS xp FROM xp_events WHERE user_id = ? AND created_at >= ? AND created_at < ? AND relationship IS NOT NULL GROUP BY relationship").bind(uid, from30Utc, toTs),
@@ -193,9 +194,10 @@ insights.get('/', async (c) => {
     if (id) tbOverrides[r.day] = id;
   }
   const tbBlocks = tbStart?.blocks ?? rows<TimeBlockRow>(extra.tbBlocks).map(toTimeBlock);
-  const open = rows<{ id: string; title: string; relationship: RelationshipKey; parent_id: string | null; repeats: number; habit: number | null; open_day: string | null }>(1)
+  // A task hidden on the person's day stays in the facts, marked, and is never a card's link or target (round 12, to-do inline-439).
+  const open = rows<{ id: string; title: string; relationship: RelationshipKey; parent_id: string | null; repeats: number; habit: number | null; open_day: string | null; hidden_until: string | null }>(1)
     .filter((r) => isRelationshipKey(r.relationship))
-    .map((r) => ({ id: r.id, title: r.title, relationship: r.relationship, parentId: r.parent_id, repeats: r.repeats === 1, habit: habitOf(r.habit), openDay: r.open_day }));
+    .map((r) => ({ id: r.id, title: r.title, relationship: r.relationship, parentId: r.parent_id, repeats: r.repeats === 1, habit: habitOf(r.habit), openDay: r.open_day, hidden: taskHiddenOn(r.hidden_until, today) }));
   const projects = rows<{ id: string; relationship: RelationshipKey }>(2).filter((r) => isRelationshipKey(r.relationship));
   // Ticks per pillar from the tasks that are still ticked (an untick takes its tick back), xp from the ledger.
   const ticks30 = new Map<RelationshipKey, number>();

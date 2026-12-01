@@ -19,6 +19,9 @@ const SCHEMA = `
   CREATE TABLE contracts (id TEXT PRIMARY KEY, user_id TEXT NOT NULL);
   CREATE INDEX contracts_user ON contracts (user_id);
   ${readFileSync(new URL('../../../apps/api/migrations/0191_users_created_index.sql', import.meta.url), 'utf8')}
+  CREATE TABLE web_vitals (id INTEGER PRIMARY KEY AUTOINCREMENT, route TEXT NOT NULL, device TEXT NOT NULL, conn TEXT NOT NULL DEFAULT '', lcp_ms INTEGER, inp_ms INTEGER, cls_milli INTEGER, ttfb_ms INTEGER, created_at TEXT NOT NULL);
+  CREATE INDEX idx_web_vitals_created ON web_vitals (created_at);
+  ${readFileSync(new URL('../../../apps/api/migrations/0232_vitals_visits.sql', import.meta.url), 'utf8')}
 `;
 
 // Sunday 29 November 2026, 11:30 in India: this week is Monday 23 November to today, and the first of the eight weeks starts on Monday
@@ -78,13 +81,42 @@ describe('the growth funnel in Dev Tools', () => {
       const keep = Object.fromEntries(Object.entries(named).filter(([k]) => used.includes(`@${k}`)));
       return (d1.raw.prepare(`EXPLAIN QUERY PLAN ${used}`).all(keep) as { detail: string }[]).map((r) => r.detail).join(' | ');
     });
-    expect(plans).toHaveLength(2);
-    for (const p of plans) {
+    // Two reads of the accounts, and (round 12, to-do r3-21) three of the page speed notes for the visits, each through its own index.
+    const users = plans.filter((p) => /\busers\b/.test(p));
+    const notes = plans.filter((p) => /\bweb_vitals\b/.test(p));
+    expect(users).toHaveLength(2);
+    expect(notes).toHaveLength(3);
+    for (const p of users) {
       expect(p).toMatch(/SEARCH users USING (COVERING )?INDEX idx_users_created \(created_at>\?\)/);
       expect(p).not.toMatch(/SCAN users\b/);
     }
+    for (const p of notes) {
+      expect(p).toMatch(/SEARCH web_vitals USING (COVERING )?INDEX idx_web_vitals_created \(created_at>\?\)/);
+      expect(p).not.toMatch(/SCAN web_vitals\b/);
+    }
     // Every read starts from the first week's Monday, 18:30 UTC the day before in India.
     expect(seen.every(({ args }) => args.includes('2026-10-04T18:30:00.000Z'))).toBe(true);
+  });
+
+  // Visits (2026-12-01, round 12, to-do r3-21; migration 0232): the first views a week from the page speed note, and the other sites they came from.
+  it('counts the first views a week and the five sites that sent the most, never a note that is no first view', async () => {
+    const { d1, db } = setUp();
+    const note = d1.raw.prepare("INSERT INTO web_vitals (route, device, lcp_ms, first, ref_host, created_at) VALUES ('/', 'phone', 900, ?, ?, ?)");
+    note.run(1, null, '2026-10-04T18:29:59.999Z');
+    note.run(1, 'a.example', '2026-10-04T18:30:00.000Z');
+    note.run(0, 'b.example', '2026-11-23T10:00:00.000Z');
+    for (const [i, host] of ['c.example', 'c.example', 'd.example', 'e.example', 'f.example', 'g.example', null].entries()) note.run(1, host, `2026-11-2${4 + (i % 3)}T10:00:00.000Z`);
+    const f = await growthFunnel(db, NOW);
+    expect(f.weeks.map((w) => w.visits)).toEqual([1, 0, 0, 0, 0, 0, 0, 7]);
+    expect(f.visits.total).toBe(8);
+    expect(f.visits.capped).toBe(false);
+    expect(f.visits.referrers).toEqual([
+      { host: 'c.example', n: 2 },
+      { host: 'a.example', n: 1 },
+      { host: 'd.example', n: 1 },
+      { host: 'e.example', n: 1 },
+      { host: 'f.example', n: 1 },
+    ]);
   });
 
   it('counts at most its allowance, newest first, and says so when the window holds more', async () => {

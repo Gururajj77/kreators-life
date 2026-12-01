@@ -39,7 +39,8 @@
     "./lifePlanWords": "./src/lifePlanWords.ts",
     "./sessionSounds": "./src/sessionSounds.ts",
     "./doneList": "./src/doneList.ts",
-    "./band": "./src/band.ts"
+    "./band": "./src/band.ts",
+    "./bandPath": "./src/bandPath.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

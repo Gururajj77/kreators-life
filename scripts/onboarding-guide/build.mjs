@@ -60,7 +60,9 @@ const MUST = ["In this lesson you'll learn", '**Pro tip', '**Result:**', '## The
 // A lesson written later keeps its own number, so its id and everyone's progress on the lessons around it never change, and is
 // read right after the lesson named here (number: the lesson it follows). Every other lesson follows its number. A lesson's
 // place in School (its `sequence`) is its position in this reading order, 1 up. Daily, part three (18) comes after part two (05) (2026-11-06, time blocks); Fitness (19) after the journal and trackers (07), and working with a life coach (20) after Connection (11) (2026-11-07, docs/content-placement.md).
-const AFTER = { 18: 5, 19: 7, 20: 11 };
+// Your plan, your circle and your monthly check (21) comes right after the strategy session (03) (2026-12-01, round 12, to-do r9-06:
+// 03 had grown past 3,500 words, so the life map, the circle, the Journal's cards and the monthly check moved to a lesson of their own).
+const AFTER = { 18: 5, 19: 7, 20: 11, 21: 3 };
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const lessonId = (n) => `${PROGRAM.id}-l${String(n).padStart(2, '0')}`;

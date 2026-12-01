@@ -50,7 +50,7 @@ const { siblingsOf } = await import(join(root, 'apps/web/src/site/siblings.ts'))
 
 const { FEATURE_TAGLINES, SITE_FEATURES } = content;
 const { FEATURE_BODY, FEATURES, featuresForLifeArea, featuresForRelationship } = featureCopy;
-const { BOOKS, CONSENT_PURPOSES, LEGAL_VERSION, LIFE_AREA_ORDER, LIFE_AREAS, LIVE_CALL_CENTS, LOCALE, MAX_DEVICES, MIN_AGE, MODULE_BY_KEY, MODULE_GROUP_ORDER, MODULE_GROUPS, PAYMENTS_LIVE, PLAN_CURRENCY, PLAN_DAYS, PLANS, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REWARDS, SETUP_APPS_MAX, SUBPROCESSORS, BUMLING, HELP_FAQ, earningGuide, money } = shared;
+const { BOOKS, CONSENT_PURPOSES, LEGAL_VERSION, LIFE_AREA_ORDER, LIFE_AREAS, LIVE_CALL_CENTS, LOCALE, MAX_DEVICES, MIN_AGE, MODULE_BY_KEY, MODULE_GROUP_ORDER, MODULE_GROUPS, PAYMENTS_LIVE, PLAN_CURRENCY, PLAN_DAYS, PLANS, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REWARDS, SETUP_APPS_MAX, SUBPROCESSORS, BUMLING, HELP_FAQ, earningGuide, money, shopFeePercent } = shared;
 const { FEATURE_PAGE_SLUGS, SITE_ANSWER, SITE_NAV, SITE_PAGES, SITE_FAQ, breadcrumbLd, booksLd, escapeHtml, faqLd, featureName, itemListLd, jsonForHtml, metaForPath, organizationLd, siteUrl, webAppLd } = meta;
 const { HOW_TO } = help;
 const { PRICING_FINE_PRINT, PRIVACY_TEXT, REFUNDS_TEXT, TERMS_TEXT, pricingCards } = policy;
@@ -574,7 +574,7 @@ Sitemap: ${abs('/sitemap.xml')}
 `;
 
 const relationshipNames = RELATIONSHIPS.map((r) => r.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
-const pricingLine = `Using the daily game and every app costs nothing. Three things cost money. The Shop takes 5% of each sale, typing to the assistant needs a plan from ${fromPrice}, and an optional live call costs ${liveCall}.${NOT_YET ? ' Plans and the live call are not on sale yet.' : ''}`;
+const pricingLine = `Using the daily game and every app costs nothing. Three things cost money. The Shop takes ${shopFeePercent()} of each sale, typing to the assistant needs a plan from ${fromPrice}, and an optional live call costs ${liveCall}.${NOT_YET ? ' Plans and the live call are not on sale yet.' : ''}`;
 /** "three" -> "Three", for a count that opens a line. */
 const capitalWord = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}`;
 

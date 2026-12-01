@@ -29,7 +29,7 @@ You choose in six parts, under **What they see**:
 1. **Daily and streaks:** check-ins, streaks, xp, the tasks you ticked and your not to do list.
 2. **Pillars and pyramids:** every layer of your pyramids, and how each project keeps pace.
 3. **Routine and contract:** your routine, the days you kept it and the deal you signed.
-4. **Life map answers:** where each pillar sits, your scores, your fears and what weighs on you. It also shows your plan: how your areas rank from what you said and placed, what needs work, and how you moved between checks. Never your map walk, the lines you marked, your examples or your ideal day.
+4. **Life map answers:** where each pillar sits, your scores, your fears and what weighs on you. It also shows your plan: how your areas rank from what you said and placed, what needs work, and how you moved between checks. Never your map walk, the lines you marked, your examples or your ideal day. With a band, it shows only your band and where you sit inside it: the shadow side, turning or the light side. Never your picks, your circle, what you carry or your morning and evening cards.
 5. **Reflection:** mood, sleep, stress, mindful minutes, movement, how you ate and your saved reviews.
 6. **Patterns:** what the app finds in the parts above.
 

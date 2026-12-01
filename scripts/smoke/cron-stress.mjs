@@ -107,7 +107,12 @@ const NOTES = { checkin: 'checkin-', custom: 'custom-', task: 'task-', review: '
 const notes = (R) => Object.fromEntries(Object.entries(NOTES).map(([k, p]) => [k, count(R, 'SELECT COUNT(*) c FROM notifications WHERE id LIKE ?', `${p}%`)]));
 const closeLastMonth = (R, now) => R.prepare('INSERT OR IGNORE INTO seasons (season, closed_at) VALUES (?, ?)').run(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)).toISOString().slice(0, 7), now.toISOString());
 const CRON = '*/15 * * * *';
-/** Half past nine in India today, so every kind is due and no run crosses a person's midnight. */
+/**
+ * Half past nine in India on the UTC date, so every kind is due and no run crosses a person's midnight. From midnight to half past five in
+ * India that is India's yesterday, which is right as long as every job reads the tick's clock (2026-12-01, round 12, to-do r9-08: the
+ * supplement notes' tidy-up read the wall clock and deleted what the tick had just written; it reads the tick's now since). The UTC date is
+ * kept on purpose: event reminders read the wall clock, and an event planted 20 hours after a tick on India's date would fall past their day.
+ */
 function morning() {
   const d = new Date();
   d.setUTCHours(4, 0, 0, 0);
@@ -365,6 +370,59 @@ const noTwice = (R) => count(R, 'SELECT COUNT(*) c FROM (SELECT user_id, title, 
   check('nobody was told twice', noTwice(R) === 0);
   check('the ticks knew they were behind while people waited, and caught up after', wasBehind && behind() === 0, `${wasBehind} ${behind()}`);
   check('each is looked at next on their next monthly review', count(R, 'SELECT COUNT(*) c FROM users WHERE check_remind_at > ?', nine.toISOString()) === 700);
+  check(`no tick passed 45 round trips (the most was ${most})`, most <= 45);
+  R.close();
+}
+
+// ---- 8. A band user's halfway note (2026-12-01, round 12, workflow C; lifeChecks.ts): fifteen days before the monthly check is due, at nine in
+// their zone, one note with the circle's best in the app's words, linking to Pillars; nobody without a band gets one; then the due day's
+// nine, when the note says "A few quick picks", and, with a contract, the next month's halfway nine first.
+{
+  console.log('\n8. 300 band users at their halfway day, 100 without a band');
+  const D1 = copyOf('half');
+  const R = D1.raw;
+  const nine = new Date();
+  nine.setUTCHours(3, 30, 0, 0);
+  closeLastMonth(R, nine);
+  const day = (t) => new Date(t.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const today = day(nine);
+  const due = day(new Date(nine.getTime() + 15 * 86_400_000));
+  const last = new Date(nine.getTime() - 15 * 86_400_000).toISOString();
+  R.exec('BEGIN');
+  for (let i = 0; i < 400; i++) {
+    const banded = i < 300;
+    R.prepare("INSERT INTO assessments (id, user_id, kind, fears_json, insecurities_json, scores_json, real_day_json, focus_json, created_at) VALUES (?, ?, 'onboard', '[]', '[]', '{}', '{}', '[]', ?)").run(`hc${i}`, `u${i}`, last);
+    // Half of each group has a contract whose monthly review is the due day, the rest none (the due day is then thirty days after the check).
+    if (i % 2 === 0) R.prepare("INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at) VALUES (?, ?, ?, 5, '21:00', 'streak', ?, ?, 'X', ?)").run(`hk${i}`, `u${i}`, `hc${i}`, due, due, last);
+    if (banded) R.prepare("INSERT INTO band_stages (id, user_id, relationship, how, check_id, marker, circle_json, started_at) VALUES (?, ?, 'parent_child', 'finder', NULL, 1, ?, ?)").run(`hs${i}`, `u${i}`, JSON.stringify({ see: 2, notice: 3, practise: 5, live: 4 }), last);
+    R.prepare('UPDATE users SET check_remind_at = ? WHERE id = ?').run(nine.toISOString(), `u${i}`);
+  }
+  R.exec('COMMIT');
+  const halves = () => count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'band-half-%'");
+  const run = async (from, max, until) => {
+    let most = 0;
+    for (let n = 0; n < max; n += 1) {
+      D1.stats.trips = 0;
+      D1.stats.limit = 50;
+      await runScheduled({ DB: D1 }, CRON, new Date(from.getTime() + n * 15 * 60_000)).catch((e) => check(`tick ${n} never throws`, false, e.message));
+      most = Math.max(most, D1.stats.trips);
+      if (until()) break;
+    }
+    return most;
+  };
+  let most = await run(nine, 12, () => halves() === 300 && count(R, "SELECT COUNT(*) c FROM cron_state WHERE key = 'behind_since'") === 0);
+  check('every band user is told at the halfway day, once', halves() === 300, `${halves()} of 300`);
+  check('nobody without a band gets a halfway note', count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'band-half-%' AND user_id IN (SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM band_stages))") === 0);
+  check('the halfway note names the circle in the app\'s words and links to Pillars', count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'band-half-%' AND title = 'Halfway to your monthly check' AND body LIKE 'Your circle%' AND link = '/tower'") === 300);
+  check('no monthly check note went at the halfway day', count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'life-check-%'") === 0);
+  const dueNine = new Date(nine.getTime() + 15 * 86_400_000).toISOString();
+  check('each band user is looked at next on the due day\'s nine', count(R, "SELECT COUNT(*) c FROM users WHERE id IN (SELECT user_id FROM band_stages) AND check_remind_at = ?", dueNine) === 300);
+  check('nobody was told twice', noTwice(R) === 0);
+  most = Math.max(most, await run(new Date(dueNine), 12, () => count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'life-check-%'") === 400));
+  check('on the due day everyone is told, a band user in the quick picks\' words', count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'life-check-%' AND body = 'A few quick picks, then see what changed.'") === 300 && count(R, "SELECT COUNT(*) c FROM notifications WHERE id LIKE 'life-check-%'") === 400);
+  const nextHalf = new Date(nine.getTime() + 30 * 86_400_000).toISOString();
+  check('with a contract, a band user is looked at next on the next month\'s halfway nine', count(R, "SELECT COUNT(*) c FROM users WHERE id IN (SELECT user_id FROM band_stages) AND id IN (SELECT user_id FROM contracts) AND check_remind_at = ?", nextHalf) === 150);
+  check('nobody was told twice, the second time either', noTwice(R) === 0);
   check(`no tick passed 45 round trips (the most was ${most})`, most <= 45);
   R.close();
 }

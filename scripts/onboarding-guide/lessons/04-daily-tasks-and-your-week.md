@@ -48,7 +48,7 @@ Tap **Save plan**. Once a task has minutes, **Start focus** opens Mindfulness wi
 
 - **Kind of day:** a dropdown that starts on **Follow your week**, with the day template your week gives today, like Everyday. Pick another, like Deep work day, Family day or Low energy day, to change today only. Your kind of day is a day template. Part three of Daily covers them.
 - **Area:** shows once a task has an area. Pick one area, every area, or No area.
-- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 on top. Inside each priority, it puts first the pillar your day template leads with, then its second, then the focus pillars from your strategy session. **Past due** keeps its own sort.
+- **Sort:** Day, Priority, Due date, By context, By time block or By area, at the right beside **Area**. By context keeps P0 on top. Inside each priority, it puts first the pillar your day template leads with, then its second, then the focus pillars from your strategy session. Once you have a band, your band's tasks come first inside each priority, then Yourself's, then the rest as before. **Past due** keeps its own sort.
 - **By time block** and **By area** show your tasks in coloured boxes you can open and fold, with P0 first in each box.
 - **View:** the eye at the end of the row. It hides parts of Daily you do not use, like **Habits** or **Month calendar**, on every device. A quiet line says how many are hidden, with **Show all**.
 
@@ -107,7 +107,7 @@ To see only these tasks, pick **Bottlenecks** in **Sort**, or tap **Close the un
 
 ## The month calendar
 
-Open **Month calendar** under the Tasks heading.
+Open **Month calendar** under your task list, right after **Your day**.
 
 - Each day shows how many tasks are still to do, or a tick when all are done.
 - Tap a day to see its tasks, tick them, or **Add a task on this day**.

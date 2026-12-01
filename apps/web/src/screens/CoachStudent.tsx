@@ -149,7 +149,7 @@ function ReviewFold({ r }: { r: CoachReview }) {
   );
 }
 
-/** `monthly` false when their newest check places nothing on the map (2026-12-01, fix-b2): no monthly check is built for it yet. */
+/** `monthly` false leaves the monthly review out. Since 2026-12-01 (round 12, workflow C) a band student has a monthly band check, so every student's line names it again. */
 function RoutinePart({ routine, monthly = true }: { routine: NonNullable<CoachStudentView['routine']>; monthly?: boolean }) {
   const contract = routine.contract;
   return (
@@ -479,7 +479,7 @@ export function CoachStudent() {
 
       {d.routine && (
         <CoachFold sections={sections} k="routine" id="routine-heading" title="Routine and contract" hint={`${d.routine.week.done} of 7`} lede="The routine from their strategy session, and the plan they signed.">
-          <RoutinePart routine={d.routine} monthly={!d.lifeMap?.plan?.mapless} />
+          <RoutinePart routine={d.routine} />
         </CoachFold>
       )}
 

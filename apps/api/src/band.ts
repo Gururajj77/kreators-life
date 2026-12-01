@@ -1,5 +1,5 @@
 import { RELATIONSHIP_BY_KEY, type RelationshipKey } from '@kreators/shared';
-import { bandPickKeys, isBandKey, mostKeys, type BandBrief, type BandCheckView, type BandHow, type BandStageView, type BandWordItem, type BankKey, type MarkerStep, type SetPick, type StageHow, type WordPicks } from '@kreators/shared/band';
+import { bandPickKeys, isBandKey, isCarryKey, mostKeys, RULE2_CLOSE, type BandBrief, type BandCheckView, type BandHow, type BandStageView, type BandWordItem, type BankKey, type MarkerStep, type SetPick, type StageHow, type WordPicks } from '@kreators/shared/band';
 import { BAND_WORD_BY_KEY } from './bandWords';
 import type { UserRow } from './env';
 
@@ -38,6 +38,25 @@ export interface BandCheckRow {
   created_at: string;
   confirmed_at: string | null;
   marked_at: string | null;
+  /** Migration 0234 (round 12 C): the rule it was scored by, rule 2's answers by key, the carried keys and the person's own lines. */
+  rule?: number | null;
+  answers_json?: string | null;
+  carry_json?: string | null;
+  carry_own_json?: string | null;
+}
+
+/** Rule 2's answers as kept (`answers_json`): every one a band key, a number or a flag, never a word. */
+export interface StoredAnswers {
+  pairs: { n: number; a: string; b: string; pick: string }[];
+  scale: { band: string; v: number }[];
+  days: string;
+  stuck: string;
+  own: string | null;
+  agreeWith: 'both' | 'days' | 'stuck' | null;
+  fromOwn: boolean;
+  ownNamed: string | null;
+  /** The finding from the picks alone (the direct answers weighing nothing), for the pilot's second rate. */
+  picksOnly: string | null;
 }
 
 /** A band stage as stored (migration 0228). */
@@ -78,10 +97,23 @@ function picksOf(row: Pick<BandCheckRow, 'picks_json'>): { sets: SetPick[]; word
   return { sets: p.sets as SetPick[], words: w as unknown as WordPicks };
 }
 
+/** Rule 2's answers read back kindly: null for a rule-1 row or anything malformed. */
+export function answersOf(row: Pick<BandCheckRow, 'answers_json'>): StoredAnswers | null {
+  const a = parsed<Partial<StoredAnswers> | null>(row.answers_json ?? null, null);
+  if (!a || typeof a !== 'object' || !Array.isArray(a.pairs) || !Array.isArray(a.scale)) return null;
+  const agree = a.agreeWith === 'both' || a.agreeWith === 'days' || a.agreeWith === 'stuck' ? a.agreeWith : null;
+  return { pairs: a.pairs, scale: a.scale, days: String(a.days ?? ''), stuck: String(a.stuck ?? ''), own: a.own ?? null, agreeWith: agree, fromOwn: a.fromOwn === true, ownNamed: a.ownNamed ?? null, picksOnly: a.picksOnly ?? null };
+}
+/** A kept list of strings (the carried keys, the own lines), or null when none was kept. */
+const listOf = (s: string | null | undefined): string[] | null => {
+  const v = parsed<unknown>(s ?? null, null);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
+};
+
 /**
- * A check as the screens read it: never a word, only band keys and the keys of the lines the person picked as most like them for the band
- * found (`mostKeys`), which the reveal asks the words route for. `closeBehind` is worked out again from the kept scores by the shared rule
- * (the two within one point).
+ * A check as the screens read it: never a word of the table, only band keys and the keys of the lines the person picked as most like them for
+ * the band found (`mostKeys`), which the reveal asks the words route for, and, for its owner, their own carried lines (their words).
+ * `closeBehind` is worked out again from the kept scores by the shared rule (within one point on rule 1, within two on rule 2).
  */
 export function bandCheckView(row: BandCheckRow): BandCheckView {
   const finding = bandOf(row.finding) ?? 'servant_leader';
@@ -90,6 +122,8 @@ export function bandCheckView(row: BandCheckRow): BandCheckView {
   const score = (k: RelationshipKey) => (typeof scores[k] === 'number' ? scores[k] : 0);
   const bank: BankKey = row.bank === 'b' ? 'b' : 'a';
   const picks = picksOf(row);
+  const rule: 1 | 2 = row.rule === 2 ? 2 : 1;
+  const ans = rule === 2 ? answersOf(row) : null;
   return {
     id: row.id,
     kind: row.kind === 'monthly' ? 'monthly' : 'onboard',
@@ -98,13 +132,22 @@ export function bandCheckView(row: BandCheckRow): BandCheckView {
     finding,
     alternative,
     clear: row.clear === 1,
-    closeBehind: alternative !== null && Math.abs(score(finding) - score(alternative)) <= 1,
+    closeBehind: alternative !== null && Math.abs(score(finding) - score(alternative)) <= (rule === 2 ? RULE2_CLOSE : 1),
     heavy: row.heavy === 1,
     mostKeys: picks ? mostKeys(picks, bank, finding) : [],
     confirmed: bandOf(row.confirmed),
     how: howOf(row.how),
     marker: stepOf(row.marker),
     stageId: row.stage_id,
+    rule,
+    days: bandOf(ans?.days),
+    stuck: bandOf(ans?.stuck),
+    own: bandOf(ans?.own),
+    agreeWith: ans?.agreeWith ?? null,
+    fromOwn: ans?.fromOwn ?? false,
+    ownNamed: bandOf(ans?.ownNamed),
+    carry: rule === 2 ? (listOf(row.carry_json) ?? []).filter(isCarryKey) : null,
+    carryOwn: rule === 2 ? (listOf(row.carry_own_json) ?? []) : null,
   };
 }
 

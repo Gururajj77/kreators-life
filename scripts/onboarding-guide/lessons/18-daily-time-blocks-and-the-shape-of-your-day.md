@@ -11,7 +11,7 @@ In this lesson you'll learn:
 
 ## Where to find it
 
-On Daily, tap **Time blocks** beside the Tasks heading. The same page opens from **Edit kind of day** under the sort row, and from the gear at the top of Plan my week. It is part of Daily, so it is always on. Nothing on it costs points or credits.
+On Daily, tap **Time blocks** beside the Tasks heading. The same page opens from the gear at the top of Plan my week, and from **Edit kind of day** on a day of the month calendar. It is part of Daily, so it is always on. Nothing on it costs points or credits.
 
 ## Blocks
 

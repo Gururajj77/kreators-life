@@ -19,7 +19,7 @@ import {
 } from '@kreators/shared/band';
 import type { AppEnv, UserRow } from '../env';
 import { isBootstrapAdmin } from '../admins';
-import { BAND_FLOW_READY, bankHash } from '../band';
+import { answersOf, BAND_FLOW_READY, bankHash } from '../band';
 import { BAND_NEITHER, BAND_WORD_STEPS, BAND_WORDS, bandWord, bandWordStep, type BandWord } from '../bandWords';
 import { contentWords } from '../bandOverlap';
 import { audit, DELETED_NAME, findPerson, liveUser, nameOf, nowIso, objectBody, str } from '../db';
@@ -85,6 +85,8 @@ interface PilotRow {
   user_id: string; read: string; since: string; agreed_at: string | null; added_at: string;
   display_name: string; handle: string | null; avatar_url: string | null;
   c_id: string | null; c_bank: string | null; c_hash: string | null; c_finding: string | null; c_confirmed: string | null; c_how: string | null; c_ranking: string | null;
+  /** Rule 2 (round 12 C): the answers' keys, read only for the picks-only finding and whether the own answer agreed; never a line. */
+  c_rule: number | null; c_answers: string | null;
 }
 /**
  * Every pilot person with their first band check since `since` (through band_checks_user), newest added first. A person who has not said yes
@@ -92,7 +94,8 @@ interface PilotRow {
  * picks (2026-12-01, fix-b2: PILOT_ASK says "Never the lines you pick"), so the check's `picks_json` is not even read here.
  */
 const PILOT_SQL = `SELECT p.user_id, p.read, p.since, p.agreed_at, p.added_at, u.display_name, u.handle, u.avatar_url,
-  c.id AS c_id, c.bank AS c_bank, c.words_hash AS c_hash, c.finding AS c_finding, c.confirmed AS c_confirmed, c.how AS c_how, c.ranking_json AS c_ranking
+  c.id AS c_id, c.bank AS c_bank, c.words_hash AS c_hash, c.finding AS c_finding, c.confirmed AS c_confirmed, c.how AS c_how, c.ranking_json AS c_ranking,
+  c.rule AS c_rule, c.answers_json AS c_answers
   FROM band_pilot p JOIN users u ON u.id = p.user_id
   LEFT JOIN band_checks c ON p.agreed_at IS NOT NULL AND c.id = (SELECT b.id FROM band_checks b WHERE b.user_id = p.user_id AND b.created_at >= p.since ORDER BY b.created_at, b.id LIMIT 1)
   WHERE ${liveUser('u')}`;
@@ -123,7 +126,7 @@ const toPerson = (u: { id: string; display_name: string; handle: string | null; 
 function pilotPerson(r: PilotRow, hashes: Record<BankKey, string>): BandPilotPerson {
   const read = asBand(r.read) ?? 'self';
   const base = { ...toPerson({ id: r.user_id, display_name: r.display_name, handle: r.handle, avatar_url: r.avatar_url }), read, addedAt: r.added_at, since: r.since, agreed: Boolean(r.agreed_at) };
-  const none = { finding: null, confirmed: null, how: null, match: null, ranking: null };
+  const none = { finding: null, confirmed: null, how: null, match: null, ranking: null, picksOnly: null, picksOnlyMatch: null, own: null };
   const bank = asBank(r.c_bank);
   const finding = asBand(r.c_finding);
   let state: PilotCheckState = 'counted';
@@ -132,7 +135,11 @@ function pilotPerson(r: PilotRow, hashes: Record<BankKey, string>): BandPilotPer
   else if (r.c_hash !== hashes[bank]) state = 'older';
   if (state !== 'counted' || !bank || !finding) return { ...base, state, ...none };
   const match = finding === read;
-  return { ...base, state, finding, confirmed: asBand(r.c_confirmed), how: asHow(r.c_how), match, ranking: match ? null : asRanking(r.c_ranking) };
+  // Rule 2: the picks alone, and whether the own answer agreed with the finding (keys and flags only; answersOf never returns a line).
+  const ans = r.c_rule === 2 ? answersOf({ answers_json: r.c_answers }) : null;
+  const picksOnly = asBand(ans?.picksOnly);
+  const own: BandPilotPerson['own'] = !ans ? null : ans.fromOwn ? 'finding' : ans.agreeWith ? 'agreed' : 'differed';
+  return { ...base, state, finding, confirmed: asBand(r.c_confirmed), how: asHow(r.c_how), match, ranking: match ? null : asRanking(r.c_ranking), picksOnly, picksOnlyMatch: picksOnly ? picksOnly === read : null, own };
 }
 // No pick tally (2026-12-01, fix-b2): the team never sees the lines a pilot person picked, not even as counts per line.
 
@@ -140,7 +147,8 @@ function pilotPerson(r: PilotRow, hashes: Record<BankKey, string>): BandPilotPer
 /** A line's bank, when its step has two (`t.a.3.parent_child`, `s.b`, `m.a.self.2`), else null. */
 function bankOf(key: string): BankKey | null {
   const [head, second] = key.split('.');
-  return (head === 't' || head === 's' || head === 'm') && (second === 'a' || second === 'b') ? second : null;
+  // The this-or-that and scale lines are banked too (2026-12-01, round 12 C), so "Closest other band" compares them within their own bank.
+  return (head === 't' || head === 's' || head === 'm' || head === 'pr' || head === 'sc') && (second === 'a' || second === 'b') ? second : null;
 }
 /** Everything an item shows, for "Closest other band": the text, its choices (not the shared Neither) and its question. */
 const fullText = (w: BandWord) => [w.text, ...(w.choices ?? []).filter((c) => c !== BAND_NEITHER), w.follow ?? ''].join(' ');
@@ -286,7 +294,8 @@ adminBand.get('/person', async (c) => {
 adminBand.get('/pilot', async (c) => {
   const { people } = await everything(c.env.DB);
   const counted = people.filter((p) => p.state === 'counted');
-  const page: BandPilotPage = { people, withFinding: counted.length, matches: counted.filter((p) => p.match).length };
+  const alone = counted.filter((p) => p.picksOnly !== null);
+  const page: BandPilotPage = { people, withFinding: counted.length, matches: counted.filter((p) => p.match).length, picksOnlyMatches: alone.filter((p) => p.picksOnlyMatch).length, picksOnlyCounted: alone.length };
   return c.json(page);
 });
 

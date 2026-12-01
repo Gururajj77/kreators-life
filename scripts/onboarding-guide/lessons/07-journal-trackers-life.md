@@ -5,6 +5,7 @@ In this lesson you'll learn:
 
 - How to write in the Journal, how Prompt me helps when you are stuck, and how Gratitude for today works.
 - How Today in your apps links your day in the other apps.
+- How the morning and evening cards and Your questions work, once you have a band.
 - How Mood, Sleep and Stress take a minute a day.
 - How Wellbeing turns them into one score.
 - How Life scores the five areas of life, and why they come in that order.
@@ -27,7 +28,7 @@ Journal and Life show on every new account. Mood, Sleep, Stress and Wellbeing st
 5. Move the **Stress level** slider, and tap any **Stressor** that fits, such as Work, Money or Sleep.
 6. Tap **Save entry**.
 
-Your entries show under **My journals**. Once you have one, a calendar called **This month** shows up. Tap a past day to read it, or to write an entry for that day.
+Your entries show under **My journals**, at the foot of the page. Once you have one, a calendar called **This month** shows up, after Gratitude for today. Tap a past day to read it, or to write an entry for that day.
 
 To change an entry, tap it and **Save changes**. To remove it, tap **Delete entry**. A box asks first, with a red yes.
 
@@ -35,7 +36,16 @@ To change an entry, tap it and **Save changes**. To remove it, tap **Delete entr
 
 Under **New entry** sits **Today in your apps**: one small card for each other app you have not hidden, like Daily, Mood, Sleep and Fitness. Each card gives one fact about today, like "Slept 7 h 30 m" or "No tasks ticked yet". Tap a card to open that app.
 
-Tap a past day on the calendar, and its panel ends with **This day in your apps**: the same cards for that day. Mood and Fitness open on that day. Daily's card is only a fact there, since no page shows that day's ticks. The cards show numbers and counts only, never words you wrote.
+Tap a past day on the calendar, and its panel ends with **This day in your apps**: the same cards for that day. Mood and Fitness open on that day, and Daily's card opens that day's ticks on the Done tasks page. The cards show numbers and counts only, never words you wrote.
+
+## Your morning and evening cards
+
+Once you have a band from the band finder, two more things sit under Gratitude for today.
+
+- **Your morning and evening cards:** one small prompt about your band before noon, and one about how the day went from five in the afternoon. Tap a choice, then **Keep it**. Add a line if you like.
+- **Your questions:** a closed fold with five to seven questions for you. **Write about this** starts an entry with the question above it.
+
+Both are private, like the rest of your journal. The lesson on your plan and your circle covers them in full.
 
 ## Prompt me
 
@@ -92,14 +102,16 @@ Each area is built from what you already log:
 - **Emotional:** mood, your journal, and your friends, love and family pillars.
 - **Spiritual:** stillness, small acts, and your teachers and faith pillars.
 
-A task you tag with an area on Daily counts toward that area too. A part with nothing logged says so and does not count against you. Movement is logged right on the Life page: type the minutes under **Log movement** and tap **Add minutes**. Fitness logs the same minutes with their kind, distance and effort. A hundred and fifty a week gives full marks.
+A task you tag with an area on Daily counts toward that area too. In each area's card, the parts with a score come first, and the rest wait in one quiet fold, like "2 more, not tracked yet". A part with nothing logged does not count against you. The week's two charts wait in a closed fold, **This week, as charts**, with the biggest move beside it. Movement is logged right on the Life page: open **Log movement**, type the minutes and tap **Add minutes**. Fitness logs the same minutes with their kind, distance and effort. A hundred and fifty a week gives full marks.
 
 ## Where to start
 
 After your strategy session, your five areas are ranked by what matters most to you, how hard each one is, what you log and your map. The ranks move as those change.
 
-- **Start with:** a card right before the five areas names the one to work on first, like **Start with Emotional**. It gives the main reason and your next step. Tap the step to go where it is done, or tap the link at its foot, like **Open Mood**, for the area's own app.
+- **Start with:** a card right under the score names the one to work on first, like **Start with Emotional**. It gives the main reason and your next step. Tap the step to go where it is done, or tap the link at its foot, like **Open Mood**, for the area's own app.
 - **Rank tags:** the five areas keep their usual order. Each one wears a small tag with its rank today, like "First to work on".
+
+With a band, your five areas follow the order on your plan card: the one your band suggests, or your own once you change it. The rank tags show that order, and the Start with card stays away.
 
 When nothing you said, logged or placed on your map sets one area apart, the card and the tags stay away. Then the usual order alone would decide, and that says nothing about you.
 

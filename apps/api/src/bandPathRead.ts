@@ -1,5 +1,5 @@
 import { DEFAULT_ZONE, parseAway, type RelationshipKey, type RoutineBlock } from '@kreators/shared';
-import { isBandKey, mostKeys, type BankKey, type MarkerStep, type SetPick, type WordPicks } from '@kreators/shared/band';
+import { isBandKey, isCarryKey, mostKeys, type BankKey, type MarkerStep, type SetPick, type WordPicks } from '@kreators/shared/band';
 import { checkIsDue, nextCheckFrom } from '@kreators/shared/lifePlan';
 import { circleFrom, moveOffer, parseCircle, practiceLabel, type CircleCounts, type CircleView, type MoveOffer, type PathCheck } from '@kreators/shared/bandPath';
 import { bandOf, type BandCheckRow, type BandStageRow } from './band';
@@ -129,7 +129,7 @@ export function mostOf(r: PathCheckRow, band: RelationshipKey): string[] {
 /** The carried lines' keys a check kept (`carry_json`, 0234), or none; never a key that is not a carry key. */
 export function carryOf(r: PathCheckRow): string[] {
   const v = json<unknown>(r.carry_json ?? null, []);
-  return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string' && /^in\.[a-z_]+\.[12]$/.test(k)) : [];
+  return Array.isArray(v) ? v.filter(isCarryKey) : [];
 }
 /** The person's own carried lines (Addendum A1: their words, owner only), or none. */
 export function carryOwnOf(r: PathCheckRow): string[] {

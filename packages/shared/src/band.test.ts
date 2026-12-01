@@ -50,7 +50,32 @@ import {
   type SetNumber,
   type SetPick,
   type WordPicks,
+  answerFinding,
+  BAND_SCALE,
+  bandAnswersProblem,
+  CARRY_MAX,
+  carryLines,
+  carryQuestionKey,
+  carryQuestionKeys,
+  cleanOwnInsecurity,
+  EMPTY_ANSWERS,
+  isCarryKey,
+  ownInsecurityProblem,
+  PAIR_LAYOUT,
+  pairBands,
+  pairsShown,
+  parseBandAnswers,
+  pruneAnswersDraft,
+  readAnswersDraft,
+  revealWords,
+  RULE2_CLEAR,
+  scaleBands,
+  scoreAnswers,
+  type AnswersDraft,
+  type BandAnswers,
+  type ScaleValue,
 } from './band';
+import { EQ_SCALE } from './discover';
 import type { RelationshipKey } from './core';
 import { LIFE_AREA_ORDER } from './life';
 import { areaInputsProblem, areaPriority, areasOfPillar, lifePlanProgress, lifePlanView, movementBetween, parseAreaInputs, rankSaysWhy } from './lifePlan';
@@ -622,11 +647,14 @@ describe('the band in the life plan: every reader (5.2)', () => {
     expect(progress.checks[1]!).not.toHaveProperty('band');
   });
 
-  it('a band plan carries its band, and no due day or next check', () => {
+  it('a band plan carries its band, and its monthly check falls due like any other (workflow C)', () => {
     const v = bandView(FA);
     expect(v.inputs.band).toBe(FA);
-    expect(v.nextCheck).toBeNull();
-    expect(v.dueOn).toBeNull();
+    // 2026-12-01, round 12, workflow C (c-shared): the monthly band check is built, so a band plan's next check and due day are the contract's
+    // monthly review, else thirty days after the newest check's own day, as for any plan (B's null guard went with C-CONTRACT 5.4).
+    expect(v.nextCheck).toBe('2026-12-31');
+    expect(v.dueOn).toBe('2026-12-31');
+    expect(bandView(FA, { monthly: null }).nextCheck).toBe('2026-12-31');
     expect(v.problems).toEqual([]);
     const plain = lifePlanView({ checks: [{ id: 'a', at: AT, placements: [fear] }], areas: null, summary: null, checkCount: 1, dayOf: day, monthly: '2026-12-31' });
     expect(plain.inputs.band).toBeNull();
@@ -654,7 +682,8 @@ describe('the band in the life plan: every reader (5.2)', () => {
     expect(JSON.stringify(ai)).not.toMatch(/\bband\b/i);
     expect(ai.areas[0]).toBe('Physical: second of five to work on.');
     const coach = lifePlanForCoach({ checks: [{ id: 'b1', at: AT, placements: [], band: FA }], areas: { checkId: 'b1', at: AT, inputs: bandInputs(FA) }, checkCount: 1, dayOf: day, monthly: '2026-12-31' })!;
-    expect(coach.nextCheck).toBeNull();
+    // Workflow C (c-shared, 2026-12-01): a coach reads the band plan's next check again (C-CONTRACT 3.9, 5.4).
+    expect(coach.nextCheck).toBe('2026-12-31');
     expect(coach.needsWork).toEqual([]);
     expect(coach.moves).toEqual([]);
     expect(coach.tied).toBe(false);
@@ -698,6 +727,340 @@ describe('the band finder: a band plan’s routine (fix-b1)', () => {
     expect(band.general.map((b) => ({ ...b, note: '' }))).toEqual(plain.general.map((b) => ({ ...b, note: '' })));
     expect(band.general.filter((b) => b.key !== 'skills')).toEqual(plain.general.filter((b) => b.key !== 'skills'));
     expect(band.exceptional).toEqual(plain.exceptional);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Rule 2 (round 12, workflow C, 2026-12-01; the founder: "mix and match more types of questions", "questions that directly answer how or
+// where a person operates most of the time and where they feel stuck", "insecurities", then "give option to add own insecurities as well").
+// The contract's 3.4 cases, then a seeded simulation (3.3). B's rule-1 tests above stay as they are, for the checks made with rule 1.
+// ---------------------------------------------------------------------------
+
+type R2 = Omit<BandAnswers, 'carry' | 'feeling' | 'own'>;
+/** A rule-2 run from rule-1 picks: the pairs picked by `prefer` (the first of the two it lists higher), the scale and the direct answers. */
+function r2(base: Omit<BandPicks, 'feeling'>, prefer: (a: RelationshipKey, b: RelationshipKey) => RelationshipKey, scale: Partial<Record<RelationshipKey, ScaleValue>>, days: RelationshipKey, stuck: RelationshipKey): R2 {
+  const pairs = pairsShown(base.sets, base.words, 'a').map((p) => ({ n: p.n, a: p.a, b: p.b, pick: prefer(p.a, p.b) }));
+  const bands = scaleBands({ ...base, pairs });
+  return { ...base, pairs, scale: bands.map((b) => ({ band: b, v: scale[b] ?? 3 })), days, stuck };
+}
+const byOrder = (order: RelationshipKey[]) => (a: RelationshipKey, b: RelationshipKey) => (order.indexOf(a) <= order.indexOf(b) ? a : b);
+const PRIYA_R2 = r2(PRIYA, byOrder([FA, LO, FT]), { parent_child: 5, lover_partner: 3 }, FA, FA);
+const finding2 = (x: R2, feeling: FeelingKey | null = null) => answerFinding(scoreAnswers(x), feeling);
+
+describe('the band finder, rule 2: keys and layout', () => {
+  it('lays the three pairs out so each of the top three is in two, line 1 first then line 2, the lower first in two of three (8)', () => {
+    const top: RelationshipKey[] = [0, 1, 2].map((i) => BAND_KEYS[i]!);
+    for (const band of [0, 1, 2] as const) {
+      const mine = PAIR_LAYOUT.filter((l) => l.ranks.includes(band));
+      expect(mine).toHaveLength(2);
+      expect(mine.map((l) => l.lines[l.ranks.indexOf(band)])).toEqual([1, 2]);
+    }
+    expect(PAIR_LAYOUT.filter((l) => l.lowerFirst)).toHaveLength(2);
+    expect(top).toHaveLength(3);
+  });
+  it('the scale’s steps are Discover’s own, word for word', () => {
+    expect([...BAND_SCALE]).toEqual([...EQ_SCALE]);
+  });
+  it('reads a carry key through own keys only, and its Journal question beside it', () => {
+    expect(isCarryKey('in.parent_child.1')).toBe(true);
+    expect(isCarryKey('in.parent_child.3')).toBe(false);
+    expect(isCarryKey('in.constructor.1')).toBe(false);
+    expect(isCarryKey(['in.self.1'])).toBe(false);
+    expect(carryQuestionKey('in.self.2')).toBe('ji.self.2');
+    expect(carryQuestionKey('t.a.1.self')).toBeNull();
+    expect(carryQuestionKeys()).toHaveLength(14);
+  });
+  it('the 93 pick keys hold no stem as a constant here (they live in the Worker), and the words bank holds every one', () => {
+    for (const bank of ['a', 'b'] as const) for (const k of bandPickKeys(bank)) expect(BAND_WORD_BY_KEY[k], k).toBeDefined();
+    const src = readFileSync(new URL('./band.ts', import.meta.url), 'utf8');
+    for (const k of ['pr', 'sc', 'd.days', 'd.stuck', 'in', 'in.again']) {
+      const text = BAND_WORD_BY_KEY[k]?.text ?? '';
+      expect(text.length, k).toBeGreaterThan(5);
+      expect(src.includes(text), k).toBe(false);
+    }
+  });
+});
+
+describe('the band finder, rule 2: scoring and the own answer (3.4)', () => {
+  it('Priya: the pairs between Family, Love and Faith, the scale on Family and Love, both answers agree (1)', () => {
+    expect(pairBands(PRIYA.sets, PRIYA.words)).toEqual([FA, LO, FT]);
+    expect(pairsShown(PRIYA.sets, PRIYA.words, 'a').map((p) => [p.a, p.b, p.aKey, p.bKey])).toEqual([
+      [FA, LO, 'pr.a.parent_child.1', 'pr.a.lover_partner.1'],
+      [FT, FA, 'pr.a.divine.1', 'pr.a.parent_child.2'],
+      [LO, FT, 'pr.a.lover_partner.2', 'pr.a.divine.2'],
+    ]);
+    expect(situationBands(PRIYA.sets)).toEqual([FA, LO, FT, FR]);
+    expect(scaleBands(PRIYA_R2)).toEqual([FA, LO]);
+    const sc = scoreAnswers(PRIYA_R2);
+    expect([sc.scores[FA], sc.scores[LO], sc.scores[FT]]).toEqual([16, 4, 0]);
+    expect(sc.margin).toBe(12);
+    expect(sc.clear).toBe(true);
+    const f = answerFinding(sc, null);
+    expect(f).toMatchObject({ finding: FA, alternative: null, agreeWith: 'both', fromOwn: false, ownNamed: null, own: FA });
+    expect(revealWords({ ...f, days: FA, stuck: FA }).opener).toBe('Your picks and your own answer both point to the yellow band: Family.');
+  });
+  it('days and stuck on Love: a clear lead stands, Love is Closer to (2)', () => {
+    const x = { ...PRIYA_R2, days: LO, stuck: LO };
+    const sc = scoreAnswers(x);
+    expect([sc.scores[FA], sc.scores[LO]]).toEqual([14, 6]);
+    const f = answerFinding(sc, null);
+    expect(f).toMatchObject({ finding: FA, alternative: LO, agreeWith: null, fromOwn: false, closeBehind: false });
+    expect(revealWords({ ...f, days: LO, stuck: LO })).toEqual({ opener: 'Your picks point to the yellow band: Family.', own: 'Your own answer was green, Love.' });
+  });
+  it('a close call where the own answer is lower: the own answer is the finding, the picks’ band the alternative (3)', () => {
+    const x = r2({ ...PRIYA, situation: { most: LO, least: FT } }, byOrder([LO, FA, FT]), {}, SL, SL);
+    // Pair 2 is Faith against Family: Family. Family and Love end level, so the close call is theirs, and the own answer goes lower.
+    const x2: R2 = { ...x, pairs: x.pairs.map((p) => (p.n === 2 ? { ...p, pick: FA } : p)) };
+    const sc = scoreAnswers(x2);
+    expect(sc.clear).toBe(false);
+    const f = answerFinding(sc, null);
+    expect(f).toMatchObject({ finding: SL, alternative: FA, fromOwn: true, agreeWith: null });
+    expect(revealWords({ ...f, days: SL, stuck: SL }).opener).toBe('Your own answer points to the red band: Servitude. Your picks lean to yellow, Family.');
+  });
+  it('an own answer of Teachers on a close call: the feeling is asked; named, never Closer to; never named beside a heavy feeling (4)', () => {
+    const x = r2({ ...PRIYA, situation: { most: LO, least: FT } }, byOrder([LO, FA, FT]), { lover_partner: 4 }, TE, TE);
+    const x2: R2 = { ...x, pairs: x.pairs.map((p) => (p.n === 2 ? { ...p, pick: FA } : p)) };
+    const sc = scoreAnswers(x2);
+    expect(sc.clear).toBe(false);
+    expect(sc.needsFeeling).toBe(true);
+    const steady = answerFinding(sc, 'steady');
+    expect(TOP_BANDS).not.toContain(steady.finding);
+    expect(steady.alternative && TOP_BANDS.includes(steady.alternative)).toBeFalsy();
+    expect(steady.ownNamed).toBe(TE);
+    const hopeless = answerFinding(sc, 'hopeless');
+    expect(hopeless.finding).toBe(steady.finding);
+    expect(hopeless.alternative).toBe(steady.alternative);
+    expect(hopeless.ownNamed).toBeNull();
+  });
+  it('a clear Teachers lead with a heavy feeling: the best lower band, Teachers the alternative, a lower own answer named (5)', () => {
+    const x = r2(GURU, byOrder([TE, YO, FR]), { guru: 5 }, FA, FA);
+    const sc = scoreAnswers(x);
+    expect(sc.clear && sc.ranking[0] === TE && sc.needsFeeling).toBe(true);
+    const f = answerFinding(sc, 'hopeless');
+    expect(f).toMatchObject({ finding: YO, alternative: TE, heavy: true, ownNamed: FA, fromOwn: false });
+    expect(revealWords({ ...f, days: FA, stuck: FA })).toEqual({ opener: 'For now, let’s start with the blue band: Yourself. Your picks also leaned toward indigo, Teachers.', own: 'Your own answer was yellow, Family.' });
+  });
+  it('a held lead (the situation elsewhere) with a lower own answer: the lead stays, the own answer is Closer to (5b)', () => {
+    const x = r2({ ...PRIYA, situation: { most: LO, least: FT } }, byOrder([FA, LO, FT]), { parent_child: 4 }, FR, FR);
+    const sc = scoreAnswers(x);
+    expect(sc.clear).toBe(false);
+    expect(sc.margin).toBeGreaterThanOrEqual(RULE2_CLEAR);
+    expect(answerFinding(sc, null)).toMatchObject({ finding: FA, alternative: FR, fromOwn: false, agreeWith: null });
+  });
+  it('one direct answer agrees: the reveal says which, and names the other (5c)', () => {
+    const f = finding2({ ...PRIYA_R2, days: FA, stuck: LO });
+    expect(f.agreeWith).toBe('days');
+    expect(revealWords({ ...f, days: FA, stuck: LO })).toEqual({ opener: 'Your picks and where you spend most of your days both point to the yellow band: Family.', own: 'Where you feel most stuck was green, Love.' });
+    const g = finding2({ ...PRIYA_R2, days: LO, stuck: FA });
+    expect(g.agreeWith).toBe('stuck');
+    expect(revealWords({ ...g, days: LO, stuck: FA })).toEqual({ opener: 'Your picks and where you feel most stuck both point to the yellow band: Family.', own: 'Where you spend most of your days was green, Love.' });
+    expect(finding2(PRIYA_R2).agreeWith).toBe('both');
+  });
+  it('the picks alone (the pilot’s second rate) weigh the direct answers nothing and never reconcile', () => {
+    const x = { ...PRIYA_R2, days: SL, stuck: SL };
+    const alone = answerFinding(scoreAnswers(x, { direct: false }), null, { reconcile: false });
+    expect(alone).toMatchObject({ finding: FA, agreeWith: null, fromOwn: false, ownNamed: null });
+  });
+  it('a rule-1 check reads B’s opener alone', () => {
+    expect(revealWords({ finding: FA, alternative: null, heavy: false, own: null, agreeWith: null, fromOwn: false, ownNamed: null }).opener).toBe('Your picks point to the yellow band: Family.');
+  });
+});
+
+describe('the band finder, rule 2: one check of the answers (6)', () => {
+  const ok = { ...PRIYA_R2, feeling: null, carry: [] as string[] };
+  it('takes good answers, keeps own lines cleaned, and drops a feeling not needed', () => {
+    expect(bandAnswersProblem(ok)).toBeNull();
+    const parsed = parseBandAnswers({ ...ok, feeling: 'steady', carry: ['in.parent_child.1'], own: ['  I feel I am  \n behind  '] });
+    expect(parsed?.feeling).toBeNull();
+    expect(parsed?.carry).toEqual(['in.parent_child.1']);
+    expect(parsed?.own).toEqual(['I feel I am behind']);
+    // Faith and Friends end level at 0 with no word for either, so the lower band, Friends, is third.
+    expect(carryLines(PRIYA_R2)).toEqual(['in.parent_child.1', 'in.parent_child.2', 'in.lover_partner.1', 'in.lover_partner.2', 'in.friendship.1', 'in.friendship.2']);
+  });
+  it('refuses each wrong answer in its own words', () => {
+    const notShown = { ...ok, pairs: ok.pairs.map((p) => (p.n === 1 ? { ...p, a: SL, b: FA, pick: SL } : p)) };
+    expect(bandAnswersProblem(notShown)).toBe('Pick one line in each pair.');
+    expect(bandAnswersProblem({ ...ok, pairs: ok.pairs.map((p) => (p.n === 1 ? { ...p, pick: SL } : p)) })).toBe('Pick one line in each pair.');
+    expect(bandAnswersProblem({ ...ok, pairs: ok.pairs.slice(0, 2) })).toBe('Pick one line in each pair.');
+    expect(bandAnswersProblem({ ...ok, scale: [{ band: SL, v: 3 }, { band: LO, v: 3 }] })).toBe('Say how much each line sounds like you.');
+    expect(bandAnswersProblem({ ...ok, scale: [{ band: FA, v: 0 }, { band: LO, v: 3 }] })).toBe('Say how much each line sounds like you.');
+    expect(bandAnswersProblem({ ...ok, scale: [{ band: FA, v: 6 }, { band: LO, v: 3 }] })).toBe('Say how much each line sounds like you.');
+    expect(bandAnswersProblem({ ...ok, days: 'constructor' })).toBe('Pick where you spend most of your days, and where you feel most stuck.');
+    expect(bandAnswersProblem({ ...ok, stuck: [FA] })).toBe('Pick where you spend most of your days, and where you feel most stuck.');
+    expect(bandAnswersProblem({ ...ok, carry: ['in.parent_child.1', 'in.parent_child.2', 'in.lover_partner.1', 'in.lover_partner.2'] })).toBe('Pick up to three you carry, or None of these.');
+    expect(bandAnswersProblem({ ...ok, carry: ['in.servant_leader.1'] })).toBe('Pick up to three you carry, or None of these.');
+    expect(bandAnswersProblem({ ...ok, carry: ['in.servant_leader.1'] }, { lastCarry: ['in.servant_leader.1'] })).toBeNull();
+    expect(bandAnswersProblem({ ...ok, carry: ['constructor'] })).toBe('Pick up to three you carry, or None of these.');
+    expect(bandAnswersProblem({ ...ok, own: [''] })).toBe('Write a few words first.');
+    expect(bandAnswersProblem({ ...ok, own: ['x'.repeat(81)] })).toBe('Keep it to 80 letters or fewer.');
+    expect(bandAnswersProblem({ ...ok, own: ['x'.repeat(80)] })).toBeNull();
+    expect(bandAnswersProblem({ ...ok, own: ['Same', 'same'] })).toBe('Write each of your own lines once.');
+    expect(bandAnswersProblem({ ...ok, carry: ['in.parent_child.1', 'in.parent_child.2'], own: ['One', 'Two'] })).toBe('Pick up to three you carry, or None of these.');
+    // B's four first, word for word.
+    expect(bandAnswersProblem(null)).toBe('Send your picks.');
+    expect(bandAnswersProblem({ ...ok, sets: ok.sets.slice(1) })).toBe('Answer all seven sets: one line most like you and one least like you.');
+  });
+  it('asks the feeling when the own answer is Teachers or Faith', () => {
+    const top = { ...ok, days: FT, stuck: TE };
+    expect(bandAnswersProblem(top)).toBe('Pick the feeling that comes up most.');
+    expect(bandAnswersProblem({ ...top, feeling: 'steady' })).toBeNull();
+  });
+  it('one line of the person’s own: 1 to 80 letters, one line, control characters out', () => {
+    expect(ownInsecurityProblem('I am not enough')).toBeNull();
+    expect(ownInsecurityProblem('   ')).toBe('Write a few words first.');
+    expect(ownInsecurityProblem(42)).toBe('Write a few words first.');
+    expect(cleanOwnInsecurity('a\u0000b\tc\nd')).toBe('a b c d');
+  });
+});
+
+describe('the band finder, rule 2: a draft keeps nothing the server would refuse (7)', () => {
+  const full = (): AnswersDraft => ({
+    ...EMPTY_ANSWERS,
+    sets: Object.fromEntries(PRIYA.sets.map((p) => [p.n, { most: p.most, least: p.least }])) as AnswersDraft['sets'],
+    words: { most: [...PRIYA.words.most], least: [...PRIYA.words.least] },
+    situation: { ...PRIYA.situation },
+    pairs: Object.fromEntries(PRIYA_R2.pairs.map((p) => [p.n, { a: p.a, b: p.b, pick: p.pick }])) as AnswersDraft['pairs'],
+    scale: { parent_child: 5, lover_partner: 3 },
+    days: FA,
+    stuck: FA,
+    carry: ['in.parent_child.1'],
+    own: ['Mine'],
+  });
+  it('keeps a complete draft whole', () => {
+    const d = pruneAnswersDraft(full());
+    expect(Object.keys(d.pairs)).toHaveLength(3);
+    expect(d.scale).toEqual({ parent_child: 5, lover_partner: 3 });
+    expect(d.carry).toEqual(['in.parent_child.1']);
+    expect(d.own).toEqual(['Mine']);
+    expect(readAnswersDraft(d).base).not.toBeNull();
+  });
+  it('changing set 1 so the pairs change clears a pick made on another pair, and the scale with it', () => {
+    const d = full();
+    d.sets[1] = { most: FR, least: SL };
+    const p = pruneAnswersDraft(d);
+    expect(pairBands(readAnswersDraft(p).sets!, PRIYA.words)).toEqual([FA, FR, FT]);
+    expect(p.pairs[1]).toBeUndefined();
+    expect(p.pairs[2]?.pick).toBe(FA);
+    expect(p.pairs[3]).toBeUndefined();
+    expect(p.scale).toEqual({});
+    expect(p.carry).toEqual([]);
+    expect(p.own).toEqual(['Mine']);
+  });
+  it('keeps picked and own lines to three in all', () => {
+    const d = { ...full(), carry: ['in.parent_child.1', 'in.parent_child.2'], own: ['One', 'Two'] };
+    const p = pruneAnswersDraft(d);
+    expect(p.carry.length + p.own.length).toBeLessThanOrEqual(CARRY_MAX);
+  });
+});
+
+// The simulation (3.3). These are model numbers, not people: the pilot is the real measure (the founder's answer 5).
+interface SimOpts {
+  feeling?: FeelingKey;
+  flatter?: number;
+  selfNoise?: number;
+}
+function respondent2(t: RelationshipKey, noise: number, rand: () => number, opts: SimOpts = {}): { a: R2; feeling: FeelingKey | null } {
+  const pull = (b: RelationshipKey) => -Math.abs(bandIndex(b) - bandIndex(t)) + (rand() * 2 - 1) * noise;
+  const byPull = (list: readonly RelationshipKey[]) =>
+    list
+      .map((b) => [b, pull(b)] as const)
+      .sort((x, y) => y[1] - x[1])
+      .map(([b]) => b);
+  const picked = BAND_SETS.map((s) => {
+    const o = byPull(s.bands);
+    return { n: s.n, most: o[0]!, least: o[2]! };
+  });
+  const all = byPull(BAND_KEYS);
+  const w = words([all[0]!, all[1]!], [all[6]!, all[5]!]);
+  const pairs = pairsShown(picked, w, 'a').map((p) => ({ n: p.n, a: p.a, b: p.b, pick: pull(p.a) >= pull(p.b) ? p.a : p.b }));
+  const four = byPull(situationBands(picked));
+  const situation = { most: four[0]!, least: four[3]! };
+  const scale = scaleBands({ sets: picked, words: w, situation, pairs }).map((b) => ({ band: b, v: Math.max(1, Math.min(5, Math.round(5 + 2 * pull(b)))) as ScaleValue }));
+  const sn = opts.selfNoise ?? noise;
+  const flat = opts.flatter ?? 0;
+  const self = () =>
+    BAND_KEYS.map((b) => [b, -Math.abs(bandIndex(b) - bandIndex(t)) + (rand() * 2 - 1) * sn + (bandIndex(b) > bandIndex(t) ? flat : 0)] as const).sort((x, y) => y[1] - x[1])[0]![0];
+  const a: R2 = { sets: picked, words: w, situation, pairs, scale, days: self(), stuck: self() };
+  return { a, feeling: scoreAnswers(a).needsFeeling ? (opts.feeling ?? 'steady') : null };
+}
+function randomRespondent2(rand: () => number): { a: R2; feeling: FeelingKey | null } {
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)]!;
+  const two = <T,>(xs: readonly T[]): [T, T] => {
+    const x = pick(xs);
+    return [x, pick(xs.filter((y) => y !== x))];
+  };
+  const picked = BAND_SETS.map((s) => {
+    const [most, least] = two(s.bands);
+    return { n: s.n, most, least };
+  });
+  const most = two(BAND_KEYS);
+  const least = two(BAND_KEYS.filter((b) => !most.includes(b)));
+  const w = words(most, least);
+  const pairs = pairsShown(picked, w, 'a').map((p) => ({ n: p.n, a: p.a, b: p.b, pick: rand() < 0.5 ? p.a : p.b }));
+  const [sm, sl] = two(situationBands(picked));
+  const situation = { most: sm, least: sl };
+  const scale = scaleBands({ sets: picked, words: w, situation, pairs }).map((b) => ({ band: b, v: (1 + Math.floor(rand() * 5)) as ScaleValue }));
+  const a: R2 = { sets: picked, words: w, situation, pairs, scale, days: pick(BAND_KEYS), stuck: pick(BAND_KEYS) };
+  return { a, feeling: scoreAnswers(a).needsFeeling ? 'steady' : null };
+}
+function run2(n: number, seed: number, make: (rand: () => number) => { t: RelationshipKey; r: { a: R2; feeling: FeelingKey | null } }) {
+  const rand = lcg(seed);
+  let exact = 0;
+  let within = 0;
+  let either = 0;
+  let top = 0;
+  let topOwnAlt = 0;
+  for (let i = 0; i < n; i++) {
+    const { t, r } = make(rand);
+    expect(bandAnswersProblem({ ...r.a, feeling: r.feeling, carry: [] })).toBeNull();
+    const f = answerFinding(scoreAnswers(r.a), r.feeling);
+    if (f.finding === t) exact++;
+    if (Math.abs(bandIndex(f.finding) - bandIndex(t)) <= 1) within++;
+    if (f.finding === t || f.alternative === t) either++;
+    if (TOP_BANDS.includes(f.finding)) top++;
+    if (f.alternative && TOP_BANDS.includes(f.alternative) && f.alternative === f.own && !f.heavy) topOwnAlt++;
+  }
+  return { exact: exact / n, within: within / n, either: either / n, top: top / n, topOwnAlt };
+}
+
+describe('the band finder, rule 2: a seeded simulation (3.3)', () => {
+  it('finds the true band almost always when answers are near true (noise 0.5)', () => {
+    const r = run2(5000, 33, (rand) => {
+      const t = anyBand(rand);
+      return { t, r: respondent2(t, 0.5, rand) };
+    });
+    expect(r.exact).toBeGreaterThanOrEqual(0.95);
+    expect(r.topOwnAlt).toBe(0);
+  });
+  it('stays close with noisier answers (noise 1): the finding or its alternative 0.85 or better, the founder’s floor', () => {
+    const r = run2(5000, 33, (rand) => {
+      const t = anyBand(rand);
+      return { t, r: respondent2(t, 1, rand) };
+    });
+    expect(r.exact).toBeGreaterThanOrEqual(0.8);
+    expect(r.within).toBeGreaterThanOrEqual(0.9);
+    expect(r.either).toBeGreaterThanOrEqual(0.85);
+    expect(r.topOwnAlt).toBe(0);
+  });
+  it('own answers that flatter (lean to the bands above) still keep the finding or its alternative at 0.85', () => {
+    const r = run2(5000, 29, (rand) => {
+      const t = anyBand(rand);
+      return { t, r: respondent2(t, 1, rand, { flatter: 0.6 }) };
+    });
+    expect(r.either).toBeGreaterThanOrEqual(0.85);
+  });
+  it('finds little in random taps, and rarely a top band', () => {
+    const r = run2(5000, 37, (rand) => ({ t: anyBand(rand), r: randomRespondent2(rand) }));
+    expect(r.exact).toBeLessThanOrEqual(0.2);
+    expect(r.top).toBeLessThanOrEqual(0.1);
+  });
+  it('never finds a top band for someone at the top who feels hopeless, and never offers a top band as Closer to from the own answer', () => {
+    const r = run2(5000, 41, (rand) => {
+      const t = rand() < 0.5 ? TE : FT;
+      return { t, r: respondent2(t, 0.5, rand, { feeling: 'hopeless' }) };
+    });
+    expect(r.top).toBe(0);
+    expect(r.topOwnAlt).toBe(0);
   });
 });
 

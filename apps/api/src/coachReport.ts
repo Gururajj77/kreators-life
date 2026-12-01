@@ -9,6 +9,7 @@ import {
   periodFor,
   projectPace,
   RELATIONSHIPS,
+  taskHiddenOn,
   zonedToUtc,
   type CoachPatternsAnswer,
   type CoachPeriodNumbers,
@@ -130,8 +131,8 @@ async function factsFor(db: D1Database, student: UserRow, share: ReturnType<type
     read<{ id: string; title: string; relationship: RelationshipKey; parent_id: string | null; completed_at: string; repeats: number; habit: number | null }>(tasks, () =>
       db.prepare("SELECT id, title, relationship, parent_id, completed_at, (repeat_json IS NOT NULL OR spawned_from IS NOT NULL) AS repeats, habit FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'done' AND completed_at >= ? ORDER BY completed_at DESC LIMIT 3000").bind(uid, fromTs),
     ),
-    read<{ id: string; title: string; relationship: RelationshipKey; parent_id: string | null; repeats: number; habit: number | null; open_day: string | null }>(tasks, () =>
-      db.prepare("SELECT * FROM (SELECT rowid AS rid, id, title, relationship, parent_id, (repeat_json IS NOT NULL) AS repeats, habit, COALESCE(do_date, due_date) AS open_day FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 1000) ORDER BY rid").bind(uid),
+    read<{ id: string; title: string; relationship: RelationshipKey; parent_id: string | null; repeats: number; habit: number | null; open_day: string | null; hidden_until: string | null }>(tasks, () =>
+      db.prepare("SELECT * FROM (SELECT rowid AS rid, id, title, relationship, parent_id, (repeat_json IS NOT NULL) AS repeats, habit, COALESCE(do_date, due_date) AS open_day, hidden_until FROM nodes WHERE user_id = ? AND kind = 'task' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 1000) ORDER BY rid").bind(uid),
     ),
     read<{ id: string; relationship: RelationshipKey }>(tasks, () => db.prepare("SELECT id, relationship FROM nodes WHERE user_id = ? AND kind = 'project' AND status = 'active' ORDER BY updated_at DESC, id LIMIT 500").bind(uid)),
     read<{ relationship: RelationshipKey; xp: number }>(share.pillars, () => db.prepare('SELECT relationship, SUM(amount) AS xp FROM xp_events WHERE user_id = ? AND created_at >= ? AND relationship IS NOT NULL GROUP BY relationship').bind(uid, from30Utc)),
@@ -169,7 +170,8 @@ async function factsFor(db: D1Database, student: UserRow, share: ReturnType<type
     apps,
     rel: null,
     done: doneFacts,
-    open: open.filter((r) => isRelationshipKey(r.relationship)).map((r) => ({ id: r.id, title: r.title, relationship: r.relationship, parentId: r.parent_id, repeats: r.repeats === 1, habit: habitOf(r.habit), openDay: r.open_day })),
+    // A hidden task stays in the facts, marked, and is never a pattern's link (round 12, to-do inline-439), as on the student's own Emerging.
+    open: open.filter((r) => isRelationshipKey(r.relationship)).map((r) => ({ id: r.id, title: r.title, relationship: r.relationship, parentId: r.parent_id, repeats: r.repeats === 1, habit: habitOf(r.habit), openDay: r.open_day, hidden: taskHiddenOn(r.hidden_until, today) })),
     projects: projects.filter((r) => isRelationshipKey(r.relationship)),
     xp30: [...rels].map((k) => ({ relationship: k, xp: Math.max(0, xp.find((r) => r.relationship === k)?.xp ?? 0), ticks: ticks30.get(k) ?? 0 })),
     focusPillars,

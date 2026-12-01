@@ -228,7 +228,9 @@ export function moveDoneLines(from: RelationshipKey, to: RelationshipKey): { tit
       ? { body: `${F} ${isPlural(from) ? 'are' : 'is'} your base now.`, chat: `${F} ${isPlural(from) ? 'are' : 'is'} your base` }
       : state === 'alongside'
         ? { body: 'Yourself stays alongside.', chat: 'Yourself stays alongside' }
-        : { body: `${F} comes back round later, on the loop back.`, chat: `${F} comes back round later` };
+        : state === 'loop'
+          ? { body: `${F} comes back round later, on the loop back.`, chat: `${F} comes back round later` }
+          : { body: `${F} ${isPlural(from) ? 'come' : 'comes'} again later.`, chat: `${F} ${isPlural(from) ? 'come' : 'comes'} again later` };
   const opens = `${T} ${isPlural(to) ? 'open' : 'opens'} now.`;
   const also = stays && state !== 'alongside' ? stays : '';
   const chat = also ? `${opens} ${was.chat}, and Yourself stays alongside.` : `${opens} ${was.chat}.`;
@@ -241,7 +243,8 @@ export function moveDoneLines(from: RelationshipKey, to: RelationshipKey): { tit
  */
 export function movingLine(band: RelationshipKey, checks: readonly PathCheck[], stageId: string): string {
   const mine = checks.filter((c) => c.stageId === stageId && c.marker !== null);
-  const head = `In ${possessive(band)} band`;
+  // Yourself reads as a person, not a place: "Working on Yourself, turning." (the lead's call).
+  const head = band === SELF ? 'Working on Yourself' : `In ${possessive(band)} band`;
   const first = mine[0];
   if (!first || first.marker === null) return `${head}.`;
   const side = markerSide(first.marker);
@@ -402,7 +405,7 @@ export interface ReflectionMonthRow {
   evening_choice: number | null;
 }
 /**
- * The evening line's month (the founder's plan: "Went quiet and shrank: 9 evenings in week 1, 3 in week 4"): the shadow choice of one evening
+ * The evening line's month (the founder's plan: "<the shadow choice>: 9 evenings in week 1, 3 in week 4"): the shadow choice of one evening
  * line counted in each week of the 28 days ending today, week 1 the oldest. Null until the stage is three weeks old and the line was answered
  * three times in those 28 days. The screen words it with the choice's own words from the Worker.
  */
@@ -412,7 +415,11 @@ export function monthLine(rows: readonly ReflectionMonthRow[], key: string, toda
   const mine = rows.filter((r) => r.evening_key === key && typeof r.evening_choice === 'number' && DAY_RE.test(r.day) && r.day >= start && r.day <= today);
   if (mine.length < 3) return null;
   const weeks: [number, number, number, number] = [0, 0, 0, 0];
-  for (const r of mine) if (r.evening_choice === 1) weeks[Math.min(3, Math.floor(dayGap(start, r.day) / 7))]! += 1;
+  for (const r of mine) {
+    if (r.evening_choice !== 1) continue;
+    const w = Math.min(3, Math.max(0, Math.floor(dayGap(start, r.day) / 7))) as 0 | 1 | 2 | 3;
+    weeks[w] += 1;
+  }
   return { weeks };
 }
 /** The evening prompt's own question for its shadow choice, as a key the Worker reads (`je.<band>.<n>.f`). */

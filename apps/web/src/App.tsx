@@ -134,6 +134,8 @@ const StudioAudience = lazyNamed(() => import('./screens/StudioAudience'), 'Stud
 const StudioProduct = lazyNamed(() => import('./screens/StudioProduct'), 'StudioProduct');
 const Tools = lazyNamed(() => import('./screens/Tools'), 'Tools');
 const Tower = lazyNamed(() => import('./screens/Tower'), 'Tower');
+// Your plan (2026-12-01, round 12, workflow C): the life map on a page of its own, linked from Pillars.
+const YourPlan = lazyNamed(() => import('./screens/YourPlan'), 'YourPlan');
 const VibeCheck = lazyNamed(() => import('./screens/VibeCheck'), 'VibeCheck');
 // /session (2026-12-01, round 12): the band finder for someone its gate lets in, the short session for everyone else; SessionChat's own lazy
 // import lives in SessionRoute.
@@ -539,6 +541,7 @@ const router = createBrowserRouter([
       { path: '/today', element: explained('today', <Today />) },
       { path: '/tower', element: explained('tower', <Tower />) },
       { path: '/tower/map', element: <Navigate to="/tower#life-map" replace /> },
+      { path: '/tower/plan', element: <YourPlan /> },
       { path: '/realm/:key', element: <Realm /> },
       { path: '/apps', element: explained('apps', <Apps />) },
       { path: '/you', element: explained('you', <You />) },

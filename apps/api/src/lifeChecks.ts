@@ -1,5 +1,5 @@
 import { DEFAULT_ZONE } from '@kreators/shared';
-import { CHECK_NOTE, checkDueOn, checkReminderStep } from '@kreators/shared/lifePlan';
+import { BAND_HALF_DAYS, CHECK_NOTE, checkDueOn, checkRemindAt, checkReminderStep } from '@kreators/shared/lifePlan';
 import { BAND_HALF_TITLE, circleFrom, circleWords, parseCircle } from '@kreators/shared/bandPath';
 import { dayInZone, noteStmt, shiftDate } from './db';
 import type { Turn } from './cronTick';
@@ -11,10 +11,19 @@ import type { Turn } from './cronTick';
  * day's (`checkReminderStep`'s `half`).
  */
 export const CHECK_NOTE_BAND = { ...CHECK_NOTE, body: 'A few quick picks, then see what changed.' } as const;
-/** Days before the due day the halfway note goes. */
-export const BAND_HALF_DAYS = 15;
-/** The halfway day of a check due on `due` (YYYY-MM-DD). */
+/** The halfway day of a check due on `due` (YYYY-MM-DD): BAND_HALF_DAYS before it. */
 export const halfwayDay = (due: string): string => shiftDate(due, -BAND_HALF_DAYS);
+/**
+ * For a band user, a next look at a due day's nine comes first at that due day's halfway nine while it is still ahead, so every month's
+ * halfway note can go, not only the first one's (checkReminderStep moves on to the next review's nine after a due note). A look already past
+ * its halfway (the due day's nine just after the halfway note, or the hour's wait) stays as it is.
+ */
+export function halfFirst(remindAt: string | null, now: Date, zone: string): string | null {
+  if (!remindAt) return remindAt;
+  const dueDay = dayInZone(zone, new Date(remindAt));
+  const half = checkRemindAt(halfwayDay(dueDay), zone);
+  return Date.parse(half) > now.getTime() && Date.parse(half) < Date.parse(remindAt) ? half : remindAt;
+}
 /** The halfway note's body: the circle's best so far, from the stored counts alone (every quarter counted, since the cron reads no app access). */
 export function halfNoteBody(circleJson: string | null | undefined): string {
   let best: unknown = null;
@@ -76,8 +85,9 @@ export async function remindLifeChecks(db: D1Database, now: Date, windowMin: num
     // No check any more (an erase took them): nothing to remind, so the row is left alone from now on.
     if (!r.last_at) return { r, send: null, sendHalf: null, remindAt: null };
     const day = checkDueOn({ lastCheckDay: dayInZone(zone, new Date(r.last_at)), nextMonthly: r.next_monthly, today });
-    const step = checkReminderStep({ due: day, today, now, zone, windowMin, contract: Boolean(r.next_monthly), half: r.band_stage !== null });
-    return { r, send: step.send, sendHalf: step.sendHalf ?? null, remindAt: step.remindAt };
+    const banded = r.band_stage !== null;
+    const step = checkReminderStep({ due: day, today, now, zone, windowMin, contract: Boolean(r.next_monthly), half: banded });
+    return { r, send: step.send, sendHalf: step.sendHalf ?? null, remindAt: banded ? halfFirst(step.remindAt, now, zone) : step.remindAt };
   });
   const share = await turn();
   // A full read may have left people behind it: say so, so the reminders' window reaches back to when the ticks fell behind (cron.ts) and

@@ -51,7 +51,7 @@ import { AccountForm } from '../components/AccountFormFull';
 import { Pyramid } from '../components/Pyramid';
 import { payForCall } from '../components/LiveCall';
 import { StatusTag } from '../components/StatusTag';
-import { ChatLinks, ChatScreen, ChoiceChips, ChoiceGroups, typingTime } from '../components/Chat';
+import { ChatLinks, ChatScreen, ChoiceChips, ChoiceGroups, ChoicePick, typingTime } from '../components/Chat';
 import { AreaCard, type AreaDraft } from '../components/session/AreaCard';
 import { AreaOrderCard } from '../components/session/AreaOrderCard';
 import { DaysForm, type DaysDraft, type DaysValue } from '../components/session/DaysForm';
@@ -61,6 +61,7 @@ import { ScaleWalk, type ScaleWalkDraft, type ScaleWalkValue } from '../componen
 import { SignCard, type Deal, type SignDraft, type SignValue } from '../components/session/SignCard';
 import { SoundsCard, type SoundsDraft, type SoundsValue } from '../components/session/SoundsCard';
 import { api, ApiError, errorText } from '../lib/api';
+import { dealApi } from '../lib/dealApi';
 import { lifePlanApi, useSessionWords, type CheckAnswer } from '../lib/lifePlanApi';
 import { clockOf, longDate, todayLocal } from '../lib/date';
 import { useAuthed, useForgetLifePlan, useMe, useRefreshAll } from '../lib/queries';
@@ -117,6 +118,8 @@ type Send = (value: unknown, label: string) => void;
 type Link = { label: string; value: string };
 type Ask =
   | { kind: 'chips'; chips: Chip[]; more?: string; links?: Link[] }
+  // A pick among values, moved on only by its Next button (2026-12-01, round 12 C; the founder: "allow to go next only on button press").
+  | { kind: 'pick'; chips: Chip[]; initial?: string | null; more?: string; links?: Link[] }
   | { kind: 'multi'; chips: Chip[]; min: number; max?: number; done: string; skip?: string; more?: string }
   | { kind: 'form'; render: (send: Send) => ReactNode; more?: string; links?: Link[] }
   | { kind: 'wait'; text: string };
@@ -140,6 +143,8 @@ type Stage =
   | { part: 'days' }
   | { part: 'sign' }
   | { part: 'focusEdit' }
+  // Change my deal: the deal alone, never a new signing (2026-12-01, round 12 C).
+  | { part: 'deal' }
   | { part: 'done' }
   // The monthly check's own steps: what moved, and the focus after it.
   | { part: 'moved' }
@@ -158,6 +163,7 @@ const PART_OF: Record<Stage['part'], PartKey> = {
   days: 'days',
   sign: 'plan',
   focusEdit: 'plan',
+  deal: 'plan',
   done: 'done',
   moved: 'moved',
   refocus: 'done',
@@ -563,7 +569,7 @@ export function SessionChat() {
       stage: { part: 'area' },
       data,
       ask: {
-        kind: 'chips',
+        kind: 'pick',
         chips: LIFE_AREA_ORDER.map((a) => ({ label: LIFE_AREAS[a].name, value: a, icon: LIFE_AREAS[a].icon, blurb: a === lastPick ? `Your pick last time. ${LIFE_AREAS[a].blurb}` : LIFE_AREAS[a].blurb })),
         more: 'The five hold each other up, from physical to spiritual. Tap Change the order to put all five in your own order: once you move one, it stays as you set it. Until then I suggest the rest from what you told me and what you log.',
         // In the session too, not only the monthly check (2026-12-01, the founder: "i cant change the order in the strategy session").
@@ -800,6 +806,31 @@ export function SessionChat() {
       data,
       ask: { kind: 'form', render: (send) => <SignCard focusOnly choices={choices} initial={data.focus} built={builtKeys()} name="" draft={draftOf<SignDraft>(n)} onDraft={keepDraft(n)} onSend={send} /> },
     });
+  };
+  /** Change my deal: the deal's three controls only, saved without signing again, so the routine and its streak stay (round 12 C). */
+  const goDeal = (data: Data, lead: string[] = []) => {
+    const n = nextCard();
+    say(host, [...lead, 'Here’s your deal. Change it, and your routine and its streak stay as they are.'], {
+      stage: { part: 'deal' },
+      data,
+      ask: { kind: 'form', render: (send) => <SignCard dealOnly choices={[]} initial={[]} built={[]} name={data.contract.signedName} deal={data.contract} draft={draftOf<SignDraft>(n)} onDraft={keepDraft(n)} onSend={send} /> },
+    });
+  };
+  const saveDeal = (data: Data, v: Deal) => {
+    wait('Saving your deal');
+    const from = { minDays: data.contract.minDays, checkinTime: data.contract.checkinTime, penalty: data.contract.penalty };
+    dealApi
+      .save({ minDays: v.minDays, checkinTime: v.checkinTime, penalty: v.penalty }, from)
+      .then(async (r) => {
+        await refresh();
+        const next: Data = { ...data, contract: { ...data.contract, minDays: r.contract.minDays, checkinTime: r.contract.checkinTime, penalty: r.contract.penalty } };
+        say(host, ['Saved. Your routine and its streak stay as they were.'], { stage: { part: 'done' }, data: next, ask: { kind: 'chips', chips: [{ label: 'Open my pillars', value: 'go' }] } });
+      })
+      .catch((e) => {
+        const now = e instanceof ApiError && e.status === 409 ? (e.data.contract as Deal | undefined) : undefined;
+        setNotice(now ? 'Your deal changed somewhere else. Here it is now.' : errorText(e, 'That did not save.'));
+        goDeal(now ? { ...data, contract: { ...data.contract, minDays: now.minDays, checkinTime: now.checkinTime, penalty: now.penalty } } : data);
+      });
   };
   const saveFocusOnly = (data: Data, focus: RelationshipKey[]) => {
     wait('Saving your focus');
@@ -1055,7 +1086,7 @@ export function SessionChat() {
           { label: 'Change my deal', value: 'deal' },
           again,
         ],
-        more: 'Start again asks the few questions again and makes a new map; signing it again starts your routine and its streak again. Change my focus keeps your deal and your routine as they are.',
+        more: 'Start again asks the few questions again and makes a new map; signing it again starts your routine and its streak again. Change my focus and Change my deal keep your routine and its streak as they are.',
       },
     });
   };
@@ -1109,7 +1140,7 @@ export function SessionChat() {
         return k ? buildOne(d, k) : nav('/tower', { replace: true });
       }
       if (str === 'focus') return goFocusEdit(d);
-      if (str === 'deal') return goSign({ ...d, suggested: d.focus });
+      if (str === 'deal') return goDeal(d);
       // Start again: a fresh map, the lines asked from the last check's own.
       checkId.current = null;
       return goWeighing({ ...d, weighing: [], sounds: null });
@@ -1211,6 +1242,7 @@ export function SessionChat() {
     }
 
     if (s.part === 'focusEdit') return saveFocusOnly(d, (obj as unknown as SignValue).focus);
+    if (s.part === 'deal') return saveDeal(d, (obj as unknown as SignValue).contract);
 
     if (s.part === 'moved') {
       const k = d.nextUp ?? null;
@@ -1341,6 +1373,8 @@ export function SessionChat() {
     const body =
       ask.kind === 'chips' ? (
         <ChoiceChips choices={ask.chips} onPick={(c) => answer(c.value, c.label)} full />
+      ) : ask.kind === 'pick' ? (
+        <ChoicePick choices={ask.chips} initial={ask.initial ?? null} onPick={(c) => answer(c.value, c.label)} />
       ) : ask.kind === 'multi' ? (
         <ChoiceGroups
           groups={[{ choices: ask.chips }]}

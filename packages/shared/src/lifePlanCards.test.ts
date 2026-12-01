@@ -20,7 +20,6 @@ import {
   scaleSaid,
   scaleTicks,
   scaleWithout,
-  tapAreaOrder,
   toggleScale,
   unplacedOn,
   type ExampleAsk,
@@ -73,26 +72,15 @@ describe('the area card: suggestions from the setup chat', () => {
   });
 });
 
-describe('the area card: the tap order', () => {
-  it('numbers each tap, puts the fifth in by itself, and takes one out with the rest moving up', () => {
-    let o = tapAreaOrder([], 'mental');
-    o = tapAreaOrder(o, 'financial');
-    expect(o).toEqual(['mental', 'financial']);
-    o = tapAreaOrder(o, 'physical');
-    o = tapAreaOrder(o, 'spiritual');
-    expect(o).toEqual(['mental', 'financial', 'physical', 'spiritual', 'emotional']);
-    o = tapAreaOrder(o, 'financial');
-    expect(o).toEqual(['mental', 'physical', 'spiritual', 'emotional']);
-    expect(tapAreaOrder(o, 'financial')).toEqual(['mental', 'physical', 'spiritual', 'emotional', 'financial']);
-  });
-  it('ignores a key that is no area', () => {
-    expect(tapAreaOrder(['mental'], 'constructor' as never)).toEqual(['mental']);
-  });
+// The tap order (`tapAreaOrder`) was taken out on 2026-12-01 (the lead's to-do list r6-02): nothing drew it since Move up and Move down.
+describe('the area card: the answer', () => {
   it('sends what the engine reads, and says it in words', () => {
     const v: AreaInputs = { order: ['financial', 'mental', 'physical', 'emotional', 'spiritual'], struggle: { mental: 3, financial: 4 } };
     expect(parseAreaInputs(v)).toEqual(v);
-    expect(areasSaid(v)).toBe('Most to least: Financial, Mental, Physical, Emotional and Spiritual.\nFinancial is a big struggle, and Mental is some struggle.');
-    expect(areasSaid({ order: [...LIFE_AREA_ORDER], struggle: { physical: 1 } })).toBe('Most to least: Physical, Financial, Mental, Emotional and Spiritual.\nPhysical is not a struggle.');
+    // "Most to least:" on a line of its own (2026-12-01, r9-04), so the order starts its own line.
+    expect(areasSaid(v)).toBe('Most to least:\nFinancial, Mental, Physical, Emotional and Spiritual.\nFinancial is a big struggle, and Mental is some struggle.');
+    expect(areasSaid({ order: [...LIFE_AREA_ORDER], struggle: { physical: 1 } })).toBe('Most to least:\nPhysical, Financial, Mental, Emotional and Spiritual.\nPhysical is not a struggle.');
+    expect(areasSaid({ order: ['emotional'], struggle: {} })).toBe('Matters most: Emotional.');
   });
 });
 

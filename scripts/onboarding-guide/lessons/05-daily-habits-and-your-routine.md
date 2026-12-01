@@ -86,6 +86,7 @@ If you did the strategy session, **Your routine** sits right under Show up. It s
 - Open, it starts with this week's times to wake up and for lights out. Under them are how last week went and your routine streak.
 - Pick **Normal day** or **Exceptional day**, for days that do not follow the usual shape.
 - Tick each morning step as you do it. Each one shows its minutes.
+- Once you have a band, the morning holds your band's practice too, a five-minute step named like "Family's practice". Open your routine to read what the practice is and how to do it, right under its step. Tick it like any other step.
 - Every other block, like work, people and lights out, is a tick row too, with its times. Tick it when you have done it.
 - The day counts toward your deal once every morning step is ticked. The other blocks pay nothing and never change that count.
 

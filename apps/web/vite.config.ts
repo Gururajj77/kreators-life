@@ -234,6 +234,8 @@ export default defineConfig({
           // and life), read by the band finder's lazy screens and the life plan's engine, never in the first download. The founder's table's
           // words are never here: the Worker serves them (GET /band/words).
           if (id.includes('/packages/shared/src/band.ts')) return 'shared-band';
+          // A band's path (2026-12-01, round 12, workflow C): the circle, moving on, the cards' keys, the app's own words; a leaf beside band.ts, same chunk.
+          if (id.includes('/packages/shared/src/bandPath.ts')) return 'shared-band';
           // The glossary (TERMS, about 20 kB of text) left the barrel on 2026-11-29: terms.ts is the subpath @kreators/shared/terms and a leaf (it imports nothing), read only by How it works, a glossary word on a lesson, lib/explain, Help and a feature page's How it works, all lazy.
           if (id.includes('/packages/shared/src/terms.ts')) return 'shared-terms';
           // eventJoin (an event attendee's paths and the public event's type, importing only a type) joined on 2026-11-07, since Shell reads it.

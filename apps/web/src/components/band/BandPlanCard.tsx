@@ -4,7 +4,7 @@ import type { AreaInputs } from '@kreators/shared/lifePlan';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
-import { bandApi } from '../../lib/bandApi';
+import { bandApi, useBandWords } from '../../lib/bandApi';
 import { lifePlanApi } from '../../lib/lifePlanApi';
 import { useAuthed, useMe, useRereadLifePlan } from '../../lib/queries';
 import { Button } from '../Button';
@@ -34,6 +34,8 @@ export interface BandPlanCardProps {
   again: boolean;
   /** The focus pillars whose pyramid is built already. */
   built: readonly RelationshipKey[];
+  /** What the newest check carried (round 12 C, 4c and Addendum A1): its picked keys (words from the Worker) and the person's own lines. */
+  carry?: { checkId: string; keys: readonly string[]; own: readonly string[] } | null;
   draft?: BandPlanDraft | null;
   onDraft?: (d: BandPlanDraft) => void;
   onSend: (value: SignValue, label: string) => void;
@@ -45,7 +47,7 @@ export interface BandPlanCardProps {
  * sticks), with Change the order in place, then the sign card with the focus fixed to the band and Yourself. While Change the order is open,
  * signing waits, so the card never holds two buttons at the foot of a phone at once.
  */
-export function BandPlanCard({ band, date, deal, again, built, draft = null, onDraft, onSend }: BandPlanCardProps) {
+export function BandPlanCard({ band, date, deal, again, built, carry = null, draft = null, onDraft, onSend }: BandPlanCardProps) {
   const me = useMe();
   const q = useAuthed(['session', date, 'plan'], () => api.sessionPlan(date));
   const qc = useQueryClient();
@@ -153,6 +155,7 @@ export function BandPlanCard({ band, date, deal, again, built, draft = null, onD
         </Fold>
       )}
       <ErrorLine e={error} className="mt-xs" />
+      {carry && (carry.keys.length > 0 || carry.own.length > 0) && <WhatYouCarry carry={carry} />}
       <div className="mt-md">
         <SignCard
           choices={focus}
@@ -171,5 +174,39 @@ export function BandPlanCard({ band, date, deal, again, built, draft = null, onD
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * What you carry (2026-12-01, round 12 C; the founder: "what about insecurities", then "give option to add own insecurities as well"): the
+ * lines picked on the newest check, their words from the Worker (GET /band/words?for=carry), and the person's own lines as they wrote them.
+ * Only the person sees them: never a coach, AI chat or the team.
+ */
+function WhatYouCarry({ carry }: { carry: { checkId: string; keys: readonly string[]; own: readonly string[] } }) {
+  const w = useBandWords('carry', carry.checkId, null, carry.keys.length > 0);
+  const picked = carry.keys.map((k) => w.data?.items[k]?.text ?? '').filter(Boolean);
+  const lines = [...picked, ...carry.own];
+  if (carry.keys.length > 0 && w.isPending) {
+    return (
+      <Busy label="Loading what you carry" className="mt-md">
+        <Skeleton className="h-[96px] w-full rounded-tile" />
+      </Busy>
+    );
+  }
+  if (!lines.length) return null;
+  return (
+    <section className="mt-md" aria-labelledby="band-plan-carry">
+      <h3 id="band-plan-carry" className="m-0 text-headline">
+        What you carry
+      </h3>
+      <ul className="mt-xs m-0 flex list-none flex-col gap-xs p-0">
+        {lines.map((t) => (
+          <li key={t} className="rounded-tile bg-card p-sm text-subhead shadow-toy-soft">
+            “{t}”
+          </li>
+        ))}
+      </ul>
+      <p className="mt-xs m-0 text-caption text-ink-soft">Only you see these.</p>
+    </section>
   );
 }

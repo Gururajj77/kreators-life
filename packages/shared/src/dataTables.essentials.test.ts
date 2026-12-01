@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  AREA_NAMES,
   DATA_TABLES,
   dataTableByKey,
+  STRUGGLE_NAMES,
   editValue,
   editWhenWhy,
   parseTableQuery,
@@ -18,7 +20,8 @@ import {
   tableSql,
   type DataTable,
 } from './dataTables';
-import { NOT_TO_DO_TITLE_MAX, parseRepeat, REPEAT_KINDS } from './index';
+import { LIFE_AREA_ORDER, LIFE_AREAS, NOT_TO_DO_TITLE_MAX, parseRepeat, REPEAT_KINDS } from './index';
+import { STRUGGLE_LEVELS } from './lifePlan';
 import { INVITE_LABEL_MAX } from './invites';
 import { DUMP_TITLE_MAX } from './brainDump';
 
@@ -268,5 +271,34 @@ describe('All tables: Essentials, edited and removed by their owner (2026-11-14)
     // No assistant tool reaches the new routes: AI chat reads tables, never changes them.
     const tools = read('../../../apps/api/src/assistant/tools.ts');
     for (const p of ['/withdraw', "'/support/", '/me/invites', '/session/day/', "method: 'PATCH', path: `/today/not-to-do"]) expect(tools, p).not.toContain(p);
+  });
+});
+
+// Life map answers' two owner-only columns (2026-12-01, the lead's to-do list r6-05): what matters most and the ideal day reach the owner only,
+// never a coach, a super admin or AI chat on a model that may keep data (a coach's share promises never the ideal day).
+describe('Life map answers: what matters most and the ideal day, the owner’s alone', () => {
+  it('adds the two columns, owner only, from the check’s own answers', () => {
+    const areas = col('lifeMapAnswers', 'areas');
+    const ideal = col('lifeMapAnswers', 'idealDay');
+    expect([areas.label, ideal.label]).toEqual(['What matters most', 'Your ideal day']);
+    expect([areas.ownerOnly, ideal.ownerOnly]).toEqual([true, true]);
+    expect([areas.derive, ideal.derive]).toEqual(['areas', 'realDay']);
+    expect(t('lifeMapAnswers').privateSelect).toMatchObject({ areas: 't.areas_json', idealDay: 't.ideal_day_json' });
+    expect(t('lifeMapAnswers').blurb).toBe('Your focus, fears, what matters most and your days from each strategy session.');
+    // The Scorecard stays for older rows.
+    expect(col('lifeMapAnswers', 'scorecard')).toBeTruthy();
+    const raw = { _id: 'a1', kind: 'onboard', createdAt: '2026-12-01T05:00:00Z', _p_areas: JSON.stringify({ order: ['financial', 'mental', 'physical', 'emotional', 'spiritual'], struggle: { mental: 3, financial: 4 } }), _p_idealDay: null };
+    expect(rowFromRaw(t('lifeMapAnswers'), raw, 'owner').row.cells.areas).toBe('Financial (a big struggle), Mental (some struggle), Physical, Emotional, Spiritual');
+    expect(rowFromRaw(t('lifeMapAnswers'), raw, 'coach').row.cells).not.toHaveProperty('areas');
+    expect(rowFromRaw(t('lifeMapAnswers'), raw, 'admin').row.cells).not.toHaveProperty('idealDay');
+    const one = { ...raw, _p_areas: JSON.stringify({ order: ['emotional'], struggle: { physical: 2 } }) };
+    expect(rowFromRaw(t('lifeMapAnswers'), one, 'owner').row.cells.areas).toBe('Emotional, Physical (a little hard)');
+    const fromBand = { ...raw, _p_areas: JSON.stringify({ order: ['emotional', 'physical', 'mental', 'spiritual', 'financial'], struggle: {}, source: 'band' }) };
+    expect(rowFromRaw(t('lifeMapAnswers'), fromBand, 'owner').row.cells.areas).toBe('From your band: Emotional, Physical, Mental, Spiritual, Financial');
+    expect(rowFromRaw(t('lifeMapAnswers'), { ...raw, _p_areas: 'not json' }, 'owner').row.cells.areas).toBeNull();
+  });
+  it('words each area and each struggle as the life plan does', () => {
+    expect(Object.entries(AREA_NAMES)).toEqual(LIFE_AREA_ORDER.map((a) => [a, LIFE_AREAS[a].name]));
+    expect(STRUGGLE_NAMES).toEqual(STRUGGLE_LEVELS.map((s) => s.name));
   });
 });

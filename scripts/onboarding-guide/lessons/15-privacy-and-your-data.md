@@ -16,6 +16,7 @@ Some things in the app are for your eyes only. They never reach brands, the team
 - **Your wellbeing logs:** mood, sleep, stress, mindful minutes, your movement and how you ate, and the one wellbeing score. Only a coach you said yes to can see the numbers, and only while you allow it.
 - **Your supplements:** if you keep the list in Fitness, only you see it. A coach sees it only if you switch its table on for them, and the assistant only if you switch it on with **Show to AI chat**, on a model that keeps nothing.
 - **Discover:** your quiz answers, your results and the add-ons, like love languages and how your mind works.
+- **Your band finder answers:** your picks, what you carry, your circle and your morning and evening cards. A coach and the assistant see only your band and where you sit inside it, and only behind your own switches. If you are on the band finder pilot, the team also sees your finding and the band you chose, never your picks.
 - **Your phone and date of birth:** asked once at sign-up, never shown to anyone.
 - **Your year:** the grid of days on the Profile tab.
 - **Emerging:** the patterns the app notices. They are worked out fresh each time you look, and never saved. A coach sees them only if you switch Patterns on.
@@ -59,7 +60,7 @@ The assistant reads your journal and gratitude only when you ask it about them, 
 
 A whole table from **All tables** reaches the assistant and the Companion only if you switch on **Show to AI chat** for it, at the top of the table or under **AI chat** on the Profile tab. Each one starts off. They can read it, but never change it. The journal, gratitude, the body and mind tables and any table with other people's details still go only to a model that keeps nothing.
 
-Your life plan reaches them only while **Let AI chat read my life plan** is on, on your life map or under **AI chat** on the Profile tab, and only on a model that keeps nothing. They read it in words: how your areas rank, what needs work and what moved. They never get your map walk, the lines you marked, your examples or a score made from what you logged.
+Your life plan reaches them only while **Let AI chat read my life plan** is on, on your life map or under **AI chat** on the Profile tab, and only on a model that keeps nothing. They read it in words: how your areas rank, what needs work and what moved. They never get your map walk, the lines you marked, your examples or a score made from what you logged. With a band, they read your band and where you sit inside it, never your picks, your circle or what you carry.
 
 ### People you talk to
 

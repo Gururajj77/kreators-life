@@ -15,6 +15,8 @@ export interface ReferenceField {
   value: string;
   /** A plain line under the value. */
   note?: string;
+  /** A plain line under the note saying where the words come from: only the scale's credit line (2026-12-01, round 12, to-do 26). */
+  credit?: string;
   /** A line drawn in the pillar's colour under the value: the care line under Body clues, Family's safety line. */
   care?: string;
 }

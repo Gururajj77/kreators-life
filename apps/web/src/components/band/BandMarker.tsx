@@ -10,7 +10,9 @@ import { StickyAction } from '../StickyAction';
 import { radioPill } from '../session/radioPill';
 
 export interface BandMarkerProps {
-  checkId: string;
+  /** The confirmed check the pick is for; null for a stage that moved on (`stageId`, C's 6.3). */
+  checkId: string | null;
+  stageId?: string | null;
   bank: BankKey;
   band: RelationshipKey;
   /** The step picked before (Change my last answer, a word asked in the typing box), else none. */
@@ -28,8 +30,8 @@ const linePill = (on: boolean) => radioPill(on).replace('justify-center', 'justi
  * the pick; "That's me" keeps it (WCAG 3.2.2). The lines are the Worker's (GET /band/words?for=marker); on Family's card its safety line
  * sits right under the question. The person's line in the chat is the line they picked, never a step's name.
  */
-export function BandMarker({ checkId, bank, band, initial = null, onDraft, onSend }: BandMarkerProps) {
-  const w = useBandWords('marker', checkId, bank);
+export function BandMarker({ checkId, stageId = null, bank, band, initial = null, onDraft, onSend }: BandMarkerProps) {
+  const w = useBandWords('marker', checkId, bank, true, checkId ? null : stageId);
   const [step, setStep] = useState<MarkerStep | null>(initial);
   const ids = useId();
   useEffect(() => {
@@ -56,7 +58,8 @@ export function BandMarker({ checkId, bank, band, initial = null, onDraft, onSen
     );
   }
   const items = w.data.items;
-  const lineOf = (s: MarkerStep) => items[markerLineKey(bank, band, s)]?.text ?? '';
+  // A moved stage's lines come from the newest check's bank, which the answer names.
+  const lineOf = (s: MarkerStep) => items[markerLineKey(w.data!.bank, band, s)]?.text ?? '';
   const safety = w.data.familySafety;
   return (
     <div className="rounded-tile bg-paper p-sm">

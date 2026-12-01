@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { awayPlacement, mapNow, zonedToUtc, type Placement } from './index';
 import {
+  BAND_HALF_DAYS,
   CHECK_NOTE,
   CHECK_NOTE_MINUTES,
   checkDueOn,
@@ -230,5 +231,34 @@ describe('the wiring', () => {
     expect(chat).toMatch(/params\.get\('check'\) === 'monthly'/);
     expect(chat).toMatch(/kind: 'monthly'/);
     expect(chat).toMatch(/session\$\{monthly \? '-check' : ''\}/);
+  });
+});
+
+// A band user's halfway note (2026-12-01, round 12, workflow C; C-CONTRACT 5.4): looked at first on the halfway day's nine, one note within
+// the window, never late, then the due day's nine as before. Everyone else reads exactly as before.
+describe('the halfway note, for a band user', () => {
+  const zone = 'Asia/Kolkata';
+  const due = '2026-12-31';
+  const half = '2026-12-16';
+  const nineOn = (d: string) => zonedToUtc(d, CHECK_NOTE_MINUTES, zone);
+  const after = (d: string, minutes: number) => new Date(nineOn(d).getTime() + minutes * 60_000);
+  const step = (today: string, now: Date, more: { half?: boolean; windowMin?: number } = {}) => checkReminderStep({ due, today, now, zone, windowMin: 60, contract: true, half: true, ...more });
+  it('waits for the halfway day’s nine first', () => {
+    expect(BAND_HALF_DAYS).toBe(15);
+    expect(step('2026-12-10', after('2026-12-10', 0))).toEqual({ send: null, remindAt: nineOn(half).toISOString(), sendHalf: null });
+    expect(step(half, after(half, -30))).toEqual({ send: null, remindAt: nineOn(half).toISOString(), sendHalf: null });
+  });
+  it('sends the halfway note once inside the window, then waits for the due day’s nine', () => {
+    expect(step(half, after(half, 10))).toEqual({ send: null, remindAt: nineOn(due).toISOString(), sendHalf: half });
+    expect(step(half, after(half, 90), { windowMin: 120 }).sendHalf).toBe(half);
+  });
+  it('is never sent late: past the window, or a day gone by', () => {
+    expect(step(half, after(half, 90))).toEqual({ send: null, remindAt: nineOn(due).toISOString(), sendHalf: null });
+    expect(step('2026-12-20', after('2026-12-20', 10))).toEqual({ send: null, remindAt: nineOn(due).toISOString(), sendHalf: null });
+  });
+  it('from the due day’s nine reads as the monthly note always has', () => {
+    expect(step(due, after(due, 10))).toEqual({ send: due, remindAt: checkRemindAt('2027-01-30', zone) });
+    // Everyone else: no halfway at all, the shape unchanged.
+    expect(checkReminderStep({ due, today: half, now: after(half, 10), zone, windowMin: 60, contract: true })).toEqual({ send: null, remindAt: nineOn(due).toISOString() });
   });
 });

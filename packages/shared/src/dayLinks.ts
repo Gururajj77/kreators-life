@@ -151,15 +151,15 @@ export function dayFactLine(f: DayFact, isToday: boolean): string {
 /**
  * Where each link goes: today opens the app's own page; a past day opens the app on that day where it has a day view (`?date=`, read once
  * by Journal's calendar, Mood's calendar and Fitness's month; Reviews' daily review by its own words), else the app's page, where its past
- * days are listed (Sleep's nights, Stress's days, Mindfulness's sessions). Null is a plain fact with no link (the review of 2026-11-29): a
- * past day's Daily and water, since no page shows them for that day. Daily's ticks are counted by when they were ticked, and its month
- * calendar lists a day's tasks by their do date, so it would open on other tasks; Home's water shows only today.
+ * days are listed (Sleep's nights, Stress's days, Mindfulness's sessions). A past day's Daily card opens the Done tasks page on that day
+ * (`/today/done?kind=day&date=`, 2026-12-01, the lead's to-do list r45-10): it lists the ticks by when they were ticked, as the card counts
+ * them. Null is a plain fact with no link: a past day's water, since Home shows only today's.
  */
 export function dayFactPath(f: DayFact, date: string, isToday: boolean): string | null {
   const on = (path: string, hash = '') => (isToday ? `${path}${hash}` : `${path}?date=${date}${hash}`);
   switch (f.app) {
     case 'daily':
-      return isToday ? '/today' : null;
+      return isToday ? '/today' : `/today/done?kind=day&date=${date}`;
     case 'journal':
       return on('/journal');
     case 'mood':

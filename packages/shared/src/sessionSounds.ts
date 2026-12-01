@@ -304,6 +304,13 @@ export interface ReadBack {
   first: RelationshipKey | null;
   /** True when any line was marked Often: the read-back then carries `SOUNDS_CARE_LINE`. */
   care: boolean;
+  /**
+   * How many relationships not set aside had no line marked this time, and how many were not set aside (2026-12-01, the lead's to-do list
+   * r11-20): when most went unmarked and nothing needs work, the lead says it heard only the lines marked, never a strong start. Only for a
+   * check made with the lines; absent on a walked map and on a read-back kept before, which then reads as before.
+   */
+  unmarked?: number;
+  kept?: number;
 }
 /** The care line (the lead's call of 2026-11-30), shown once on the read-back when any line was marked Often. */
 export const SOUNDS_CARE_LINE = 'If something here feels heavy, talk to someone you trust. In India, Tele-MANAS is free on 14416.';
@@ -319,16 +326,27 @@ export function readBack(placements: readonly Placement[], sounds: Pick<Sounds, 
     return { relationship: k, state, floor: f.floor, core: f.core, quotes };
   }).filter((r): r is ReadBackRow => Boolean(r));
   const needs = rows.filter((r) => r.state === 'needs').map((r) => r.relationship);
-  return { rows, needs, first: needs[0] ?? null, care: Object.values(marks).some((m) => m === 'often') };
+  const out: ReadBack = { rows, needs, first: needs[0] ?? null, care: Object.values(marks).some((m) => m === 'often') };
+  if (!sounds) return out;
+  const here = REL_KEYS.filter((k) => !away.includes(k));
+  const unmarked = here.filter((k) => !([1, 2, 3] as const).some((n) => Boolean(marks[lineKey(k, n)]))).length;
+  return { ...out, unmarked, kept: here.length };
 }
+/** The lead when most lines went unmarked and nothing needs work (2026-12-01, r11-20): it heard only the lines marked. */
+export const READ_BACK_FEW_LEAD = 'Here’s what I hear from the lines you marked.';
 /**
  * The read-back in words (the spec's own lines, not the founder's table): the lead, why the plan starts where it does (bottom up: each
  * relationship holds up the one above it, his note), and the aim. Names are said bottom up, never counted.
  */
-export function readBackWords(rb: Pick<ReadBack, 'needs'>): { lead: string; why: string; aim: string } {
+export function readBackWords(rb: Pick<ReadBack, 'needs'> & Partial<Pick<ReadBack, 'unmarked' | 'kept'>>): { lead: string; why: string; aim: string } {
   const names = rb.needs.map(relName);
   const first = names[0];
-  if (!first) return { lead: 'Here’s what I hear. Nothing drops below Courage right now. That’s a strong start.', why: 'Each relationship holds up the one above it. I’ll pick where to start from what matters most to you.', aim: 'The aim: stay at Courage or above, even on hard days.' };
+  const why = 'Each relationship holds up the one above it. I’ll pick where to start from what matters most to you.';
+  const aim = 'The aim: stay at Courage or above, even on hard days.';
+  // Most relationships went unmarked (r11-20): a strong start would claim what the lines never said.
+  const few = typeof rb.unmarked === 'number' && typeof rb.kept === 'number' && rb.kept > 0 && rb.unmarked * 2 > rb.kept;
+  if (!first && few) return { lead: READ_BACK_FEW_LEAD, why, aim };
+  if (!first) return { lead: 'Here’s what I hear. Nothing drops below Courage right now. That’s a strong start.', why, aim };
   if (names.length === 1) return { lead: `Here’s what I hear. ${first} needs work right now.`, why: `Each relationship holds up the one above it, so steadying ${first} lifts the ones above it too.`, aim: 'The aim: back to Courage, even on hard days.' };
   return { lead: `Here’s what I hear. These relationships need work right now: ${listOf(names)}.`, why: `Each relationship holds up the one above it. So we start with the lowest, ${first}: a steadier base makes the rest easier.`, aim: 'The aim: back to Courage, even on hard days.' };
 }

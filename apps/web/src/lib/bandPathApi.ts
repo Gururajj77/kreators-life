@@ -89,10 +89,10 @@ export function useBandPath(enabled: boolean) {
   return useQuery({ queryKey: bandPathKey(day), queryFn: () => bandPathApi.path(day), enabled: Boolean(token) && enabled, staleTime: PATH_STALE_MS, retry: 1 });
 }
 
-/** See it's lines, read only while the band's own pillar page shows them. */
-export function useBandSee(enabled: boolean) {
+/** See it's lines, read only while the band's own pillar page shows them, kept under that band (a move on reads the new band's at once). */
+export function useBandSee(band: RelationshipKey) {
   const token = useSession((s) => s.token);
-  return useQuery({ queryKey: ['band-see'], queryFn: bandPathApi.seeLines, enabled: Boolean(token) && enabled, staleTime: PATH_STALE_MS, retry: 1 });
+  return useQuery({ queryKey: ['band-see', band], queryFn: bandPathApi.seeLines, enabled: Boolean(token), staleTime: PATH_STALE_MS, retry: 1 });
 }
 
 /**

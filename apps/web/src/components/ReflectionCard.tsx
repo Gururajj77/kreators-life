@@ -17,7 +17,7 @@ import { ToggleChevron } from './ToggleMark';
 
 /** A pick pill for a whole sentence, as the band finder's marker draws one: left-aligned, free to wrap, still a real radio inside. */
 const linePill = (on: boolean) => radioPill(on).replace('justify-center', 'justify-start text-left').replace('px-xs', 'px-sm py-xs').replace('rounded-pill', 'rounded-tile');
-/** A line inside a sentence, without its own closing mark (“‘Say one kind, clear no’. How did it go?”). */
+/** A line inside a sentence, without its own closing mark, so the quote reads ‘…’ and then its own full stop. */
 const bare = (s: string) => s.replace(/[\s.!?…]+$/u, '');
 const pad = (n: number) => String(n).padStart(2, '0');
 const clockNow = () => {
@@ -245,7 +245,7 @@ function PartCard({ part, view, today }: { part: 'morning' | 'evening'; view: Re
   );
 }
 
-/** plan-final's month line: "Went quiet and shrank: 9 evenings in week 1, 3 in week 4." */
+/** plan-final's month line: the shadow choice's own words, then how many evenings it was picked in the oldest week and in the newest. */
 function monthWords(m: NonNullable<ReflectionView['month']>): string {
   const [first, , , last] = m.weeks;
   return `${bare(m.choice)}: ${first} ${first === 1 ? 'evening' : 'evenings'} in week 1, ${last} in week 4.`;

@@ -41,6 +41,7 @@ import {
   type Review,
   type ReviewListItem,
   type ReviewSummary,
+  type ReviewPlanPart,
   type ReviewTemplate,
   type ReviewsResponse,
   type Page,
@@ -60,6 +61,9 @@ import { resolveAccess } from '../access';
 import { kindsBetween, loadBlocking, type Blocking } from '../timeBlocks';
 import { reviewPlanFor } from '@kreators/shared/lifePlanWords';
 import { progressBefore } from './session';
+import { isBandKey, type MarkerStep, type StageHow } from '@kreators/shared/band';
+import { reviewPathFor, type ReviewPathPart } from '@kreators/shared/bandPath';
+import { pathCheckOf, type PathCheckRow } from '../bandPathRead';
 import { viaAssistant } from '../aiOpen';
 
 /** Reviews: the numbers for a period from every app, and the review a person writes about it. */
@@ -568,18 +572,47 @@ const PLAN_KINDS: ReadonlySet<PeriodKind> = new Set<PeriodKind>(['month', 'quart
  * so they ride its batch), in the person's own days. Null for a day or a week, and with no check by the period's end. Bounded by the period,
  * never the life map's twelve newest, so a year's review has its start ranks and an older period opened or saved again keeps its own.
  */
-async function planPartFor(db: D1Database, user: UserRow, period: Period) {
+async function planPartFor(db: D1Database, user: UserRow, period: Period): Promise<{ plan: ReviewPlanPart | null; path: ReviewPathPart | null } | null> {
   if (!PLAN_KINDS.has(period.kind)) return null;
   const zone = user.timezone || DEFAULT_ZONE;
   const until = zonedToUtc(shiftDate(period.end, 1), 0, zone).toISOString();
   // A period that holds the person's today is still running, so its end is the last check so far.
   const today = dayInZone(zone, new Date());
-  return reviewPlanFor(await progressBefore(db, user.id, until), period, (at) => dayInZone(zone, new Date(at)), { current: period.start <= today && today <= period.end });
+  const current = period.start <= today && today <= period.end;
+  const dayOf = (at: string) => dayInZone(zone, new Date(at));
+  // The band's path inside the period (2026-12-01, round 12, workflow C): the band checks and stages up to its end ride the same turn, owner
+  // only, through band_checks_user and band_stages_user, at most REVIEW_PATH_ROWS of each.
+  const [progress, bandChecks, stages] = await Promise.all([
+    progressBefore(db, user.id, until),
+    db.prepare('SELECT * FROM band_checks WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?').bind(user.id, until, REVIEW_PATH_ROWS).all<PathCheckRow>(),
+    db.prepare('SELECT id, relationship, how, marker, started_at, ended_at FROM band_stages WHERE user_id = ? AND started_at < ? ORDER BY started_at DESC LIMIT ?').bind(user.id, until, REVIEW_PATH_ROWS).all<{ id: string; relationship: string; how: string; marker: number | null; started_at: string; ended_at: string | null }>(),
+  ]);
+  const plan = reviewPlanFor(progress, period, dayOf, { current });
+  const kept = stages.results.flatMap((r) =>
+    isBandKey(r.relationship)
+      ? [{ id: r.id, relationship: r.relationship, how: (r.how === 'picked' || r.how === 'moved' ? r.how : 'finder') as StageHow, marker: r.marker === 0 || r.marker === 1 || r.marker === 2 ? (r.marker as MarkerStep) : null, startedAt: r.started_at, endedAt: r.ended_at }]
+      : [],
+  );
+  // The days of the checks made the earlier way (no band check), so the path can say the period held one.
+  const earlier = progress.checks.filter((c) => !c.band).map((c) => dayOf(c.at));
+  const path = reviewPathFor(bandChecks.results.map((r) => pathCheckOf(r, zone)), kept, period, dayOf, { current, earlier });
+  return { plan, path };
 }
-/** A review for a call the assistant makes, without the life plan's part: it rests on the area ranks, which lean on mood, sleep and stress. */
+/** At most this many band checks and stages a review's path reads (a year of monthly checks, with room). */
+const REVIEW_PATH_ROWS = 40;
+/** A summary with the life plan's part and the band's path when there are any. */
+const withLife = (summary: ReviewSummary, parts: { plan: ReviewPlanPart | null; path: ReviewPathPart | null } | null): ReviewSummary => ({
+  ...summary,
+  ...(parts?.plan ? { plan: parts.plan } : {}),
+  ...(parts?.path ? { path: parts.path } : {}),
+});
+/**
+ * A review for a call the assistant makes (or a coach), without the life plan's part and the band's path: the plan rests on the area ranks,
+ * which lean on mood, sleep and stress, and the path is the owner's alone (2026-12-01, round 12).
+ */
 const withoutPlan = (r: Review | null): Review | null => {
-  if (!r?.snapshot?.plan) return r;
-  const { plan: _plan, ...snapshot } = r.snapshot;
+  if (!r?.snapshot?.plan && !r?.snapshot?.path) return r;
+  const { plan: _plan, path: _path, ...snapshot } = r.snapshot;
   return { ...r, snapshot };
 };
 
@@ -623,7 +656,7 @@ reviews.get('/', async (c) => {
   const item = (r: ListRow): ReviewListItem => ({ id: r.id, kind: r.kind, start: r.period_start, end: r.period_end, rating: r.rating, highlight: r.highlight, updatedAt: r.updated_at });
   const res: ReviewsResponse & { recentPage: Page; recentDaysPage: Page } = {
     period,
-    summary: planPart ? { ...summary, plan: planPart } : summary,
+    summary: withLife(summary, planPart),
     // A review whose own template was deleted (before the delete cleared it) answers no template, so the screen shows the questions it
     // was written with, never the built-in ones over its answers.
     // A call the assistant makes never gets the life plan's part of a saved snapshot (withoutPlan).
@@ -680,7 +713,8 @@ reviews.put('/', async (c) => {
   // And the life plan inside the period (2026-11-30, step 6: its moves and each area's rank at the start and the end), in words, so a saved
   // monthly review keeps what the plan said then. Its two reads ride the summary's first batch.
   const [summary, planPart] = await Promise.all([summaryFor(db, user.id, period, { layer: true, supplements: true, user, access: c.get('gateAccess') }), planPartFor(db, user, period)]);
-  const snapshot: ReviewSummary = planPart ? { ...summary, plan: planPart } : summary;
+  // And the band's path inside the period (2026-12-01, round 12, workflow C), app words and keys only, so a saved review never changes.
+  const snapshot: ReviewSummary = withLife(summary, planPart);
   const now = nowIso();
   const id = newId();
   await db

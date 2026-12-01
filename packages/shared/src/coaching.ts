@@ -9,6 +9,8 @@ import type { Period, PeriodNumbers, ReviewLayer } from './periods.ts';
 import type { InsightChart, InsightKey } from './index.ts';
 import type { Priority, ProjectPace, Repeat } from './tasks.ts';
 import type { LifeAreaKey } from './life.ts';
+// A type only (2026-12-01, round 12, workflow C): the band's path is a leaf the barrel never pulls in at run time.
+import type { MarkerSide } from './bandPath.ts';
 
 // ---------------------------------------------------------------------------
 // Life coaches. The team makes someone a life coach (the coach permission, which a creator can hold, and the Life
@@ -45,7 +47,7 @@ export const COACH_SHARE_META: Record<CoachSharePart, { name: string; blurb: str
   daily: { name: 'Daily and streaks', blurb: 'Check-ins, streaks, xp, the tasks you ticked (habits too), the day’s tasks, the small act and your not to do list.' },
   pillars: { name: 'Pillars and pyramids', blurb: 'Every layer of your pyramids, how each project keeps pace, and the layer a saved review walks. With this on, your coach can add and edit tasks.' },
   routine: { name: 'Routine and contract', blurb: 'Your routine, the days you kept it, and the deal you signed.' },
-  lifeMap: { name: 'Life map answers', blurb: 'Where each pillar sits on the map, your scores, your fears and what weighs on you. With it, your life plan: how your five areas rank from what you said, what needs work with its next step up, and what moved between your checks. Never the feelings you ticked, your examples or your ideal day.' },
+  lifeMap: { name: 'Life map answers', blurb: 'Where each pillar sits on the map, your scores, your fears and what weighs on you. With it, your life plan: how your five areas rank from what you said, what needs work with its next step up, what moved between your checks, and the band you work on and where you sit inside it. Never the feelings you ticked, your examples or your ideal day.' },
   reflection: { name: 'Reflection', blurb: 'Mood, sleep, stress, mindful minutes, movement (minutes, days and kinds), how you ate (1 to 5) and the answers in your saved reviews. Not your journal, gratitude, supplements or notes: those reach a coach only in a table you switch on.' },
   patterns: { name: 'Patterns', blurb: 'Patterns the app finds only in the parts above that you share, by plain rules, kept nowhere. Never from your journal, gratitude, money, water, supplements or a note. With this off, your coach still gets plain tips from the numbers you share.' },
 };
@@ -272,6 +274,12 @@ export interface CoachLifePlan {
    * coach in workflow B). `needsWork` and `moves` are then empty because there is no map, never because nothing needs work.
    */
   mapless?: true;
+  /**
+   * The band they work on, the side of it they sit on and when the stage started (2026-12-01, round 12, workflow C; the founder's plan:
+   * coaches "see your band and marker only"). Never the circle, a pick, a carried line, a reflection or a marker step's name. Absent with no
+   * band.
+   */
+  band?: { band: RelationshipKey; side: MarkerSide | null; since: string };
 }
 
 /** A coach's view of one student. Each part is null when the student does not share it. */

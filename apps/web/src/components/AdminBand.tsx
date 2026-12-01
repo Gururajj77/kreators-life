@@ -276,6 +276,8 @@ const STATE_WORDS: Record<PilotCheckState, { name: string; tone: TagTone }> = {
   counted: { name: 'Counted', tone: 'good' },
 };
 const HOW_WORDS: Record<BandHow, string> = { yes: 'Said yes to it', alternative: 'Took the one close behind', picked: 'Picked it themselves' };
+/** Whether the person's own answer agreed with the finding (round 12 C): never which band they said. */
+const OWN_WORDS: Record<NonNullable<BandPilotPerson['own']>, string> = { agreed: 'Agreed', differed: 'Differed', finding: 'Was the finding' };
 
 function Pilot({ onChange }: { onChange: () => void }) {
   const [page, setPage] = useState<BandPilotPage | null>(null);
@@ -322,6 +324,10 @@ function Pilot({ onChange }: { onChange: () => void }) {
       <SectionHead id="band-pilot-heading" title="Pilot" lede="People you've coached. Add your own read of their band, then see if their picks agree." />
       {page && (
         <p className="mt-sm m-0 text-subhead font-semibold">{`${formatCount(page.matches)} of ${formatCount(page.withFinding)} match`}</p>
+      )}
+      {/* Round 12 C (2026-12-01): the picks alone, with the two direct answers weighing nothing, so you see whether the lines work by themselves. */}
+      {page && page.picksOnlyCounted > 0 && (
+        <p className="mt-xs m-0 text-subhead text-ink-soft">{`On the picks alone: ${formatCount(page.picksOnlyMatches)} of ${formatCount(page.picksOnlyCounted)} match`}</p>
       )}
       <form
         className="mt-sm grid gap-sm rounded-tile bg-card p-sm shadow-toy-soft"
@@ -381,6 +387,9 @@ function Pilot({ onChange }: { onChange: () => void }) {
             { key: 'finding', label: 'Their finding', get: (r) => (r.finding ? bandName(r.finding) : '') },
             { key: 'confirmed', label: 'What they confirmed', get: (r) => (r.confirmed ? bandName(r.confirmed) : ''), render: (r) => (r.confirmed ? (<><span className="block">{bandName(r.confirmed)}</span>{r.how && <span className="block text-caption text-ink-soft">{HOW_WORDS[r.how]}</span>}</>) : null), wrap: true },
             { key: 'match', label: 'Match', get: (r) => (r.match === null ? '' : r.match ? 'Yes' : 'No'), filter: true },
+            // Round 12 C (2026-12-01): the finding from the picks alone, and whether the person's own answer agreed (never the answer itself).
+            { key: 'picksOnly', label: 'On the picks alone', get: (r) => (r.picksOnly ? `${bandName(r.picksOnly)}${r.picksOnlyMatch ? ', a match' : ''}` : ''), wrap: true, wide: true },
+            { key: 'own', label: 'Their own answer', get: (r) => (r.own ? OWN_WORDS[r.own] : ''), filter: true, wide: true },
             {
               key: 'ranking',
               label: 'Their ranking',

@@ -23,6 +23,9 @@ import { lazyNamed } from '../lib/lazy';
 import { useDayParam } from '../lib/dayParam';
 import { useJournal, useMe, useRefreshAll } from '../lib/queries';
 import { useKept } from '../lib/kept';
+import { reflectionApi } from '../lib/reflectionApi';
+import { Section } from '../components/Section';
+import type { QuestionPick } from '../components/YourQuestions';
 import { Pager, usePage } from '../components/Pager';
 import { AppIcon } from '../components/AppIcon';
 import { EmergenceSlot } from '../components/EmergenceSlot';
@@ -32,31 +35,36 @@ import { StickyClose, useTallOpen } from '../components/StickyClose';
 
 // The prompt list is a large block of text, so it downloads only when the Journal opens.
 const JournalPrompt = lazyNamed(() => import('../components/JournalPrompt'), 'JournalPrompt');
-// The day in your apps (2026-11-29): today's under New entry, and a past day's inside its panel; its own chunk and its own read.
+// The day in your apps (2026-11-29): today’s under New entry, and a past day’s inside its panel; its own chunk and its own read.
 const DayLinks = lazyNamed(() => import('../components/DayLinks'), 'DayLinks');
+// The morning and evening cards and Your questions (2026-12-01, round 12): only for someone with a band, so their own chunks, read only then.
+const ReflectionCard = lazyNamed(() => import('../components/ReflectionCard'), 'ReflectionCard');
+const YourQuestions = lazyNamed(() => import('../components/YourQuestions'), 'YourQuestions');
 
-/** How many week rows the month calendar draws for a month (Monday first, as CalendarGrid lays it out). */
-function monthRows(month: string): number {
-  const [y, m] = month.split('-').map(Number);
-  const lead = (new Date(y ?? 2026, (m ?? 1) - 1, 1).getDay() + 6) % 7;
-  return Math.ceil((lead + new Date(y ?? 2026, m ?? 1, 0).getDate()) / 7);
-}
+/**
+ * What a new entry starts with: a prompt’s title and first line (Prompt me), or a question from Your questions (round 12), shown over the entry
+ * while it is written; the entry keeps the question’s key only (an own line’s question is its title instead, so it carries no key).
+ */
+type EntryStart = { title: string; body: string; question?: QuestionPick };
 
 export function Journal() {
   const pg = usePage();
   const q = useJournal(pg.query);
   const refresh = useRefreshAll();
+  // A band (round 12): only then are the cards' and the questions' chunks fetched, so nobody without one downloads the band's words or code.
+  const banded = Boolean(useMe().data?.user.band?.stage);
   const [editing, setEditing] = useState<JournalEntry | null | 'new'>(null);
   // The calendar: the month on show, the day tapped, and the date a new entry is written for.
   const [month, setMonth] = useState(todayLocal().slice(0, 7));
   const [day, setDay] = useState<string | null>(null);
   const [newFor, setNewFor] = useState<string | undefined>(undefined);
-  // A prompt the person chose to write about: it sets the new entry's title and its first line. It lives only in this screen, never on the server.
-  const [start, setStart] = useState<{ title: string; body: string } | null>(null);
+  // A prompt the person chose to write about: it sets the new entry’s title and its first line. It lives only in this screen, never on the server.
+  // From Your questions (round 12) it also carries the question, shown over the entry; the entry keeps only its key.
+  const [start, setStart] = useState<EntryStart | null>(null);
   // Gratitude for the day: the day on show in its card (today, or a day opened from the calendar) and its heading, for focus.
   const [gratDay, setGratDay] = useState(todayLocal());
   const gratHead = useRef<HTMLHeadingElement>(null);
-  // The calendar's days, so the day panel can hand focus back to the day that opened it.
+  // The calendar’s days, so the day panel can hand focus back to the day that opened it.
   const calendar = useRef<HTMLDivElement>(null);
   const openGratitude = (date: string) => {
     setGratDay(date);
@@ -89,9 +97,9 @@ export function Journal() {
         <h1 className="text-large-title">Journal</h1>
       </header>
 
-      {/* While the journal loads, a block of the hero's height holds its place, so New entry under it never jumps (the hero is 619px at
-          390 with a six-row month and 52px less for each row fewer: one row of days and its gap). */}
-      {q.isPending && <Skeleton className="mt-md w-full rounded-card" style={{ height: 619 - (6 - monthRows(month)) * 52 }} />}
+      {/* While the journal loads, a block of the hero’s height holds its place, so New entry under it never jumps (the hero holds the number,
+          its two pills and Dew since the load audit’s item 8, 2026-12-01: about 176px at 390). */}
+      {q.isPending && <Skeleton className="mt-md h-[176px] w-full rounded-card" />}
       {stats && (
         <Hero color="var(--color-r5)" deep="var(--deep-self)" className="mt-md">
           {/* The dew drop stands in front of the flower in the corner, so the calendar below can use the whole width, on a phone too. */}
@@ -112,51 +120,68 @@ export function Journal() {
               {stats.negative} heavy
             </span>
           </div>
-          <div className="mt-md rounded-tile bg-ink-fixed/20 p-sm max-[380px]:px-0">
-            {/* Under 380px the tile gives its sides to the calendar, so each day stays a 44px target; the eyebrow keeps its inset. */}
-            <p className="m-0 text-eyebrow uppercase opacity-90 max-[380px]:px-sm">This month</p>
-            <div ref={calendar} className="mt-xs">
-              <CalendarGrid onFill month={month} today={todayLocal()} maxDate={todayLocal()} selected={day} onMonth={setMonth} onPick={setDay} marks={marks} dots={gratitudeDots} dotLabel="gratitude written" label="Journal calendar. A dot under a day means gratitude was written. Tap a day to read, add or change what it holds." />
-            </div>
-          </div>
         </Hero>
       )}
-      {/* The day tapped on the calendar opens here, under it, never in a popup: its entries and a way to write another. */}
-      <DayPanel
-        date={day}
-        calendar={calendar}
-        onClose={() => {
-          setDay(null);
-          clearDay();
-        }}
-        onOpen={(e) => {
-          setNewFor(undefined);
-          setEditing(e);
-        }}
-        onNew={(date) => {
-          setNewFor(date);
-          setEditing('new');
-        }}
-        onGratitude={openGratitude}
-      />
-      {/* In a block of its own, so the water lane's left margin narrows it instead of pushing it past the column's right edge. */}
+      {/* New entry right under the hero (the load audit’s item 8, 2026-12-01); the month’s calendar has a section of its own further down.
+          In a block of its own, so the water lane’s left margin narrows it instead of pushing it past the column’s right edge. */}
       <div className="mt-md">
         <Button full size="lg" onClick={() => setEditing('new')}>
           New entry
         </Button>
       </div>
-      {/* Water and reminders comes after the journal's own number, its calendar and New entry (the hero rule: the number first). New entry
-          is this screen's one solid button, so the glass tap is an outline here. */}
+      {/* Water and reminders comes after the journal’s own number, its calendar and New entry (the hero rule: the number first). New entry
+          is this screen’s one solid button, so the glass tap is an outline here. */}
       <RemindersSection quiet />
 
       {/* Today in your apps (2026-11-29, the founder: "journal should have option to navigate to other updates for the day"): near the top,
-          after the journal's own number, its calendar and New entry, and before the day's gratitude; in the column, so the water lane
-          narrows it on a laptop. A link card for each app that is on, with the day's one fact. */}
+          after the journal’s own number, its calendar and New entry, and before the day’s gratitude; in the column, so the water lane
+          narrows it on a laptop. A link card for each app that is on, with the day’s one fact. */}
       <Suspense fallback={<Skeleton className="mt-lg h-[180px] w-full" />}>
         <DayLinks date={todayLocal()} place="journal" title="Today in your apps" id="journal-day-apps" className="mt-lg" />
       </Suspense>
 
       <GratitudeCard ref={gratHead} day={gratDay} onDay={openGratitude} />
+
+      {/* The morning and evening cards and Your questions (2026-12-01, round 12): only for someone with a band (each draws nothing otherwise),
+          after the day’s gratitude and before the month. Not even fetched without a band. */}
+      {banded && (
+        <Suspense fallback={null}>
+          <ReflectionCard />
+          <YourQuestions
+            onWrite={(question) => {
+              setNewFor(undefined);
+              setStart({ title: question.title, body: '', question });
+              setEditing('new');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* This month (the load audit’s item 8, 2026-12-01): the calendar left the hero for a section of its own, after the day’s own cards and
+          before Prompt me. The day tapped opens here, under it, never in a popup: its entries and a way to write another; `?date=` opens it too. */}
+      <Section id="journal-month-heading" title="This month" lede="Tap a day to read, add or change what it holds.">
+        {/* Under 380px the card gives its sides to the calendar, so each day stays a 44px target. */}
+        <div ref={calendar} className="rounded-card bg-card p-sm shadow-toy-soft max-[380px]:px-0">
+          <CalendarGrid month={month} today={todayLocal()} maxDate={todayLocal()} selected={day} onMonth={setMonth} onPick={setDay} marks={marks} dots={gratitudeDots} dotLabel="gratitude written" label="Journal calendar. A dot under a day means gratitude was written. Tap a day to read, add or change what it holds." />
+        </div>
+        <DayPanel
+          date={day}
+          calendar={calendar}
+          onClose={() => {
+            setDay(null);
+            clearDay();
+          }}
+          onOpen={(e) => {
+            setNewFor(undefined);
+            setEditing(e);
+          }}
+          onNew={(date) => {
+            setNewFor(date);
+            setEditing('new');
+          }}
+          onGratitude={openGratitude}
+        />
+      </Section>
 
       <Suspense fallback={null}>
         <JournalPrompt
@@ -229,14 +254,14 @@ export function Journal() {
 /**
  * One day of the calendar, shown in a card right under it (the day keeps its ring on the calendar): what was written that day, a way to
  * open each entry, and a way to add another. Focus moves to its heading when a day is picked; Escape or the close button folds it and
- * hands focus back to the day that opened it. New entry stays the screen's one solid button, so the panel's button is an outline.
+ * hands focus back to the day that opened it. New entry stays the screen’s one solid button, so the panel’s button is an outline.
  * Taller than the window has room for (a day of many entries and its gratitude, a phone on its side), its close stays in view beside it
- * as the page scrolls (`StickyClose`, 2026-11-14, as a task's open plan on Daily), standing in for the one at its top, so there are never two.
+ * as the page scrolls (`StickyClose`, 2026-11-14, as a task’s open plan on Daily), standing in for the one at its top, so there are never two.
  */
 function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { date: string | null; calendar: RefObject<HTMLElement | null>; onClose: () => void; onOpen: (e: JournalEntry) => void; onNew: (date: string) => void; onGratitude: (date: string) => void }) {
   const q = useQuery({ queryKey: ['journal-day', date], queryFn: () => api.journalDay(date!), enabled: Boolean(date) });
   const entries = q.data?.entries ?? [];
-  // The day's gratitude, read only here; today and yesterday open in the gratitude card to change.
+  // The day’s gratitude, read only here; today and yesterday open in the gratitude card to change.
   const g = useQuery({ queryKey: ['gratitude', date], queryFn: () => api.gratitude(date!), enabled: Boolean(date) });
   const thankful = (g.data?.gratitude?.lines ?? []).filter((l) => l.text.trim());
   const today = todayLocal();
@@ -288,13 +313,13 @@ function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { dat
         }
       }}
     >
-      {/* The sticky close's root sits inside the card's padding, so its close stands level with the heading: past the card where the page
+      {/* The sticky close’s root sits inside the card’s padding, so its close stands level with the heading: past the card where the page
           has room, else down the card where the close at the top sits. */}
       <div data-sticky-close-root="">
         <div className="flex items-start justify-between gap-sm">
-          <h2 id="journal-day-heading" ref={head} tabIndex={-1} className="m-0 min-w-0 text-title3 outline-none">
+          <h3 id="journal-day-heading" ref={head} tabIndex={-1} className="m-0 min-w-0 text-title3 outline-none">
             {pretty}
-          </h2>
+          </h3>
           <CloseButton onClick={close} label="Close this day" className="sticky-close-mark" />
         </div>
         {railOn && (
@@ -320,6 +345,7 @@ function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { dat
                     <button type="button" onClick={() => onOpen(e)} className="toy toy-soft flex w-full items-center gap-sm rounded-tile bg-paper p-sm text-left">
                       {m && <MoodFace value={m.value} size={36} />}
                       <span className="min-w-0 flex-1">
+                        {e.question && <span className="block text-card-note text-ink-soft">{e.question}</span>}
                         <span className="block truncate text-card-title">{e.title}</span>
                         <span className="block truncate text-card-note text-ink-soft">{e.body}</span>
                       </span>
@@ -344,7 +370,7 @@ function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { dat
               )}
             </div>
           )}
-          {/* A past day's other apps (2026-11-29): each link opens that app on this day where it has one (`?date=`). Today's sit above. */}
+          {/* A past day’s other apps (2026-11-29): each link opens that app on this day where it has one (`?date=`). Today’s sit above. */}
           {date < today && (
             <Suspense fallback={<Skeleton className="mt-xs h-[140px] w-full" />}>
               <DayLinks date={date} place="journal" title="This day in your apps" id="journal-day-links" level={3} onCard className="mt-xs" />
@@ -356,18 +382,18 @@ function DayPanel({ date, calendar, onClose, onOpen, onNew, onGratitude }: { dat
   );
 }
 
-/** The calendar's button for `day` (its face carries the day as its title): the day that opened the panel. */
+/** The calendar’s button for `day` (its face carries the day as its title): the day that opened the panel. */
 function dayButton(calendar: HTMLElement | null, day: string): HTMLElement | null {
   return calendar?.querySelector(`[title="${day}"]`)?.closest('button') ?? null;
 }
 
-function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEntry | null | 'new'; date?: string; start?: { title: string; body: string } | null; onClose: () => void; onSaved: () => void }) {
+function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEntry | null | 'new'; date?: string; start?: EntryStart | null; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [emotion, setEmotion] = useState<number | null>(null);
   const [stress, setStress] = useState(2);
   const [stressors, setStressors] = useState<string[]>([]);
-  // A journal entry is the person's own words they can write again: a second tap deletes it (the founder, 2026-11-13), never a panel or a popup.
+  // A journal entry is the person’s own words they can write again: a second tap deletes it (the founder, 2026-11-13), never a panel or a popup.
   const ask = useTapTwice();
   const existing = entry && entry !== 'new' ? entry : null;
   const qc = useQueryClient();
@@ -390,8 +416,16 @@ function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEn
     if (entry === 'new') setDraft(t.trim() || b.trim() ? { date: date ?? '', title: t, body: b } : null);
   };
 
+  // The question over the entry: the one Write about this opened it with, or the one an entry written from Your questions keeps.
+  const asked = existing ? (existing.question ?? null) : entry === 'new' && start?.question?.key ? start.question.text : null;
+  const questionKey = entry === 'new' && start?.question?.key ? start.question.key : null;
   const save = useMutation({
-    mutationFn: () => (existing ? api.updateEntry(existing.id, { title, body, emotion, stress, stressors }) : api.createEntry({ title, body, emotion, stress, stressors, ...(date ? { date } : {}) })),
+    mutationFn: () =>
+      existing
+        ? api.updateEntry(existing.id, { title, body, emotion, stress, stressors })
+        : questionKey
+          ? reflectionApi.writeFromQuestion({ title, body, emotion, stress, stressors, questionKey, today: todayLocal(), ...(date ? { date } : {}) })
+          : api.createEntry({ title, body, emotion, stress, stressors, ...(date ? { date } : {}) }),
     onSuccess: () => {
       if (!existing) setDraft(null);
       onSaved();
@@ -418,6 +452,12 @@ function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEn
           if (body.trim() || title.trim()) save.mutate();
         }}
       >
+        {asked && (
+          <p className="m-0 rounded-tile bg-paper p-sm text-headline">
+            <span className="block text-caption font-medium text-ink-soft">Your question</span>
+            {asked}
+          </p>
+        )}
         <label className="block">
           <span className="block text-subhead font-semibold">Title</span>
           <input autoFocus value={title} onChange={(e) => {
@@ -469,7 +509,7 @@ function EntrySheet({ entry, date, start, onClose, onSaved }: { entry: JournalEn
         {save.isError && (
           <ErrorLine e={save.error instanceof Error ? save.error.message : 'Could not save.'} />
         )}
-        {/* The main save takes the free width, with Delete at its right on the same line (the founder's form rule, 2026-11-06). */}
+        {/* The main save takes the free width, with Delete at its right on the same line (the founder’s form rule, 2026-11-06). */}
         <StickyAction className="flex flex-wrap items-center gap-xs">
           <Button type="submit" size="lg" className="flex-1" disabled={save.isPending || (!body.trim() && !title.trim())}>
             {existing ? 'Save changes' : 'Save entry'}

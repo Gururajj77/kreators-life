@@ -1,6 +1,8 @@
 import { isOptionalPillar, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type Placement, type RelationshipKey } from '@kreators/shared';
 import { linesToAsk, SOUND_LINE_BY_KEY, SOUND_MARKS, type SessionWords, type SoundMark, type Sounds, type WeighingKey } from '@kreators/shared/sessionSounds';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChatActions } from '../Chat';
+import { StickyAction } from '../StickyAction';
 import { radioSegment } from './radioPill';
 
 export interface SoundsValue {
@@ -47,7 +49,6 @@ export interface SoundsDraft {
   steps: SoundsStep[];
   key: string | null;
 }
-const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const relIndex = (k: RelationshipKey) => RELATIONSHIPS.findIndex((r) => r.key === k);
 const markName = (m: SoundMark) => SOUND_MARKS.find((x) => x.key === m)?.name ?? '';
 /** "Love is not part of my life now", "Teachers are not part of my life now". */
@@ -62,8 +63,9 @@ const backWords = (k: RelationshipKey) => `${RELATIONSHIP_BY_KEY[k].name} ${k ==
  * The card never shows or says how many lines there are or which one this is (the lead's call, the founder may change it): a thin bar shows
  * how far along it is, and a screen reader hears each new line as focus moves to it.
  *
- * A tap or a click on a mark, or Enter or Space on it, moves on; an arrow key only moves the pick inside the group (WCAG 3.2.2), since a
- * browser fires a radio's change, and in some a click, on arrows too.
+ * A tap, a click or Space on a mark only picks it, and an arrow key only moves the pick inside the group; Next ("That’s all" on the last
+ * line) keeps it and moves on (2026-12-01, round 12 C; the founder: "allow to go next only on button press right now selecting things does
+ * that which is not good ux"). Before, a tap moved on by itself (WCAG 3.2.2 held for the keyboard only).
  */
 export function SoundsCard({ words, weighing, initial, last = null, previous, previousAway, showLast = false, onSend, onDraft, said }: SoundsCardProps) {
   const [marks, setMarks] = useState<Sounds['marks']>(() => ({ ...(initial?.marks ?? {}) }));
@@ -87,10 +89,9 @@ export function SoundsCard({ words, weighing, initial, last = null, previous, pr
     // The draft follows the card's own state; onDraft is the chat's steady writer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, skipped, away, steps, pos]);
-  // The pick shown on the current line before it is kept: an arrow key moves it, and Enter keeps it.
+  // The pick shown on the current line before it is kept: a tap or an arrow key moves it, and Next keeps it.
   const [pending, setPending] = useState<SoundMark | null>(null);
   const [none, setNone] = useState(false);
-  const arrow = useRef(false);
   const lineRef = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const ids = useId();
@@ -203,25 +204,6 @@ export function SoundsCard({ words, weighing, initial, last = null, previous, pr
     setPos(Math.max(0, order.indexOf(last.key)));
   };
 
-  // Enter keeps the pick shown; an arrow key only moves it (the click a browser may fire after it is ignored).
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (ARROWS.has(e.key)) arrow.current = true;
-    else if (e.key === 'Enter' && pending) {
-      e.preventDefault();
-      keep(pending);
-    }
-  };
-  const onKeyUp = () => {
-    arrow.current = false;
-  };
-  const onClickMark = (m: SoundMark) => {
-    if (arrow.current) {
-      arrow.current = false;
-      return;
-    }
-    keep(m);
-  };
-
   if (!key || !line || !rel) return null;
   const r = RELATIONSHIP_BY_KEY[rel];
   const text = words.lines[key] ?? '';
@@ -232,6 +214,9 @@ export function SoundsCard({ words, weighing, initial, last = null, previous, pr
   // How far along, drawn only: no number on screen or for a screen reader.
   const done = Math.min(order.length, pos);
   const share = order.length ? Math.round((done / order.length) * 100) : 0;
+  // The last line asked, once this pick is kept: its button says so ("That’s all"), since a mark can add a line after it.
+  const orderAfter = linesToAsk({ ...input, marks: pending ? { ...marks, [key]: pending } : marks });
+  const lastLine = orderAfter.indexOf(key) === orderAfter.length - 1;
   return (
     <div className="@container rounded-tile bg-card p-sm shadow-toy-soft" data-pillar={rel}>
       <div aria-hidden="true" className="h-[4px] w-full overflow-hidden rounded-pill bg-line">
@@ -247,10 +232,10 @@ export function SoundsCard({ words, weighing, initial, last = null, previous, pr
         </p>
         {lastMark && <p className="mt-xs m-0 text-caption text-ink-soft">Last time: {markName(lastMark)}</p>}
       </div>
-      <div role="radiogroup" aria-labelledby={`${ids}-line`} onKeyDown={onKeyDown} onKeyUp={onKeyUp} className="mt-sm grid grid-cols-1 gap-xs @min-[30rem]:grid-cols-3">
+      <div role="radiogroup" aria-labelledby={`${ids}-line`} className="mt-sm grid grid-cols-1 gap-xs @min-[30rem]:grid-cols-3">
         {SOUND_MARKS.map((m) => (
           <label key={m.key} className={radioSegment(pending === m.key)}>
-            <input type="radio" name={`${ids}-${key}`} value={m.key} checked={pending === m.key} onChange={() => setPending(m.key)} onClick={() => onClickMark(m.key)} className="sr-only" />
+            <input type="radio" name={`${ids}-${key}`} value={m.key} checked={pending === m.key} onChange={() => setPending(m.key)} className="sr-only" />
             <span className="whitespace-nowrap">{m.name}</span>
           </label>
         ))}
@@ -260,6 +245,9 @@ export function SoundsCard({ words, weighing, initial, last = null, previous, pr
           Mark at least one line, so I can place your map.
         </p>
       )}
+      <StickyAction label="Your line">
+        <ChatActions full next={lastLine ? 'That’s all' : 'Next'} ready={pending !== null} onNext={() => pending && keep(pending)} />
+      </StickyAction>
       <div className="mt-xs flex flex-wrap items-center justify-between gap-x-md">
         {steps.length > 0 ? (
           <button type="button" onClick={back} className="tap-pad inline-flex min-h-[44px] items-center text-caption font-medium text-ink-soft underline underline-offset-4">

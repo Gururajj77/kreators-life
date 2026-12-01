@@ -17,7 +17,7 @@ import {
 } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
 import { AnimatePresence } from 'motion/react';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { Avatar } from '../components/Avatar';
 import { Button } from '../components/Button';
@@ -70,6 +70,9 @@ const PillarPlanLine = lazyNamed(() => import('../components/PillarPlanLine'), '
 const PillarReference = lazyNamed(() => import('../components/PillarReference'), 'PillarReference');
 // Clear this pyramid (2026-12-01): its button, sheet and calls are one small chunk of their own.
 const ClearPillars = lazyNamed(() => import('../components/ClearPillars'), 'ClearPillars');
+// A band user's pillar page (2026-12-01, round 12, workflow C): the one state line, and See it on the band's own page, each a small chunk.
+const PillarStateLine = lazyNamed(() => import('../components/band/PillarStateLine'), 'PillarStateLine');
+const SeeItPick = lazyNamed(() => import('../components/band/SeeItPick'), 'SeeItPick');
 
 /** The layers above the tasks, top down like the pyramid: the foundation first, projects last. */
 const RUNGS = KINDS.filter((k) => k !== 'task');
@@ -141,6 +144,11 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
   const map = mapNow(sess.data);
   const placement = map?.placements.find((p) => p.relationship === relationship) ?? null;
   const setAside = (map?.away ?? []).includes(relationship);
+  // A band user (2026-12-01, round 12): the newest onboard row came from the band finder. Its pillar pages say their state in one line, the
+  // band's own page carries See it, and the band's and Yourself's pyramids are built from their templates, never through the vibe check.
+  const band = sess.data?.assessment?.band ?? null;
+  const away = map?.away ?? sess.data?.assessment?.away ?? [];
+  const templateBuild = band !== null && (relationship === band || relationship === 'self');
   const nodes = nodesQ.data?.nodes ?? [];
   const byKind = (k: NodeKind) => nodes.filter((n) => n.kind === k);
   const built = nodes.some((n) => n.kind === 'pillar');
@@ -225,6 +233,18 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
         color: rel.color,
       });
     });
+  // The template build for a band user's band and Yourself (the lead's call 11): the default answer first when unanswered, then one build.
+  const buildTemplate = useMutation({
+    mutationFn: async () => {
+      const { buildFromTemplate } = await import('../lib/bandPathApi');
+      return buildFromTemplate([relationship], () => state?.answered ?? false, today);
+    },
+    onError: fail,
+    onSuccess: () => {
+      refresh();
+      celebrate({ title: `${rel.character} is awake`, color: rel.color });
+    },
+  });
   const acceptQuest = useMutation({
     mutationFn: () => api.acceptQuest(relationship, today),
     onError: fail,
@@ -293,7 +313,12 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
                     : 'Final form.'}
               </p>
               <p className="mt-md m-0 rounded-card rounded-tl-[8px] bg-card p-md text-callout text-ink">{rel.greeting}</p>
-              {placement && (
+              {band && (
+                <Suspense fallback={null}>
+                  <PillarStateLine band={band} relationship={relationship} away={away} />
+                </Suspense>
+              )}
+              {placement && !band && (
                 <p className="mt-sm m-0 text-subhead font-semibold">
                   {placementLine(placement, setAside)}{' '}
                   <Link to="/tower#life-map" className="underline underline-offset-4">
@@ -301,7 +326,7 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
                   </Link>
                 </p>
               )}
-              {placement && !setAside && (
+              {placement && !setAside && !band && (
                 <Suspense fallback={null}>
                   <PillarPlanLine placement={placement} />
                 </Suspense>
@@ -321,12 +346,23 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
               Set up this pillar
             </h2>
             <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft" style={{ backgroundImage: `linear-gradient(145deg, color-mix(in oklab, ${rel.color} 16%, transparent), transparent 65%)` }}>
-              <p className="m-0 text-callout">
-                {rel.character} built a pyramid from your answers: the foundation you picked, then a guiding principle, a value goal, a goal outcome, a project and three tasks. One tap and they show up on Daily.
-              </p>
-              <Button variant="color" color={fillVar(rel)} deep={`var(--deep-${rel.key})`} full className="mt-md" style={{ color: ON_FILL }} onClick={() => acceptQuest.mutate()} disabled={acceptQuest.isPending}>
-                Set up {rel.character}&rsquo;s pyramid
-              </Button>
+              {/* Under 30 words, and true whether the three questions were answered or not (2026-12-01, round 12, the lead's to-do list: a clear
+                  takes the answers, and the build then starts from the template's foundation). */}
+              <p className="m-0 text-callout">{rel.character} has a pyramid ready, from a foundation down to three tasks. One tap and they show up on Daily.</p>
+              {templateBuild ? (
+                <Button variant="color" color={fillVar(rel)} deep={`var(--deep-${rel.key})`} full className="mt-md" style={{ color: ON_FILL }} onClick={() => buildTemplate.mutate()} disabled={buildTemplate.isPending}>
+                  {buildTemplate.isPending ? 'Building' : `Build the ${rel.name} pyramid`}
+                </Button>
+              ) : band && !(state?.answered ?? false) ? (
+                // Every other pillar of a band user keeps the vibe check (the lead's call 11).
+                <Link to={`/vibe-check?floor=${relationship}`} className="toy mt-md flex min-h-[40px] md:min-h-[48px] tap-pad items-center justify-center rounded-pill px-md font-semibold" style={{ background: fillVar(rel), color: ON_FILL, '--toy-color': `var(--deep-${rel.key})` } as CSSProperties}>
+                  Answer {rel.character}&rsquo;s three questions
+                </Link>
+              ) : (
+                <Button variant="color" color={fillVar(rel)} deep={`var(--deep-${rel.key})`} full className="mt-md" style={{ color: ON_FILL }} onClick={() => acceptQuest.mutate()} disabled={acceptQuest.isPending}>
+                  Set up {rel.character}&rsquo;s pyramid
+                </Button>
+              )}
               <Button variant="ghost" full className="mt-xs" onClick={() => setAdding('pillar')}>
                 Or start by hand with a foundation
               </Button>
@@ -451,9 +487,11 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
                 Five layers lead down to the tasks. Open a layer to see what is there, change it, or add to it.
               </p>
               <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
+                {/* No caption here (2026-12-01, round 12, the lead's to-do list): the section's lede already says it, and the card stays light. */}
                 <Pyramid
                   relationship={relationship}
                   compact
+                  caption={false}
                   words={Object.fromEntries(KINDS.map((k) => [k, (k === 'task' ? shownTasks[0] : byKind(k).find((n) => n.status === 'active'))?.title ?? (k === 'task' ? 'Your next task' : 'Nothing here yet')]))}
                 />
               </div>
@@ -544,6 +582,12 @@ function RealmView({ relationship }: { relationship: RelationshipKey }) {
               </ol>
             </section>
           </>
+        )}
+        {/* See it (2026-12-01, round 12, workflow C): on a band user's band page, the 7RP card's three shadow lines and the one most like you. */}
+        {band === relationship && (
+          <Suspense fallback={null}>
+            <SeeItPick band={relationship} />
+          </Suspense>
         )}
         {/* The 7RP reference (2026-11-30, the founder's table): on every pillar page, set up or not, closed, its card read from the Worker
             only once it opens (components/PillarReference.tsx, lazy). A tradition to reflect with, never advice. */}

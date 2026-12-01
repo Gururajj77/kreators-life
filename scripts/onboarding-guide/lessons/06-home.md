@@ -12,25 +12,27 @@ In this lesson you'll learn:
 
 Every app in kreators.app does one job. Home is where they meet. It reads your own numbers and shows them back in a calm order: first where you stand, then what to do.
 
-## The header
+## The line of the day
 
-Home opens with a dark card. It shows the date and a greeting with your first name. Under the name are three small links:
+Home opens with the line of the day, at the very top. It takes turns: a line from a philosopher one day, then a line written for the app the next. Every line shows once before any comes back. Tap the round **Another line** button to see a new one. It then takes turns between a tip, a small thing to do today, and a line to think about.
+
+## Your card
+
+Right under it sits your own card. **My page**, your public page, is at its top left, and your picture at its top right opens the Profile tab. Then the date and a greeting with your first name. Under the name are three small links:
 
 - **Your level:** opens your pillars.
 - **Your streak:** how many days in a row you checked in. It opens Daily.
 - **Your mood:** today's face, or "Log your mood" if you have not picked one. It shows while Mood is on.
 
-Beside them sits **My page**, your public page. Your Inbox has its bell at the top of the app, not on this card. Your picture opens the Profile tab. **Search anything** sits at the foot of the card, with results right under it as you type.
+**Search anything** sits at the foot of the card, with results right under it as you type. Your Inbox has its bell at the top of the app, not on this card.
 
-## Water, then a line for the day
+## Water and reminders
 
 Next comes **Water and reminders**. Tap **+ Glass** each time you drink. Three round buttons switch the card between **Water**, **Reminders**, where you add your own, and **Settings**, where you set your goal and your glass.
 
-Under it sits the line of the day. It takes turns: a line from a philosopher one day, then a line written for the app the next. Every line shows once before any comes back. Tap the round **Another line** button to see a new one. It then takes turns between a tip, a small thing to do today, and a line to think about.
-
 ## Breathe and focus
 
-Next is **Breathe and focus**, the same panel you find in Mindfulness. It has four tabs: **Breathe**, **Timer**, **Pomodoro** and **Stopwatch**. It shows here while Mindfulness is on. The Mindfulness lesson covers it in full.
+Next is **Breathe and focus**, the same panel you find in Mindfulness. It has four tabs: **Breathe**, **Timer**, **Pomodoro** and **Stopwatch**. It shows here while Mindfulness is on. On a phone it starts as one row, with today's focus minutes; tap it to open the whole panel. A clock that is running keeps the panel open. The Mindfulness lesson covers it in full.
 
 ## Your daily brief
 
@@ -41,7 +43,9 @@ Next is **Breathe and focus**, the same panel you find in Mindfulness. It has fo
 
 The brief can also note a good week of movement, offer a short walk on a day you have not moved, and remind you of your eating check-in and the day's gratitude, each only while its app is on.
 
-After your strategy session, **Start here** sits under the next steps. It is one line for the area of life to work on first, like "Start with Emotional. Next for Family: Call Mum". Tap it to go where that step is done. It shows while Life or that area's own app is on, and only when a reason of yours is behind that rank: something you said, logged or placed on your map.
+Once you have a band from the band finder, one line sits under the next steps instead, like "Family: tonight's reflection is waiting. Your circle is half full." Tap it to open the Journal while a card waits, or Pillars after.
+
+Without a band, after your strategy session, **Start here** sits under the next steps. It is one line for the area of life to work on first, like "Start with Emotional. Next for Family: Call Mum". Tap it to go where that step is done. It shows while Life or that area's own app is on, and only when a reason of yours is behind that rank: something you said, logged or placed on your map.
 
 Your life plan also adds two next steps:
 

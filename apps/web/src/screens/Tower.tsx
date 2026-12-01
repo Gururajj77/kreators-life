@@ -1,7 +1,7 @@
 import { addDays, COURAGE, levelByValue, levelProgress, mapNow, NAMES_IN_A_LINE, namesInWords, placementFlags, RELATIONSHIP_BY_KEY, RELATIONSHIPS, type Placement, type Relationship, type RelationshipState, type SessionResponse } from '@kreators/shared';
 import { m as motion, useReducedMotion } from 'motion/react';
 import { Suspense, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 import { Avatar } from '../components/Avatar';
 import { Ring } from '../components/Ring';
 import { Screen } from '../components/Screen';
@@ -10,7 +10,7 @@ import { Pyramid } from '../components/Pyramid';
 import { Fold } from '../components/Fold';
 import { XpBar } from '../components/XpBar';
 import { ConsciousnessMap } from '../components/LifeMap';
-import { LifeMapPanel } from '../components/LifeMapPanel';
+import { LifeMapPanel, SCALE_CREDIT } from '../components/LifeMapPanel';
 import { NotToDoBlock } from '../components/NotToDoList';
 import { api } from '../lib/api';
 import { localDateTimeValue, todayLocal } from '../lib/date';
@@ -23,6 +23,23 @@ import { lazyNamed } from '../lib/lazy';
 
 // Clear my pillars (2026-12-01): its button, sheet and calls are one small chunk of their own, fetched as the page draws its foot.
 const ClearPillars = lazyNamed(() => import('../components/ClearPillars'), 'ClearPillars');
+// Pillars for a band user (2026-12-01, round 12, workflow C): the bands, the two cards, the circle and the offer to move on, one lazy chunk.
+const BandPillars = lazyNamed(() => import('../components/band/BandPillars'), 'BandPillars');
+
+/**
+ * A band user's life map lives on Your plan (2026-12-01, round 12, the lead's call 10), so a link into it on Pillars goes there, its hash kept:
+ * every id the life map draws (LifeMapPanel.tsx and LifePlanMap.tsx). The ids of what leaves a band user's Pillars go where it lives now:
+ * Not to do to Daily, How a pillar works and the scale to Your plan.
+ */
+const PLAN_ANCHORS: readonly string[] = ['life-map', 'life-map-heading', 'life-map-now-heading', 'life-map-moved', 'life-map-moved-heading', 'life-map-filled-heading', 'place-heading', 'away-heading', 'ladder-heading', 'routine-heading', 'routine-edit', 'practices', 'contract-heading'];
+function bandHashTo(hash: string): string | null {
+  const id = decodeURIComponent(hash.replace(/^#/, ''));
+  if (!id) return null;
+  if (PLAN_ANCHORS.includes(id)) return `/tower/plan#${id}`;
+  if (id === 'pillars-not-to-do' || id === 'ntd-heading') return '/today#ntd-heading';
+  if (id === 'pillar-how-heading') return '/tower/plan';
+  return null;
+}
 
 /** One pillar card. With a strategy session behind it, the card carries the pillar's map line: floor to core, the Courage mark, and a focus tag. */
 function Floor({ r, state, tasks, delay, placement, focus }: { r: Relationship; state: RelationshipState | undefined; tasks: { activeTasks: number; doneTasks: number } | undefined; delay: number; placement: Placement | null; focus: boolean }) {
@@ -32,7 +49,15 @@ function Floor({ r, state, tasks, delay, placement, focus }: { r: Relationship; 
   const todo = tasks?.activeTasks ?? 0;
   const done = tasks?.doneTasks ?? 0;
   const asked = state?.answered ?? true;
-  const line = !asked ? `Not asked yet. Tap to answer ${r.character}'s three questions.` : built ? `Set up. ${todo === 0 ? 'Nothing to do' : `${todo} to do`}, ${done} done.` : 'Not set up yet. Tap to start.';
+  // "Not asked yet." breaks on purpose after its full stop on a phone, one line wider (2026-12-01, round 12, the lead's to-do list: it ragged at 390).
+  const line = !asked ? (
+    <>
+      <span className="block sm:inline">Not asked yet.</span> Tap to answer {r.character}'s three questions.
+    </>
+  ) : built ? `Set up. ${todo === 0 ? 'Nothing to do' : `${todo} to do`}, ${done} done.` : 'Not set up yet. Tap to start.';
+  // The Focus chip's wash: on orange and yellow, whose cards carry dark ink, a light wash keeps it at 4.5:1 or better; a black one dropped it
+  // under (3.98:1 on orange in dark); the white-ink fills keep the black wash (2026-12-01, round 12, the lead's to-do list).
+  const darkInk = r.key === 'friendship' || r.key === 'parent_child';
   const f = placement ? placementFlags(placement) : null;
   const pct = (v: number) => ((v - 20) / (540 - 20)) * 100;
 
@@ -53,7 +78,7 @@ function Floor({ r, state, tasks, delay, placement, focus }: { r: Relationship; 
           <span className="min-w-0 flex-1">
             <span className="block text-title3 type-figure">
               {r.name}
-              {focus && <span className="ml-xs rounded-pill bg-[rgba(0,0,0,0.18)] px-xs text-caption2 uppercase align-middle">Focus</span>}
+              {focus && <span className={`ml-xs rounded-pill px-xs text-caption2 uppercase align-middle ${darkInk ? 'bg-[rgba(255,255,255,0.32)]' : 'bg-[rgba(0,0,0,0.18)]'}`}>Focus</span>}
             </span>
             <span className="block text-subhead">{line}</span>
           </span>
@@ -98,14 +123,14 @@ function StartSessionCard({ className = 'mt-md' }: { className?: string }) {
 const focusWords = (names: string[]) => (names.length > NAMES_IN_A_LINE ? `${names.length} relationships` : namesInWords(names, 'and'));
 
 /** With a map: the line over the pillar cards that says what they show and jumps to the life map. */
-function MapSummary({ names, banded = false, className = 'mt-md' }: { names: string[]; banded?: boolean; className?: string }) {
+function MapSummary({ names, className = 'mt-md' }: { names: string[]; className?: string }) {
   return (
     <div className={`flex items-start justify-between gap-sm ${className}`}>
       {/* "Your focus", What you filled's word since step 3 (the old line named the first month); the second sentence from sm (2026-11-30, light text on a phone).
-          With a band (2026-12-01, fix-b2) the cards draw no map line, so the second sentence is left out. */}
+          A band user's Pillars draws no pillar cards (2026-12-01, round 12, workflow C), so this line is only ever over cards with a map. */}
       <p className="m-0 text-subhead text-ink-soft">
         {names.length ? `Your focus: ${focusWords(names)}.` : ''}
-        {!banded && <span className={names.length ? 'hidden sm:inline' : ''}>{names.length ? ' ' : ''}Each card shows where that relationship lives on the map, and where it drops.</span>}
+        <span className={names.length ? 'hidden sm:inline' : ''}>{names.length ? ' ' : ''}Each card shows where that relationship lives on the map, and where it drops.</span>
       </p>
       <a href="#life-map" className="tap-pad shrink-0 text-subhead font-semibold underline underline-offset-4">
         Life map below
@@ -119,12 +144,29 @@ function MapSummary({ names, banded = false, className = 'mt-md' }: { names: str
  * first). In the card look, never the ink one, so the life map's Build the pillars for your focus stays the screen's one solid action; the
  * life map leaves out its own link to the check while this card shows (round 11), and the words are the chat's and Help's.
  */
-function CheckDueCard({ className = 'mt-md' }: { className?: string }) {
+function CheckDueCard({ className = 'mt-md', band = false }: { className?: string; band?: boolean }) {
   return (
     <Link to="/session?check=monthly" className={`group toy toy-soft flex items-center gap-sm rounded-card bg-card p-md text-ink shadow-toy-soft ${className}`}>
       <span className="min-w-0 flex-1">
         <span className="block text-card-title">Do your monthly check</span>
-        <span className="mt-xs block text-card-note text-ink-soft">A few quick taps and a few lines, then see what moved.</span>
+        {/* A band user's check is the band finder's picks (2026-12-01, round 12, the lead's call). */}
+        <span className="mt-xs block text-card-note text-ink-soft">{band ? 'A few quick picks, then see what changed.' : 'A few quick taps and a few lines, then see what moved.'}</span>
+      </span>
+      <Icon icon={ArrowUpRight} size={22} className="transition-transform motion-safe:group-hover:translate-x-xs motion-safe:group-hover:-translate-y-xs row-chevron" />
+    </Link>
+  );
+}
+
+/**
+ * For someone whose plan came the earlier way while the band finder is open to them (2026-12-01, round 12, plan-final section 9, word for
+ * word): one card to the session, in the card look, so nothing else on the page changes. Their focus stays until they take it.
+ */
+function NewWayCard({ className = 'mt-md' }: { className?: string }) {
+  return (
+    <Link to="/session" className={`group toy toy-soft flex items-center gap-sm rounded-card bg-card p-md text-ink shadow-toy-soft ${className}`}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-card-title">We changed how we find where you are.</span>
+        <span className="mt-xs block text-card-note text-ink-soft">A few quick picks.</span>
       </span>
       <Icon icon={ArrowUpRight} size={22} className="transition-transform motion-safe:group-hover:translate-x-xs motion-safe:group-hover:-translate-y-xs row-chevron" />
     </Link>
@@ -173,9 +215,10 @@ function readMapHint(user: string): { map: false } | { map: true; focus: Relatio
     const v = localStorage.getItem(mapHintKey(user));
     if (v === '0') return { map: false };
     if (!v?.startsWith('1:')) return null;
-    const [keys = '', flag] = v.slice(2).split(':');
+    // Flags after the focus, any order: "band" and "due" (since 2026-12-01, round 12, a band user's check can be due too).
+    const [keys = '', ...flags] = v.slice(2).split(':');
     const focus = keys.split(',').filter((k): k is Relationship['key'] => RELATIONSHIPS.some((r) => r.key === k));
-    return { map: true, focus, due: flag === 'due', banded: flag === 'band' };
+    return { map: true, focus, due: flags.includes('due'), banded: flags.includes('band') };
   } catch {
     return null;
   }
@@ -193,13 +236,14 @@ export function Tower() {
   const keptToday = notToDo.filter((i) => i.today === 'kept').length;
   const userId = me.data?.user.id;
   const seen = sess.data;
+  const { hash } = useLocation();
   // Remember whether there was a map (and its focus), so the next cold visit holds the right room while the session loads.
   useEffect(() => {
     if (!userId || !seen) return;
     try {
-      // A band check has no monthly due yet (round 12, workflow B), so its hint never holds the check card's room.
-      // A band (fix-b2, 2026-12-01) is its own flag, so the summary held while the session loads says what it will say.
-      localStorage.setItem(mapHintKey(userId), seen.assessment ? `1:${seen.assessment.focus.join(',')}${seen.assessment.band ? ':band' : checkDue(seen, date) ? ':due' : ''}` : '0');
+      // A band (fix-b2, 2026-12-01) is its own flag, so what is held while the session loads is the shape it will draw.
+      // Since 2026-12-01 (round 12, workflow C) a band user's monthly check can be due too, so the two flags ride together.
+      localStorage.setItem(mapHintKey(userId), seen.assessment ? `1:${seen.assessment.focus.join(',')}${seen.assessment.band ? ':band' : ''}${checkDue(seen, date) ? ':due' : ''}` : '0');
     } catch {
       /* private window or blocked storage: the hint is only a convenience */
     }
@@ -219,10 +263,52 @@ export function Tower() {
   const weakest = [...relationships].sort((a, b) => a.xp - b.xp)[0]?.key ?? 'self';
   const hint = sess.isPending ? readMapHint(user.id) : null;
   // One answer for the card above the pillars and the life map's own link to the check, which steps aside while the card shows.
-  // A band (2026-12-01, round 12, workflow B): the newest onboard row came from the band finder. Until workflow C builds the monthly band check
-  // there is no check due, and the scale is not drawn for a band user (no drawing of the whole scale on anything new).
-  const banded = Boolean(assessment?.band);
-  const due = Boolean(assessment) && !banded && checkDue(sess.data, date);
+  // A band (2026-12-01, round 12): the newest onboard row came from the band finder. Since workflow C a band user's monthly check is due like
+  // any check (the same rule, the contract's review or thirty days after the newest check), and its card says the band finder's words.
+  const due = Boolean(assessment) && checkDue(sess.data, date);
+  const clearHas = builtCount > 0 || relationships.some((r) => r.answered) || Boolean(assessment) || (pillarTasks.data?.pillars ?? []).some((p) => p.activeTasks > 0);
+
+  // A band user's Pillars (2026-12-01, round 12, workflow C; plan-final section 4): under two screens on a phone, the bands, the two cards, how
+  // you are moving and a link to Your plan, where the life map, Not to do's fold, How a pillar works, the scale and Emerging now live for them.
+  if (assessment?.band) {
+    // A link into what moved off a band user's Pillars goes where it lives now, its hash kept (replace, so Back skips the redirect).
+    const to = bandHashTo(hash);
+    if (to) return <Navigate to={to} replace />;
+    const band = assessment.band;
+    return (
+      <Screen columns={false}>
+        <header className="pt-lg">
+          <h1 className="text-large-title">Your seven pillars</h1>
+          <p className="mt-xs m-0 text-subhead text-ink-soft">Where you are, and the way up.</p>
+          {cleared && (
+            <p role="status" className="mt-sm m-0 text-subhead font-semibold">
+              {cleared}
+            </p>
+          )}
+        </header>
+        <Suspense fallback={<Skeleton className="mt-md h-[360px] rounded-card" />}>
+          <BandPillars band={band} away={map?.away ?? assessment.away ?? []} due={due} dueCard={<CheckDueCard band />} onSaid={setCleared} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <ClearPillars has={clearHas} onCleared={setCleared} />
+        </Suspense>
+      </Screen>
+    );
+  }
+  // While the session loads for someone this device saw with a band: the page's own header and room for the bands, so nothing jumps.
+  if (hint?.map && hint.banded) {
+    return (
+      <Screen columns={false}>
+        <header className="pt-lg">
+          <h1 className="text-large-title">Your seven pillars</h1>
+          <p className="mt-xs m-0 text-subhead text-ink-soft">Where you are, and the way up.</p>
+        </header>
+        <Skeleton className="mt-md h-[360px] rounded-card" />
+      </Screen>
+    );
+  }
+  // Someone whose plan came the earlier way, while the band finder is open to them: one card to take it (plan-final section 9).
+  const newWay = Boolean(assessment && !assessment.band && user.band?.may);
   return (
     <Screen columns={false}>
       <header className="pt-lg">
@@ -244,11 +330,12 @@ export function Tower() {
             <StartSessionCard className="" />
           </Ghost>
         )}
+        {newWay && <NewWayCard />}
       </header>
-      {assessment && <MapSummary names={focusNames} banded={Boolean(assessment.band)} />}
+      {assessment && <MapSummary names={focusNames} />}
       {hint?.map && (
         <Ghost className="mt-md">
-          <MapSummary names={hint.focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())} banded={hint.banded} className="" />
+          <MapSummary names={hint.focus.map((k) => RELATIONSHIP_BY_KEY[k].name.toLowerCase())} className="" />
         </Ghost>
       )}
       {hint?.map && hint.due && (
@@ -290,16 +377,16 @@ export function Tower() {
         </div>
       </section>
       {/* The scale the map is drawn on, from the strategy session, under how a pillar works and above How it works: one tap in since 2026-11-30
-          (the founder's ask for less on every screen; the life map's ladder above says the same levels). */}
-      {!banded && (
-        <Fold className="mt-lg" title="The scale" hint="The chart the map is drawn on">
-          <ConsciousnessMap />
-        </Fold>
-      )}
+          (the founder's ask for less on every screen; the life map's ladder above says the same levels). Never for a band user (their Pillars
+          above), and with the credit line under it (2026-12-01, round 12, the lead's to-do list). */}
+      <Fold className="mt-lg" title="The scale" hint="The chart the map is drawn on">
+        <ConsciousnessMap />
+        <p className="mt-sm m-0 text-footnote text-ink-soft">{SCALE_CREDIT}</p>
+      </Fold>
       {/* Clear my pillars (2026-12-01, the founder: "there is no way to clear all entries in the pillars section"): the page's foot, quiet,
           shown while there is a pyramid, an answer or a session to clear. The life map drawn on this page leaves out its own. */}
       <Suspense fallback={null}>
-        <ClearPillars has={builtCount > 0 || relationships.some((r) => r.answered) || Boolean(assessment) || (pillarTasks.data?.pillars ?? []).some((p) => p.activeTasks > 0)} onCleared={setCleared} />
+        <ClearPillars has={clearHas} onCleared={setCleared} />
       </Suspense>
     </Screen>
   );

@@ -69,8 +69,10 @@ export interface BandPathView {
   due: { dueOn: string | null; due: boolean };
   /** When the routine's general morning holds the band's practice label: the practice's name and how. */
   practice: { label: string; name: string; how: string } | null;
-  /** The newest confirmed check's carried lines (and the person's own, keyed `own.<n>`), then those the check before carried that it did not (lighter). */
+  /** The newest confirmed check's carried lines, then those the check before carried that it did not (lighter). */
   carry: { key: string; text: string; lighter: boolean }[];
+  /** The person's own carried lines (Addendum A1), as they wrote them, the same way: the newest check's, then the lighter ones. */
+  carryOwn: { text: string; lighter: boolean }[];
   /** The newest twelve band checks, newest first. */
   history: { id: string; day: string; kind: 'onboard' | 'monthly'; confirmed: RelationshipKey | null; side: MarkerSide | null; markerName: string | null }[];
   /** Checks of the earlier way (no band check), never a move counted across. */
@@ -105,29 +107,30 @@ const stepOf = (v: unknown): MarkerStep | null => (v === 0 || v === 1 || v === 2
 const pathTask = (t: PathRead['next']['band']): PathTask | null => (t ? { id: t.id, title: t.title, doDate: t.do_date ?? t.due_date, onDaily: Boolean(t.do_date || t.due_date) } : null);
 const seeKeys = (band: RelationshipKey): string[] => [1, 2, 3].map((n) => `c.${band}.${n}`);
 
-/** The carried lines: the newest confirmed check's, then the ones the confirmed check before carried that it did not ("Lighter now"). */
-function carryLines(rows: readonly PathCheckRow[]): BandPathView['carry'] {
+/**
+ * The carried lines: the newest confirmed check's, then the ones the confirmed check before carried that it did not ("Lighter now"). The
+ * table's lines by key with their words from the Worker; the person's own (Addendum A1) as they wrote them, apart.
+ */
+function carryLines(rows: readonly PathCheckRow[]): Pick<BandPathView, 'carry' | 'carryOwn'> {
   const confirmed = rows.filter((r) => r.confirmed !== null);
   const [now, before] = [confirmed[0], confirmed[1]];
-  if (!now) return [];
+  if (!now) return { carry: [], carryOwn: [] };
   const keysNow = carryOf(now);
   const ownNow = carryOwnOf(now);
-  const out: BandPathView['carry'] = [];
-  for (const k of keysNow) {
+  const carry: BandPathView['carry'] = keysNow.flatMap((k) => {
     const text = wordOf(k);
-    if (text) out.push({ key: k, text, lighter: false });
-  }
-  ownNow.forEach((text, i) => out.push({ key: `own.${i + 1}`, text, lighter: false }));
+    return text ? [{ key: k, text, lighter: false }] : [];
+  });
+  const carryOwn: BandPathView['carryOwn'] = ownNow.map((text) => ({ text, lighter: false }));
   if (before) {
     for (const k of carryOf(before)) {
       const text = wordOf(k);
-      if (text && !keysNow.includes(k)) out.push({ key: k, text, lighter: true });
+      if (text && !keysNow.includes(k)) carry.push({ key: k, text, lighter: true });
     }
-    carryOwnOf(before).forEach((text, i) => {
-      if (!ownNow.some((o) => o.toLowerCase() === text.toLowerCase())) out.push({ key: `own.before.${i + 1}`, text, lighter: true });
-    });
+    const same = (a: string, b: string) => a.toLocaleLowerCase('en-IN') === b.toLocaleLowerCase('en-IN');
+    for (const text of carryOwnOf(before)) if (!ownNow.some((o) => same(o, text))) carryOwn.push({ text, lighter: true });
   }
-  return out;
+  return { carry, carryOwn };
 }
 
 /**
@@ -160,7 +163,7 @@ bandPath.get('/path', async (c) => {
     leftLine: p.offer ? moveLeftLine(p.offer, p.band) : null,
     due: p.due,
     practice: practiceOn && name && how ? { label: practiceLabel(p.band), name, how } : null,
-    carry: carryLines(p.rows),
+    ...carryLines(p.rows),
     history: p.rows.map((r, i) => {
       const check = p.checks[i]!;
       return { id: check.id, day: check.day, kind: check.kind, confirmed: check.confirmed, side: check.marker === null ? null : markerSide(check.marker), markerName: markerNameOf(check.confirmed, check.marker) };

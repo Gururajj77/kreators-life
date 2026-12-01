@@ -128,7 +128,7 @@ export async function runScheduled(env: Env, cron: string = '', now: Date = new 
       hourlyJob('weekly', (turn) => rollWeeklyCircles(db, turn)),
       // A discount code's use is given back when the order it was taken for failed or expired.
       hourlyJob('orders', (turn) => releaseDeadOrders(db, turn)),
-      hourlyJob('suppNotes', (turn) => clearPastSupplementNotes(db, turn)),
+      hourlyJob('suppNotes', (turn) => clearPastSupplementNotes(db, now, turn)),
       // An account nobody used for a year (inactivity.ts): warned a month ahead, closed, and deleted a month after that unless it is opened again.
       hourlyJob('inactive', (turn) => runInactivity(db, env, now, turn)),
       // Sessions written before the hash (2026-11-29) still hold the token itself until used; this rewrites them, fifty a run (sessions.ts).
@@ -340,9 +340,10 @@ export async function tidyOld(db: D1Database): Promise<void> {
 }
 
 /** Supplement reminders (`supp-<user>-<time>-<day>`) from a day that is over are deleted from the inbox, read or not: each person's own day decides, so nobody's note goes early or lingers. */
-export async function clearPastSupplementNotes(db: D1Database, turn: Turn): Promise<number> {
+export async function clearPastSupplementNotes(db: D1Database, now: Date, turn: Turn): Promise<number> {
   const rows = await db.prepare("SELECT n.id, u.timezone FROM notifications n JOIN users u ON u.id = n.user_id WHERE n.id >= 'supp-' AND n.id < 'supp.'").all<{ id: string; timezone: string | null }>();
-  const now = new Date();
+  // The tick's own clock, as every other job reads it (2026-12-01, round 12, to-do r9-08): a run by hand or cron-stress at another hour
+  // never reads a day the tick did not, so it never clears the line the same tick just wrote.
   const gone = rows.results.filter((r) => {
     const today = localNow(r.timezone || DEFAULT_ZONE, now)?.day;
     return today !== undefined && pastSupplementNote(r.id, today);

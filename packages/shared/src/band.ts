@@ -181,7 +181,7 @@ export function isCarryKey(v: unknown): v is string {
 export const carryQuestionKey = (carry: string): string | null => (isCarryKey(carry) ? `ji.${carry.slice(3)}` : null);
 /** Picked lines and the person's own together: at most three. */
 export const CARRY_MAX = 3;
-/** The two answers to "Still carrying this?" at a monthly check (the app's own words). */
+/** The two answers to the monthly check's question on each line carried last time (`in.again`; the app's own words). */
 export const CARRY_AGAIN_CHOICES = ['Yes, still', 'Lighter now'] as const;
 /** The longest a line of the person's own may be (the founder's Addendum A1: "give option to add own insecurities as well"). */
 export const OWN_CARRY_MAX = 80;
@@ -686,7 +686,7 @@ export function answerFinding(sc: AnswersScore, feeling: FeelingKey | null, opts
   const closeBehind = alternative !== null && Math.abs(sc.scores[finding] - sc.scores[alternative]) <= RULE2_CLOSE;
   return { finding, alternative, clear: sc.clear, heavy, closeBehind, own, agreeWith, fromOwn, ownNamed };
 }
-/** The six lines offered under "Which of these do you carry?": two for each of the three bands rule 2 ranks first, in rank order. */
+/** The six lines offered under the question on what you carry (`in`): two for each of the three bands rule 2 ranks first, in rank order. */
 export function carryLines(p: Omit<BandAnswers, 'carry' | 'feeling' | 'own'>): string[] {
   return scoreAnswers(p)
     .ranking.slice(0, 3)
@@ -1078,6 +1078,17 @@ export function revealWords(c: Pick<BandCheckView, 'finding' | 'alternative' | '
   const named = c.ownNamed ?? (c.own && c.own !== c.finding && c.own === c.alternative ? c.own : null);
   return { opener: revealOpener(c.finding), own: named ? ownAnswerLine(named) : null };
 }
+// The monthly band check's reveal when the picks lean away from the band being worked on (C's 6.3; the lead's words, the founder may change
+// them): the person stays by default; a lower reading is a switch only on their yes, and its circle starts again; a higher one is never one
+// tap (moving up is the moving-on offer's).
+/** "This time your picks lean to orange, Friends." */
+export const monthlyLeanLine = (band: RelationshipKey): string => `This time your picks lean to ${BAND_COLOUR[band]}, ${nameOf(band)}.`;
+/** "Stay with Family" */
+export const stayWithLabel = (band: RelationshipKey): string => `Stay with ${nameOf(band)}`;
+/** "Move to orange, Friends" */
+export const moveToLabel = (band: RelationshipKey): string => `Move to ${BAND_COLOUR[band]}, ${nameOf(band)}`;
+/** "Your circle starts again with Friends." */
+export const circleAgainLine = (band: RelationshipKey): string => `Your circle starts again with ${nameOf(band)}.`;
 export const REVEAL_LIVE = 'This is where you mostly live right now, and where you most often get stuck.';
 export const REVEAL_PICKED = 'You picked these as most like you:';
 /** "Green, Love, is close behind. Either could be you on another day." */
@@ -1093,7 +1104,7 @@ export const BAND_AREAS_LEAD = 'Here’s the order I suggest for your five areas
 /** What a pilot person is asked first, before anything of theirs reaches the team. */
 export const PILOT_ASK = [
   'You’re helping test a new way to find where you are.',
-  'The team will see which band your picks point to, how they ranked the seven, and which band you say yes to. Never the lines you pick.',
+  'The team will see which band your picks point to, how they ranked the seven, whether your own answer agreed, and which band you say yes to. Never the lines you pick.',
   'You can leave the pilot any time, under the band reveal or on your life map.',
 ] as const;
 export const PILOT_LINE = 'You are on the band finder pilot. The team sees your finding and the band you chose, never your picks.';
@@ -1280,11 +1291,22 @@ export interface BandPilotPerson extends BandPerson {
   match: boolean | null;
   /** Only on a counted check that does not match the read. */
   ranking: RelationshipKey[] | null;
+  /**
+   * Rule 2 (round 12 C, 2026-12-01): the finding from the picks alone (the two direct answers weighing nothing, no reconcile), whether it
+   * matches the read, and whether the person's own answer agreed with the finding, differed from it, or was the finding. Keys only, never a
+   * line or a direct answer; null on a rule-1 check.
+   */
+  picksOnly: RelationshipKey | null;
+  picksOnlyMatch: boolean | null;
+  own: 'agreed' | 'differed' | 'finding' | null;
 }
 export interface BandPilotPage {
   people: BandPilotPerson[];
   withFinding: number;
   matches: number;
+  /** Of the counted findings made with rule 2, how many the picks alone would have matched: so the founder sees whether the lines work by themselves. */
+  picksOnlyMatches: number;
+  picksOnlyCounted: number;
 }
 export interface BandReady {
   flowReady: boolean;

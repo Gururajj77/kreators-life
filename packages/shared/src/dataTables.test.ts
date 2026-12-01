@@ -512,8 +512,10 @@ describe('All tables: the registry', () => {
       expect(tableAppsOn(t, [tableSwitchKey(t.needsSwitch!)]), t.key).toBe(false);
       expect(tableAppsOn(t, [sw.app, tableSwitchKey(t.needsSwitch!)]), t.key).toBe(true);
     }
-    // The band finder's two tables joined on 2026-12-01 (round 12, workflow B): listed only for a person with a band check.
-    expect(DATA_TABLES.filter((t) => t.needsSwitch).map((t) => t.key)).toEqual(['bandChecks', 'bandStages', 'businessMetrics', 'businessMetricValues']);
+    // The band finder's two tables joined on 2026-12-01 (round 12, workflow B): listed only for a person with a band check. The Journal's
+    // reflections the same day (workflow C): listed for a person with a reflection or a band check, its own switch inside Journal.
+    expect(DATA_TABLES.filter((t) => t.needsSwitch).map((t) => t.key)).toEqual(['bandChecks', 'bandStages', 'businessMetrics', 'businessMetricValues', 'reflections']);
+    expect(TABLE_SWITCHES.reflections).toEqual({ name: 'Journal reflections', app: 'journal', path: '/journal', where: 'Journal', off: 'Take the band finder in the strategy session to see this table.' });
   });
 
   it('carries only the tables shown now, and a whole list leaves a hidden app’s table as it was', () => {
@@ -606,6 +608,8 @@ describe('All tables: the registry', () => {
       ['/today', 'routes/today.ts'],
       ['/time-blocks', 'routes/timeBlocks.ts'],
       ['/wellbeing', 'routes/wellbeing.ts'],
+      // The Journal's morning and evening reflections (2026-12-01, round 12, workflow C), mounted before the rest of Journal.
+      ['/journal/reflection', 'routes/reflection.ts'],
       ['/journal', 'routes/journal.ts'],
       ['/inbox', 'routes/inbox.ts'],
       ['/reminders', 'routes/reminders.ts'],
@@ -1313,8 +1317,9 @@ describe('All tables: Shop and creator tools (2026-11-14)', () => {
     expect(plainCall(price, 'p1', {}, 250000, today)).toEqual({ method: 'PATCH', path: '/studio/products/p1', body: { priceCents: 250000 } });
     expect(plainCall(tableColumn(dataTableByKey.productReviews!, 'shown')!, 'r1', {}, true, today)).toEqual({ method: 'POST', path: '/studio/testimonials/r1', body: { approved: true } });
     expect(plainCall(tableColumn(dataTableByKey.autoDms!, 'on')!, 'a1', {}, false, today)).toEqual({ method: 'PATCH', path: '/studio/automations/a1', body: { active: false } });
-    // The points cap is Studio's own int() default, which both product routes read the points price through; the money price is read up to
-    // PRODUCT_MONEY_MAX, and a price past it is refused first (tooDear) on both routes.
+    // The points price is read up to PRODUCT_POINTS_MAX and a price past it is refused first (tooManyPoints) on both routes (2026-12-01,
+    // round 12, to-do inline-474; before, Studio's int() held it there quietly); the money price is read up to PRODUCT_MONEY_MAX, and a price
+    // past it is refused first (tooDear) on both routes.
     const studio = readFileSync(new URL('../../../apps/api/src/routes/studio.ts', import.meta.url), 'utf8');
     expect(PRODUCT_POINTS_MAX).toBe(1_000_000);
     expect(PRODUCT_MONEY_MAX).toBe(100_000_000);
@@ -1323,7 +1328,9 @@ describe('All tables: Shop and creator tools (2026-11-14)', () => {
     expect(studio).toContain('int(body.priceCents, prev.price_cents, 0, PRODUCT_MONEY_MAX)');
     expect(studio).toContain('int(body.priceCents, 0, 0, PRODUCT_MONEY_MAX)');
     expect(studio.match(/if \(tooDear\(body\.priceCents\)\) return c\.json\(\{ error: TOO_DEAR \}, 400\);/g)).toHaveLength(2);
-    expect(studio).toContain('int(body.pricePoints, prev.price_points)');
+    expect(studio).toContain('int(body.pricePoints, prev.price_points, 0, PRODUCT_POINTS_MAX)');
+    expect(studio).toContain('int(body.pricePoints, 0, 0, PRODUCT_POINTS_MAX)');
+    expect(studio.match(/if \(tooManyPoints\(body\.pricePoints\)\) return c\.json\(\{ error: TOO_MANY_POINTS \}, 400\);/g)).toHaveLength(2);
     expect(LOCALE).toBe('en-IN');
   });
 

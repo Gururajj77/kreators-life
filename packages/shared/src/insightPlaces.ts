@@ -176,6 +176,12 @@ export interface InsightOpenTaskFact {
   habit?: boolean | null;
   /** The day it opens on Daily (do date, else due date); null when it has neither. */
   openDay?: string | null;
+  /**
+   * Hidden on the person's day (`hidden_until` on or after it, Until I unhide it included; 2026-12-01, round 12, to-do inline-439). A hidden
+   * task stays in the facts, so a group that already repeats is still seen as one and the person's Count it as a habit pick still holds, but
+   * it is never a card's link or Make it a habit's target.
+   */
+  hidden?: boolean;
 }
 export interface InsightReviewFact {
   kind: PeriodKind;

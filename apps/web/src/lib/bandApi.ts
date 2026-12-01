@@ -2,8 +2,8 @@ import type {
   BandCheckAnswer,
   BandConfirmAnswer,
   BandConfirmBody,
+  BandAnswersBody,
   BandMarkerAnswer,
-  BandPicksBody,
   BandBrief,
   BandView,
   BandWordsAnswer,
@@ -24,12 +24,16 @@ import { useSession } from './store';
 export const bandApi = {
   /** The gate, the open band stage, the pilot state and the newest checks (no words). */
   view: () => request<BandView>('/band'),
-  /** The words one step needs: the picks of the next run's bank, a check's reveal, or a confirmed check's marker lines. */
-  words: (kind: BandWordsFor, checkId?: string | null) => request<BandWordsAnswer>(`/band/words?for=${kind}${checkId ? `&check=${encodeURIComponent(checkId)}` : ''}`),
+  /**
+   * The words one step needs: the picks of the next run's bank, a check's reveal, a confirmed check's marker lines (or a moved stage's, with
+   * `stage`), what a check carried, or the set lines that flipped against the check two before (round 12 C).
+   */
+  words: (kind: BandWordsFor, checkId?: string | null, stageId?: string | null) =>
+    request<BandWordsAnswer>(`/band/words?for=${kind}${checkId ? `&check=${encodeURIComponent(checkId)}` : ''}${!checkId && stageId ? `&stage=${encodeURIComponent(stageId)}` : ''}`),
   /** A yes to the pilot, or leaving it (the team sees nothing of yours from then). Answers the brief. */
   pilot: (agree: boolean) => request<BandBrief>('/band/pilot', { method: 'PUT', body: JSON.stringify({ agree }) }),
-  /** The picks, scored on the server. Sent twice with the same `ref`, it finds the first row. */
-  picks: (body: BandPicksBody) => request<BandCheckAnswer>('/band/checks', { method: 'POST', body: JSON.stringify(body) }),
+  /** Every answer of a run (rule 2), scored on the server. Sent twice with the same `ref`, it finds the first row. */
+  picks: (body: BandAnswersBody) => request<BandCheckAnswer>('/band/checks', { method: 'POST', body: JSON.stringify(body) }),
   /** The band the person says yes to on a check: the finding, the one close behind, or one they picked. */
   confirm: (id: string, body: BandConfirmBody) => request<BandConfirmAnswer>(`/band/checks/${encodeURIComponent(id)}/confirm`, { method: 'PUT', body: JSON.stringify(body) }),
   /** Where the person sits inside their band (0 the shadow side, 1 turning, 2 the light side). */
@@ -49,8 +53,8 @@ export function useBandView(enabled = true) {
  * The words one card needs, kept in memory for the tab (`staleTime: Infinity`) under the check they belong to, or the bank for the picks, so
  * a card drawn again (a word asked in the typing box, Change my last answer) never reads them twice. Never persisted anywhere.
  */
-export const bandWordsKey = (kind: BandWordsFor, checkId: string | null | undefined, bank: BankKey | null) => ['band-words', kind, checkId ?? bank ?? ''] as const;
-export function useBandWords(kind: BandWordsFor, checkId: string | null, bank: BankKey | null, enabled = true) {
+export const bandWordsKey = (kind: BandWordsFor, checkId: string | null | undefined, bank: BankKey | null, stageId?: string | null) => ['band-words', kind, checkId ?? (stageId ? `stage:${stageId}` : null) ?? bank ?? ''] as const;
+export function useBandWords(kind: BandWordsFor, checkId: string | null, bank: BankKey | null, enabled = true, stageId: string | null = null) {
   const token = useSession((s) => s.token);
-  return useQuery({ queryKey: bandWordsKey(kind, checkId, bank), queryFn: () => bandApi.words(kind, checkId), enabled: Boolean(token) && enabled, staleTime: Infinity, gcTime: Infinity, retry: 1 });
+  return useQuery({ queryKey: bandWordsKey(kind, checkId, bank, stageId), queryFn: () => bandApi.words(kind, checkId, stageId), enabled: Boolean(token) && enabled, staleTime: Infinity, gcTime: Infinity, retry: 1 });
 }

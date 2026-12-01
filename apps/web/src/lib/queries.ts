@@ -90,7 +90,7 @@ export function useRefreshAll(opts: { insights?: boolean; plan?: boolean } = {})
   const insights = opts.insights === true;
   return () =>
     Promise.all([
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' && q.queryKey[0] !== 'band-path' && !isLifePlanKey(q.queryKey) }),
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' && !isLifePlanKey(q.queryKey) && q.queryKey[0] !== 'band-path' }),
       qc.invalidateQueries({ queryKey: ['insights'], refetchType: insights ? 'active' : 'none' }),
       // A band's path (2026-12-01, round 12, workflow C; lib/bandPathApi.ts) rests the same way: two read trips and the circle's counts, so an
       // ordinary write only marks it stale, and Pillars or Your plan read it again the next time they open. Its own writes read it at once.

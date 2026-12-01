@@ -419,7 +419,9 @@ export async function studentView(db: D1Database, link: LinkRow, student: UserRo
     }
     if (share.lifeMap && s.assessment) {
       const a = s.assessment;
-      const plan = planRead ? lifePlanForCoach({ checks: planRead.checks, areas: planRead.areas, checkCount: planRead.count, dayOf: (at) => dayInZone(student.timezone, new Date(at)), monthly: s.contract?.nextMonthly ?? null }) : null;
+      // The band they work on and its side (2026-12-01, round 12, workflow C), from the open stage read in the same batch: never the circle,
+      // a pick, a carried line, a reflection or a marker step's name.
+      const plan = planRead ? lifePlanForCoach({ checks: planRead.checks, areas: planRead.areas, checkCount: planRead.count, dayOf: (at) => dayInZone(student.timezone, new Date(at)), monthly: s.contract?.nextMonthly ?? null, band: planRead.stage }) : null;
       lifeMap = { placements: a.placements, fears: a.fears, insecurities: a.insecurities, scores: a.scores, realDay: a.realDay, focus: a.focus, createdAt: a.createdAt, plan };
     }
   }

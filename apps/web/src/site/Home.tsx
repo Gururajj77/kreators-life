@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { BOOK_AUTHOR, BUMLING, formatCount, LIVE_CALL_CENTS, MIN_AGE, MODULE_BY_KEY, money, PAYMENTS_LIVE, PLAN_CURRENCY, planPriceLabel, RAMP_MINUTES, RELATIONSHIPS, type RelationshipKey } from '@kreators/shared';
+import { BOOK_AUTHOR, BUMLING, formatCount, LIVE_CALL_CENTS, MIN_AGE, MODULE_BY_KEY, money, PAYMENTS_LIVE, PLAN_CURRENCY, planPriceLabel, RAMP_MINUTES, RELATIONSHIPS, shopFeePercent, type RelationshipKey } from '@kreators/shared';
 import { useQuery } from '@tanstack/react-query';
 import { m as motion } from 'motion/react';
 import { Link } from 'react-router';
@@ -125,7 +125,7 @@ const ANSWERS: {
     villain: 'squeeze',
     pillar: 'servant_leader',
     poster: ['You’ll know what’s coming in.', 'And who still owes you.'],
-    how: 'Apply for paid gigs, and say yes to the brand campaigns you’re offered. Win pays for each verified view, once a reviewer checks it. Your own shop costs nothing up front, and we take 5% of a sale. Agency writes the client invoice, with GST and TDS worked out for you. Finance adds up what came in and what went out.',
+    how: `Apply for paid gigs, and say yes to the brand campaigns you’re offered. Win pays for each verified view, once a reviewer checks it. Your own shop costs nothing up front, and we take ${shopFeePercent()} of a sale. Agency writes the client invoice, with GST and TDS worked out for you. Finance adds up what came in and what went out.`,
     apps: ['army', 'agency', 'shop', 'win', 'finance'],
   },
 ];
@@ -229,6 +229,9 @@ export function Home() {
   // paint (its own chunk) so they stay out of the first download; the section is far down the page.
   const site = useSiteMeta();
   const faq = site ? site.siteFaq(Boolean(join.data?.inviteOnly)) : [];
+  // Start free opens Welcome, which asks for an invite code first while joining is by invite: the caption under both says so, with the way to
+  // the waitlist (2026-12-01, round 12, the to-do list's r3-18; the voice guide's rule 16). Gone when the switch is off, and for someone in.
+  const inviteCaption = !token && join.data?.inviteOnly === true;
   usePageMeta('/');
 
   return (
@@ -271,8 +274,9 @@ export function Home() {
               <span className="inline-block">Your work is one of seven relationships. Starve the rest and it suffers too.</span>{' '}
               <span className="inline-block">kreators.app keeps them all moving.</span>
             </p>
-            {/* The page's one main action. The header already says Go to app, so someone signed in is offered Daily instead. */}
-            <div className="mt-md">
+            {/* The page's one main action. The header already says Go to app, so someone signed in is offered Daily instead. While joining is
+                by invite, its caption says so, centred under it (the button-caption rule); a column as wide as the wider of the two. */}
+            <div className="mt-md flex w-fit max-w-full flex-col items-center">
               <Magnet>
                 <LiquidMetal>
                   <Link to={heroStart} className={`${SITE_PRIMARY} fx-shimmer-intro`} data-main-action="">
@@ -280,6 +284,7 @@ export function Home() {
                   </Link>
                 </LiquidMetal>
               </Magnet>
+              {inviteCaption && <InviteCaption />}
             </div>
           </div>
           <div className="hero-lead relative z-10 mt-lg md:mt-0">
@@ -614,7 +619,7 @@ export function Home() {
               Typing to the assistant needs a plan, from {planPriceLabel('pro')}
               {PAYMENTS_LIVE ? '' : '. Plans are not on sale yet, so nothing is charged'}.
             </li>
-            <li>Sell in the Shop and we take 5% of each sale.</li>
+            <li>Sell in the Shop and we take {shopFeePercent()} of each sale.</li>
             <li>
               If you ask for one, a live call with a coach costs {money(LIVE_CALL_CENTS, PLAN_CURRENCY)}
               {PAYMENTS_LIVE ? '' : '. It’s not on sale yet either'}.
@@ -685,7 +690,7 @@ export function Home() {
           <h2 id="start-heading" className="relative z-10 type-hook text-display-2">
             The villains have had enough time. <em>Your turn.</em>
           </h2>
-          <div className="relative z-10 mt-md">
+          <div className="relative z-10 mt-md flex w-fit max-w-full flex-col items-center">
             <Magnet>
               <LiquidMetal>
                 <Link to={start} className={SITE_PRIMARY_ON_GLASS} data-main-action="">
@@ -693,6 +698,7 @@ export function Home() {
                 </Link>
               </LiquidMetal>
             </Magnet>
+            {inviteCaption && <InviteCaption onGlass />}
           </div>
           {/* The seven peek up from the card's bottom edge: drawn whole, the card clips their lower half. */}
           <PeekGuides />
@@ -701,5 +707,21 @@ export function Home() {
       {/* On a phone the page is long and its main action stands at its two ends: between them it waits at the bottom edge. */}
       <FollowStart to={heroStart}>{token ? 'Open Daily' : 'Start free'}</FollowStart>
     </SiteLayout>
+  );
+}
+
+/**
+ * Start free's caption while joining is by invite (round 12, r3-18): 12px, centred under the button, two parts kept whole so a narrow column
+ * breaks after the full stop. The link's 44px hit area is its `tap-pad`; on the glass card it takes the card's white words.
+ */
+function InviteCaption({ onGlass = false }: { onGlass?: boolean }) {
+  return (
+    <p className={`mt-xs m-0 text-center text-caption ${onGlass ? '' : 'text-ink-soft'}`}>
+      <span className="inline-block">You’ll need an invite code first.</span>{' '}
+      {/* On the glass the link keeps the card's white on a hover too (the site link's hover ink would sink into the navy). */}
+      <Link to="/start#waitlist" className={`tap-pad inline-block ${onGlass ? 'font-medium underline underline-offset-4' : SITE_LINK_INLINE}`}>
+        Join the waitlist
+      </Link>
+    </p>
   );
 }

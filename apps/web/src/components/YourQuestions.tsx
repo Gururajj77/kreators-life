@@ -1,16 +1,21 @@
+import { JOURNAL_QUESTION_TITLE } from '@kreators/shared/bandPath';
+import { useId } from 'react';
 import { todayLocal } from '../lib/date';
 import { useMe } from '../lib/queries';
 import { useQuestions, type QuestionsView } from '../lib/reflectionApi';
-import { useId } from 'react';
 import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { Fold } from './Fold';
 import { SkeletonList } from './Skeleton';
 
-/** A question Write about this opens: a key the entry keeps, or none for an own line's (its words become the entry's title). */
+/**
+ * A question Write about this opens: the key the entry keeps and the title the sheet starts with (`JOURNAL_QUESTION_TITLE`), or for an own
+ * line's question no key, and the question itself as the title (it holds the person's own words, never the founder's table).
+ */
 export interface QuestionPick {
   key: string | null;
   text: string;
+  title: string;
 }
 
 /**
@@ -41,7 +46,7 @@ function QuestionList({ view, onWrite }: { view: QuestionsView; onWrite: (q: Que
   const ids = useId();
   return (
     <>
-      <p className="m-0 text-subhead text-ink-soft">Pick one that pulls at you and write a few lines. Only you see them.</p>
+      <p className="m-0 text-subhead text-ink-soft">Pick one that pulls at you, and write a few lines.</p>
       <ul className="mt-sm m-0 flex list-none flex-col gap-xs p-0">
         {view.questions.map((x, i) => (
           <li key={x.key} className="flex flex-col gap-xs">
@@ -54,7 +59,7 @@ function QuestionList({ view, onWrite }: { view: QuestionsView; onWrite: (q: Que
               <p id={`${ids}-${i}`} className="m-0 min-w-0 flex-[1_1_14rem] text-subhead">
                 {x.text}
               </p>
-              <Button variant="outline" size="sm" className="ml-auto" aria-describedby={`${ids}-${i}`} onClick={() => onWrite({ key: x.from === 'own' ? null : x.key, text: x.text })}>
+              <Button variant="outline" size="sm" className="ml-auto" aria-describedby={`${ids}-${i}`} onClick={() => onWrite(x.from === 'own' ? { key: null, text: x.text, title: x.text } : { key: x.key, text: x.text, title: JOURNAL_QUESTION_TITLE })}>
                 Write about this
               </Button>
             </div>

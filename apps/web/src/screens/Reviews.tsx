@@ -1,7 +1,7 @@
 import { PageHeader } from '../components/PageHeader';
 import { formatCount, isRealDay, KIND_META, MOODS, PERIOD_KINDS, PERIOD_META, periodFor, periodLabel, reviewPeriodNow, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REVIEW_ANSWER_MAX, type PaceStatus, type Period, type PeriodKind, type ReviewFlagged, type NodeKind, type ReviewLayer, type ReviewLayerItem, type ReviewLayerKind, type ReviewListItem, type ReviewPlanPart, type ReviewsResponse, type Page, type TagTone } from '@kreators/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { BusinessMetrics } from '../components/BusinessMetrics';
 import { Button } from '../components/Button';
@@ -33,6 +33,11 @@ import { FIELD } from '../lib/ui';
 import { FactTag } from '../components/FactTag';
 import { EmergenceSlot, KindsSlot } from '../components/EmergenceSlot';
 import { ErrorLine } from '../components/ErrorLine';
+import { lazyNamed } from '../lib/lazy';
+import type { ReviewPathPart } from '@kreators/shared/bandPath';
+
+// Your path this month (2026-12-01, round 12, workflow C): a band user's part, its own small chunk with the band's words.
+const PathInPeriod = lazyNamed(() => import('../components/band/PathInPeriod'), 'PathInPeriod');
 
 /**
  * The numbers' parts, in reading order: the day and its tasks, the trackers, money, the rest. A tile that belongs to an app shows only while that app is on (`keepForApps`, the
@@ -201,6 +206,8 @@ export function Reviews() {
   const layer: ReviewLayer | undefined = d?.review?.snapshot?.layer ?? d?.summary.layer;
   // The life plan inside the period (2026-11-30): the saved review's own, so it never changes later, else the live one.
   const planPart: ReviewPlanPart | undefined = d?.review?.snapshot?.plan ?? d?.summary.plan;
+  // A band user's path inside the period (2026-12-01, round 12): the saved review's own, so it never changes later, else the live one.
+  const pathPart: ReviewPathPart | null | undefined = d?.review?.snapshot?.path ?? d?.summary.path;
   const addTo = (at: number, line: string) => {
     const next = prompts.map((_, j) => (j === at ? [answers[j] ?? '', line].filter(Boolean).join('\n').slice(0, REVIEW_ANSWER_MAX) : (answers[j] ?? '')));
     setAnswers(next);
@@ -319,6 +326,11 @@ export function Reviews() {
           </Section>
           {/* The life plan beside the numbers (step 6): a saved review keeps the part it was saved with, else the live one. */}
           {planPart && <PlanInPeriod plan={planPart} current={current} when={current ? `this ${meta.short.toLowerCase()}` : `that ${meta.short.toLowerCase()}`} />}
+          {pathPart && (
+            <Suspense fallback={null}>
+              <PathInPeriod path={pathPart} current={current} when={current ? `this ${meta.short.toLowerCase()}` : `that ${meta.short.toLowerCase()}`} />
+            </Suspense>
+          )}
           <KindsSlot />
           <EmergenceSlot app="reviews" max={2} exclude={['daytype-done']} />
 

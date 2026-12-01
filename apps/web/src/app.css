@@ -7376,3 +7376,17 @@ body:has(section[aria-label='Finish setting up']) .back-to-top,
     stroke: CanvasText;
   }
 }
+
+/* Band path (2026-12-01, round 12, workflow C): a band user's Pillars. The ladder (components/band/BandLadder.tsx) and the circle
+   (BandCircle.tsx) are drawn with the theme's tokens and static; these rules only keep them readable in Windows contrast themes, where the
+   band worked on now wears a Highlight outline (it is `aria-current="true"`, which the general rule above does not match) and the circle's
+   quarters keep their own fills, since a forced stroke would draw the filled part and the track alike. */
+@media (forced-colors: active) {
+  .band-ladder a[aria-current='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .band-circle svg {
+    forced-color-adjust: none;
+  }
+}

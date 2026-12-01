@@ -1,14 +1,18 @@
 import { GETTING_STARTED_DAYS, type BriefLine } from '@kreators/shared';
 import { useMutation } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { Suspense, useRef } from 'react';
 import { Link } from 'react-router';
 import { Check } from 'lucide-react';
 import { api } from '../lib/api';
 import { setBriefFolded, useBriefFolded } from '../lib/briefFold';
 import { HomeStartHereSlot } from './AreaPanelSlot';
 import { lazyNamed } from '../lib/lazy';
-import { Suspense } from 'react';
 import type { HomeBand } from './band/HomeBandLine';
+import { Icon } from './Icon';
+import { Skeleton } from './Skeleton';
+import { useAuthed, useMe } from '../lib/queries';
+import { StickyClose, useTallOpen } from './StickyClose';
+import { ToggleChevron } from './ToggleMark';
 
 // Home's band line (2026-12-01, round 12, workflow C): its own small chunk with the band's words, fetched only for a band user.
 const HomeBandLine = lazyNamed(() => import('./band/HomeBandLine'), 'HomeBandLine');
@@ -17,11 +21,6 @@ const bandOf = (d: unknown): HomeBand | null => {
   const o = d as { brief?: { band?: HomeBand | null }; band?: HomeBand | null } | null;
   return o?.brief?.band ?? o?.band ?? null;
 };
-import { Icon } from './Icon';
-import { Skeleton } from './Skeleton';
-import { useAuthed, useMe } from '../lib/queries';
-import { StickyClose, useTallOpen } from './StickyClose';
-import { ToggleChevron } from './ToggleMark';
 
 const TONE: Record<BriefLine['tone'], string> = { good: 'var(--color-r4)', watch: 'var(--color-r1)', neutral: 'var(--color-line)' };
 

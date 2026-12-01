@@ -27,6 +27,12 @@
 // or a marker step, is held to three words of three syllables or fewer instead, since Flesch reads a lone common word like "Grateful" below
 // zero); and its words stay in the Worker: no file the walk reads imports it (shared's tests may, as bandWords.test.ts does), and no
 // sentence of it of 20 characters or more is copied there, looked for exactly as a card's lines are.
+//
+// Workflow C (2026-12-01) added six kinds to the bank (this or that `pr`, the scale `sc`, the bands' lines `bl`, the direct questions `d`,
+// what you carry `in` and its journal questions `ji`): every rule above holds them, the pairs and scale lines read bank by bank, a line of
+// each kind planted in a screen's markup must be found by the copy check, and the founder's own question "Which of these do you carry?"
+// alone may hold "carry", which the never list keeps for the Dota role (BAND_FOUNDER_WORDS, by key and exact text). The 7RP card's scale
+// field also carries a credit line (`credit`, to-do 26), held to the same words rules as a note.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,6 +191,8 @@ function linesOf(key) {
       out.push({ where: `${f.label} (label)`, text: f.label, field: null });
       out.push({ where: f.label, text: f.value, field: REFERENCE_FIELDS.find((x) => x.label === f.label)?.key });
       if (f.note) out.push({ where: `${f.label} (note)`, text: f.note });
+      // The scale's credit line (2026-12-01, round 12, to-do 26): the app's own words, held to the same never list and dash rules.
+      if (f.credit) out.push({ where: `${f.label} (credit)`, text: f.credit });
       if (f.care) out.push({ where: `${f.label} (care line)`, text: f.care });
     }
   }
@@ -226,15 +234,30 @@ const bandParts = (w) => [
 ];
 /** A label (a gift word, a feeling, a marker step, a practice's name) has no stop; a sentence ends with one. */
 const isBandLabel = (t) => !/[.!?…]$/.test(t);
-/** Each step's sentences, bank by bank (`t.a`, `t.b`, `s.a`, `m.b` …; a stem shared by both banks goes with its step's first part). */
+/**
+ * The founder's own words a never-list word may sit in, by key and exact text (2026-12-01, round 12, workflow C): "Which of these do you
+ * carry?" is his question word for word, where "carry" is the everyday word, while the list holds it for the Dota role his table names. Only
+ * this text under this key passes, and only that word: a changed stem, or "carry" anywhere else in the bank, is checked as before.
+ */
+const BAND_FOUNDER_WORDS = new Map([['in', { text: 'Which of these do you carry?', words: new Set(['carry']) }]]);
+const founderAllows = (w, p, problem) => {
+  const allowed = BAND_FOUNDER_WORDS.get(w.key);
+  if (!allowed || p.where !== 'text' || p.text !== allowed.text) return false;
+  const word = /^"([^"]+)" is on the never list$/.exec(problem)?.[1]?.toLowerCase();
+  return Boolean(word && allowed.words.has(word));
+};
+// The allowance holds itself: the list still finds the word in any other line, so the Dota role stays out of every card and every line.
+if (!claimProblems('Which of these do you carry?').length) say('the never list no longer finds "carry", the Dota role');
+if (!claimProblems('I carry the team.').length) say('the never list no longer finds "carry" outside the founder’s own question');
+/** Each step's sentences, bank by bank (`t.a`, `t.b`, `s.a`, `m.b`, `pr.a`, `sc.b` …; a stem shared by both banks goes with its step's first part). */
 const bandGroups = new Map();
 if (!Array.isArray(BAND_WORDS) || !BAND_WORDS.length) say('the band words bank holds no item');
 for (const w of BAND_WORDS) {
   if (typeof w.text !== 'string' || !w.text.trim()) say(`band words, ${w.key}: the text is empty`);
-  const group = /^(?:t|s|m)\.[ab](?=\.)/.exec(w.key)?.[0] ?? w.key.split('.')[0];
+  const group = /^(?:t|s|m|pr|sc)\.[ab](?=\.)/.exec(w.key)?.[0] ?? w.key.split('.')[0];
   for (const p of bandParts(w)) {
     if (typeof p.text !== 'string') continue;
-    for (const x of claimProblems(p.text)) say(`band words, ${w.key} ${p.where}: ${x}`);
+    for (const x of claimProblems(p.text)) if (!founderAllows(w, p, x)) say(`band words, ${w.key} ${p.where}: ${x}`);
     for (const m of p.text.matchAll(ORDER_RE)) say(`band words, ${w.key} ${p.where}: "${m[0]}" (the bank quotes no belief)`);
     if (DASH_RE.test(p.text)) say(`band words, ${w.key} ${p.where}: an em or en dash`);
     if (EMOJI_RE.test(p.text)) say(`band words, ${w.key} ${p.where}: an emoji`);
@@ -631,6 +654,18 @@ const holds = (src, line) => {
   copiedIn('<!--'.repeat(100_000));
   const ms = performance.now() - t0;
   if (ms > 1000) say(`the copy check took ${Math.round(ms)} ms on 400 KB of unclosed HTML comments, which it reads in a few milliseconds`);
+}
+// Each kind of the band words bank is guarded as the rest (2026-12-01, round 12, workflow C): a line of each new kind, planted in a screen's
+// markup in capitals with a word in a tag, is found. A kind with no line of 20 characters or more says so, since nothing would guard it.
+for (const prefix of ['pr', 'sc', 'bl', 'd', 'in', 'ji']) {
+  const w = BAND_WORDS.find((x) => x.key.split('.')[0] === prefix && typeof x.text === 'string' && x.text.length >= 20);
+  if (!w) {
+    say(`band words: no line of the "${prefix}" kind is 20 characters or more, so the copy check cannot test it`);
+    continue;
+  }
+  const ws = w.text.toUpperCase().split(' ');
+  const src = `<p>${ws.slice(0, 2).join(' ')} <em>${ws[2] ?? ''}</em> ${ws.slice(3).join(' ')}</p>`;
+  if (!copiedIn(fileText('plant.tsx', src)).length) say(`the copy check no longer finds a line of the band words bank's "${prefix}" kind (${w.key}) copied into a screen`);
 }
 for (const file of outside) {
   let src;

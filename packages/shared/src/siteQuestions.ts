@@ -6,7 +6,7 @@
 // books' points, the Pomodoro presets), never typed, so an answer cannot drift from what the app does. No page shows these, so they never go into a page's
 // <noscript>, which holds only what its page shows (part 8, rule 5).
 // ---------------------------------------------------------------------------
-import { AFFILIATE_SHARE, BOOK_AUTHOR, BOOKS, BUMLING, CONSENT_PURPOSES, FOCUS_PRESETS, formatCount, LIVE_CALL_CENTS, MAX_DEVICES, MIN_AGE, money, PAID_PLANS, PAYMENTS_LIVE, PLAN_CURRENCY, PLAN_DAYS, PLANS, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REWARDS, SETUP_APPS_MAX } from './index.ts';
+import { AFFILIATE_SHARE, BOOK_AUTHOR, BOOKS, BUMLING, CONSENT_PURPOSES, FOCUS_PRESETS, formatCount, LIVE_CALL_CENTS, MAX_DEVICES, MIN_AGE, money, PAID_PLANS, PAYMENTS_LIVE, PLAN_CURRENCY, PLAN_DAYS, PLANS, RELATIONSHIP_BY_KEY, RELATIONSHIPS, REWARDS, SETUP_APPS_MAX, shopFeePercent } from './index.ts';
 import { FEATURE_PAGE_SLUGS, SITE_ANSWER } from './siteMeta.ts';
 
 export interface SiteQuestion {
@@ -58,7 +58,7 @@ export function siteQuestions(origin: string): SiteQuestionGroup[] {
         },
         {
           q: 'Is kreators.app free?',
-          a: `Yes. kreators.app is free to start and free to stay. That covers the daily game, your seven pillars and every app you show, Agency included. Three things cost money. The Shop takes 5% of each sale, typing to the assistant needs a plan, and an optional live call with a coach costs ${liveCall}.`,
+          a: `Yes. kreators.app is free to start and free to stay. That covers the daily game, your seven pillars and every app you show, Agency included. Three things cost money. The Shop takes ${shopFeePercent()} of each sale, typing to the assistant needs a plan, and an optional live call with a coach costs ${liveCall}.`,
         },
         {
           q: 'How is kreators.app different from self-help or a habit app?',
@@ -190,7 +190,7 @@ export function siteQuestions(origin: string): SiteQuestionGroup[] {
         },
         {
           q: 'How much does kreators.app take when I sell?',
-          a: `5% of each sale in the kreators.app Shop, and nothing up front. Refer a creator and you earn ${share} of their referred sales. We take nothing from the invoices you make in Agency. And when a Store card carries a partner link that may earn kreators.app a share, the card says so.`,
+          a: `${shopFeePercent()} of each sale in the kreators.app Shop, and nothing up front. Refer a creator and you earn ${share} of their referred sales. We take nothing from the invoices you make in Agency. And when a Store card carries a partner link that may earn kreators.app a share, the card says so.`,
         },
         {
           q: 'How much does the kreators.app assistant plan cost?',

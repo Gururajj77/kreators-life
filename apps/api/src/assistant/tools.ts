@@ -431,14 +431,15 @@ export const TOOLS: readonly Tool[] = [
     refresh: [],
     title: 'Read your life plan',
     description:
-      "The person's life plan from the strategy session, in words: the five areas of life in their usual order (Physical, Financial, Mental, Emotional, Spiritual) with today's rank to work on (1 is first) and why, every relationship that needs work with where it is now and its next step up the map, their focus pillars, what moved at their last check, and when the next monthly check is due. Use it to say where they are and the one next step up. A move down is said plainly, never as a failure.",
+      "The person's life plan from the strategy session, in words: the five areas of life in their usual order (Physical, Financial, Mental, Emotional, Spiritual) with today's rank to work on (1 is first) and why, every relationship that needs work with where it is now and its next step up the map, their focus pillars, what moved at their last check, when the next monthly check is due, and for someone the band finder placed, the band they work on and which side of it they are on. Use it to say where they are and the one next step up. A move down is said plainly, never as a failure.",
     params: { type: 'object', properties: {} },
     run: async (_a, io) => {
       if (!io.private) throw new ToolError(keepsWhatItReads('your life plan'));
       const s = must(await io.call({ method: 'GET', path: `/session?date=${io.date}&plan=1&ai=private` })) as SessionResponse & { plan?: LifePlanView };
       // Read again on every call, so a switch turned off since the tool was offered shuts it at once.
       if (!s.plan) throw new ToolError(LIFE_PLAN_AI_OFF);
-      const words = lifePlanForAi(s.plan, s.assessment?.focus ?? [], io.date);
+      // The open band stage rides the plan (2026-12-01, round 12, workflow C): its band and side in words, never a marker step's name.
+      const words = lifePlanForAi(s.plan, s.assessment?.focus ?? [], io.date, s.plan.bandStage ?? null);
       // What this handed the model: the switch that opened it, and a private read of its own, so a reply written from it is held back once
       // the switch is off, or from a model that may keep data (heldBack).
       const reads = [LIFE_PLAN_AI_READ, 'tool:read_life_plan'];

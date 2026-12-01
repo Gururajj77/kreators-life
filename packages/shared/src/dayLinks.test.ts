@@ -102,8 +102,8 @@ describe('the day in your apps', () => {
     });
     const past: Record<string, string | null> = Object.fromEntries(all.map((f) => [f.app, dayFactPath(f, DAY, false)]));
     expect(past).toEqual({
-      // No page shows a past day's ticks (the month calendar lists a day's tasks by do date) or its water (Home shows today's): a plain fact.
-      daily: null,
+      // A past day's ticks open the Done tasks page on that day (2026-12-01, r45-10); its water stays a plain fact (Home shows today's).
+      daily: `/today/done?kind=day&date=${DAY}`,
       journal: `/journal?date=${DAY}`,
       mood: `/mood?date=${DAY}`,
       sleep: '/sleep',
@@ -157,10 +157,10 @@ describe('the day in your apps', () => {
     expect(paths).toContain(`/journal?date=${DAY}`);
     expect(paths).toContain(`/mood?date=${DAY}`);
     expect(paths).toContain(`/fitness?date=${DAY}`);
-    // Every link a strip makes for today is real; on a past day only Daily and water have none.
+    // Every link a strip makes for today is real; on a past day only water has none (Daily's opens the Done tasks page since 2026-12-01).
     const unlinked = (isToday: boolean) => all.filter((f) => dayFactPath(f, DAY, isToday) === null).map((f) => f.app);
     expect(unlinked(true)).toEqual([]);
-    expect(unlinked(false).sort()).toEqual(['daily', 'water']);
+    expect(unlinked(false).sort()).toEqual(['water']);
   });
 });
 

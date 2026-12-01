@@ -150,7 +150,7 @@ export type AppsOn = readonly string[];
  * `switch:<key>` (`tableSwitchKey`): the server adds it where it reads the person's apps (`tableSwitchesOn` in tablesShare.ts), GET /me sends
  * it as `user.tableSwitches`, and the screen's `useAppsOn` adds it, so every list and every check reads one list.
  */
-export type TableSwitch = 'businessMetrics' | 'band';
+export type TableSwitch = 'businessMetrics' | 'band' | 'reflections';
 /**
  * `off`, when given, is what the owner reads in place of "Turn on <name> in <where> to open <table>." (2026-12-01, round 12): the band finder’s
  * tables are on once the person has taken it, which is no switch they turn on.
@@ -164,6 +164,15 @@ export const TABLE_SWITCHES: Readonly<Record<TableSwitch, { name: string; app: s
     app: 'tower',
     path: '/session',
     where: 'the strategy session',
+    off: 'Take the band finder in the strategy session to see this table.',
+  },
+  // The Journal's morning and evening reflections (2026-12-01, round 12, workflow C): listed for a person with a reflection or a band check
+  // (`tableSwitchesOn` adds `switch:reflections` then), so a kept reflection still lists, opens and deletes after an erase or a clear.
+  reflections: {
+    name: 'Journal reflections',
+    app: 'journal',
+    path: '/journal',
+    where: 'Journal',
     off: 'Take the band finder in the strategy session to see this table.',
   },
 };
@@ -206,6 +215,7 @@ export type DeriveKey =
   | 'answered' // prompts_json + answers_json -> "3 of 5"
   | 'splits' // finance splits_json + the row's currency -> "Editor ₹5,000.00, paid"
   | 'stepLabels' // a funnel's steps_json -> "A post, Shop link, Course" (each step's label, else its kind in words)
+  | 'areas' // assessments.areas_json -> "Financial (a big struggle), Mental, Physical, Emotional, Spiritual" (2026-12-01): the order, each struggle
   // Done by the server.
   | 'repeatWords' // repeatLabel(parseRepeat(repeat), the row's do date, due date or anchor), else "Once"
   | 'kindOfDay' // fills an old day_types row's template id from its kind (a template's source_kind), through loadBlocking
@@ -234,7 +244,7 @@ export type DeriveKey =
   //                  way, the mind’s three bands, the design’s type, authority, profile and life path. Never the birth date, time, place or name.
   | 'answeredBy'; // a Companion line's model -> who answered, as the Companion says it ("the built-in model", a listed model's name)
 
-export const LEAF_DERIVES: readonly DeriveKey[] = ['weekdays', 'stringList', 'routineBlocks', 'pillarList', 'reviewAnswers', 'answered', 'splits', 'stepLabels'];
+export const LEAF_DERIVES: readonly DeriveKey[] = ['weekdays', 'stringList', 'routineBlocks', 'pillarList', 'reviewAnswers', 'answered', 'splits', 'stepLabels', 'areas'];
 export const SERVER_DERIVES: readonly DeriveKey[] = [
   'repeatWords', 'kindOfDay', 'reviewName', 'eatMeals', 'eatProtein', 'eatScore', 'eatLegacy', 'gratitudePrompts', 'gratitudePillars',
   'fears', 'insecurities', 'scorecard', 'realDay', 'routineDay', 'practices', 'kpiAmount', 'minuteRanges', 'rewardName',
@@ -1504,7 +1514,7 @@ const LIFE_MAP: DataTable = {
 const LIFE_MAP_ANSWERS: DataTable = {
   key: 'lifeMapAnswers',
   name: 'Life map answers',
-  blurb: 'Your focus, fears, scorecard and real day from each strategy session.',
+  blurb: 'Your focus, fears, what matters most and your days from each strategy session.',
   group: 'pillars',
   sqlTable: 'assessments',
   from: 'assessments t',
@@ -1512,7 +1522,7 @@ const LIFE_MAP_ANSWERS: DataTable = {
   idSql: 't.id',
   defaultSort: { key: 'createdAt', dir: 'desc' },
   read: 'sql',
-  privateSelect: { focus: 't.focus_json', away: 't.away_json', fears: 't.fears_json', insecurities: 't.insecurities_json', scores: 't.scores_json', realDay: 't.real_day_json' },
+  privateSelect: { focus: 't.focus_json', away: 't.away_json', fears: 't.fears_json', insecurities: 't.insecurities_json', scores: 't.scores_json', realDay: 't.real_day_json', areas: 't.areas_json', idealDay: 't.ideal_day_json' },
   // The life plan in words has its own switch since 2026-11-30 (the founder's yes); this one opens only these rows.
   aiAlso: 'Your life plan in words has a switch of its own, on your life map.',
   readOnlyWhy: 'Run the strategy session again to change these.',
@@ -1526,6 +1536,10 @@ const LIFE_MAP_ANSWERS: DataTable = {
     c('insecurities', 'Insecurities', 'summary', null, { derive: 'insecurities', from: ['insecurities'], searchable: true, searchSql: 't.insecurities_json' }),
     c('scorecard', 'Scorecard', 'summary', null, { derive: 'scorecard', from: ['scores'] }),
     c('realDay', 'Your real day', 'summary', null, { derive: 'realDay', from: ['realDay'] }),
+    // The owner's alone (2026-12-01, the lead's to-do list r6-05): a coach's share promises never the ideal day, and what matters most is said
+    // to a coach only as the plan's ranks, never these answers; so neither reaches a coach, a super admin or AI chat on a model that keeps data.
+    c('areas', 'What matters most', 'summary', null, { derive: 'areas', from: ['areas'], ownerOnly: true }),
+    c('idealDay', 'Your ideal day', 'summary', null, { derive: 'realDay', from: ['idealDay'], ownerOnly: true }),
     stamp('createdAt', 'Made on', 't.created_at'),
   ],
 };
@@ -2082,6 +2096,46 @@ const GRATITUDE: DataTable = {
   ],
   // Clearing a day takes its three lines, as emptying all three on Journal does; any day up to today (DELETE /journal/gratitude/:day).
   remove: { verb: 'Clear', did: 'cleared', ask: 'twice', warn: 'The day’s three lines go for good.', call: { method: 'DELETE', path: '/journal/gratitude/:id', today: 'query' } },
+};
+
+// The Journal's morning and evening cards for a person with a band (2026-12-01, round 12, workflow C; migration 0233 `reflection_days`).
+// Journal data: 'own', but never a super admin's (`adminHidden`), AI chat's only on a model that keeps nothing, a coach's only when the person
+// switches the table on. Keys and choices only: never a card's words (the founder's table's, the Worker's), only which choice and the
+// person's own lines. Listed while the person has a reflection or a band check (`needsSwitch: 'reflections'`).
+const REFLECTION_PICK_OPTIONS = opts([['0', 'First choice'], ['1', 'Second choice'], ['2', 'Third choice']], 'Not answered');
+const REFLECTION_SIDE_OPTIONS = opts([['0', 'Light side'], ['1', 'Shadow side'], ['2', 'Neither']], 'Not answered');
+const REFLECTION_ANSWERED_OPTIONS = opts([['answered', 'Answered']], 'Not answered');
+const REFLECTIONS: DataTable = {
+  key: 'reflections',
+  name: 'Morning and evening reflections',
+  blurb: 'Which line you picked each morning and evening, and the lines you added.',
+  group: 'journal',
+  needs: ['journal'],
+  needsSwitch: 'reflections',
+  sqlTable: 'reflection_days',
+  from: 'reflection_days t',
+  owner: 't.user_id = ?1',
+  idSql: 't.day',
+  defaultSort: { key: 'day', dir: 'desc' },
+  read: 'sql',
+  adminHidden: true,
+  dayCell: 'day',
+  readOnlyWhy: 'Change a reflection on the Journal, on its day.',
+  noEditWhy: 'Change a reflection on the Journal, on its day.',
+  columns: [
+    day('day', 'Day', 't.day'),
+    pillar('band', 'Band', 't.band', { notNull: true }),
+    // Answered when a choice was kept (the card's key is written with it; never read here, since a key names the table's words).
+    c('morning', 'Morning card', 'enum', "CASE WHEN t.morning_choice IS NULL THEN NULL ELSE 'answered' END", { options: REFLECTION_ANSWERED_OPTIONS, sortable: true, filter: 'pick' }),
+    c('morningChoice', 'Morning pick', 'enum', 't.morning_choice', { options: REFLECTION_PICK_OPTIONS, ordered: true, sortable: true, filter: 'pick' }),
+    c('morningText', 'Your morning line', 'longtext', 't.morning_text', { searchable: true }),
+    c('evening', 'Evening', 'enum', 't.evening_choice', { options: REFLECTION_SIDE_OPTIONS, ordered: true, sortable: true, filter: 'pick' }),
+    c('eveningText', 'Your evening line', 'longtext', 't.evening_text', { searchable: true }),
+    stamp('updatedAt', 'Changed', 't.updated_at', { filter: undefined }),
+  ],
+  // A day's reflection goes as a whole, as Journal's own delete does (DELETE /journal/reflection/:day, which needs no band, so one kept after
+  // an erase or Clear my pillars still goes).
+  remove: { verb: 'Delete', did: 'deleted', ask: 'twice', warn: 'The day’s picks and your lines go for good.', call: { method: 'DELETE', path: '/journal/reflection/:id' } },
 };
 
 /**
@@ -7475,7 +7529,7 @@ export const DATA_TABLES: readonly DataTable[] = [
   REVIEWS, REVIEW_REMINDERS, REVIEW_TEMPLATES,
   BUSINESS_METRICS, BUSINESS_METRIC_VALUES,
   MOOD, SLEEP, STRESS, MINDFUL, MOVEMENT, EATING, WATER, FOCUS_SESSIONS, SUPPLEMENTS, SUPPLEMENT_DAYS,
-  JOURNAL, GRATITUDE,
+  JOURNAL, GRATITUDE, REFLECTIONS,
   LIFE_COACHES, COACH_STUDENTS, COACHING_LOG, STUDENTS_LOG, COACH_CARD,
   DISCOVER_RESULTS, DISCOVER_ADD_ONS, COMPANION_CHAT, ASSISTANT_CHANGES,
   MONEY_IN_OUT, BUDGETS, DUES, SAVINGS_GOALS, RECURRING, POINTS, CREDITS, PLAN, ORDERS, DISCOUNTS_USED, PAYOUT_DETAILS,
@@ -7989,6 +8043,37 @@ export function weekdayWords(days: readonly number[]): string {
   return set.map((d) => WEEKDAY_SHORT[d - 1]).join(', ');
 }
 
+/** Each area's name and each struggle in words: lifePlan's LIFE_AREAS and STRUGGLE_LEVELS, copied so this leaf imports neither (a test holds them equal). */
+export const AREA_NAMES: Readonly<Record<string, string>> = byKey(LIFE_AREA_OPTIONS.map((o) => [o.value, o.label]));
+export const STRUGGLE_NAMES: readonly string[] = ['Not a struggle', 'A little hard', 'Some struggle', 'A big struggle', 'The biggest struggle'];
+/**
+ * A strategy session's areas in words (2026-12-01, the lead's to-do list r6-05): the order given, each with its struggle when rated, then
+ * any other area that was rated; an order from the band finder says so. "Financial (a big struggle), Mental, Physical, Emotional, Spiritual".
+ */
+function areasWords(raw: unknown): Cell {
+  let v: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as { order?: unknown; struggle?: unknown; source?: unknown };
+  const struggle = o.struggle && typeof o.struggle === 'object' && !Array.isArray(o.struggle) ? (o.struggle as Record<string, unknown>) : {};
+  const rated = (a: string) => {
+    const n = Object.hasOwn(struggle, a) ? struggle[a] : undefined;
+    return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 5 ? STRUGGLE_NAMES[n - 1]!.toLowerCase() : null;
+  };
+  const order = (Array.isArray(o.order) ? o.order : []).filter((a, i, all): a is string => typeof a === 'string' && Object.hasOwn(AREA_NAMES, a) && all.indexOf(a) === i);
+  const rest = LIFE_AREA_OPTIONS.map((x) => x.value).filter((a) => !order.includes(a) && rated(a));
+  const said = [...order, ...rest].map((a) => (rated(a) ? `${AREA_NAMES[a]} (${rated(a)})` : AREA_NAMES[a]!));
+  if (said.length === 0) return null;
+  const line = said.join(', ');
+  return o.source === 'band' && order.length ? `From your band: ${line}` : line;
+}
+
 /** A derive this file can do, or undefined for one the server does (SERVER_DERIVES). */
 export function deriveLeaf(key: DeriveKey, fields: Readonly<Record<string, unknown>>, from: readonly string[] = []): Cell | undefined {
   const first = fields[from[0] ?? ''];
@@ -8042,6 +8127,8 @@ export function deriveLeaf(key: DeriveKey, fields: Readonly<Record<string, unkno
       });
       return words.length ? words.join(', ') : null;
     }
+    case 'areas':
+      return areasWords(first);
     default:
       return undefined;
   }

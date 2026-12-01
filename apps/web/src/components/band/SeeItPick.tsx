@@ -19,7 +19,7 @@ const linePill = (on: boolean) => radioPill(on).replace('justify-center', 'justi
  * memory only; on Family's page its safety line sits beside the question, on Family's soft colour with its deep edge.
  */
 export function SeeItPick({ band, className = 'mt-lg' }: { band: RelationshipKey; className?: string }) {
-  const q = useBandSee(true);
+  const q = useBandSee(band);
   const qc = useQueryClient();
   const ids = useId();
   const [pick, setPick] = useState<string | null>(null);

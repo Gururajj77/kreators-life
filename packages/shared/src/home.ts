@@ -6,6 +6,9 @@ import type { LoveKey } from './discover.ts';
 import { DESIGN_TYPES, STRENGTH_PATH } from './design.ts';
 import { MODULES } from './modules.ts';
 import type { DiscoverProfile, ExtrasProfile } from './design.ts';
+// Types only (2026-12-01, round 12, workflow C): the band's path is a leaf the barrel never pulls in at run time.
+import type { BriefBand } from './bandPath.ts';
+export type { BriefBand } from './bandPath.ts';
 
 // ---------------------------------------------------------------------------
 // Home — one dashboard: results first, then what you did, then where to go.
@@ -187,6 +190,11 @@ export interface DailyBrief {
   coach: BriefLine[] | null;
   /** For staff and admins: what waits for the team. Null for everyone else. */
   team: BriefLine[] | null;
+  /**
+   * For a person with a band (2026-12-01, round 12, workflow C): the band, its circle from the kept best, and which of today's reflection
+   * cards were answered (null while Journal is off). Home words it with the device's clock (`bandHomeLine`). Absent or null with no band.
+   */
+  band?: BriefBand | null;
 }
 
 /** What the brief is worked out from: the person's own numbers for their own today. */

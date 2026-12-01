@@ -29,6 +29,12 @@ const BandSummary = lazyNamed(() => import('./band/BandSummary'), 'BandSummary')
 const PilotLine = lazyNamed(() => import('./band/BandSummary'), 'PilotLine');
 
 /**
+ * Where the map's levels come from, beside every drawing of the scale while one is drawn (2026-12-01, round 12, the lead's to-do list; the
+ * 7RP card's way up says it from the Worker). The app's own words; a lawyer's answer may change them.
+ */
+export const SCALE_CREDIT = 'The map’s levels build on David R. Hawkins’ writing on consciousness. We use them to reflect, not to measure.';
+
+/**
  * Everything the strategy session found, as one section under the pillars (2026-11-29, the life plan's step 3): where each relationship is
  * now with its next step up and the way there, how you have moved between checks, the bars, what you filled (each group of answers in a
  * closed fold), the pillars set aside, the whole map, the routine, the practices and the contract. `checkDue` is Pillars' own answer: while
@@ -111,8 +117,9 @@ export function LifeMapPanel({ checkDue = false, clear = false }: { checkDue?: b
       </Suspense>
       {/* Every width fills its lines (round 11: four buttons since Walk the whole map came made 3 + 1 on a laptop). */}
       <div className="fill-row-all mt-sm flex flex-wrap gap-xs">
-        {/* The monthly check (2026-11-30, step 5): what weighs, a few lines, then what moved; the routine and contract stay. */}
-        {!checkDue && !banded && (
+        {/* The monthly check (2026-11-30, step 5): what weighs, a few lines, then what moved; the routine and contract stay. A band user's is the
+            band finder's monthly check (2026-12-01, round 12, workflow C), at the same address. */}
+        {!checkDue && (
           <Link to="/session?check=monthly" className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-card px-sm text-subhead font-semibold shadow-toy-soft">
             Do your monthly check
           </Link>
@@ -126,8 +133,9 @@ export function LifeMapPanel({ checkDue = false, clear = false }: { checkDue?: b
             Walk the whole map
           </Link>
         )}
+        {/* A band user's two pyramids are built from their templates on Pillars, never through the vibe check (the lead's call 11). */}
         {unbuilt.length > 0 && (
-          <Link to={`/vibe-check?floors=${unbuilt.join(',')}`} className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-ink px-sm text-subhead font-semibold text-on-ink">
+          <Link to={banded ? '/tower' : `/vibe-check?floors=${unbuilt.join(',')}`} className="toy inline-flex min-h-[36px] md:min-h-[44px] tap-pad items-center rounded-pill bg-ink px-sm text-subhead font-semibold text-on-ink">
             Build the pillars for your focus
           </Link>
         )}
@@ -183,6 +191,7 @@ export function LifeMapPanel({ checkDue = false, clear = false }: { checkDue?: b
           <Fold id="ladder-heading" title="The whole map" hint="Sixteen levels in three bands">
             <p className="m-0 mb-xs text-subhead text-ink-soft">The aim is every floor at Courage or above.</p>
             <MapLadder placements={placements} />
+            <p className="mt-sm m-0 text-footnote text-ink-soft">{SCALE_CREDIT}</p>
           </Fold>
         )}
 
@@ -229,7 +238,8 @@ export function LifeMapPanel({ checkDue = false, clear = false }: { checkDue?: b
               <li>{routineStreakLine(d.contract.weeksKept ?? 0, d.contract.penalty)}</li>
               {d.contract.lastWeek && d.contract.lastWeek.end < date && d.contract.lastWeek.end >= addDays(date, -7) && <li>{routineWeekWords(d.contract.lastWeek, clockOf).line}</li>}
               <li>
-                Next weekly check on {longDate(d.contract.nextWeekly)}.{!banded && ` Monthly review on ${longDate(d.contract.nextMonthly)}.`}
+                {/* A band user has a monthly check again (2026-12-01, round 12, workflow C), so the line names it for everyone. */}
+                Next weekly check on {longDate(d.contract.nextWeekly)}. Monthly review on {longDate(d.contract.nextMonthly)}.
               </li>
             </ul>
             <LiveCallLine />

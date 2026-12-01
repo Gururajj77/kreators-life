@@ -37,6 +37,8 @@ export interface GoldenOptions {
   rich: boolean;
   /** Fitness and gratitude (2026-11-07): movement (more on Saturdays), the eating check-in and gratitude days, all leaning to good days. */
   fit?: boolean;
+  /** Hidden tasks (2026-12-01, round 12, to-do inline-439): every third open task hidden on the day, so no card may link to or target one. */
+  hidden?: boolean;
 }
 
 const BASE_NUMBERS: PeriodNumbers = { days: 7, checkins: 5, tasksDone: 40, smallActs: 0, xp: 300, activeDays: 6, notToDoKept: 5, notToDoSlipped: 2, moodAvg: 3.4, sleepAvg: 6.6, stressAvg: 2.8, mindfulMin: 60, moveMin: 90, journalEntries: 3, journalMoodAvg: null, incomeCents: 0, expenseCents: 450000, orders: 0, salesCents: 0, salesPoints: 0, lessonsDone: 0, programsDone: 0, applications: 0, decisions: 0, events: 0, posts: 0, circles: 0, runs: 0, runMetres: 0 };
@@ -130,6 +132,7 @@ export function goldenFacts(o: GoldenOptions): InsightFacts {
       repeats: i % 9 === 0,
       habit: i % 17 === 5 ? true : null,
       openDay: i % 3 ? addDays(o.today, (i % 20) - 10) : null,
+      ...(o.hidden ? { hidden: i % 3 === 1 } : {}),
     };
   });
   // Budgets (2026-11-07): two, the month's spending split between them from the expenses above, with no draw, so nobody's numbers move.
@@ -198,4 +201,6 @@ export const GOLDEN_CASES: Record<string, GoldenOptions> = {
   // Fitness, Kreators Run and gratitude on (2026-11-07): moving, eating well and gratitude all on the person's good days.
   fit: { seed: 53, today: '2026-11-05', zone: 'Asia/Kolkata', days: 84, perDay: 8, unique: 0.4, open: 120, apps: [...EVERY_APP, 'fitness', 'run'], rich: true, fit: true },
   zoned: { seed: 37, today: '2026-11-05', zone: 'America/New_York', days: 84, perDay: 14, unique: 0.6, open: 1000, apps: EVERY_APP.filter((a) => a !== 'finance'), focusPillars: ['parent_child', 'divine'], rich: true },
+  // Hidden tasks (2026-12-01, round 12, to-do inline-439): heavy's person with every third open task hidden on the day.
+  hidden: { seed: 23, today: '2026-11-05', zone: 'Asia/Kolkata', days: 84, perDay: 20, unique: 0.25, open: 300, apps: EVERY_APP, rich: true, hidden: true },
 };

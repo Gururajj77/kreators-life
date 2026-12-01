@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { RelationshipKey } from '@kreators/shared';
 import { isBandKey, isCarryKey, mostKeys, type BankKey, type MarkerStep, type SetPick, type WordPicks } from '@kreators/shared/band';
-import { dayIndex, markerSide, monthLine, questionKeysFor, REFLECTION_TEXT_MAX, reflectionKeysFor, type MarkerSide, type ReflectionMonthRow } from '@kreators/shared/bandPath';
+import { isOwnQuestionKey, markerSide, monthLine, ownQuestionText, questionKeysFor, REFLECTION_TEXT_MAX, reflectionKeysFor, type MarkerSide, type ReflectionMonthRow } from '@kreators/shared/bandPath';
 import type { AppEnv } from '../env';
 import { DATE_RE, dateNearToday, dayInZone, nowIso, objectBody, shiftDate } from '../db';
 import { viaAssistant } from '../aiOpen';
@@ -286,18 +286,19 @@ reflection.put('/:day', async (c) => {
     if (!fresh.stage) return c.json(NO_BAND, 404);
     return c.json({ error: 'changed', view: viewOf(day, today, c.get('user').timezone, fresh.stage, fresh.row, fresh.month, safety) }, 409);
   }
+  // The row as it now stands: this part as just kept, the other as it was read.
+  const am = part === 'morning';
   const saved: DayRow = {
     day,
     band: k.band,
-    morning_key: row?.morning_key ?? null,
-    morning_choice: row?.morning_choice ?? null,
-    morning_q: row?.morning_q ?? null,
-    morning_text: row?.morning_text ?? null,
-    evening_key: row?.evening_key ?? null,
-    evening_choice: row?.evening_choice ?? null,
-    evening_q: row?.evening_q ?? null,
-    evening_text: row?.evening_text ?? null,
-    ...(part === 'morning' ? { morning_key: key, morning_choice: choice, morning_q: q, morning_text: text } : { evening_key: key, evening_choice: choice, evening_q: q, evening_text: text }),
+    morning_key: am ? key : (row?.morning_key ?? null),
+    morning_choice: am ? choice : (row?.morning_choice ?? null),
+    morning_q: am ? q : (row?.morning_q ?? null),
+    morning_text: am ? text : (row?.morning_text ?? null),
+    evening_key: am ? (row?.evening_key ?? null) : key,
+    evening_choice: am ? (row?.evening_choice ?? null) : choice,
+    evening_q: am ? (row?.evening_q ?? null) : q,
+    evening_text: am ? (row?.evening_text ?? null) : text,
     created_at: row?.created_at ?? now,
     updated_at: now,
   };
@@ -316,16 +317,8 @@ reflection.delete('/:day', async (c) => {
 });
 
 // ---- Your questions (the founder's 4c): five to seven journal questions chosen by rules from the band, the marker's step, what the person
-// carries and the lines they picked as most like them (questionKeysFor in @kreators/shared/bandPath), plus two of the app's own for each line
-// they carry in their own words (Addendum A1). Never stored: worked out on read, the same for the same week.
-
-/** The app's own questions for a line the person wrote themselves (never the founder's table): two, taking turns week by week. */
-const OWN_QUESTIONS: readonly ((own: string) => string)[] = [
-  (own) => `When did ‘${own}’ show up today?`,
-  (own) => `What would I do today if ‘${own}’ weren’t true?`,
-];
-/** An own line as it sits inside a question: its own words, without a closing full stop or mark. */
-const ownInQuestion = (own: string): string => own.replace(/[\s.!?…]+$/u, '');
+// carries, the lines they picked as most like them and the lines they carry in their own words (Addendum A1: the app's own templates round
+// them, `OWN_QUESTION_TEMPLATES`), all by questionKeysFor in @kreators/shared/bandPath. Never stored: worked out on read, the same for the week.
 
 /** The lines the person carries in their own words, as kept on the check (Addendum A1): read kindly, at most three, each one plain line. */
 function ownLines(row: Record<string, unknown> | null): string[] {
@@ -334,7 +327,7 @@ function ownLines(row: Record<string, unknown> | null): string[] {
     if (!Array.isArray(v)) return [];
     return v
       .filter((x): x is string => typeof x === 'string')
-      .map((x) => ownInQuestion(cleanLine(x)))
+      .map((x) => cleanLine(x))
       .filter((x) => x.length > 0)
       .slice(0, 3);
   } catch {
@@ -387,24 +380,17 @@ function questionsFrom(stage: StageRow, check: Record<string, unknown> | null, t
   const bank: BankKey = check?.bank === 'b' ? 'b' : 'a';
   const mostBand = picks ? mostKeys(picks, bank, band).length : 0;
   const mostSelf = picks && band !== 'self' ? mostKeys(picks, bank, 'self').length > 0 : false;
-  const keys = questionKeysFor({ band, step, carry: carried(check), mostSelf, mostBand, today });
+  const own = ownLines(check);
+  const keys = questionKeysFor({ band, step, carry: carried(check), mostSelf, mostBand, today, own });
   const fromOf = (k: string): QuestionKey['from'] => (k.startsWith('ji.') ? 'carry' : k.startsWith('jq.') ? 'yours' : 'band');
-  const listed: QuestionKey[] = keys.flatMap((k) => {
+  return keys.flatMap((k): QuestionKey[] => {
+    if (isOwnQuestionKey(k)) {
+      const text = ownQuestionText(k, own);
+      return text ? [{ key: k, text, from: 'own', family: false }] : [];
+    }
     const text = journalQuestionText(k);
     return text ? [{ key: k, text, from: fromOf(k), family: familyQuestion(k) }] : [];
   });
-  // Each own line's question takes its place after the carried lines' (own and picked lines are three at most together), the template taking
-  // turns week by week; a second one for an own line only while the list has room. Seven at most, as the rule's own list.
-  const own = ownLines(check);
-  const week = Math.floor(dayIndex(today) / 7);
-  const ownQ = (i: number, t: number): QuestionKey => ({ key: `own.${i + 1}.${t + 1}`, text: OWN_QUESTIONS[t]!(own[i]!), from: 'own', family: false });
-  const first = own.map((_, i) => ownQ(i, (week + i) % 2));
-  const second = own.map((_, i) => ownQ(i, (week + i + 1) % 2));
-  const carriedQs = listed.filter((q) => q.from === 'carry');
-  const rest = listed.filter((q) => q.from !== 'carry');
-  const out = [...carriedQs, ...first, ...rest].slice(0, 7);
-  for (const q of second) if (out.length < 7) out.push(q);
-  return out;
 }
 
 /**
@@ -426,7 +412,7 @@ reflection.get('/questions', async (c) => {
  * round trip.
  */
 export async function isYourQuestionKey(db: D1Database, uid: string, key: string, today: string): Promise<boolean> {
-  if (typeof key !== 'string' || key.startsWith('own.')) return false;
+  if (typeof key !== 'string' || isOwnQuestionKey(key)) return false;
   const [stage, check] = await Promise.all([db.prepare(STAGE).bind(uid).first<StageRow>(), db.prepare(CHECK).bind(uid).first<Record<string, unknown>>()]);
   if (!stage) return false;
   return [today, shiftDate(today, -7)].some((d) => (questionsFrom(stage, check ?? null, d) ?? []).some((q) => q.key === key && q.from !== 'own'));

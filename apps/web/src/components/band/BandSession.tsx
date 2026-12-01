@@ -18,8 +18,9 @@ import {
   type RelationshipKey,
   type SessionResponse,
 } from '@kreators/shared';
-import { BAND_INTRO, bandFocus, PILOT_ASK, type BandCheckView, type BandConfirmBody, type BandView, type MarkerStep } from '@kreators/shared/band';
-import type { LifePlanView } from '@kreators/shared/lifePlan';
+import { bandFocus, PILOT_ASK, type BandCheckView, type BandConfirmBody, type BandStageView, type BandView, type BankKey, type MarkerStep } from '@kreators/shared/band';
+import { circleWords, flipLine, LOWER_READING, MOVE_STAY, MOVE_YES, moveDoneLines, lastTimeLine } from '@kreators/shared/bandPath';
+import { checkIsDue, type LifePlanView } from '@kreators/shared/lifePlan';
 import { defaultFoundationAnswer, SOUNDS_CARE_LINE, USUAL_DAY } from '@kreators/shared/sessionSounds';
 import { useQueryClient } from '@tanstack/react-query';
 import { useReducedMotion } from 'motion/react';
@@ -27,18 +28,21 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ApiError, errorText } from '../../lib/api';
 import { BAND_KEY, bandApi, useBandView } from '../../lib/bandApi';
-import { clockOf, todayLocal } from '../../lib/date';
+import { bandPathApi, type BandPathView } from '../../lib/bandPathApi';
+import { dealApi } from '../../lib/dealApi';
+import { clockOf, inZone, longDate, todayLocal } from '../../lib/date';
 import { explainTyped } from '../../lib/explain';
 import { forgetKept, useKept, useKeptRef } from '../../lib/kept';
 import { lifePlanApi, type CheckAnswer } from '../../lib/lifePlanApi';
 import { keys, useAuthed, useForgetLifePlan, useMe, useRefreshAll } from '../../lib/queries';
 import { useSession } from '../../lib/store';
 import { AccountForm } from '../AccountFormFull';
+import { useCelebrate } from '../Celebration';
 import { ChatLinks, ChatScreen, ChoiceChips, typingTime } from '../Chat';
 import { payForCall } from '../LiveCall';
 import { Pyramid } from '../Pyramid';
 import { DaysForm, type DaysDraft, type DaysValue } from '../session/DaysForm';
-import type { Deal, SignValue } from '../session/SignCard';
+import { SignCard, type Deal, type SignDraft, type SignValue } from '../session/SignCard';
 import { BandMarker } from './BandMarker';
 import { BandPicks, type BandPicksDraft, type BandPicksValue } from './BandPicks';
 import { BandPlanCard, type BandPlanDraft } from './BandPlanCard';
@@ -55,7 +59,7 @@ import { PilotLine } from './BandSummary';
 // own picked line for the tab, never in storage.
 // ---------------------------------------------------------------------------
 
-type PartKey = 'account' | 'picks' | 'band' | 'inside' | 'days' | 'plan' | 'done';
+type PartKey = 'account' | 'picks' | 'band' | 'inside' | 'days' | 'plan' | 'moved' | 'done';
 const PART_NAME: Record<PartKey, string> = {
   account: 'Your account',
   picks: 'Your picks',
@@ -63,9 +67,12 @@ const PART_NAME: Record<PartKey, string> = {
   inside: 'Inside your band',
   days: 'Your days',
   plan: 'Your plan',
+  moved: 'What moved',
   done: 'Your pyramids',
 };
 const PARTS: readonly PartKey[] = ['account', 'picks', 'band', 'inside', 'days', 'plan', 'done'];
+/** The monthly band check's own steps (round 12 C, 6.3). */
+const CHECK_PARTS: readonly PartKey[] = ['picks', 'band', 'inside', 'moved', 'done'];
 
 interface Msg {
   id: number;
@@ -92,6 +99,12 @@ type Stage =
   | { part: 'days'; card: number }
   | { part: 'plan'; card: number }
   | { part: 'done' }
+  // The monthly band check (round 12 C, 6.3): its hello, what moved (with the moving-on offer), and its last line.
+  | { part: 'mHello' }
+  | { part: 'moved' }
+  | { part: 'mDone' }
+  // Change my deal: the deal alone, never a new signing (round 12 C, workflow B's settled question).
+  | { part: 'deal' }
   // The gate said no (the band finder is not open on this account any more): one line and Close.
   | { part: 'closed' };
 const PART_OF: Record<Stage['part'], PartKey> = {
@@ -105,6 +118,10 @@ const PART_OF: Record<Stage['part'], PartKey> = {
   days: 'days',
   plan: 'plan',
   done: 'done',
+  mHello: 'picks',
+  moved: 'moved',
+  mDone: 'done',
+  deal: 'plan',
   closed: 'picks',
 };
 
@@ -121,11 +138,16 @@ interface Data {
   practices: Practices;
   /** A routine exists: signing again starts it and its streak again. */
   again: boolean;
+  /** The monthly band check (round 12 C): this chat is one, and the stage it checks (its band, as the check started). */
+  monthly: boolean;
+  stage: BandStageView | null;
+  /** A stage that moved on and waits for its marker (asked right after the move, or on the next visit). */
+  moveStage: { id: string; band: RelationshipKey; bank: BankKey } | null;
 }
 const NO_PRACTICES: Practices = { mantra: 'none', breathing: 'box', affirmation: '', reading: '' };
 // Someone new starts from the starting Sleep block's times (USUAL_DAY) and the usual work hours, never 8:30am and 12:30am.
 const NEW_DAY: RealDay = { ...DEFAULT_REAL_DAY, wake: USUAL_DAY.wake, sleep: USUAL_DAY.sleep };
-const EMPTY: Data = { check: null, awayBack: null, assessmentId: null, realDay: NEW_DAY, idealDay: null, deal: null, practices: NO_PRACTICES, again: false };
+const EMPTY: Data = { check: null, awayBack: null, assessmentId: null, realDay: NEW_DAY, idealDay: null, deal: null, practices: NO_PRACTICES, again: false, monthly: false, stage: null, moveStage: null };
 interface Chat {
   log: Msg[];
   stage: Stage;
@@ -137,7 +159,7 @@ const KNOWN_PARTS = new Set<string>(Object.keys(PART_OF));
 function fitsNowBand(c: Chat | null | undefined): c is Chat {
   if (!c || !Array.isArray(c.log) || !c.stage || !KNOWN_PARTS.has(c.stage.part)) return false;
   const d = c.data as Partial<Data> | undefined;
-  return Boolean(d && typeof d === 'object' && 'check' in d && 'assessmentId' in d && 'deal' in d);
+  return Boolean(d && typeof d === 'object' && 'check' in d && 'assessmentId' in d && 'deal' in d && 'monthly' in d && 'moveStage' in d);
 }
 const FRESH_CHAT: Chat = { log: [], stage: { part: 'hello' }, data: EMPTY, ask: null };
 
@@ -192,6 +214,11 @@ export function BandSession() {
     cardDrafts.current = { ...cardDrafts.current, [n]: v };
   };
   const greetNote = useKeptRef<string | null>(scope, 'greetNote', null);
+  // ?check=monthly asks for the monthly band check (round 12 C, 6.3): read as the chat starts, and kept on the address until its hello shows.
+  const monthlyAsk = useKeptRef(scope, 'monthlyAsk', params.get('check') === 'monthly');
+  // The offer of moving on as What moved read it (GET /band/path), for Yes, move me on and Stay here a while.
+  const offerRef = useKeptRef<BandPathView['offer']>(scope, 'offer', null);
+  const celebrate = useCelebrate();
   const host: Host = 'bumling';
 
   // The newest answers, read from the cache so a step right after an await never reads a render's older copy.
@@ -368,7 +395,7 @@ export function BandSession() {
   };
 
   const goIntro = (data: Data, lead: string[] = []) => {
-    say(host, [...lead, BAND_INTRO], {
+    say(host, [...lead, 'Let’s find the band you mostly live in right now. A few quick picks, and there are no wrong answers.'], {
       stage: { part: 'intro' },
       data,
       ask: {
@@ -382,6 +409,8 @@ export function BandSession() {
   const goPicks = (data: Data, lead: string[] = []) => {
     if (!runRef.current) runRef.current = crypto.randomUUID();
     const bank = bandNow()?.nextBank ?? 'a';
+    // A monthly check asks again first about what the newest confirmed check carried: its picked lines and the person's own.
+    const lastConfirmed = data.monthly ? (bandNow()?.checks.find((c) => c.confirmed) ?? null) : null;
     say(host, lead, {
       stage: { part: 'picks' },
       data,
@@ -390,6 +419,9 @@ export function BandSession() {
         render: (send) => (
           <BandPicks
             bank={bank}
+            withList={!data.monthly}
+            lastCarry={lastConfirmed?.carry ?? []}
+            lastOwn={lastConfirmed?.carryOwn ?? []}
             initial={picksDraft.current}
             onDraft={(d) => {
               picksDraft.current = d;
@@ -406,7 +438,7 @@ export function BandSession() {
     const ref = runRef.current ?? (runRef.current = crypto.randomUUID());
     wait('Bumling is reading your picks');
     bandApi
-      .picks({ ref, kind: 'onboard', bank: v.bank, sets: v.sets, words: v.words, situation: v.situation, feeling: v.feeling })
+      .picks({ ref, kind: data.monthly ? 'monthly' : 'onboard', bank: v.bank, sets: v.sets, words: v.words, situation: v.situation, feeling: v.feeling, pairs: v.pairs, scale: v.scale, days: v.days, stuck: v.stuck, carry: v.carry, own: v.own })
       .then((r) => {
         // The picks are a record now: Change my last answer never reaches back across them.
         setHistory([]);
@@ -441,7 +473,7 @@ export function BandSession() {
       data,
       ask: {
         kind: 'form',
-        render: (send) => <BandReveal check={check} initial={draftOf<RevealDraft>(n)} onDraft={keepDraft(n)} onSend={send} />,
+        render: (send) => <BandReveal check={check} stage={data.monthly ? (data.stage?.relationship ?? null) : null} initial={draftOf<RevealDraft>(n)} onDraft={keepDraft(n)} onSend={send} />,
         more: 'Your picks lean toward one of seven bands, from Servitude at the base to Faith at the top. Yes keeps it. Let me pick lets you choose any band yourself, and you can take the band finder again later.',
         ...(opts.startAgain ? { links: [{ label: 'Start again', value: '__again' }] } : {}),
       },
@@ -460,7 +492,7 @@ export function BandSession() {
         void forgetPlan();
         await refresh();
         const [sd] = await Promise.all([qc.fetchQuery({ queryKey: SAVED, queryFn: () => api.sessionPlan(date), staleTime: 0 }), qc.refetchQueries({ queryKey: keys.me })]);
-        const next: Data = { ...fromServer(sd), check: r.check, awayBack: r.awayBack, assessmentId: r.assessmentId };
+        const next: Data = { ...fromServer(sd), check: r.check, awayBack: r.awayBack, assessmentId: r.assessmentId, monthly: data.monthly, stage: r.stage };
         goInside(next, r.awayBack ? [`${nameOf(r.awayBack)} was set aside before. It’s your band now, so it’s back.`] : []);
       })
       .catch((e) => {
@@ -472,8 +504,22 @@ export function BandSession() {
       });
   };
 
-  /** One pick inside the band. `awayBack` is said once, by the confirm. */
+  /** One pick inside the band. `awayBack` is said once, by the confirm. A stage that moved on picks it for the stage (no check confirms it). */
   const goInside = (data: Data, lead: string[] = [], again?: number) => {
+    const moved = data.moveStage;
+    if (moved) {
+      const n = again ?? nextCard();
+      say(host, [...lead, `One pick, inside the ${nameOf(moved.band)} band.`], {
+        stage: { part: 'inside', card: n },
+        data,
+        ask: {
+          kind: 'form',
+          render: (send) => <BandMarker checkId={null} stageId={moved.id} bank={moved.bank} band={moved.band} initial={draftOf<MarkerStep>(n)} onDraft={keepDraft(n)} onSend={send} />,
+          more: 'Pick the line that sounds most like you lately. It shows where you sit inside your new band, and it can move at your next monthly check.',
+        },
+      });
+      return;
+    }
     const check = data.check;
     const b = check?.confirmed ?? null;
     if (!check || !b) return goIntro(data);
@@ -498,6 +544,8 @@ export function BandSession() {
       .then((r) => {
         void qc.invalidateQueries({ queryKey: keys.me });
         void band.refetch();
+        // The monthly check goes on to what moved; the first run to the days and the plan.
+        if (data.monthly) return void goMoved({ ...data, check: r.check, awayBack: null, stage: r.stage });
         goDays({ ...data, check: r.check, awayBack: null });
       })
       .catch((e) => {
@@ -549,7 +597,19 @@ export function BandSession() {
       data,
       ask: {
         kind: 'form',
-        render: (send) => <BandPlanCard band={b} date={date} deal={data.deal} again={data.again} built={builtKeys()} draft={draftOf<BandPlanDraft>(n)} onDraft={keepDraft(n)} onSend={send} />,
+        render: (send) => (
+          <BandPlanCard
+            band={b}
+            date={date}
+            deal={data.deal}
+            again={data.again}
+            built={builtKeys()}
+            carry={data.check?.carry ? { checkId: data.check.id, keys: data.check.carry, own: data.check.carryOwn ?? [] } : null}
+            draft={draftOf<BandPlanDraft>(n)}
+            onDraft={keepDraft(n)}
+            onSend={send}
+          />
+        ),
         more: 'Your band and Yourself are your focus. Their pyramids hold your tasks, and Daily and Plan my week put them first. The deal is how many days a week you keep your morning routine. The app checks each week once your Sunday is over, and a short week costs only what you picked.',
       },
     });
@@ -639,6 +699,187 @@ export function BandSession() {
     }
   };
 
+  // ---- the monthly band check and moving on (round 12 C, 6.3)
+
+  /** The month of a check, said only when it differs from this one's: "In March you picked …"; null for the same month. */
+  const monthOf = (at: string): string | null => (inZone(at, { month: 'long', year: 'numeric' }) === inZone(new Date().toISOString(), { month: 'long', year: 'numeric' }) ? null : inZone(at, { month: 'long' }));
+
+  const goMonthlyHello = (data: Data, lead: string[] = []) => {
+    const stage = data.stage ?? meNow()?.user.band?.stage ?? bandNow()?.stage ?? null;
+    if (!stage) return goIntro(data, lead);
+    // The address asked for the monthly check; its hello is drawn now, so a reload from here on resumes as any chat does.
+    monthlyAsk.current = false;
+    if (params.has('check')) {
+      const rest = new URLSearchParams(params);
+      rest.delete('check');
+      setParams(rest, { replace: true });
+    }
+    const last = bandNow()?.checks.find((c) => c.confirmed)?.confirmed ?? stage.relationship;
+    runRef.current = null;
+    picksDraft.current = null;
+    say(host, [...lead, 'Time for your monthly check.', lastTimeLine(last)], {
+      stage: { part: 'mHello' },
+      data: { ...data, monthly: true, stage, check: null },
+      ask: {
+        kind: 'chips',
+        chips: [
+          { label: 'Start', value: 'start' },
+          { label: 'Not now', value: 'later' },
+        ],
+        more: 'A few quick picks from the other set of lines, then you see what changed since last time. Your band stays unless you say otherwise.',
+      },
+    });
+  };
+
+  /** What moved since the last check: the step inside the band, the lines that flipped, what feels lighter, the circle, and the offer. */
+  const goMoved = async (data: Data) => {
+    const check = data.check;
+    if (!check) return goMDone(data);
+    wait('Bumling is looking at what moved');
+    const [path, cmp, car] = await Promise.all([
+      bandPathApi.path(date).catch(() => null),
+      bandApi.words('compare', check.id).catch(() => null),
+      bandApi.words('carry', check.id).catch(() => null),
+    ]);
+    const lines: string[] = [];
+    const h = path?.history ?? [];
+    const now = h[0] ?? null;
+    const before = h.slice(1).find((x) => x.confirmed && x.confirmed === now?.confirmed) ?? null;
+    if (path?.moving.lower) lines.push(LOWER_READING);
+    else if (now?.markerName && before?.markerName) lines.push(now.markerName === before.markerName ? `Still ${now.markerName}.` : `From ${before.markerName} to ${now.markerName}.`);
+    for (const f of cmp?.flips ?? []) {
+      const text = cmp?.items[f.key]?.text;
+      if (text) lines.push(flipLine(f, text, monthOf(f.thenAt)));
+    }
+    for (const k of car?.lighter ?? []) {
+      const text = car?.items[k]?.text;
+      if (text) lines.push(`Lighter now: ‘${text}’`);
+    }
+    // The person's own lines the check before carried and this one did not.
+    const checks = bandNow()?.checks ?? [];
+    const prev = checks.slice(1).find((c) => c.carryOwn) ?? null;
+    for (const t of prev?.carryOwn ?? []) if (!(check.carryOwn ?? []).includes(t)) lines.push(`Lighter now: ‘${t}’`);
+    if (path) lines.push(circleWords(path.circle.share));
+    offerRef.current = path?.offer ?? null;
+    if (path?.offer && path.offerLine) {
+      lines.push(path.offerLine);
+      if (path.leftLine) lines.push(path.leftLine);
+      say(host, lines.length ? lines : ['Here’s where things stand.'], {
+        stage: { part: 'moved' },
+        data,
+        ask: {
+          kind: 'chips',
+          chips: [
+            { label: MOVE_YES, value: 'move' },
+            { label: MOVE_STAY, value: 'stay' },
+          ],
+          more: 'Moving on is your choice. The band you leave becomes part of your base, its pyramid and its tasks stay, and Yourself stays alongside.',
+        },
+      });
+      return;
+    }
+    say(host, lines.length ? lines : ['Nothing changed much this time, and that’s fine.'], { stage: { part: 'moved' }, data, ask: { kind: 'chips', chips: [{ label: 'Done', value: 'done' }] } });
+  };
+
+  const doMove = (data: Data) => {
+    const offer = offerRef.current;
+    if (!offer) return goMDone(data);
+    wait('Moving you on');
+    bandPathApi
+      .move({ stageId: offer.stageId, checkId: offer.checkId })
+      .then(async (r) => {
+        setHistory([]);
+        offerRef.current = null;
+        const words = moveDoneLines(r.from, r.to);
+        celebrate({ title: words.title, color: `var(--color-r${RELATIONSHIP_BY_KEY[r.to].floor})` });
+        void forgetPlan();
+        await refresh();
+        await Promise.all([qc.refetchQueries({ queryKey: keys.me }), band.refetch()]);
+        goInside({ ...data, stage: r.stage, moveStage: { id: r.stage.id, band: r.to, bank: data.check?.bank ?? bandNow()?.checks[0]?.bank ?? 'a' } }, [words.chat]);
+      })
+      .catch((e) => {
+        if (gateRefusal(e, data)) return;
+        greetNote.current = null;
+        setNotice(isChanged(e) ? 'Changed somewhere else. Reloaded.' : errorText(e, 'That didn’t save.'));
+        void goMoved(data);
+      });
+  };
+
+  const doStay = (data: Data) => {
+    const offer = offerRef.current;
+    if (!offer) return goMDone(data);
+    wait('Saving your answer');
+    bandPathApi
+      .stay(offer.stageId, offer.checkId)
+      .then(() => {
+        offerRef.current = null;
+        void goMDone(data, ['No rush. Stay as long as it helps.']);
+      })
+      .catch((e) => {
+        setNotice(errorText(e, 'That didn’t save.'));
+        void goMoved(data);
+      });
+  };
+
+  /** The moved stage's marker, then the check's last line. */
+  const saveStageMarker = (data: Data, step: MarkerStep, n: number) => {
+    const moved = data.moveStage;
+    if (!moved) return goInside(data, [], n);
+    wait('Saving your pick');
+    bandPathApi
+      .stageMarker(moved.id, step)
+      .then(async () => {
+        void qc.invalidateQueries({ queryKey: keys.me });
+        await refresh();
+        void goMDone({ ...data, moveStage: null }, [`Saved. You’re working on ${nameOf(moved.band)} now.`]);
+      })
+      .catch((e) => {
+        if (isChanged(e)) return void changedElsewhere(e);
+        setNotice(errorText(e, 'That didn’t save.'));
+        goInside(data, [], n);
+      });
+  };
+
+  /** The check's last line: when the next one is due. */
+  const goMDone = async (data: Data, lead: string[] = []) => {
+    const sd = await qc.fetchQuery({ queryKey: SAVED, queryFn: () => api.sessionPlan(date), staleTime: 0 }).catch(() => null);
+    const next = sd?.plan?.nextCheck ?? sd?.contract?.nextMonthly ?? null;
+    say(host, [...lead, next ? `That’s your check. Your next one is on ${longDate(next)}.` : 'That’s your check.'], {
+      stage: { part: 'mDone' },
+      data: { ...data, monthly: data.monthly },
+      ask: { kind: 'chips', chips: [{ label: 'Open my pillars', value: 'go' }] },
+    });
+  };
+
+  /** Change my deal: the deal's three controls only, saved without signing again, so the routine and its streak stay (C's 6.2). */
+  const goDeal = (data: Data, lead: string[] = []) => {
+    const n = nextCard();
+    const deal = data.deal;
+    if (!deal) return goPlan(data, lead);
+    say(host, [...lead, 'Here’s your deal. Change it, and your routine and its streak stay as they are.'], {
+      stage: { part: 'deal' },
+      data,
+      ask: { kind: 'form', render: (send) => <SignCard dealOnly choices={[]} initial={[]} built={[]} name={deal.signedName} deal={deal} draft={draftOf<SignDraft>(n)} onDraft={keepDraft(n)} onSend={send} /> },
+    });
+  };
+  const saveDeal = (data: Data, v: Deal) => {
+    const deal = data.deal;
+    if (!deal) return goPlan(data);
+    wait('Saving your deal');
+    dealApi
+      .save({ minDays: v.minDays, checkinTime: v.checkinTime, penalty: v.penalty }, { minDays: deal.minDays, checkinTime: deal.checkinTime, penalty: deal.penalty })
+      .then(async (r) => {
+        await refresh();
+        const next: Data = { ...data, deal: { ...deal, minDays: r.contract.minDays, checkinTime: r.contract.checkinTime, penalty: r.contract.penalty } };
+        say(host, ['Saved. Your routine and its streak stay as they were.'], { stage: { part: 'done' }, data: next, ask: { kind: 'chips', chips: [{ label: 'Open my pillars', value: 'go' }] } });
+      })
+      .catch((e) => {
+        const now = e instanceof ApiError && e.status === 409 ? (e.data.contract as Deal | undefined) : undefined;
+        setNotice(now ? 'Your deal changed somewhere else. Here it is now.' : errorText(e, 'That didn’t save.'));
+        goDeal(now ? { ...data, deal: { ...deal, minDays: now.minDays, checkinTime: now.checkinTime, penalty: now.penalty } } : data);
+      });
+  };
+
   // ---- resume (B-CONTRACT 6.4), from GET /session?plan=1, GET /band and GET /me's band brief
 
   const resume = (greet: string[]) => {
@@ -652,16 +893,22 @@ export function BandSession() {
     const lead = (line: string) => [...note, ...greet, line];
     const data = fromServer(sd);
     if (m.user.band?.pilot === 'ask') return goPilot(data, lead(`${first} ${hello('bumling')}`));
+    const stage = m.user.band?.stage ?? bv.stage ?? null;
     const c0 = bv.checks[0] ?? null;
     if (!c0) return goIntro(data, lead(sd.assessment ? `${first} We changed how we find where you are. A few quick picks.` : `${first} ${hello('bumling')}`));
-    const withCheck: Data = { ...data, check: c0 };
+    // C's 6.3, in this order: an unconfirmed newest check (onboard or monthly) shows its reveal; a confirmed one with no marker its pick inside
+    // the band; a stage that moved on with no marker its pick; ?check=monthly the monthly hello; then B's resume, whose "done before" case
+    // reads whether the newest onboard row is a band row (a monthly check or a move no longer keeps its check id equal to the newest check's).
+    const withCheck: Data = { ...data, check: c0, monthly: c0.kind === 'monthly', stage };
     if (!c0.confirmed) return goReveal(withCheck, lead(`${first} Welcome back! Your picks are saved.`), { startAgain: true });
     const a = sd.assessment;
-    const own = Boolean(a && a.bandCheckId === c0.id);
-    const d: Data = { ...withCheck, assessmentId: own ? a!.id : null };
-    if (c0.marker === null && own) return goInside(d, lead(`${first} Welcome back!`));
+    const bandRow = Boolean(a?.band);
+    const d: Data = { ...withCheck, assessmentId: bandRow && a ? a.id : null };
+    if (c0.marker === null) return goInside(d, lead(`${first} Welcome back!`));
+    if (stage && stage.how === 'moved' && stage.marker === null) return goInside({ ...d, monthly: false, moveStage: { id: stage.id, band: stage.relationship, bank: c0.bank } }, lead(`${first} Welcome back!`));
+    if (monthlyAsk.current && stage) return goMonthlyHello({ ...d, monthly: true, check: null }, lead(first));
     const again = { label: 'Start again', value: 'again' };
-    if (!own || !a) {
+    if (!bandRow || !a) {
       say(host, lead(`${first} Welcome back! Let’s take the band finder again.`), { stage: { part: 'hello' }, data: d, ask: { kind: 'chips', chips: [again] } });
       return;
     }
@@ -674,14 +921,20 @@ export function BandSession() {
       say(host, lead(`${first} Your plan is signed. The last step is building your pyramids.`), { stage: { part: 'hello' }, data: d, ask: { kind: 'chips', chips: [{ label: 'Build my pyramids', value: 'build' }, again] } });
       return;
     }
+    const due = Boolean(stage && sd.plan && checkIsDue(sd.plan, date));
     say(host, lead(`${first} You’ve done this session before. What would you like to do?`), {
       stage: { part: 'hello' },
       data: d,
       ask: {
         kind: 'chips',
-        chips: [{ label: 'Change my deal', value: 'deal' }, again],
-        // What really happens (fix-b2): a yes to a band moves the focus at once; signing again starts the routine and its streak again.
-        more: 'Start again runs the band finder again. Say yes to a band and your focus moves to it straight away, while your routine and deal stay until you sign again. Change my deal signs your plan again, so your routine and its streak start fresh from your times.',
+        chips: [
+          ...(due ? [{ label: 'Do my monthly check', value: 'check' }] : []),
+          { label: 'Change my deal', value: 'deal' },
+          ...(c0.kind === 'monthly' ? [{ label: 'See what moved', value: 'moved' }] : []),
+          again,
+        ],
+        // What really happens (round 12 C): Change my deal changes only the deal, so the routine and its streak stay.
+        more: 'Start again runs the band finder again. Say yes to a band and your focus moves to it straight away. Change my deal changes only your deal, and your routine and its streak stay as they are.',
       },
     });
   };
@@ -693,7 +946,7 @@ export function BandSession() {
     runRef.current = null;
     picksDraft.current = null;
     setHistory([]);
-    goIntro({ ...data, check: null });
+    goIntro({ ...data, check: null, monthly: false, moveStage: null });
   };
 
   // ---- one answer, routed by the stage
@@ -715,14 +968,24 @@ export function BandSession() {
     if (s.part === 'intro') return goPicks(d);
     if (s.part === 'picks') return sendPicks(d, obj as unknown as BandPicksValue);
     if (s.part === 'reveal') return sendConfirm(d, obj as unknown as BandConfirmBody, s.card);
-    if (s.part === 'inside') return saveMarker(d, value as MarkerStep, s.card);
+    if (s.part === 'inside') return d.moveStage ? saveStageMarker(d, value as MarkerStep, s.card) : saveMarker(d, value as MarkerStep, s.card);
+    if (s.part === 'mHello') return str === 'start' ? goPicks({ ...d, monthly: true }) : nav('/tower', { replace: true });
+    if (s.part === 'moved') {
+      if (str === 'move') return doMove(d);
+      if (str === 'stay') return doStay(d);
+      return void goMDone(d);
+    }
+    if (s.part === 'mDone') return nav('/tower', { replace: true });
+    if (s.part === 'deal') return saveDeal(d, (obj as unknown as SignValue).contract);
     if (s.part === 'days') return saveDays(d, obj as unknown as DaysValue, s.card);
     if (s.part === 'plan') return signAndBuild(d, obj as unknown as SignValue, s.card);
     if (s.part === 'hello') {
       if (str === 'retry') return void Promise.all([saved.refetch(), band.refetch()]).then(() => resumeRef.current([]));
       if (str === 'carry') return goDays(d);
       if (str === 'build') return buildOnly(d);
-      if (str === 'deal') return goPlan(d);
+      if (str === 'deal') return goDeal(d);
+      if (str === 'check') return goMonthlyHello({ ...d, monthly: true, check: null });
+      if (str === 'moved') return void goMoved(d);
       return startAgain(d);
     }
     if (s.part === 'done') {
@@ -787,15 +1050,14 @@ export function BandSession() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [saved.data, saved.isError, band.data, band.isError, me.data, say, reduce, round, kept, chat]);
 
-  // ?fresh (Run the session again) starts a new conversation. The old monthly check and map walk (?check=monthly, ?walk=1) are not this
-  // chat's: with a band they are taken off the address.
+  // ?fresh (Run the session again) starts a new conversation. The old map walk (?walk=1) is not this chat's: with a band it is taken off the
+  // address. ?check=monthly is the monthly band check's (round 12 C): it stays on the address until the check's hello shows.
   useEffect(() => {
-    if (!params.has('fresh') && !params.has('walk') && !params.has('check')) return;
+    if (!params.has('fresh') && !params.has('walk')) return;
     const fresh = params.has('fresh');
     const rest = new URLSearchParams(params);
     rest.delete('fresh');
     rest.delete('walk');
-    rest.delete('check');
     setParams(rest, { replace: true });
     if (fresh) startOver();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -810,7 +1072,8 @@ export function BandSession() {
     say(host, lines.length ? [...lines, 'Anything else? If not, carry on below.'] : ['I can explain the app’s words, like Daily, a pillar or any of the seven. To answer, use the card below.'], { ask: c.ask });
   };
 
-  const parts = me.data?.user.email ? PARTS.filter((p) => p !== 'account') : PARTS;
+  const monthly = chat.data.monthly;
+  const parts = monthly ? CHECK_PARTS : me.data?.user.email ? PARTS.filter((p) => p !== 'account') : PARTS;
   const partNow = PART_OF[chat.stage.part];
   const at = Math.max(0, parts.indexOf(partNow));
   const ask = chat.ask;
@@ -842,8 +1105,8 @@ export function BandSession() {
 
   return (
     <ChatScreen
-      title="Strategy session"
-      step={PART_NAME[partNow]}
+      title={monthly ? 'Monthly check' : 'Strategy session'}
+      step={monthly && partNow === 'done' ? 'Your check' : PART_NAME[partNow]}
       progress={(at + 1) / parts.length}
       closeTo={closeTo}
       onStartOver={startOver}

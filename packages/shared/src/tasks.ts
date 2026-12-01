@@ -473,6 +473,12 @@ export interface TaskContext {
    * after the day's lead pillar and its second, inside each priority. Left out, nothing changes.
    */
   focus?: readonly RelationshipKey[];
+  /**
+   * The band a person works on (2026-12-01, round 12, workflow C; GET /today's `band`): By context puts the band first and Yourself next (when
+   * the band is not Yourself), ahead of the day's lead pillar, its second and the focus, inside each priority, as the server's order does.
+   * Left out or null, nothing changes.
+   */
+  band?: RelationshipKey | null;
   /** The day template's slots and the person's blocks, for the block and area sorts (`DayPlan` on GET /today). */
   slots?: readonly TemplateSlot[];
   blocks?: readonly TimeBlock[];
@@ -510,7 +516,18 @@ export function sortTasks<T extends { doDate: string | null; dueDate: string | n
   const pri = (t: T) => (t.priority === null ? 4 : t.priority);
   const block = by === 'block' || by === 'area' ? blockRanker(context) : () => 0;
   const focus = context?.focus ?? [];
-  const rank = (t: T) => (!context ? 0 : t.relationship === context.lead ? 0 : context.second && t.relationship === context.second ? 1 : t.relationship && focus.includes(t.relationship) ? 2 : 3);
+  const band = context?.band ?? null;
+  // With a band (workflow C): the band 0, Yourself 1 (when the band is not Yourself), then the day's lead, its second, the focus and the rest
+  // two places on; without one, exactly as before.
+  const lift = band ? 2 : 0;
+  const rank = (t: T) =>
+    !context
+      ? 0
+      : band && t.relationship === band
+        ? 0
+        : band && band !== 'self' && t.relationship === 'self'
+          ? 1
+          : lift + (t.relationship === context.lead ? 0 : context.second && t.relationship === context.second ? 1 : t.relationship && focus.includes(t.relationship) ? 2 : 3);
   const day = (t: T) => t.doDate ?? t.dueDate ?? '9999-99-99';
   const due = (t: T) => t.dueDate ?? '9999-99-99';
   const time = (t: T) => t.dueTime ?? '99:99';

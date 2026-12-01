@@ -513,7 +513,8 @@ async function exportAll(c: Context<AppEnv>) {
     ['callRequests', 'SELECT id, status, amount_cents, currency, created_at, paid_at FROM call_requests WHERE user_id = ?'],
     // The band finder (2026-12-01, round 12): each run by band keys only (never a word of the bank, nor the run's own name or the words'
     // hash), the stages, the team's read of their band while on the pilot, and a super admin's reads of the bank's lines.
-    ['bandChecks', 'SELECT id, kind, bank, picks_json, scores_json, ranking_json, margin, clear, heavy, finding, alternative, confirmed, how, marker, stage_id, created_at, confirmed_at, marked_at FROM band_checks WHERE user_id = ?'],
+    // Rule 2 (round 12 C, 2026-12-01): the rule, the answers by key, the carried keys and the person's own lines (their words, theirs to keep).
+    ['bandChecks', 'SELECT id, kind, bank, rule, picks_json, answers_json, carry_json, carry_own_json, scores_json, ranking_json, margin, clear, heavy, finding, alternative, confirmed, how, marker, stage_id, created_at, confirmed_at, marked_at FROM band_checks WHERE user_id = ?'],
     ['bandStages', 'SELECT * FROM band_stages WHERE user_id = ?'],
     ['bandPilot', 'SELECT read, since, agreed_at, added_at FROM band_pilot WHERE user_id = ?'],
     ['bandWordReviews', 'SELECT key, status, note, founder, reviewed_at FROM band_word_reviews WHERE reviewer_id = ?'],

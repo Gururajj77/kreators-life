@@ -37,7 +37,7 @@ const REFLECTION = [
   'reviews', 'reviewReminders', 'reviewTemplates',
   'businessMetrics', 'businessMetricValues',
   'mood', 'sleep', 'stress', 'mindfulMinutes', 'movement', 'eating', 'water', 'focusSessions', 'supplements', 'supplementDays',
-  'journal', 'gratitude',
+  'journal', 'gratitude', 'reflections',
   'lifeCoaches', 'coachStudents', 'coachingLog', 'studentsLog', 'coachCard',
   'discoverResults', 'discoverAddOns', 'companionChat', 'assistantChanges',
 ];
@@ -261,5 +261,28 @@ describe('All tables, Reflection: Edit and Delete for the owner (2026-11-14)', (
     // The one water route by id it reaches is log_water's own Undo, which takes back the amount it logged by that row's id (2026-11-29).
     expect([...tools.matchAll(/\/reminders\/water\/\$\{/g)].length).toBe(1);
     expect(tools).toContain("{ method: 'DELETE', path: `/reminders/water/${seg(r.id)}` }");
+  });
+});
+
+// The Journal's morning and evening reflections (2026-12-01, round 12, workflow C; C-CONTRACT 7.2): journal data, the owner's, never a super
+// admin's, AI chat's only on a model that keeps nothing; keys and choices only, never a card's words; deleted a day at a time.
+describe('All tables: Morning and evening reflections', () => {
+  const x = () => t('reflections');
+  it('is journal data, listed by its own switch inside Journal', () => {
+    expect(x()).toMatchObject({ group: 'journal', needs: ['journal'], needsSwitch: 'reflections', adminHidden: true, sqlTable: 'reflection_days', idSql: 't.day', dayCell: 'day' });
+    expect(x().audience ?? 'own').toBe('own');
+    expect(x().defaultSort).toEqual({ key: 'day', dir: 'desc' });
+  });
+  it('shows which choice and the person’s own lines, never a key or a card’s words', () => {
+    expect(x().columns.map((c) => c.key)).toEqual(['day', 'band', 'morning', 'morningChoice', 'morningText', 'evening', 'eveningText', 'updatedAt']);
+    expect(col('reflections', 'evening').options!.map((o) => o.label)).toEqual(['Light side', 'Shadow side', 'Neither', 'Not answered']);
+    expect(col('reflections', 'morningChoice').options!.map((o) => o.label)).toEqual(['First choice', 'Second choice', 'Third choice', 'Not answered']);
+    for (const c of x().columns) expect(c.sql ?? '', c.key).not.toMatch(/_key|_q\b/);
+    expect(editable('reflections')).toEqual([]);
+    expect(noEditWhyOf(x())).toBe('Change a reflection on the Journal, on its day.');
+  });
+  it('deletes a day through Journal’s own route, on a second tap', () => {
+    expect(x().remove).toMatchObject({ verb: 'Delete', ask: 'twice', call: { method: 'DELETE', path: '/journal/reflection/:id' } });
+    expect(read('../../../apps/api/src/routes/reflection.ts')).toMatch(/\.delete\('\/:day'/);
   });
 });

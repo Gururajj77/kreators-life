@@ -4,10 +4,10 @@ import { bandStateLine } from '@kreators/shared/bandPath';
 import { useBandPath } from '../../lib/bandPathApi';
 
 /**
- * A pillar page's one state line for a band user (2026-12-01, round 12, workflow C; plan-final section 4: "Working on now, Turning", "Your
- * base", "Next, after Family"), in place of the old map's placement line. Where the person sits inside the band (the marker's name, the
- * Worker's word) is read from the path on the band's own page only; every other page says its state from the plan alone, so it reads nothing.
- * A set-aside Love, Teachers or Faith says so.
+ * A pillar page’s one state line for a band user (2026-12-01, round 12, workflow C; plan-final section 4), in place of the old map’s
+ * placement line: "Working on now, Turning", "Your base", "Next, after Family". The band’s own page reads where the person sits inside it
+ * (the marker’s name, the Worker’s word) from the path. Every other page says its state from the plan alone, so it reads nothing. A
+ * pillar set aside says so.
  */
 export function PillarStateLine({ band, relationship, away }: { band: RelationshipKey; relationship: RelationshipKey; away: readonly RelationshipKey[] }) {
   const own = relationship === band;

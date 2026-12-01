@@ -291,6 +291,11 @@ export interface CompleteResponse {
 
 export interface TodayResponse {
   date: string;
+  /**
+   * The band the person works on (2026-12-01, round 12, workflow C), so By context on the device puts it and Yourself first as the server's
+   * order does (`TaskContext.band`). Absent or null with no band.
+   */
+  band?: RelationshipKey | null;
   checkedIn: boolean;
   streak: number;
   /** The main list: tasks whose do date (or due date, when there is no do date) has come, late ones included. */

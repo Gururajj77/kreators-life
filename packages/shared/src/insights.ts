@@ -292,8 +292,11 @@ function suggestionFor(f: InsightFacts, cl: TickCluster, mates: readonly Insight
   const activeProjects = new Set(f.projects.map((p) => p.id));
   const days = [...new Set(cl.ticks.map((t) => t.day))].sort();
   const last = cl.ticks[cl.ticks.length - 1]!;
-  const openTask = mates[0] ?? null;
-  const projectId = openTask?.parentId && activeProjects.has(openTask.parentId) ? openTask.parentId : last.parentId && activeProjects.has(last.parentId) ? last.parentId : null;
+  // Never a hidden task (2026-12-01, round 12, to-do inline-439): the first open one that shows is the target. When every open one is hidden,
+  // the person put it aside on purpose, so nothing is offered (no task and no project), and the card links to the pillar's Hidden fold.
+  const openTask = mates.find((o) => !o.hidden) ?? null;
+  const allHidden = mates.length > 0 && !openTask;
+  const projectId = allHidden ? null : openTask?.parentId && activeProjects.has(openTask.parentId) ? openTask.parentId : last.parentId && activeProjects.has(last.parentId) ? last.parentId : null;
   let repeat = suggestRepeat(days, anchor);
   // Ticks older than four weeks leave no weekday to go on: the day of the last one.
   if (repeat.kind === 'weekly' && !repeat.days.length) repeat = { ...repeat, days: [isoWeekday(last.day)] };
@@ -350,7 +353,7 @@ function habits(c: Ctx): Insight[] {
       text: `You ticked “${habit.title}” ${formatCount(n)} times ${c.span.four}${when}${at}. It does not repeat yet.`,
       basis: `From ${plural(n, 'tick')} on ${plural(days.length, 'day')} ${c.span.four}.`,
       chart: span.length <= 35 ? { kind: 'dots', days: span.map((d) => ({ date: d, on: daySet.has(d) })) } : { kind: 'week', labels: WEEKDAY_SHORT, values: weekdays },
-      action: habit.projectId || habit.openTaskId ? { label: 'Make it a habit', to: `/realm/${cl.rel}`, kind: 'habit' } : { label: 'Open the pillar', to: `/realm/${cl.rel}`, kind: 'link' },
+      action: habit.projectId || habit.openTaskId ? { label: 'Make it a habit', to: `/realm/${cl.rel}`, kind: 'habit' } : { label: 'Open the pillar', to: mates.some((o) => o.hidden) ? `/realm/${cl.rel}#pillar-hidden-tasks` : `/realm/${cl.rel}`, kind: 'link' },
       need: null,
       strength: Math.min(90, 70 + 5 * Math.max(0, n - HABIT_MIN_TICKS)),
       habit,
@@ -1464,7 +1467,10 @@ function habitTies(c: Ctx): Insight[] {
   for (const { cl, days, habit } of clusters) {
     const mates = matesOf(cl);
     const repeats = cl.ticks.some((t) => t.repeats) || mates.some((o) => o.repeats);
-    const onDaily = mates.find((o) => o.openDay && o.openDay <= f.today);
+    // A hidden task is never the card's link (round 12, to-do inline-439): one that shows on Daily, else the pillar's Hidden fold when every
+    // open one is hidden there, else the pillar.
+    const onDaily = mates.find((o) => !o.hidden && o.openDay && o.openDay <= f.today);
+    const hiddenOnly = mates.length > 0 && mates.every((o) => o.hidden);
     const own = new Map<string, number>();
     for (const t of cl.ticks) own.set(t.day, (own.get(t.day) ?? 0) + 1);
     const span = dayRange(days[0]!, to);
@@ -1477,7 +1483,7 @@ function habitTies(c: Ctx): Insight[] {
       rel: cl.rel,
       days: span.map((d) => ({ d, on: own.has(d), own: own.get(d) ?? 0 })),
       repeats,
-      to: onDaily ? `/today?task=${onDaily.id}` : `/realm/${cl.rel}`,
+      to: onDaily ? `/today?task=${onDaily.id}` : hiddenOnly ? `/realm/${cl.rel}#pillar-hidden-tasks` : `/realm/${cl.rel}`,
       toLabel: 'Open the task',
       canAddNotToDo: listRoom && !onList(cl.key),
       suggestion,

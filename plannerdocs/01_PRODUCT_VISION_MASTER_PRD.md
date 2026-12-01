@@ -276,7 +276,6 @@ Total registered users and follower counts are never a success metric.
 - Rights for the book collection before any AI use.
 - Hosting and data residency beyond Cloudflare's defaults.
 - A live payment provider, and so priced plans, a funding step for rewards and anything that needs recurring billing.
-- The refund rule for the live call: `/refunds` and the terms' Pricing and billing do not name it yet.
 - What a deleted seller's paid, undelivered work should do (told today, refunded by hand), and how long an inbox note lives.
 - Whether the anonymous block should stay a global row (the one signal noted on 2026-11-06 stays by his choice for now).
 - Whether a small dated table should hold each amount put into a savings goal, so a review could show the period's own.
@@ -346,6 +345,6 @@ Total registered users and follower counts are never a success metric.
 - Each deploy needs `pnpm db:migrate` first, by hand; nothing checks that production has the latest migration.
 - The bug sweep of 1 November listed what it only reported: Party refunds and waitlist charges, a few missing guards on points, and some limits and block checks. The points paths in Store checkout, School enrolment and Party RSVP now take points with a guarded update, a host's cancel refunds what each seat paid and a waitlist promotion charges with the same guard (2026-11-02); the rest await decisions and are listed in 07 and 08 §13.
 - The launch pass left these open on purpose, each with its next step in `docs/security/SECURITY_REPORT.md` and `docs/performance.md`: one real test-mode payment with the console open (bank pages, UPI and 3-D Secure are untested against the content security policy), no second factor for staff, session tokens kept in `localStorage` (protected by the policy and the absence of outside scripts), public pages drawn in the browser and not on the server, and the assistant answering once instead of streaming. The owner's own steps (rotate the two keys pasted in an earlier chat, a second factor on the provider accounts, spending caps, mail DNS, Cloudflare Always Use HTTPS, GitHub push protection) are in the security report.
-- Small items still open in the screens: Party's event page still shows its own media button; Daily's kind of day does not yet read the kind a person's tags imply; `/refunds` does not yet name the live call.
+- Small items still open in the screens: Party's event page still shows its own media button; Daily's kind of day does not yet read the kind a person's tags imply.
 - The density probe reports 16 word-count hits on 103 routes (the public home, Profile, Help, Circles, the Store, Dev Tools), kept on purpose or waiting on the founder; the rectangle probe keeps a handful of hits on test data, policy text and narrow labels (09 §4).
 - No screen-reader pass yet (§11).

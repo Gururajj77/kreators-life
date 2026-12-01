@@ -9,7 +9,10 @@ import type { LifePlanProgress, LifePlanView } from './lifePlan.ts';
 import { movesOf, moveTag, moveWords } from './lifePlanMap.ts';
 import type { CoachLifePlan } from './coaching.ts';
 import { levelLineFor } from './levelLines.ts';
-import { BAND_RANK_REASON } from './band.ts';
+import { BAND_RANK_REASON, isBandKey, planFromBand } from './band.ts';
+import type { MarkerStep } from './band.ts';
+// A band's path (2026-12-01, round 12, workflow C): the marker as a side, the only form a coach or AI chat reads. A leaf, so no cycle.
+import { MARKER_SIDE_WORDS, markerSide } from './bandPath.ts';
 
 // ---------------------------------------------------------------------------
 // The one life plan, read across the app (2026-11-30, the life plan's step 6 of 6; the founder: "ideally everything in the super app should
@@ -66,15 +69,29 @@ export interface LifePlanForAi {
   /** What moved between the last two checks, each with the check's day. */
   moves: string[];
   nextCheck: string;
+  /**
+   * The band they work on and where they sit inside it, as a side (2026-12-01, round 12, workflow C; the founder's plan: coaches and AI chat
+   * "see your band and marker only"): "They work on Family now, with Yourself alongside. Inside it, they are turning." Never the circle, a
+   * pick, a carried line, a reflection or a marker step's name. Absent with no band.
+   */
+  band?: string;
+}
+
+/** The band in one line for AI chat (workflow C): the plan's band and Yourself alongside, then the side, never a step's name. */
+export function bandLineForAi(stage: { band: RelationshipKey; marker: MarkerStep | null }): string {
+  const plan = planFromBand(stage.band);
+  const head = plan.alongside ? `They work on ${relName(stage.band)} now, with ${relName(plan.alongside)} alongside.` : `They work on ${relName(stage.band)} now.`;
+  return stage.marker === null ? head : `${head} Inside it, they are ${MARKER_SIDE_WORDS[markerSide(stage.marker)]}.`;
 }
 
 /**
  * The life plan as AI chat reads it (2026-11-30): the five areas in the founder's order with their ranks and lead reasons, every relationship
  * that needs work with its next step up (in that relationship's own words when there are some), the focus, the latest moves and the next
  * check. Never the scale's answers (which feelings were ticked where), the example lines or their marks, the ideal day or the way through a
- * pyramid. `focus` is the person's confirmed focus (the onboard map's), `today` their own day. Null with no check yet.
+ * pyramid. `focus` is the person's confirmed focus (the onboard map's), `today` their own day. Null with no check yet. `band` is the open band
+ * stage (2026-12-01, round 12, workflow C; `view.bandStage` unless given): the band and its side, in `band`.
  */
-export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKey[], today: string): LifePlanForAi | null {
+export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKey[], today: string, band: LifePlanView['bandStage'] = view.bandStage ?? null): LifePlanForAi | null {
   if (view.checks < 1) return null;
   const ranked = view.areas.some(rankSaysWhy);
   const areas = ranked
@@ -106,8 +123,10 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
       ? moved.map((e) => `${on ? `${on}: ` : ''}${moveWords(e)} (${moveTag(e).word.toLowerCase()}).`)
       : [view.checks <= 1 ? 'Moves show after the next check.' : 'Nothing moved between the last two checks.'];
   const due = checkIsDue(view, today);
+  // A band user's Pillars has no pillar cards: the due card sits above the bands (2026-12-01, round 12, workflow C).
+  const where = banded || band ? 'above the bands on Pillars' : 'above their pillar cards on Pillars';
   const nextCheck = due
-    ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check, above their pillar cards on Pillars.`
+    ? `The monthly check is due now${view.dueOn && view.dueOn < today ? `, since ${view.dueOn}` : ''}. They do it with Do your monthly check, ${where}.`
     : view.nextCheck
       ? `The next monthly check is on ${view.nextCheck}.`
       : 'No next check is set yet.';
@@ -118,6 +137,7 @@ export function lifePlanForAi(view: LifePlanView, focus: readonly RelationshipKe
     focus: focus.length ? `Their focus: ${listOf(focus.map(relName))}.` : 'No focus picked yet.',
     moves,
     nextCheck,
+    ...(band && isBandKey(band.band) ? { band: bandLineForAi(band) } : {}),
   };
 }
 
@@ -138,6 +158,11 @@ export function lifePlanForCoach(input: {
   checkCount: number;
   dayOf: (at: string) => string;
   monthly?: string | null;
+  /**
+   * The open band stage (2026-12-01, round 12, workflow C): its band, its marker step and when it started (`band_stages.started_at`). The
+   * coach reads the band and the side only, never a step's name.
+   */
+  band?: { band: RelationshipKey; marker: MarkerStep | null; since: string } | null;
 }): CoachLifePlan | null {
   const view = lifePlanView({ checks: input.checks, areas: input.areas, summary: null, checkCount: input.checkCount, dayOf: input.dayOf, monthly: input.monthly ?? null });
   if (view.checks < 1 || input.checks.length < 1) return null;
@@ -153,7 +178,7 @@ export function lifePlanForCoach(input: {
     return { relationship: p.relationship, floor: f.floor, core: Math.max(f.floor, f.core), next: levelAbove(f.floor)?.value ?? null };
   });
   const progress = lifePlanProgress(input.checks.map((c) => ({ ...c, kind: c.kind ?? '' })));
-  // A band plan (2026-12-01, round 12, workflow B): no moves yet and no next check (`lifePlanView` answers none for a band check).
+  // A band plan (2026-12-01, round 12, workflow B): no map moves; since workflow C its next check is the view's like any plan's.
   const banded = Boolean(view.inputs.band);
   const moves = banded
     ? []
@@ -161,7 +186,19 @@ export function lifePlanForCoach(input: {
         .filter((m) => m.event.kind !== 'rank')
         .map((m) => ({ at: m.at, event: m.event }));
   // `mapless` (fix-b2, 2026-12-01) tells the coach's screen the empty lists mean no map, never that nothing needs work.
-  return { checks: view.checks, lastCheck: view.lastCheck, nextCheck: banded ? null : view.nextCheck, tied, areas, needsWork: banded ? [] : needsWork, moves, more: progress.more, ...(banded ? { mapless: true as const } : {}) };
+  const stage = input.band && isBandKey(input.band.band) ? { band: input.band.band, side: input.band.marker === null ? null : markerSide(input.band.marker), since: input.band.since } : null;
+  return {
+    checks: view.checks,
+    lastCheck: view.lastCheck,
+    nextCheck: view.nextCheck,
+    tied,
+    areas,
+    needsWork: banded ? [] : needsWork,
+    moves,
+    more: progress.more,
+    ...(banded ? { mapless: true as const } : {}),
+    ...(stage ? { band: stage } : {}),
+  };
 }
 
 /**

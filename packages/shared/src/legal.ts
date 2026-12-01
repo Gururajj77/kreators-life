@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 /** The version of the terms and the privacy policy (the day they were last changed). A new version is shown to people once. */
-export const LEGAL_VERSION = '2026-11-30';
+export const LEGAL_VERSION = '2026-12-01';
 export const LEGAL_DOCS = [
   { key: 'terms', name: 'Terms of use', path: '/terms' },
   { key: 'privacy', name: 'Privacy policy', path: '/privacy' },
@@ -45,6 +45,10 @@ export interface RetentionRule {
 export const RETENTION: readonly RetentionRule[] = [
   { category: 'Your account, profile, pillars, tasks, trackers and everything you add', keep: 'Until you delete your account, then gone at once. What other people rely on stays without your name, such as a product someone bought, the title of an event that had guests, a run club others joined, a paid reward entry without its link or notes, a pitch the team said yes to without its title or words, a campaign role and its work link, and what the team made.', why: 'It is your data and the reason the app exists. What stays is there for the people who count on it.' },
   { category: 'Your journal, gratitude lines and wellbeing logs', keep: 'Until you delete an entry, empty a day\'s lines or delete your account. A note of which gratitude prompts you wrote under or skipped (the prompt and the day, never your words) stays until you delete your account.', why: 'Only you can read them, unless you share them with a life coach (wellbeing numbers, or a whole table you switch on for that coach) or switch a whole table on for AI chat. The note keeps a prompt from coming back too soon.' },
+  // The band finder (2026-12-01, round 12, workflow C): its checks and stages, the morning and evening reflections, and the pilot.
+  { category: 'Band checks and band stages (your picks by key, what you carry, the band you chose, where you sit inside it, your circle)', keep: 'Until you clear your pillars with Also clear my strategy session on, erase your progress, or delete your account', why: 'They are your strategy session: the band you work on and how you have moved. Only you see your picks, what you carry and your circle.' },
+  { category: 'Morning and evening reflections (which prompt you were shown, your choice and any line you wrote)', keep: 'Until you delete one or delete your account. An erase of your progress keeps them, like the journal.', why: 'They are your journal. Only you see them, unless you switch their table on for a life coach or for AI chat.' },
+  { category: 'A place on the band finder pilot (whether you said yes, the team\'s own read of your band, your finding and the band you chose)', keep: 'Until you leave the pilot, the team takes you off it, or you delete your account', why: 'So the team can check that the band finder reads people well before it opens to everyone. The team never sees your picks.' },
   { category: 'A life coach\'s closed invite link (only a hash of it)', keep: 'A year', why: 'So opening an old link says it was closed.' },
   { category: 'Brain dump tasks you tick off as done', keep: 'Ninety days after you tick one off, then deleted. One you bring back stays. One you sort into a project becomes a task, and its words leave the brain dump at once.', why: 'A done dump is a quick note to yourself, not a record, so the list does not pile up.' },
   { category: 'Supplements you list in Fitness, and the days you ticked them', keep: 'Until you remove them or delete your account', why: 'It is your own list. Only you see it, unless you switch its table on for a life coach or for AI chat.' },
@@ -63,6 +67,7 @@ export const RETENTION: readonly RetentionRule[] = [
   { category: 'Raw payment messages from the payment provider', keep: 'One year, then the raw text is cleared and the order stays', why: 'To settle a dispute about a payment.' },
   { category: 'Orders, invoices and money records', keep: 'Seven years. When you delete your account, your name and the words typed on an order or invoice come off, and the entries you typed in Finance go at once.', why: 'The tax and accounting law where the business is registered asks for it.' },
   { category: 'Discount codes you used (which code, what it took off, when)', keep: 'Until you delete your account', why: 'To hold each code to its limits and to show what it cost.' },
+  { category: 'Page speed notes (which kind of page, how fast it loaded and, for the first page of a visit, the website that sent you; never an account, an address or a device id)', keep: 'Ninety days', why: 'To find slow pages, and to count how many visits become accounts. A note cannot be tied to a person. None is sent under Do Not Track or Global Privacy Control.' },
   { category: 'Tracked link clicks (an address hash, never the address)', keep: 'Thirteen months', why: 'So a creator can compare this year with last year.' },
   { category: 'Your terms and privacy choices', keep: 'Until you delete your account', why: 'To show what you agreed to and when.' },
   { category: 'A line you delete in a Bond chat', keep: 'It leaves the chat for both of you at once. Its words are kept hidden for thirty days, then removed, unless the chat is reported in that time: then a copy stays with the report, for the team alone. Your export lists it until then, and deleting your account removes it from the chat at once.', why: 'Safety: if the chat is reported in those thirty days, the team can read what was said, even a line deleted since. Nobody else ever sees it.' },

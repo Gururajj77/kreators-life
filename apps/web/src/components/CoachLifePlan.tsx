@@ -1,4 +1,4 @@
-import { LIFE_AREAS, levelByValue, RELATIONSHIP_BY_KEY, type CoachLifePlan as Plan } from '@kreators/shared';
+import { LIFE_AREAS, levelByValue, RELATIONSHIP_BY_KEY, type CoachLifePlan as Plan, type RelationshipKey } from '@kreators/shared';
 import { rankWord } from '@kreators/shared/lifePlan';
 import { nowLine } from '@kreators/shared/lifePlanMap';
 import { levelLineFor } from '@kreators/shared/levelLines';
@@ -6,8 +6,19 @@ import { longDate } from '../lib/date';
 import { Avatar } from './Avatar';
 import { MovesShown } from './LifePlanMap';
 import { StatusTag } from './StatusTag';
+import { MARKER_SIDE_WORDS, type MarkerSide } from '@kreators/shared/bandPath';
 
 const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+
+/**
+ * A band student's band, as their coach reads it (2026-12-01, round 12, workflow C; the lead's call): "Their band: Family, with Yourself
+ * alongside. Inside it: turning." Only the band and the side inside it, never the marker's own name, the circle, a pick or a reflection.
+ */
+export function bandForCoach(b: { band: RelationshipKey; side: MarkerSide | null }): string {
+  const name = RELATIONSHIP_BY_KEY[b.band].name;
+  const head = b.band === 'self' ? `Their band: ${name}.` : `Their band: ${name}, with Yourself alongside.`;
+  return b.side ? `${head} Inside it: ${MARKER_SIDE_WORDS[b.side]}.` : head;
+}
 
 /**
  * A student's life plan as their coach reads it (2026-11-30, the founder's yes: behind the student's Life map answers switch for that coach).
@@ -23,7 +34,11 @@ export function CoachLifePlan({ plan }: { plan: Plan }) {
     <>
       <h3 className="mt-md m-0 text-headline">Where they are now</h3>
       <p className="mt-xs m-0 text-subhead text-ink-soft">{since ? `From their newest check, on ${since}.` : 'From their newest check.'}</p>
-      {mapless ? (
+      {plan.band ? (
+        <p data-pillar={plan.band.band} className="mt-sm m-0 rounded-tile bg-card p-sm text-subhead shadow-toy-soft">
+          {bandForCoach(plan.band)}
+        </p>
+      ) : mapless ? (
         <p className="mt-sm m-0 text-subhead text-ink-soft">Their newest check doesn’t place them on the map, so nothing shows here for now.</p>
       ) : plan.needsWork.length === 0 ? (
         <p className="mt-sm m-0 text-subhead text-ink-soft">Nothing on their map drops below Courage.</p>

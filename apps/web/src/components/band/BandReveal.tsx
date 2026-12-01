@@ -2,9 +2,13 @@ import { characterTitle, RELATIONSHIP_BY_KEY, type RelationshipKey } from '@krea
 import {
   BAND_COLOUR,
   BAND_KEYS,
+  bandIndex,
   bandStartLine,
+  circleAgainLine,
   closeBehindLine,
   closerToLabel,
+  monthlyLeanLine,
+  moveToLabel,
   planFromBand,
   REVEAL_CAPTION,
   REVEAL_LIVE,
@@ -14,11 +18,12 @@ import {
   REVEAL_PICKED,
   REVEAL_YOURS,
   revealKey,
-  revealOpener,
-  revealOpenerHeavy,
+  revealWords,
+  stayWithLabel,
   type BandCheckView,
   type BandConfirmBody,
 } from '@kreators/shared/band';
+import { LOWER_READING } from '@kreators/shared/bandPath';
 import { SOUNDS_CARE_LINE } from '@kreators/shared/sessionSounds';
 import { useEffect, useId, useState } from 'react';
 import { useBandWords } from '../../lib/bandApi';
@@ -41,6 +46,8 @@ export interface RevealDraft {
 }
 export interface BandRevealProps {
   check: BandCheckView;
+  /** A monthly check: the band being worked on now, so a reading that leans away is said as such (C's 6.3). */
+  stage?: RelationshipKey | null;
   initial?: RevealDraft | null;
   onDraft?: (d: RevealDraft) => void;
   onSend: (value: BandConfirmBody, label: string) => void;
@@ -58,7 +65,7 @@ const PHONE_LINES = 2;
  * the card instead when a heavy feeling moved the finding down), and that a band compares picks with each other, not with other people.
  * No number and nothing of the scale.
  */
-export function BandReveal({ check, initial, onDraft, onSend }: BandRevealProps) {
+export function BandReveal({ check, stage = null, initial, onDraft, onSend }: BandRevealProps) {
   const w = useBandWords('reveal', check.id, check.bank);
   const [picking, setPicking] = useState(initial?.picking ?? false);
   const [pick, setPick] = useState<RelationshipKey | null>(initial?.pick ?? null);
@@ -90,8 +97,13 @@ export function BandReveal({ check, initial, onDraft, onSend }: BandRevealProps)
   const alt = check.alternative;
   const picked = check.mostKeys.map((k) => items[k]?.text ?? '').filter(Boolean);
   const parts = REVEAL_PARTS.map((p) => ({ p, text: items[revealKey(f, p)]?.text ?? '' })).filter((x) => x.text);
-  const yes = () => onSend({ how: 'yes' }, 'Yes, that’s me.');
+  // A monthly check whose picks lean away from the band being worked on (C's 6.3): staying is the default; lower is a switch on a yes, and
+  // higher is never one tap (moving up is the moving-on offer's).
+  const away = check.kind === 'monthly' && stage && stage !== f ? (bandIndex(f) < bandIndex(stage) ? 'lower' : 'higher') : null;
+  const said = revealWords(check);
+  const yes = () => onSend({ how: 'yes' }, away === 'lower' ? `${moveToLabel(f)}.` : 'Yes, that’s me.');
   const closer = () => alt && onSend({ how: 'alternative' }, `${closerToLabel(alt)}.`);
+  const stay = () => stage && onSend({ how: 'picked', band: stage }, `${stayWithLabel(stage)}.`);
   const mine = () => pick && onSend({ how: 'picked', band: pick }, `My band is ${nameOf(pick)}.`);
   return (
     <div>
@@ -100,8 +112,14 @@ export function BandReveal({ check, initial, onDraft, onSend }: BandRevealProps)
           <Avatar relationship={f} size={48} decorative />
           <p className="m-0 text-subhead font-semibold">{characterTitle(f)}</p>
         </div>
-        <p className="mt-sm m-0 text-title3">{check.heavy && alt ? revealOpenerHeavy(f, alt) : revealOpener(f)}</p>
-        {!check.heavy && <p className="mt-xs m-0 text-callout">{REVEAL_LIVE}</p>}
+        <p className="mt-sm m-0 text-title3">{away ? monthlyLeanLine(f) : said.opener}</p>
+        {away === 'lower' && <p className="mt-xs m-0 text-callout">{LOWER_READING}</p>}
+        {!away && said.own && <p className="mt-xs m-0 text-callout">{said.own}</p>}
+        {/* The whole picture right after the opener (the founder: "why is the band list not shown?"), never under a held button. */}
+        <div className="mt-sm">
+          <BandPicture finding={f} alternative={alt} closeBehind={check.closeBehind} />
+        </div>
+        {!check.heavy && !away && <p className="mt-sm m-0 text-callout">{REVEAL_LIVE}</p>}
         {picked.length > 0 && (
           <>
             <p className="mt-sm m-0 text-subhead font-semibold">{REVEAL_PICKED}</p>
@@ -114,33 +132,48 @@ export function BandReveal({ check, initial, onDraft, onSend }: BandRevealProps)
             </ul>
           </>
         )}
-        <div className="mt-sm">
-          <BandPicture finding={f} alternative={alt} closeBehind={check.closeBehind} />
-        </div>
-        {check.closeBehind && alt && <p className="mt-sm m-0 text-subhead">{closeBehindLine(alt)}</p>}
-        <p className="mt-sm m-0 text-subhead font-semibold">{bandStartLine(planFromBand(f))}</p>
+        {check.closeBehind && alt && !away && <p className="mt-sm m-0 text-subhead">{closeBehindLine(alt)}</p>}
+        {!away && <p className="mt-sm m-0 text-subhead font-semibold">{bandStartLine(planFromBand(f))}</p>}
       </div>
 
-      {!picking && (
-        <StickyAction label="Your band">
-          <ChatActions full next="Yes, that’s me" onNext={yes} />
-        </StickyAction>
+      {/* Not held (C's 6.2, the lead's call 14): the picture and the lines stay in view, and nothing covers them on a phone. */}
+      {away && stage ? (
+        <div className="mt-sm flex flex-col gap-xs">
+          <Button full onClick={stay}>
+            {stayWithLabel(stage)}
+          </Button>
+          {away === 'lower' && (
+            <>
+              <Button variant="outline" full onClick={yes}>
+                {moveToLabel(f)}
+              </Button>
+              <p className="m-0 text-center text-caption text-ink-soft">{circleAgainLine(f)}</p>
+            </>
+          )}
+          <Button variant="outline" full expanded={picking} onClick={() => setPicking((p) => !p)}>
+            Let me pick
+          </Button>
+        </div>
+      ) : (
+        <>
+          {!picking && <ChatActions full next="Yes, that’s me" onNext={yes} />}
+          <div className="fill-row-all mt-xs flex flex-wrap gap-xs">
+            {picking && (
+              <Button variant="outline" onClick={yes}>
+                Yes, that’s me
+              </Button>
+            )}
+            {alt && (
+              <Button variant="outline" onClick={closer}>
+                {closerToLabel(alt)}
+              </Button>
+            )}
+            <Button variant="outline" expanded={picking} onClick={() => setPicking((p) => !p)}>
+              Let me pick
+            </Button>
+          </div>
+        </>
       )}
-      <div className="fill-row-all mt-xs flex flex-wrap gap-xs">
-        {picking && (
-          <Button variant="outline" onClick={yes}>
-            Yes, that’s me
-          </Button>
-        )}
-        {alt && (
-          <Button variant="outline" onClick={closer}>
-            {closerToLabel(alt)}
-          </Button>
-        )}
-        <Button variant="outline" expanded={picking} onClick={() => setPicking((p) => !p)}>
-          Let me pick
-        </Button>
-      </div>
       {picking && (
         <div className="mt-sm rounded-tile bg-paper p-sm">
           <p id={`${ids}-pick`} className="m-0 text-subhead font-semibold">

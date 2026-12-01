@@ -9,6 +9,7 @@ In this lesson you'll learn:
 - What waits on her life map: her practices, what holds her back, the rest of her focus and the whole map.
 - What a pillar page holds, including its 7RP reference.
 - How her monthly check asks the same lines and moves her on.
+- How the band finder pilot works for Arjun: his picks, the reveal, his Pillars, his circle and his monthly band check.
 - What an admin can and cannot see.
 
 ## The seven pillars
@@ -101,7 +102,7 @@ Her routine starts tomorrow morning on Daily, built from her times. Family waits
 
 ## The 7RP reference on each pillar
 
-Riya opens Servitude's page. Under the pyramid sits a closed fold, **7RP reference**. It is on every pillar page, set up or not. Opened, it shows what the 7RP table pairs with that relationship, drawn from old traditions, in four closed parts.
+Riya opens Servitude's page. Under the pyramid sits a closed fold, **7RP reference**. It is on every pillar page, set up or not. Opened, it shows what the 7RP table pairs with that relationship, drawn from old traditions, as five pictures she swipes between: Place, Body, Who, Shadow and Way up.
 
 It is a tradition to reflect with, not advice and not science. It loads only for someone signed in, and only once the fold opens.
 
@@ -123,6 +124,23 @@ A month after that, Family holds at Courage again. Bumling names the next relati
 
 The chat ends with the day her next check is due. On Daily, **By context** and **Plan my week** now bring Friends forward too. Her pillar cards, each pillar's page and her life map read this check's map.
 
+## The band finder pilot: Arjun's session
+
+Arjun is on the band finder pilot. A super admin added him on **Admin**, **Band finder**, **Pilot**, with the team's own read of his band. He said yes to the pilot, so his session opens with the seven bands, not the short session. Everyone not on the pilot keeps the short session until the switch on that tab is on.
+
+1. **The seven bands:** a list with one plain line each, Servitude at the base, with no colours. He taps **Next**.
+2. **The picks:** seven sets of three (most and least like him), seven kind words (two most, two least), three pairs on one screen (this or that), a real situation (most and least), and two lines on a five-step scale. Each screen moves on only when he taps **Next**. A tap only picks.
+3. **His own answer:** two plain questions, where he spends most of his days and where he feels most stuck, each a pick from the seven bands. They come after the other picks, so they never steer them.
+4. **A feeling:** only when his answers could name Teachers or Faith.
+5. **What he carries:** up to three of six lines, or **None of these**, or his own words through **Add your own**.
+6. **The reveal:** his picks and his own answer both point to green, Love, so it says so in one line. When they differ, it names both. A close call goes to the lower band first, with the other offered as **Closer to**. Teachers or Faith come first only with a clear lead, and a heavy feeling puts a lower band first. He taps **Yes, that's me**.
+7. **Where he sits inside it:** one pick of three lines, from the shadow side to the light side.
+8. **His days and his plan:** "Work on Love, with Yourself alongside. Then Yourself becomes your main focus." His five areas follow his band's order, and **What you carry** shows his lines, for him alone. He signs, and two pyramids are built from their templates: Love's and Yourself's.
+
+His Pillars now shows his seven bands with their states, two cards (Working on now and Alongside, each with its next task), one line on how he is moving, his circle, and a link to **Your plan**, where his life map lives. The circle fills from four quarters: See it, Notice it (the Journal's morning and evening cards), Practise it (his band's practice in the morning routine) and Live it (tasks in Love). It never goes down.
+
+His monthly check comes about thirty days on, with a halfway note about fifteen days before. It asks the same kinds of question from a second set of lines, and starts with "Last time: green." Each line he carried comes back with **Yes, still** or **Lighter now**. A lower finding says "Seeing more of the shadow is part of the work." and offers **Stay with Love** first. A higher one never moves him in one tap. When his marker reads the light side on two checks in a row, at least three weeks apart, Pillars offers to move him on, and only his yes does it.
+
 ## What an admin checks
 
 The strategy session and Pillars are core. You cannot switch them off for anyone, and they are always open.
@@ -143,7 +161,14 @@ The strategy session and Pillars are core. You cannot switch them off for anyone
 14. **Two checks, three weeks apart:** moving on waits for two checks in a row at Courage, at least three weeks apart. A second check the same day counts as one look.
 15. **The focus is hers:** only her own focus card changes it. If two tabs change it at once, the second says "Your focus changed somewhere else. Here it is now." The monthly check needs a map, so someone with none is offered the strategy session first.
 16. **The 7RP reference:** its words live in the app's code, so no admin screen edits them. It reaches only a signed-in person, never AI chat, the public site or an email. It is a tradition, not medical advice. If a member asks whether it can help a pain, point them to a doctor.
+17. **The band finder's tab:** **Admin**, **Band finder** has three parts. **Every line** lists each line the finder can show, for a founder to mark OK or say what should change. **Pilot** lists the people you've coached, with your own read of each one's band, their finding, and whether they match, on all their answers and on the picks alone. **Open to everyone** stays shut until every line is OK and 8 of 10 pilot people match. A check taken before the lines last changed reads **Taken on older lines**: use **Ask them again**.
+18. **What the team sees:** for a pilot person who said yes, the finding and the band they chose, never their picks. Nobody on the team ever sees what a member carries, their own words, their circle or their morning and evening cards.
+19. **A band user's Pillars:** it has a different shape on purpose. No pillar cards, no inline life map and no Not to do fold. Their life map, practices and contract are on **Your plan**, and Not to do is on Daily.
+20. **The reveal's own answer:** if a member says the app named another band than they said, read their reveal with them. A clear lead from the picks stands, with their own answer as **Closer to**. A close call goes lower first. Teachers or Faith are only named from their own answer, never offered in one tap. They can always pick their own band with **Let me pick**.
+21. **A monthly band check that did not come:** the halfway note goes about fifteen days before the due day and the due note on the day, each from nine in their own time zone. Check the zone in **Your details**, and the monthly review's date on **Your plan**. A check they skip stays due.
+22. **Why moving on is not offered yet:** it needs the light side on two checks in a row, at least three weeks apart, on the same band. A newer check not yet confirmed hides it, and **Stay here a while** hides it until a later check. The circle never blocks it.
+23. **Clear my pillars:** at the foot of Pillars, it clears every pyramid and every task not ticked. Its switch, **Also clear my strategy session**, takes the session's checks, band, routine, practices and contract too. Xp, badges and ticked tasks stay, and a coach's log reads "Cleared their pillars". No admin screen undoes it.
 
 ## The bottom line
 
-Pillars is the heart of the app. A few quick taps give Riya what needs work, the area that matters most, a routine, a signed plan and her first pyramid. Each monthly check asks the same lines, shows how she has moved, and moves her on once a focus pillar holds at Courage two checks in a row. As an admin, you keep it open, make coaches carefully, and never look inside.
+Pillars is the heart of the app. A few quick taps give Riya what needs work, the area that matters most, a routine, a signed plan and her first pyramid. Each monthly check asks the same lines, shows how she has moved, and moves her on once a focus pillar holds at Courage two checks in a row. The band finder pilot asks a few more kinds of question and finds one band to start from. As an admin, you keep it open, make coaches carefully, read the finder's lines before it opens, and never look inside.

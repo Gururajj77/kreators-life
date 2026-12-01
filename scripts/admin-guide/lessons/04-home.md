@@ -3,22 +3,22 @@ Riya opens kreators.app on a busy morning. She has two edits due and a Reel to p
 
 In this lesson you'll learn:
 
-- What sits at the top of Home, and in what order.
+- What sits at the top of Home, and in what order: the line of the day, her card, water, then Breathe and focus.
 - How Riya logs water and sets her own reminders.
 - How Breathe and focus, the daily brief and Getting started work.
 - How to read xp and Up next, and what an admin can change.
 
-## Step one: the header
+## Step one: the line of the day
 
-Home opens with a dark card. It shows the date, "Hi, Riya!" and three quick links: her level, her streak and today's mood. Beside them:
+Home opens with one short line for the day, at the very top. It takes turns: a line from a philosopher, then a line written for the app. Every line is shown once before any comes back. **Another line** shows a new one when she wants it. It costs nothing to set up. It is just there.
 
-- **My page:** opens her public page.
-- **Her picture:** opens the Profile tab.
-- **Search anything:** a search box. Results show right under it as she types: apps, help, her tasks, her journal, people and more.
+## Step two: her card
+
+Right under it is her own card. **My page**, her public page, sits at its top left, and her picture at its top right opens the Profile tab. Then the date, "Hi, Riya!" and three quick links: her level, her streak and today's mood. **Search anything** sits at the card's foot. Results show right under it as she types: apps, help, her tasks, her journal, people and more.
 
 Her Inbox has no bell on this card. The bell at the top of the app opens it, with a count of what is unread.
 
-## Step two: water and reminders
+## Step three: water and reminders
 
 Next is **Water and reminders**. Riya taps **+ Glass** each time she drinks. The card opens into three tabs.
 
@@ -30,13 +30,9 @@ The Reminders tab also lists her tasks tagged Remember.
 
 > **Pro tip:** there are no water notes. Someone who wants a nudge adds their own reminder.
 
-## Step three: the line of the day
-
-Under it sits one short line for the day. It takes turns: a line from a philosopher, then a line written for the app. Every line is shown once before any comes back. **Another line** shows a new one when she wants it. It costs nothing to set up. It is just there.
-
 ## Step four: Breathe and focus
 
-Next is **Breathe and focus**, the same panel as in Mindfulness. It shows here while Mindfulness is not hidden. It has four tabs.
+Next is **Breathe and focus**, the same panel as in Mindfulness. It shows here while Mindfulness is not hidden. On a phone it starts as one row with today's focus minutes, and a tap opens the whole panel; a running clock keeps it open. It has four tabs.
 
 1. **Breathe:** breathe with circles that fill. Calm exhale is the first pattern. A finished breath logs mindful minutes.
 2. **Timer:** one countdown, no breaks.
@@ -49,7 +45,9 @@ Riya picks Pomodoro, sets 50 minutes on the ruler and taps **Start**. The clock 
 
 **Your daily brief** shows three things that changed and three next steps, from her own numbers. The steps never point at an app she has hidden. It runs on set steps, so it never spends credits.
 
-After her strategy session, **Start here** sits under the next steps. It is one line for the area of life she works on first, like "Start with Emotional. Next for Family: Call Mum". She taps it to go where that step is done. It shows while Life or that area's own app is on.
+With a band from the band finder, one line sits under the next steps instead, like "Love: tonight's reflection is waiting. Your circle is half full." It opens the Journal while a card waits, or Pillars after. Start here never shows for a band user.
+
+Without a band, after her strategy session, **Start here** sits under the next steps. It is one line for the area of life she works on first, like "Start with Emotional. Next for Family: Call Mum". She taps it to go where that step is done. It shows while Life or that area's own app is on.
 
 Her life plan adds two next steps. **Your monthly check is due** shows once the day of her check has come, and opens the check: a few quick taps on the same lines as last time. And when Life and that area's app are both hidden, Start here cannot show, so its line joins her next steps instead.
 

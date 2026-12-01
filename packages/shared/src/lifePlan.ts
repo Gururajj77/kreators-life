@@ -12,6 +12,7 @@ import type { SetupAnswers } from './setup.ts';
 import type { Sounds } from './sessionSounds.ts';
 // The band finder’s leaf (2026-12-01, round 12): it imports only core.ts and life.ts, so reading it here makes no cycle.
 import { BAND_RANK_REASON } from './band.ts';
+import type { MarkerStep } from './band.ts';
 
 // ---------------------------------------------------------------------------
 // The life plan (2026-11-29, the founder): the engine under the strategy session, the monthly check, Home and Life. One subpath export,
@@ -749,17 +750,35 @@ export interface CheckReminderStep {
   send: string | null;
   /** When to look at this person next (an ISO instant), or null for not until another check is kept. */
   remindAt: string | null;
+  /**
+   * A band user's halfway note (2026-12-01, round 12, workflow C; the founder's plan: "around day 15, a halfway note"): the halfway day to send
+   * it for now, or null. Present only when `half` was asked.
+   */
+  sendHalf?: string | null;
 }
+/** How many days before the monthly check's due day a band user's halfway note goes (the lead's call: day 15 of a month of thirty). */
+export const BAND_HALF_DAYS = 15;
 /**
  * One person's monthly check reminder, as the cron reads it (the one rule, pure): before nine on the due day it only waits for nine there;
  * from nine, one note within the window (`windowMin`, an hour unless the ticks fell behind), never sent late; then, with a contract, the
  * next monthly review's nine, else nothing more until the next check (the plan's next check never moves on without a contract). A day
  * already gone by sends nothing.
+ *
+ * `half` (a band user only, 2026-12-01, round 12, workflow C): before the due day's nine the person is looked at first on the halfway day's
+ * nine (BAND_HALF_DAYS before the due day), when one note (`sendHalf`) goes within the window, never late, and then at the due day's nine as
+ * before. Everyone else reads exactly as before.
  */
-export function checkReminderStep(input: { due: string | null; today: string; now: Date; zone: string; windowMin: number; contract: boolean }): CheckReminderStep {
+export function checkReminderStep(input: { due: string | null; today: string; now: Date; zone: string; windowMin: number; contract: boolean; half?: boolean }): CheckReminderStep {
   const { due, today, now, zone } = input;
   if (!due || !DATE_PATTERN.test(due) || !DATE_PATTERN.test(today)) return { send: null, remindAt: null };
   const at = zonedToUtc(due, CHECK_NOTE_MINUTES, zone).getTime();
+  if (input.half && now.getTime() < at) {
+    const h = addDays(due, -BAND_HALF_DAYS);
+    const hAt = zonedToUtc(h, CHECK_NOTE_MINUTES, zone).getTime();
+    if (now.getTime() < hAt) return { send: null, remindAt: new Date(hAt).toISOString(), sendHalf: null };
+    const onTime = h === today && now.getTime() - hAt <= input.windowMin * 60_000;
+    return { send: null, remindAt: new Date(at).toISOString(), sendHalf: onTime ? h : null };
+  }
   if (due > today || now.getTime() < at) {
     // Never the same instant again in a loop: a zone the clock disagrees with waits an hour.
     return { send: null, remindAt: new Date(at > now.getTime() ? at : now.getTime() + 60 * 60_000).toISOString() };
@@ -1117,7 +1136,7 @@ export interface LifePlanInputs {
   away: RelationshipKey[];
   /**
    * The band of the newest check when the band finder made it (2026-12-01, round 12), else null. Screens read a band plan from it: the areas
-   * follow the band’s order until moved, and a band plan has no due check and no "Next check on" until workflow C. Optional only so an
+   * follow the band’s order until moved, and its monthly check falls due like any other (workflow C, 2026-12-01). Optional only so an
    * answer from before it still reads.
    */
   band?: RelationshipKey | null;
@@ -1141,6 +1160,12 @@ export interface LifePlanView {
    * the past while a missed check waits; else RECHECK_DAYS after the last check's day. Equal to `nextCheck` until that day goes by.
    */
   dueOn: string | null;
+  /**
+   * The open band stage (2026-12-01, round 12, workflow C): the band being worked on and where the person sits inside it, as a step, never
+   * its name (the name is the founder's table's words). Set by GET /session from the open `band_stages` row, for the owner and for AI chat
+   * when the plan is open to it; absent or null with no band. `lifePlanForAi` reads it as a side.
+   */
+  bandStage?: { band: RelationshipKey; marker: MarkerStep | null } | null;
 }
 export interface ProgressCheck {
   id: string;
@@ -1178,6 +1203,8 @@ export function lifePlanView(input: {
   monthly?: string | null;
   /** The contract's monthly review as stored, not stepped on (`dueOn`); `monthly` when not given. */
   dueMonthly?: string | null;
+  /** The open band stage, passed through to `bandStage` when given (2026-12-01, round 12, workflow C). */
+  bandStage?: LifePlanView['bandStage'];
 }): LifePlanView {
   const latest = input.checks[0] ?? null;
   const prev = input.checks[1] ?? null;
@@ -1193,7 +1220,8 @@ export function lifePlanView(input: {
   const lastDay = own && DATE_PATTERN.test(own) ? own : null;
   const monthly = input.monthly && DATE_PATTERN.test(input.monthly) ? input.monthly : null;
   const stored = input.dueMonthly === undefined ? monthly : input.dueMonthly && DATE_PATTERN.test(input.dueMonthly) ? input.dueMonthly : null;
-  // A band check (2026-12-01, round 12) has no monthly check yet: no day it falls due and no "Next check on" until workflow C builds one.
+  // A band check (2026-12-01, round 12) is a check like any other for when the next one falls due (workflow C, the monthly band check): the
+  // contract's monthly review, else RECHECK_DAYS after the newest check's own day, a monthly band row included.
   const band = latest?.band ?? null;
   return {
     inputs: {
@@ -1215,8 +1243,9 @@ export function lifePlanView(input: {
     suggested: { pillars: suggestedPillars(problems, areas, away), apps: suggestedApps(areas) },
     checks: input.checkCount,
     lastCheck: lastDay,
-    nextCheck: band ? null : nextCheckFrom(monthly, lastDay),
-    dueOn: band ? null : nextCheckFrom(stored, lastDay),
+    nextCheck: nextCheckFrom(monthly, lastDay),
+    dueOn: nextCheckFrom(stored, lastDay),
+    ...(input.bandStage !== undefined ? { bandStage: input.bandStage } : {}),
   };
 }
 /**

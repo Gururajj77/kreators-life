@@ -9,11 +9,14 @@ import { LIVE_CALL_CENTS, PAYMENTS_LIVE, PLAN_CURRENCY, PLAN_DAYS, PLANS } from 
 import { BOOK_AUTHOR, BOOKS } from './books.ts';
 import { formatCount } from './core.ts';
 import { MODULE_BY_KEY } from './modules.ts';
-import { money } from './money.ts';
+import { money, shopFeePercent } from './money.ts';
 import { CARD_GAMES, REWARDS } from './rewards.ts';
 import { AFFILIATE_SHARE, MIN_AGE } from './account.ts';
 import { FOCUS_PRESETS } from './focus.ts';
 import { MAX_DEVICES } from './studio.ts';
+
+/** The Shop's fee as words, from SHOP_FEE_BPS (money.ts), so a changed fee changes every page that names it (2026-12-01, round 12, r3-17). */
+const FEE = shopFeePercent();
 
 /** The production origin when nothing else names one (`PUBLIC_URL` in the Worker, `SITE_URL` at build time). */
 export const DEFAULT_SITE_URL = 'https://kreators.app';
@@ -98,9 +101,9 @@ const MAIN_PAGES: readonly PageMeta[] = [
   {
     path: '/pricing',
     title: T('Pricing: what’s free and what costs money'),
-    description: `You can use kreators.app every day for free. The Shop takes 5% of a sale, and typing to the assistant needs a plan from ${money(PLANS.pro.priceCents, PLAN_CURRENCY)} for ${PLAN_DAYS} days${PAYMENTS_LIVE ? '' : ', not on sale yet'}.`,
+    description: `You can use kreators.app every day for free. The Shop takes ${FEE} of a sale, and typing to the assistant needs a plan from ${money(PLANS.pro.priceCents, PLAN_CURRENCY)} for ${PLAN_DAYS} days${PAYMENTS_LIVE ? '' : ', not on sale yet'}.`,
     h1: 'Pricing',
-    opening: `kreators.app is free to start and free to stay. The daily game, your seven pillars and every app you switch on cost nothing, Agency included. Three things cost money. The Shop takes 5% of each sale, and typing to the assistant needs a plan from ${money(PLANS.pro.priceCents, PLAN_CURRENCY)} for ${PLAN_DAYS} days. ${PAYMENTS_LIVE ? `An optional live call costs ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}.` : `That plan and an optional ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)} live call are not on sale yet.`}`,
+    opening: `kreators.app is free to start and free to stay. The daily game, your seven pillars and every app you switch on cost nothing, Agency included. Three things cost money. The Shop takes ${FEE} of each sale, and typing to the assistant needs a plan from ${money(PLANS.pro.priceCents, PLAN_CURRENCY)} for ${PLAN_DAYS} days. ${PAYMENTS_LIVE ? `An optional live call costs ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}.` : `That plan and an optional ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)} live call are not on sale yet.`}`,
   },
   {
     path: '/terms',
@@ -281,8 +284,8 @@ const FEATURE_HEAD: Readonly<Record<string, { title: string; description: string
   cards: { title: 'Games: card games for dates, friends and you', description: `Games on kreators.app has ${inWords(CARD_GAMES.length)} card games, from a first date to your hidden self. Unlock one with points from Rewards and it’s yours for good, to play on screen.` },
   shop: {
     title: 'Shop: sell courses, downloads and sessions',
-    description: 'Shop on kreators.app is where you sell courses, downloads and sessions people book with you. Coupons and refunds are there when you need them. We take 5% of a sale.',
-    opening: `Shop is the kreators.app store for creators. Sell a course whose lessons open over time, a download, a membership or a session people book with you. Each product gets its own link and shows up on your public page. We take 5% of each sale, and nothing up front.${PAYMENTS_LIVE ? '' : ' Points work today. Money checkout stays in test mode until payments are switched on.'}`,
+    description: `Shop on kreators.app is where you sell courses, downloads and sessions people book with you. Coupons and refunds are there when you need them. We take ${FEE} of a sale.`,
+    opening: `Shop is the kreators.app store for creators. Sell a course whose lessons open over time, a download, a membership or a session people book with you. Each product gets its own link and shows up on your public page. We take ${FEE} of each sale, and nothing up front.${PAYMENTS_LIVE ? '' : ' Points work today. Money checkout stays in test mode until payments are switched on.'}`,
   },
   profile: {
     title: 'Public page: your link-in-bio page',
@@ -427,7 +430,7 @@ const faqCount = (n: number): string => FAQ_NUMBER_WORDS[n] ?? formatCount(n);
 
 /** The doubts a first-time visitor has, most common first. Each answer accepts the worry, then answers it. The devices, the age, the prices and the payments switch are read from the code. */
 export const SITE_FAQ: { q: string; a: string }[] = [
-  { q: 'What’s the catch?', a: `Fair question. The daily game and every app cost nothing, and they stay that way. That includes Agency, and we take nothing from what you invoice. Three things cost money. Typing to the assistant needs a plan, because the AI behind it costs us money${PAYMENTS_LIVE ? '' : ', and plans are not on sale yet'}. The Shop keeps 5% when you sell. And an optional live call with a coach costs ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}${PAYMENTS_LIVE ? '' : ', also not on sale yet'}. Partner links in the Store may earn us a share, and each card says so.` },
+  { q: 'What’s the catch?', a: `Fair question. The daily game and every app cost nothing, and they stay that way. That includes Agency, and we take nothing from what you invoice. Three things cost money. Typing to the assistant needs a plan, because the AI behind it costs us money${PAYMENTS_LIVE ? '' : ', and plans are not on sale yet'}. The Shop keeps ${FEE} when you sell. And an optional live call with a coach costs ${money(LIVE_CALL_CENTS, PLAN_CURRENCY)}${PAYMENTS_LIVE ? '' : ', also not on sale yet'}. Partner links in the Store may earn us a share, and each card says so.` },
   { q: 'How is this different from self-help?', a: 'Most self-help picks one part of your life, like money or sleep. Here you work on all seven relationships at once, because each one holds up the others. When things wobble at home, your work feels it too. And the plan isn’t something you read once. You tick it, one small act and one task a day, on pyramids you built.' },
   { q: 'I run a small agency. Is this for me?', a: 'Yes, if you make content for clients, as an agency or on your own. Each client gets a board where their videos and posts move from idea to published, with your hours, invoices and agreements beside them. You can share one page with the client, and they approve or send back what’s waiting.' },
   { q: 'What can my client see?', a: 'Only what you switch on, like what’s waiting for their okay or what’s already live. You also decide whether they can approve or leave a note. They never see your fee for each piece, your private notes, your hours line by line or your other clients. And Open preview lets you check their page before you send the link.' },

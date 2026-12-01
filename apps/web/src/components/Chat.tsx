@@ -2,7 +2,7 @@ import { characterTitle, hostName, type Host, type IconName } from '@kreators/sh
 import gsap from 'gsap';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
 import { useReducedMotion } from 'motion/react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { ArrowRight, ArrowUp, Check, Square } from 'lucide-react';
 import { AppIcon } from './AppIcon';
@@ -13,6 +13,7 @@ import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { FocusPill } from './FocusPill';
 import { StartOver } from './StartOver';
+import { StickyAction } from './StickyAction';
 import { ThemeToggle } from './ThemeToggle';
 
 gsap.registerPlugin(ScrollToPlugin);
@@ -371,6 +372,43 @@ export function ChoiceChips({ choices, onPick, wide = false, full = false }: { c
           </button>
         ),
       )}
+    </div>
+  );
+}
+
+/**
+ * A pick among a few values, then the card's button (2026-12-01, round 12 C; the founder: "allow to go next only on button press right now
+ * selecting things does that which is not good ux"): a real radio group of the choices, cards when a choice has a line under it, and one
+ * button, off until a choice is picked. A pick only selects; an arrow key only moves it (a browser's own radios); the button, or Enter on
+ * it, moves on. A chip that is an action (Start, Carry on, Yes, go ahead) stays a chip in `ChoiceChips`.
+ */
+export function ChoicePick({ choices, initial = null, next = 'Next', label = 'Your answer', onPick }: { choices: ChatChoice[]; initial?: string | null; next?: string; label?: string; onPick: (c: ChatChoice) => void }) {
+  const [value, setValue] = useState<string | null>(initial && choices.some((c) => c.value === initial) ? initial : null);
+  const ids = useId();
+  const picked = choices.find((c) => c.value === value) ?? null;
+  return (
+    <div>
+      <div role="radiogroup" aria-label={label} className="flex flex-col gap-xs">
+        {choices.map((c) => {
+          const on = value === c.value;
+          return (
+            <label
+              key={c.value}
+              className={`toy relative block w-full cursor-pointer rounded-tile border-2 p-sm text-left has-[input:focus-visible]:outline-[3px] has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:var(--focus-ring,var(--deep-self))] ${on ? 'border-ink bg-ink text-on-ink' : 'toy-flat border-line bg-card text-ink'}`}
+            >
+              <input type="radio" name={`${ids}-pick`} value={c.value} checked={on} onChange={() => setValue(c.value)} className="sr-only" />
+              <span className="block text-headline">
+                <Mark c={c} />
+                {c.label}
+              </span>
+              {c.blurb && <span className={`block text-subhead ${on ? 'text-on-ink' : 'text-ink-soft'}`}>{c.blurb}</span>}
+            </label>
+          );
+        })}
+      </div>
+      <StickyAction label={label}>
+        <ChatActions full next={next} ready={picked !== null} onNext={() => picked && onPick(picked)} />
+      </StickyAction>
     </div>
   );
 }

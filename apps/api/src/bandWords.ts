@@ -15,6 +15,13 @@ import type { RelationshipKey } from '@kreators/shared';
  * bank a another way. Nothing here claims anything: no practice, sound or habit is said to heal, cure or change the body (the reference
  * check's never list), and every practice is one the 7RP card already allows.
  *
+ * Workflow C (2026-12-01, the founder's asks of that day, "mix and match more types of questions to be more decisive", "questions that directly
+ * answer how or where a person operates most of the time and where they feel stuck", "what about insecurities and probable questions list
+ * generated for journals") added six kinds, 83 items (378 in all): `pr` this or that (two snag lines a band a bank, other snags than its set
+ * lines), `sc` one core line a band a bank for a five-step scale, `bl` each band's one plain line (its theme, never a snag), `d.days` and
+ * `d.stuck` his two direct questions word for word, `in` what you carry (two insecurities a band, from his Emotional Block and Core Illusion
+ * cells, and its two stems) and `ji` one journal question for each carried line. The stems of the finder's questions live only here.
+ *
  * Where it may be read: only by someone signed in, through a session route (no-store) that sends a key's words, never through a web chunk
  * (a file under /assets/ opens with no session), packages/shared, the public site and its .md copies, llms.txt, public Help, an email, an
  * inbox note's words, a log line, the export or AI chat. What a person picks is stored by key, never by its words. The keys follow
@@ -204,6 +211,48 @@ export const BAND_WORDS: readonly BandWord[] = [
   { key: 'w.guru', band: TE, text: 'Wise', from: [AFFIRMATION, 'Jung Primary Archetype'] },
   { key: 'w.divine', band: FT, text: 'Peaceful', from: [PRIMARY] },
 
+  // ------------------------------------------------------------------ This or that (workflow C): two snag lines a band a bank, other snags than its set lines
+  // Shown in three pairs between the three leading bands (PAIR_LAYOUT in shared): each band's line 1 in its first pair, line 2 in its second.
+  // Every line is an everyday snag of the same weight, from his Temptation, Triggered Emotion, Reverse Logics or Inner Child Pattern cells;
+  // bank b says bank a's snag another way, from the same cells. The stem is not Discover's "Which is more like you?".
+  { key: 'pr', band: null, text: 'Which of the two is more like you?', from: [OURS] },
+  // Servitude: control kills trust (handing things over); distraction.
+  { key: 'pr.a.servant_leader.1', band: SL, text: 'Letting others do a job their own way makes me uneasy.', from: [REVERSE, INNER_CHILD] },
+  { key: 'pr.a.servant_leader.2', band: SL, text: 'Small distractions eat up the hours I set aside for work.', from: [SHADOW] },
+  // Friends: people-pleasing; the Rescuer who overgives.
+  { key: 'pr.a.friendship.1', band: FR, text: 'I say yes to things I don’t want, so people keep liking me.', from: [SHADOW] },
+  { key: 'pr.a.friendship.2', band: FR, text: 'I give more to friends than I get back, and say nothing.', from: [INNER_CHILD, SHADOW] },
+  // Family: jealousy kills peace; the Enabler.
+  { key: 'pr.a.parent_child.1', band: FA, text: 'When someone gets what I hoped for, I stay jealous for days.', from: [REVERSE] },
+  { key: 'pr.a.parent_child.2', band: FA, text: 'I make excuses for people who let me down.', from: [INNER_CHILD] },
+  // Love: a fantasy of someone; testing whether they care (the Clingy Child, grasping).
+  { key: 'pr.a.lover_partner.1', band: LO, text: 'I get attached to who I imagine someone is, not who they are.', from: [SHADOW] },
+  { key: 'pr.a.lover_partner.2', band: LO, text: 'When I feel unsure of someone, I test how much they care.', from: [INNER_CHILD, TRIGGERED] },
+  // Yourself: doubt kills confidence; the fog.
+  { key: 'pr.a.self.1', band: YO, text: 'I second-guess my choices long after I make them.', from: [REVERSE, SHADOW] },
+  { key: 'pr.a.self.2', band: YO, text: 'Under pressure, my mind goes blank.', from: [TRIGGERED] },
+  // Teachers: new ideas without grounding; the Victim's blame of whoever advised (never despair).
+  { key: 'pr.a.guru.1', band: TE, text: 'I jump from one new idea to the next without testing any.', from: [SHADOW] },
+  { key: 'pr.a.guru.2', band: TE, text: 'When advice doesn’t work out, I blame whoever gave it.', from: [INNER_CHILD, TRIGGERED] },
+  // Faith: pride kills surrender; ego kills growth, and the image (never despair).
+  { key: 'pr.a.divine.1', band: FT, text: 'Saying ‘I was wrong’ is one of the hardest things for me.', from: [REVERSE] },
+  { key: 'pr.a.divine.2', band: FT, text: 'I’d rather look like I have it together than learn in front of others.', from: [REVERSE, SHADOW] },
+  // Bank b.
+  { key: 'pr.b.servant_leader.1', band: SL, text: 'I find it hard to step back and let people do the work.', from: [REVERSE, INNER_CHILD] },
+  { key: 'pr.b.servant_leader.2', band: SL, text: 'I lose whole afternoons to little things that don’t matter.', from: [SHADOW] },
+  { key: 'pr.b.friendship.1', band: FR, text: 'I go along with plans I’d rather skip, just to stay liked.', from: [SHADOW] },
+  { key: 'pr.b.friendship.2', band: FR, text: 'I’m always the one helping others, and rarely the one helped.', from: [INNER_CHILD, SHADOW] },
+  { key: 'pr.b.parent_child.1', band: FA, text: 'Envy about what others have keeps stealing my calm.', from: [REVERSE] },
+  { key: 'pr.b.parent_child.2', band: FA, text: 'I cover for other people’s mistakes, even when it costs me.', from: [INNER_CHILD] },
+  { key: 'pr.b.lover_partner.1', band: LO, text: 'I fall for the idea of a person before I really know them.', from: [SHADOW] },
+  { key: 'pr.b.lover_partner.2', band: LO, text: 'I set little tests to see who really cares about me.', from: [INNER_CHILD, TRIGGERED] },
+  { key: 'pr.b.self.1', band: YO, text: 'Once I decide something, I keep wondering if I got it wrong.', from: [REVERSE, SHADOW] },
+  { key: 'pr.b.self.2', band: YO, text: 'When things get tense, I can’t think straight.', from: [TRIGGERED] },
+  { key: 'pr.b.guru.1', band: TE, text: 'Each new method excites me, until the next one comes along.', from: [SHADOW] },
+  { key: 'pr.b.guru.2', band: TE, text: 'If a plan someone gave me fails, I hold it against them.', from: [INNER_CHILD, TRIGGERED] },
+  { key: 'pr.b.divine.1', band: FT, text: 'Admitting a mistake stings my pride more than most things do.', from: [REVERSE] },
+  { key: 'pr.b.divine.2', band: FT, text: 'I skip new things where I might look clumsy or slow.', from: [REVERSE, SHADOW] },
+
   // ------------------------------------------------------------------ A real situation (four responses shown: those of the four leading bands)
   { key: 's.a', band: null, text: 'Someone close to you says, ‘Can we talk later?’ What goes through your head first?', from: [OURS] },
   { key: 's.a.servant_leader', band: SL, text: 'I start bracing for a problem I’ll have to sort out.', from: [TRIGGERED] },
@@ -221,6 +270,60 @@ export const BAND_WORDS: readonly BandWord[] = [
   { key: 's.b.self', band: YO, text: 'I’m not sure what I’d even pick for myself.', from: [BACKSTORY] },
   { key: 's.b.guru', band: TE, text: 'I look for a book or a talk on how to spend it well.', from: [BACKSTORY, RECODE] },
   { key: 's.b.divine', band: FT, text: 'I worry it will slip by with nothing to show for it.', from: [BLOCK, REVEAL] },
+
+  // ------------------------------------------------------------------ How much a line sounds like you (workflow C): each band's core line, one a bank
+  // Rated on a five-step scale for the two leading bands, so every line is the band's core shadow in the first person, of the same weight.
+  { key: 'sc', band: null, text: 'How much does this sound like you?', from: [OURS] },
+  { key: 'sc.a.servant_leader', band: SL, text: 'Underneath it all, I run on fear and a need for control.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.friendship', band: FR, text: 'Deep down, I crave being wanted by the people around me.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.parent_child', band: FA, text: 'I often feel I’m owed more than I get.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.lover_partner', band: LO, text: 'Being close to people matters so much that losing them scares me.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.self', band: YO, text: 'I hold a quiet guilt, and I keep the real me out of sight.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.guru', band: TE, text: 'I tend to see myself as the one who knows best.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.a.divine', band: FT, text: 'Pride keeps me a little apart from the people around me.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.servant_leader', band: SL, text: 'Keeping a firm grip on things is how I feel safe.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.friendship', band: FR, text: 'I long to belong, and I feel it deeply when I don’t.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.parent_child', band: FA, text: 'Part of me feels I deserve more than life has given me.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.lover_partner', band: LO, text: 'When I let someone in, a fear of losing them comes too.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.self', band: YO, text: 'Staying unseen feels safer to me than being fully myself.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.guru', band: TE, text: 'Part of me enjoys being the expert in the room.', from: [CORE_SHADOW, PRIMARY] },
+  { key: 'sc.b.divine', band: FT, text: 'I hold myself a step above things, and it keeps me separate.', from: [CORE_SHADOW, PRIMARY] },
+
+  // ------------------------------------------------------------------ The seven bands, one plain line each (workflow C): what each is about, never a snag
+  // Shown on the finder's intro (what the map is, before any pick) and under each band in the two direct questions. Eight words or fewer.
+  { key: 'bl.servant_leader', band: SL, text: 'Work, duty and keeping things safe.', from: [KEY_ENERGY, MEANS] },
+  { key: 'bl.friendship', band: FR, text: 'Friends, fun and being yourself with people.', from: [KEY_ENERGY, MEANS] },
+  { key: 'bl.parent_child', band: FA, text: 'Home, limits and your own worth.', from: [MEANS, KEY_ENERGY] },
+  { key: 'bl.lover_partner', band: LO, text: 'Closeness, love and letting people in.', from: [KEY_ENERGY, MEANS] },
+  { key: 'bl.self', band: YO, text: 'Your own voice, truth and being seen.', from: [MEANS, KEY_ENERGY] },
+  { key: 'bl.guru', band: TE, text: 'Learning, advice and your own good sense.', from: [MEANS, KEY_ENERGY] },
+  { key: 'bl.divine', band: FT, text: 'Meaning, stillness and feeling part of something.', from: [MEANS, KEY_ENERGY] },
+
+  // ------------------------------------------------------------------ Where you spend your days, and where you feel stuck (workflow C): the founder's two questions
+  // His words, word for word ("questions that directly answer how or where a person operates most of the time and where they feel stuck").
+  { key: 'd.days', band: null, text: 'Where do you spend most of your days?', from: [OURS] },
+  { key: 'd.stuck', band: null, text: 'Where do you feel most stuck?', from: [OURS] },
+
+  // ------------------------------------------------------------------ What you carry (workflow C): two insecurities a band, picked up to three
+  // His table has no column named insecurity: his Emotional Block and Core Illusion cells hold them (the lead's call). First person, everyday,
+  // of the same weight; never scored. The stems are the founder's words ("Which of these do you carry?"); "Still carrying this?" asks again at
+  // the monthly check. Family's line about standing up for yourself is about limits, so its safety line sits beside it.
+  { key: 'in', band: null, text: 'Which of these do you carry?', from: [OURS] },
+  { key: 'in.again', band: null, text: 'Still carrying this?', from: [OURS] },
+  { key: 'in.servant_leader.1', band: SL, text: 'Even when things are fine, I don’t quite feel safe.', from: [BLOCK] },
+  { key: 'in.servant_leader.2', band: SL, text: 'I worry about having enough to keep going.', from: [BLOCK] },
+  { key: 'in.friendship.1', band: FR, text: 'I feel I have to compete for people’s time and attention.', from: [ILLUSION] },
+  { key: 'in.friendship.2', band: FR, text: 'I feel silly showing people what I make.', from: [BLOCK] },
+  { key: 'in.parent_child.1', band: FA, text: 'I feel I have to earn my place.', from: [ILLUSION] },
+  { key: 'in.parent_child.2', band: FA, text: 'I find it hard to stand up for myself.', from: [BLOCK], safety: 'family' },
+  { key: 'in.lover_partner.1', band: LO, text: 'I hold back from loving fully, in case I lose someone.', from: [BLOCK] },
+  { key: 'in.lover_partner.2', band: LO, text: 'I feel I need someone else to make me whole.', from: [ILLUSION] },
+  { key: 'in.self.1', band: YO, text: 'I tell myself real life starts once I’ve got it all sorted.', from: [ILLUSION] },
+  { key: 'in.self.2', band: YO, text: 'I’m scared of what happens if I say what I really feel.', from: [BLOCK] },
+  { key: 'in.guru.1', band: TE, text: 'I don’t trust myself until I’ve got everything right.', from: [ILLUSION] },
+  { key: 'in.guru.2', band: TE, text: 'I get uneasy when I can’t see how things will turn out.', from: [BLOCK] },
+  { key: 'in.divine.1', band: FT, text: 'I rarely feel connected to anything bigger than me.', from: [BLOCK] },
+  { key: 'in.divine.2', band: FT, text: 'Endings feel so final to me that I hold on too long.', from: [ILLUSION] },
 
   // ------------------------------------------------------------------ The feeling that comes up most (asked only when Teachers or Faith leads)
   // Which feelings are heavy is decided in shared, with the finder's rule.
@@ -485,6 +588,24 @@ export const BAND_WORDS: readonly BandWord[] = [
   { key: 'jq.n.3', band: null, text: 'Did I act from fear, a daydream or my true self today?', from: ['Night questions'] },
   { key: 'jq.n.4', band: null, text: 'What did my results show me about how true I was today?', from: ['Night questions'], skip: true, skipReason: 'Work words (results as feedback, aligned or performative). Shortened, it would ask a different question.' },
   { key: 'jq.n.5', band: null, text: 'What story about myself tried to hang on today, and what will I tell myself tomorrow?', from: ['Night questions'] },
+
+  // ------------------------------------------------------------------ Your questions, from what you carry (workflow C): one journal question a carried line
+  // `ji.<band>.<n>` answers `in.<band>.<n>`, from his Rewrite / Recode Pathway and Illusion Explained cells: a question to write about, never
+  // advice. Journal's "Your questions" lists the ones for the lines a person carries, each with Write about this (the entry keeps the key).
+  { key: 'ji.servant_leader.1', band: SL, text: 'Where did I feel safe today, even for a moment, and what made it so?', from: [RECODE] },
+  { key: 'ji.servant_leader.2', band: SL, text: 'Who could I lean on this week, and what could I let them take?', from: [RECODE, ILLUSION_EXPLAINED] },
+  { key: 'ji.friendship.1', band: FR, text: 'When did I feel I had to compete today, and what if there was enough for everyone?', from: [ILLUSION_EXPLAINED, RECODE] },
+  { key: 'ji.friendship.2', band: FR, text: 'What could I share tomorrow just for fun, without it needing to be good?', from: [RECODE] },
+  { key: 'ji.parent_child.1', band: FA, text: 'Where did I try to earn my place today, and what if I didn’t have to?', from: [RECODE, ILLUSION_EXPLAINED] },
+  { key: 'ji.parent_child.2', band: FA, text: 'Where did I give way today, and what would a kind, clear no have sounded like?', from: [RECODE], safety: 'family' },
+  { key: 'ji.lover_partner.1', band: LO, text: 'Who did I keep at a distance today, and what small step could bring them nearer?', from: [RECODE] },
+  { key: 'ji.lover_partner.2', band: LO, text: 'When did I feel whole on my own today, without anyone else?', from: [ILLUSION_EXPLAINED] },
+  { key: 'ji.self.1', band: YO, text: 'What would I do today if I believed I wasn’t late at all?', from: [ILLUSION_EXPLAINED] },
+  { key: 'ji.self.2', band: YO, text: 'What did I think was unsafe to say today, and who could I say it to?', from: [RECODE] },
+  { key: 'ji.guru.1', band: TE, text: 'Where did I trust my own sense today, even a little?', from: [RECODE] },
+  { key: 'ji.guru.2', band: TE, text: 'Which question can I leave open for now, and what step can I take anyway?', from: [RECODE] },
+  { key: 'ji.divine.1', band: FT, text: 'When did I feel I wasn’t alone today, and what was around me?', from: [RECODE] },
+  { key: 'ji.divine.2', band: FT, text: 'What could I let go of a little today, trusting it isn’t the end?', from: [ILLUSION_EXPLAINED, RECODE] },
 ];
 
 /** Every item by its key, in an object with no prototype, so a key someone sends ("constructor") finds nothing. */

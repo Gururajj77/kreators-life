@@ -6,6 +6,7 @@ import { api } from '../lib/api';
 import { useAuthed } from '../lib/queries';
 import { chip } from './Chat';
 import { CheckRow } from './CheckRow';
+import { useBandPath } from '../lib/bandPathApi';
 import { ErrorLine } from './ErrorLine';
 import { Icon } from './Icon';
 import { Skeleton } from './Skeleton';
@@ -144,6 +145,13 @@ export function RoutineSection({ date }: { date: string }) {
   });
   const save = (dayType: DayType, steps: string[], blocks: BlockKey[]) => mark.mutate({ dayType, steps, blocks, n: ++latest.current });
   const d = q.data;
+  // A band's practice in the morning (2026-12-01, round 12, workflow C 6.6): the routine keeps only its label ("Family’s practice"), never the
+  // practice's words, which are the founder's table's and live in the Worker. While a band user's morning holds a step that reads as one
+  // (every label ends in " practice"), the open routine reads GET /band/path, which names the band's own practice and how, and draws them
+  // under the step whose words equal its label. Held in memory only (the query cache), never in storage; ticking it is the ordinary tick.
+  const holdsPractice = Boolean(d?.assessment?.band) && [...(d?.routine?.general ?? []), ...(d?.routine?.exceptional ?? [])].some((b) => b.key === 'morning' && b.steps.some((st) => st.endsWith(' practice')));
+  const path = useBandPath(holdsPractice && open);
+  const practice = path.data?.practice ?? null;
   // While /session loads, a row of the closed fold's size keeps the place (every state is that row), so the small act below does not move.
   if (q.isPending) {
     return (
@@ -285,9 +293,29 @@ export function RoutineSection({ date }: { date: string }) {
                 {stepsMinutes(morning) > 0 ? `, ${minutesLabel(stepsMinutes(morning))} of steps` : ''}
                 {d.today?.done ? '. Done.' : ''}
               </p>
-              {morning.steps.map((step, i) => (
-                <CheckRow key={step} checked={ticked.has(step)} onToggle={() => toggle(step)} title={step} subtitle={morning.minutes?.[i] ? minutesLabel(morning.minutes[i]!) : undefined} />
-              ))}
+              {morning.steps.map((step, i) => {
+                const minutes = morning.minutes?.[i] ? minutesLabel(morning.minutes[i]!) : undefined;
+                const mine = practice && practice.label === step ? practice : null;
+                return (
+                  <CheckRow
+                    key={step}
+                    checked={ticked.has(step)}
+                    onToggle={() => toggle(step)}
+                    title={step}
+                    subtitle={
+                      mine ? (
+                        <>
+                          <span className="block font-semibold text-ink">{mine.name}</span>
+                          <span className="block">{mine.how}</span>
+                          {minutes && <span className="block">{minutes}</span>}
+                        </>
+                      ) : (
+                        minutes
+                      )
+                    }
+                  />
+                );
+              })}
             </div>
           )}
           {/* A tick that did not save is rolled back (onError); this says why, under the steps. */}

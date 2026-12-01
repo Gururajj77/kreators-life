@@ -80,7 +80,7 @@ export function Life() {
 
       {/* The two weekly charts in one closed fold (round 12, item 11), its hint the week's biggest move, so the page opens on the score,
           where to start and the five areas. While the score loads, a row of the fold's height holds its place. */}
-      {q.isPending && <Skeleton className="mt-md h-[44px] w-full rounded-tile" />}
+      {q.isPending && !wb.data && <Skeleton className="mt-md h-[44px] w-full rounded-tile" />}
       {(d || wb.data) && (
         <Fold className="mt-md" title="This week, as charts" hint={d ? biggestMove(d.areas) : undefined}>
           <div className="flex flex-col gap-md">

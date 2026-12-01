@@ -8,6 +8,9 @@ import { nextOccurrence } from './tasks.ts';
 import type { PaceStatus, Priority, Repeat } from './tasks.ts';
 import type { NodeKind } from './pillars.ts';
 import type { BlockColor } from './timeBlocks.ts';
+// Types only (2026-12-01, round 12, workflow C): the band's path is a leaf the barrel never pulls in at run time.
+import type { ReviewPathPart } from './bandPath.ts';
+export type { ReviewPathMove, ReviewPathPart } from './bandPath.ts';
 
 // ---------------------------------------------------------------------------
 // Periods and reviews: a day, a week, a month, a quarter, half a year or a year, and what you make of it
@@ -240,6 +243,12 @@ export interface ReviewSummary {
    * never on GET /reviews/summary, to a coach (a coach's review has no snapshot) or to the assistant. Absent with no check by the period's end.
    */
   plan?: ReviewPlanPart;
+  /**
+   * Your path this month (2026-12-01, round 12, workflow C): the band and its side at the period's start and end, the moves inside it, from the
+   * band checks and stages (`reviewPathFor` in @kreators/shared/bandPath). A month, a quarter, a half or a year; kept in the snapshot; owner
+   * only, like `plan`. Absent when no band check or stage touches the period.
+   */
+  path?: ReviewPathPart;
 }
 /** The life plan inside one review's period, as words worked out once on the server (`reviewPlanFor` in `@kreators/shared/lifePlanWords`). */
 export interface ReviewPlanPart {

@@ -15,8 +15,8 @@ Time blocks is a page under Daily, not an app. It is core, like Daily, so it is 
 Riya reaches it three ways:
 
 1. **Time blocks**, beside **Plan my week** at the Tasks heading on Daily.
-2. **Edit kind of day**, the small link under Daily's sort row.
-3. The gear at the top of Plan my week.
+2. The gear at the top of Plan my week.
+3. **Edit kind of day**, the small link on a day's sheet in Daily's month calendar. The line under Daily's sort row no longer has it, since **Time blocks** sits right beside the dropdown.
 
 ## Step one: the starting set
 

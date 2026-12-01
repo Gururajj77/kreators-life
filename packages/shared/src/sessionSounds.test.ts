@@ -426,3 +426,25 @@ describe('the rules file', () => {
     expect(readFileSync(new URL('./lifePlan.ts', import.meta.url), 'utf8')).toMatch(/^import type \{ Sounds \} from '\.\/sessionSounds\.ts';$/m);
   });
 });
+
+// The read-back when most lines were skipped (2026-12-01, the lead's to-do list r11-20): nothing needs work, but most relationships went
+// unmarked, so it says it heard only the lines marked, never a strong start. A walked map, or a read-back kept before, reads as before.
+describe('the read-back when most lines went unmarked', () => {
+  it('leads with the lines marked, keeping its why and aim', () => {
+    const few = parseSounds({ marks: { 'self.1': 'not_really', 'self.2': 'not_really' }, skipped: ['servant_leader.1', 'friendship.1', 'parent_child.1'] })!;
+    const rb = readBack(placementsFromSounds(few), few);
+    expect(rb.needs).toEqual([]);
+    expect(rb).toMatchObject({ unmarked: 6, kept: 7 });
+    const w = readBackWords(rb);
+    expect(w.lead).toBe('Here’s what I hear from the lines you marked.');
+    expect(w.why).toBe(readBackWords({ needs: [] }).why);
+    expect(w.aim).toBe(readBackWords({ needs: [] }).aim);
+    // Most marked: the strong start as before; an older read-back with no count, or a walked map, as before.
+    const most = parseSounds({ marks: Object.fromEntries(['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self'].map((k) => [`${k}.1`, 'not_really'])) })!;
+    expect(readBackWords(readBack(placementsFromSounds(most), most)).lead).toMatch(/strong start/);
+    expect(readBackWords({ needs: [] }).lead).toMatch(/strong start/);
+    expect(readBack(placementsFromSounds(few), null)).not.toHaveProperty('unmarked');
+    // A pillar set aside is never counted as unmarked.
+    expect(readBack(placementsFromSounds(few, ['divine', 'guru']), few, ['divine', 'guru'])).toMatchObject({ unmarked: 4, kept: 5 });
+  });
+});

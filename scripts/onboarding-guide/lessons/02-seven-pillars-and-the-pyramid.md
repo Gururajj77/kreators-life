@@ -65,7 +65,7 @@ Tap any item to change or remove it. Removing asks first, since it takes everyth
 
 ## The 7RP reference
 
-Every pillar page has a closed fold called **7RP reference**, under the pyramid, set up or not. Open it to read what the 7RP table pairs with that relationship, drawn from old traditions, in four closed parts. Open one part at a time.
+Every pillar page has a closed fold called **7RP reference**, under the pyramid, set up or not. Open it to read what the 7RP table pairs with that relationship, drawn from old traditions, as five pictures you swipe between: **Place**, **Body**, **Who**, **Shadow** and **Way up**.
 
 It is a tradition to reflect with. It is not advice, and it is not science. Read it as a mirror, then come back to your own pyramid. If something in your body hurts or keeps coming back, see a doctor. The reference shows only while you are signed in, and AI chat never reads it.
 
@@ -76,7 +76,9 @@ Under the seven pillar cards, a few parts wait in closed folds, so the tab stays
 - **Not to do:** the same list as on Daily, with how many you kept today beside it.
 - **The scale:** the chart your map is drawn on.
 
-When your monthly check is due, a card above the pillar cards says **Do your monthly check**. The next lesson covers it.
+When your monthly check is due, a card above the pillar cards says **Do your monthly check**. The lesson after next covers it.
+
+Once you have a band from the band finder, Pillars changes shape: your seven bands with their states, two cards for what you work on now, and your circle. The not to do list then lives on Daily. The next two lessons cover it.
 
 ## What happens when you tick a task
 

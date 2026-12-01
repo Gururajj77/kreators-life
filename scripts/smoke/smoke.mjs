@@ -14902,6 +14902,17 @@ section('Change the order: the person’s order sticks');
 // Admin, Band finder (2026-12-01, round 12 workflow B; the founder's answer 5: nothing reaches everyone until he has read every line and 8
 // of 10 people he coached match his own read). A super admin's own session only; the words reach only this page. Bands are found only on
 // accounts made here, never the run's admin, and nothing assumes a fresh band_word_reviews (a kept database keeps earlier runs' reads).
+// Rule 2 (round 12 C, 2026-12-01): every band check sends the pairs, the scale and the two direct answers beside B's picks (a rule-1 body is
+// refused). `bandRule2` builds one from B's picks: the pairs picked by `prefer` (the band earlier in the list), the scale's steps (3 unless
+// given) and where you spend your days and feel most stuck; nothing carried unless asked.
+import { BAND_WORD_STEPS as BAND_SMOKE_STEPS } from '../../apps/api/src/bandWords.ts';
+import { pairsShown as r2PairsShown, scaleBands as r2ScaleBands, carryLines as r2CarryLines } from '../../packages/shared/src/band.ts';
+function bandRule2(picks, prefer, scale, days, stuck, more = {}) {
+  const rank = (b) => (prefer.includes(b) ? prefer.indexOf(b) : 99);
+  const pairs = r2PairsShown(picks.sets, picks.words, 'a').map((p) => ({ n: p.n, a: p.a, b: p.b, pick: rank(p.a) <= rank(p.b) ? p.a : p.b }));
+  const bands = r2ScaleBands({ sets: picks.sets, words: picks.words, situation: picks.situation, pairs });
+  return { ...picks, pairs, scale: bands.map((b) => ({ band: b, v: scale?.[b] ?? 3 })), days, stuck, carry: [], own: [], ...more };
+}
 section('Band finder admin: words, pilot and the switch');
 {
   const bandsAre = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
@@ -14921,7 +14932,9 @@ section('Band finder admin: words, pilot and the switch');
   // The words: every line with its hash, the column it came from, its siblings and the closest other band's line.
   const words = await asSession('GET', '/admin/band/words');
   const items = (words.json?.steps ?? []).flatMap((s) => s.items);
-  check('band admin: the run’s admin reads all 295 lines, grouped by step, each with a hash', words.status === 200 && words.json?.total === 295 && items.length === 295 && items.every((r) => /^[0-9a-f]{64}$/.test(r.hash ?? '') && Array.isArray(r.from) && r.from.length > 0) && (words.json?.steps ?? []).length === 11, [words.status, words.json?.total, items.length]);
+  // Round 12 C (2026-12-01): the bank grew by rule 2's kinds (378 lines in 17 steps when C landed); read from the bank itself.
+  const bankTotal = BAND_API_WORDS.length;
+  check('band admin: the run’s admin reads every line of the bank, grouped by step, each with a hash', words.status === 200 && words.json?.total === bankTotal && items.length === bankTotal && bankTotal >= 378 && items.every((r) => /^[0-9a-f]{64}$/.test(r.hash ?? '') && Array.isArray(r.from) && r.from.length > 0) && (words.json?.steps ?? []).length === BAND_SMOKE_STEPS.length && BAND_SMOKE_STEPS.length >= 17, [words.status, words.json?.total, items.length, bankTotal]);
   check('band admin: the words page is never kept by a browser or a proxy', /no-store/.test(words.headers.get('cache-control') ?? ''), words.headers.get('cache-control'));
   const set = items.find((r) => r.key === 't.a.3.parent_child');
   const reveal = items.find((r) => r.key === 'r.parent_child.best');
@@ -14940,7 +14953,7 @@ section('Band finder admin: words, pilot and the switch');
   ]);
   check('band admin: a stale hash answers 409 with the line as it is now; no note, a long note, an unknown line and an unknown status are refused in words', refusals[0].status === 409 && refusals[0].json?.row?.key === first.key && refusals[0].json?.row?.hash === first.hash && refusals[1].status === 400 && refusals[1].json?.error === 'Say what to change.' && refusals[2].status === 400 && refusals[3].status === 404 && refusals[3].json?.error === 'That line is not in the bank.' && refusals[4].status === 400, refusals.map((r) => [r.status, r.json?.error]));
   const ok = await asSession('PUT', `/admin/band/words/${first.key}`, { status: 'ok', hash: first.hash });
-  check('band admin: the run’s admin’s OK is kept, as not a founder’s, and moves no count', ok.status === 200 && ok.json?.row?.review?.status === 'ok' && ok.json?.row?.review?.founder === false && ok.json?.row?.review?.current === true && ok.json?.ok <= okBefore && ok.json?.total === 295, [ok.status, ok.json?.row?.review, ok.json?.ok, okBefore]);
+  check('band admin: the run’s admin’s OK is kept, as not a founder’s, and moves no count', ok.status === 200 && ok.json?.row?.review?.status === 'ok' && ok.json?.row?.review?.founder === false && ok.json?.row?.review?.current === true && ok.json?.ok <= okBefore && ok.json?.total === bankTotal, [ok.status, ok.json?.row?.review, ok.json?.ok, okBefore]);
   const changed = await asSession('PUT', `/admin/band/words/${first.key}`, { status: 'change', note: 'Smoke: say it plainer.', hash: first.hash });
   check('band admin: Change keeps the note, the newest read wins', changed.status === 200 && changed.json?.row?.review?.status === 'change' && changed.json?.row?.review?.note === 'Smoke: say it plainer.', changed.json?.row?.review);
 
@@ -14979,7 +14992,8 @@ section('Band finder admin: words, pilot and the switch');
   const runFor = async (P, n) => {
     await api('PUT', '/band/pilot', { agree: true }, P.token);
     const view = await api('GET', '/band', undefined, P.token);
-    return api('POST', '/band/checks', { ref: `band-admin-${stamp}-${n}`, kind: 'onboard', bank: view.json?.nextBank ?? 'a', ...picks }, P.token);
+    // Rule 2 (round 12 C): Family leads clearly, and both direct answers agree.
+    return api('POST', '/band/checks', { ref: `band-admin-${stamp}-${n}`, kind: 'onboard', bank: view.json?.nextBank ?? 'a', ...bandRule2(picks, ['parent_child', 'lover_partner', 'divine'], { parent_child: 5 }, 'parent_child', 'parent_child') }, P.token);
   };
   const ran = [await runFor(P1, 1), await runFor(P2, 2)];
   const pilot = await asSession('GET', '/admin/band/pilot');
@@ -15002,7 +15016,7 @@ section('Band finder admin: words, pilot and the switch');
   const opening = await asSession('PUT', '/admin/band/settings', { open: true });
   const closing = await asSession('PUT', '/admin/band/settings', { open: false });
   const odd = await asSession('PUT', '/admin/band/settings', { open: 'yes' });
-  check('band admin: the switch reads not ready while the monthly check is not built, and the run’s admin is no founder', view.status === 200 && view.json?.ready?.flowReady === false && view.json?.canOpen === false && view.json?.founder === false && /^Not yet\./.test(view.json?.why ?? '') && view.json?.ready?.wordsTotal === 295, view.json);
+  check('band admin: the switch reads not ready while the monthly check is not built, and the run’s admin is no founder', view.status === 200 && view.json?.ready?.flowReady === false && view.json?.canOpen === false && view.json?.founder === false && /Not yet: every line OK/.test(view.json?.why ?? '') && view.json?.ready?.wordsTotal === bankTotal, view.json);
   check('band admin: opening answers 409 with the reason; closing always works and leaves it closed', opening.status === 409 && opening.json?.error === view.json?.why && closing.status === 200 && closing.json?.open === false && odd.status === 400, [opening.status, opening.json?.error, closing.status, odd.status]);
   check('band admin: every write is limited per person', [['PUT', '/admin/band/words/:key'], ['POST', '/admin/band/pilot'], ['PATCH', '/admin/band/pilot/:userId'], ['DELETE', '/admin/band/pilot/:userId'], ['PUT', '/admin/band/settings']].every(([m, p]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === 'bandAdmin')), '');
 
@@ -15053,6 +15067,9 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
     situation: { most: TE, least: LO },
   };
   const bankLines = BAND_API_WORDS.filter((w) => w.text.length >= 20).map((w) => w.text);
+  // Round 12 C (2026-12-01): rule 2 bodies, whose pairs, scale and direct answers keep B's findings (Priya Family, the guru run Teachers).
+  const priya2 = bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA);
+  const guru2 = bandRule2(guruRun, [TE, YO, FA, FR], { [TE]: 5 }, FA, FA);
 
   check('band: the routes have their limits', [['GET', '/band/words', 'bandWords'], ['PUT', '/band/pilot', 'prefs'], ['POST', '/band/checks', 'setup'], ['PUT', '/band/checks/:id/confirm', 'setup'], ['PUT', '/band/checks/:id/marker', 'prefs']].every(([m, p, l]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === l)) && LIMITS.bandWords?.max === 300, '');
   check('band: needs a session', (await api('GET', '/band')).status === 401, '');
@@ -15060,7 +15077,7 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   // Someone not on the pilot: the gate.
   const U0 = await signup(`band-none-${stamp}@smoke.test`, `Band-none-${stamp}-Kept9`, 'Band none');
   const u0Words = await words('picks', U0.token);
-  const u0Picks = await pick(U0.token, `band-${stamp}-u0`, 'a', priya);
+  const u0Picks = await pick(U0.token, `band-${stamp}-u0`, 'a', priya2);
   check('band: someone not on the pilot is refused the words and the picks (reason band), and GET /me says so', u0Words.status === 403 && u0Words.json?.reason === 'band' && u0Picks.status === 403 && u0Picks.json?.reason === 'band' && (await meBand(U0.token))?.may === false, [u0Words.status, u0Words.json, u0Picks.status]);
   check('band: All tables lists no band table without a band check', !(await tablesOf(U0.token)).some((k) => k === 'bandChecks' || k === 'bandStages'), '');
   const u0View = await api('GET', '/band', undefined, U0.token);
@@ -15085,23 +15102,24 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   const p1Add = await api('POST', '/admin/band/pilot', { who: p1Email, read: FA }, A.token);
   const asked = await meBand(P1.token);
   const askWords = await words('picks', P1.token);
-  const askPicks = await pick(P1.token, `band-${stamp}-p1x`, 'a', priya);
+  const askPicks = await pick(P1.token, `band-${stamp}-p1x`, 'a', priya2);
   check('band: a pilot person is asked first: GET /me says ask, and the words and picks wait for their yes', earlier.status === 201 && p1Add.status === 201 && asked?.pilot === 'ask' && asked?.may === true && askWords.status === 403 && askWords.json?.reason === 'pilot' && askPicks.status === 403 && askPicks.json?.reason === 'pilot', [earlier.status, p1Add.status, asked, askWords.json, askPicks.json]);
   const yes = await api('PUT', '/band/pilot', { agree: true }, P1.token);
   const yesAgain = await api('PUT', '/band/pilot', { agree: true }, P1.token);
   check('band: their yes is kept once, and a second yes says the same', yes.status === 200 && yes.json?.pilot === 'yes' && yesAgain.status === 200 && yesAgain.json?.pilot === 'yes', [yes.status, yes.json, yesAgain.status]);
   const picksWords = await words('picks', P1.token);
   const pItems = Object.entries(picksWords.json?.items ?? {});
-  check('band: the picks’ words are the next bank’s 45, never the column, a step’s name or another step’s words, and never kept', picksWords.status === 200 && picksWords.json?.bank === 'a' && pItems.length === 45 && pItems.every(([k, v]) => /^(t\.a\.|w\.|w$|s\.a|f\.|f$)/.test(k) && !('from' in v) && !('skip' in v) && !('follow' in v)) && /no-store/.test(picksWords.headers.get('cache-control') ?? ''), [picksWords.status, pItems.length, picksWords.headers.get('cache-control')]);
+  // Rule 2 (round 12 C, 2026-12-01): 93 keys, the pairs, the scale, the direct questions, the band list and what you carry joining B's 45.
+  check('band: the picks’ words are the next bank’s 93, never the column, a step’s name or another step’s words, and never kept', picksWords.status === 200 && picksWords.json?.bank === 'a' && pItems.length === 93 && pItems.every(([k, v]) => /^(t\.a\.|w\.|w$|s\.a|f\.|f$|pr$|pr\.a\.|sc$|sc\.a\.|d\.(days|stuck)$|bl\.|in$|in\.again$|in\.[a-z_]+\.[12]$)/.test(k) && !('from' in v) && !('skip' in v) && !('follow' in v)) && /no-store/.test(picksWords.headers.get('cache-control') ?? ''), [picksWords.status, pItems.length, picksWords.headers.get('cache-control')]);
   const aiWords = await words('picks', P1.token, '', { 'X-Kreators-Via': 'assistant' });
   const aiBand = await api('GET', '/band', undefined, P1.token, { 'X-Kreators-Via': 'assistant' });
   const odd = await words('everything', P1.token);
-  check('band: AI chat is refused every band route, and an unknown kind of words is a 400 in words', aiWords.status === 403 && aiBand.status === 403 && odd.status === 400 && /picks, reveal or marker/.test(odd.json?.error ?? ''), [aiWords.status, aiBand.status, odd.status]);
+  check('band: AI chat is refused every band route, and an unknown kind of words is a 400 in words', aiWords.status === 403 && aiBand.status === 403 && odd.status === 400 && /picks, reveal, marker/.test(odd.json?.error ?? ''), [aiWords.status, aiBand.status, odd.status]);
 
   // The picks: sent twice at once, one row; the same name again, the same row.
   const ref1 = `band-${stamp}-p1a`;
-  const both = await Promise.all([pick(P1.token, ref1, 'a', priya), pick(P1.token, ref1, 'a', priya)]);
-  const third = await pick(P1.token, ref1, 'a', priya);
+  const both = await Promise.all([pick(P1.token, ref1, 'a', priya2), pick(P1.token, ref1, 'a', priya2)]);
+  const third = await pick(P1.token, ref1, 'a', priya2);
   const made = both.find((r) => r.status === 201)?.json?.check ?? third.json?.check;
   const p1View = await api('GET', '/band', undefined, P1.token);
   check('band: picks sent twice at once make one check, and the same run sent again finds it', both.map((r) => r.status).sort().join() === '200,201' && third.status === 200 && third.json?.duplicate === true && third.json?.check?.id === made?.id && p1View.json?.checks?.length === 1 && p1View.json?.nextBank === 'b', [both.map((r) => [r.status, r.json?.duplicate]), third.status, p1View.json?.checks?.length]);
@@ -15125,15 +15143,17 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   const markBad = await api('PUT', `/band/checks/${made?.id}/marker`, { step: 3 }, P1.token);
   check('band: the marker sets the check and the stage; a step that is not one of three is refused', mark.status === 200 && mark.json?.check?.marker === 1 && mark.json?.stage?.marker === 1 && (await meBand(P1.token))?.stage?.marker === 1 && markBad.status === 400, [mark.status, mark.json, markBad.status]);
   if (bandDb) {
+    // Round 12 C (2026-12-01): every confirm wakes the monthly reminder, first at the halfway day's nine (the monthly band check is built).
     const remind = bandSql('SELECT check_remind_at FROM users WHERE id = ?', P1.user.id);
-    check('band: the confirm clears the monthly reminder (no monthly note until the monthly band check)', remind && remind.check_remind_at === null, remind);
+    check('band: the confirm sets the monthly reminder', remind && typeof remind.check_remind_at === 'string', remind);
   }
 
   // The session as a band row reads.
   const s1 = await api('GET', `/session?plan=1&date=${today}`, undefined, P1.token);
   const a1 = s1.json?.assessment;
   check('band: GET /session reads the band row: the band, its check, the band and Yourself as focus, no placements, Faith still set aside', s1.status === 200 && a1?.band === FA && a1?.bandCheckId === made?.id && [...(a1?.focus ?? [])].sort().join() === [FA, YO].sort().join() && a1?.placements?.length === 0 && JSON.stringify(a1?.away) === JSON.stringify([FT]), a1);
-  check('band: the plan follows the band: the areas suggested from it, no due check, and no move counted across the band check', s1.json?.plan?.inputs?.areas?.source === 'band' && JSON.stringify(s1.json?.plan?.inputs?.areas?.order) === JSON.stringify(bandApiAreasFromBand(FA)) && s1.json?.plan?.dueOn === null && s1.json?.plan?.nextCheck === null && (s1.json?.plan?.movement?.events ?? []).length === 0, [s1.json?.plan?.inputs?.areas, s1.json?.plan?.dueOn, s1.json?.plan?.nextCheck, s1.json?.plan?.movement]);
+  // Round 12 C (2026-12-01): a band check is a check like any, so it has a next check and a due day (the monthly band check is built).
+  check('band: the plan follows the band: the areas suggested from it, a next check, and no move counted across the band check', s1.json?.plan?.inputs?.areas?.source === 'band' && JSON.stringify(s1.json?.plan?.inputs?.areas?.order) === JSON.stringify(bandApiAreasFromBand(FA)) && typeof s1.json?.plan?.nextCheck === 'string' && (s1.json?.plan?.movement?.events ?? []).length === 0, [s1.json?.plan?.inputs?.areas, s1.json?.plan?.dueOn, s1.json?.plan?.nextCheck, s1.json?.plan?.movement]);
   const from1 = s1.json?.plan?.inputs?.areas;
   const keepOrder = await api('PUT', '/session/areas', { order: [], struggle: { physical: 4 }, from: from1 }, P1.token);
   const own = ['spiritual', 'physical', 'mental', 'emotional', 'financial'];
@@ -15163,16 +15183,18 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   const kept = (await api('GET', `/session?date=${today}`, undefined, P1.token)).json?.routine?.practices;
   const resigned = await api('POST', '/session/plan', { focus: [FA, YO], practices: kept, contract, date: today }, P1.token);
   check('band: a second signing keeps the practices it is sent', resigned.status === 201 && resigned.json?.routine?.practices?.affirmation === practices.affirmation, [resigned.status, resigned.json?.routine?.practices]);
-  if (bandDb) check('band: signing sets no monthly reminder for a band user', bandSql('SELECT check_remind_at FROM users WHERE id = ?', P1.user.id)?.check_remind_at === null, '');
+  // Round 12 C (2026-12-01): a band user is reminded of the monthly check as anyone is.
+  if (bandDb) check('band: signing sets the monthly reminder for a band user', typeof bandSql('SELECT check_remind_at FROM users WHERE id = ?', P1.user.id)?.check_remind_at === 'string', '');
   const plus31 = new Date(Date.parse(`${today}T00:00:00Z`) + 31 * 86_400_000).toISOString().slice(0, 10);
   await api('PATCH', '/me/modules', { key: 'life', on: false }, P1.token);
   const brief = await api('GET', `/home/brief?date=${plus31}&hour=9`, undefined, P1.token);
   await api('PATCH', '/me/modules', { key: 'life', on: true }, P1.token);
-  check('band: Home’s brief never offers the monthly check or the first area’s step to a band user', brief.status === 200 && !(brief.json?.brief?.actions ?? []).some((x) => x.key === 'plan-check' || x.key === 'plan-next'), brief.json?.brief?.actions);
+  // Round 12 C (2026-12-01): the monthly check may show for a band user once due (c-api's section checks it); the first area's step never does.
+  check('band: Home’s brief never offers the first area’s step to a band user', brief.status === 200 && !(brief.json?.brief?.actions ?? []).some((x) => x.key === 'plan-next'), brief.json?.brief?.actions);
   check('band: All tables lists Band checks and Band stages once the finder was taken', (await tablesOf(P1.token)).filter((k) => k === 'bandChecks' || k === 'bandStages').length === 2, '');
   const out = (await api('GET', '/me/export', undefined, P1.token)).json ?? {};
   const outText = JSON.stringify(out);
-  check('band: the export holds the checks by key (never the run’s name or the words’ hash), the stage and the team’s read, and no line of the bank', out.bandChecks?.length === 1 && !('ref' in (out.bandChecks?.[0] ?? {})) && !('words_hash' in (out.bandChecks?.[0] ?? {})) && out.bandStages?.length === 1 && out.bandPilot?.[0]?.read === FA && !bankLines.some((t) => outText.includes(t)), [out.bandChecks?.length, out.bandStages?.length, out.bandPilot]);
+  check('band: the export holds the checks by key (never the run’s name or the words’ hash), the stage and the team’s read, and no line of the bank', out.bandChecks?.length === 1 && !('ref' in (out.bandChecks?.[0] ?? {})) && !('words_hash' in (out.bandChecks?.[0] ?? {})) && out.bandChecks?.[0]?.rule === 2 && typeof out.bandChecks?.[0]?.answers_json === 'string' && out.bandStages?.length === 1 && out.bandPilot?.[0]?.read === FA && !bankLines.some((t) => outText.includes(t)), [out.bandChecks?.length, out.bandStages?.length, out.bandPilot]);
   const leave = await api('PUT', '/band/pilot', { agree: false }, P1.token);
   const leaveAgain = await api('PUT', '/band/pilot', { agree: false }, P1.token);
   check('band: leaving the pilot removes the row; a second time says they are not on it', leave.status === 200 && leave.json?.pilot === null && leaveAgain.status === 404, [leave.status, leave.json, leaveAgain.status]);
@@ -15187,13 +15209,13 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   const P2 = await signup(p2Email, `Band-two-${stamp}-Kept9`, 'Band two');
   await api('POST', '/admin/band/pilot', { who: p2Email, read: YO }, A.token);
   await api('PUT', '/band/pilot', { agree: true }, P2.token);
-  const wrongBank = await pick(P2.token, `band-${stamp}-p2b`, 'b', priya);
-  const ctor = await pick(P2.token, `band-${stamp}-p2c`, 'a', { ...priya, sets: [{ n: 1, most: 'constructor', least: SL }, ...priya.sets.slice(1)] });
-  const outside = await pick(P2.token, `band-${stamp}-p2o`, 'a', { ...priya, situation: { most: SL, least: FT } });
-  const noFeeling = await pick(P2.token, `band-${stamp}-p2f`, 'a', guruRun);
-  const badRef = await pick(P2.token, 'x', 'a', priya);
+  const wrongBank = await pick(P2.token, `band-${stamp}-p2b`, 'b', priya2);
+  const ctor = await pick(P2.token, `band-${stamp}-p2c`, 'a', { ...priya2, sets: [{ n: 1, most: 'constructor', least: SL }, ...priya.sets.slice(1)] });
+  const outside = await pick(P2.token, `band-${stamp}-p2o`, 'a', { ...priya2, situation: { most: SL, least: FT } });
+  const noFeeling = await pick(P2.token, `band-${stamp}-p2f`, 'a', guru2);
+  const badRef = await pick(P2.token, 'x', 'a', priya2);
   check('band: a wrong bank answers 409 with the right one; "constructor", a situation band outside the four, a missing feeling and a bad run name are refused in words', wrongBank.status === 409 && wrongBank.json?.bank === 'a' && ctor.status === 400 && outside.status === 400 && /response most like you/.test(outside.json?.error ?? '') && noFeeling.status === 400 && noFeeling.json?.error === 'Pick the feeling that comes up most.' && badRef.status === 400, [wrongBank.status, wrongBank.json, ctor.status, outside.status, noFeeling.json, badRef.status]);
-  const heavy = await pick(P2.token, `band-${stamp}-p2h`, 'a', guruRun, { feeling: 'hopeless' });
+  const heavy = await pick(P2.token, `band-${stamp}-p2h`, 'a', guru2, { feeling: 'hopeless' });
   const hv = heavy.json?.check;
   check('band: a clear Teachers lead with a heavy feeling never finds Teachers or Faith, and keeps only that it was heavy', heavy.status === 201 && hv?.finding === FA && hv?.alternative === TE && hv?.heavy === true && hv?.closeBehind === false && (!bandDb || bandSql('SELECT heavy FROM band_checks WHERE id = ?', hv?.id)?.heavy === 1), [heavy.status, hv]);
   // Two taps at once (fix-b1, 2026-12-01): each answers the same, and the check holds one band row of the session, never two.
@@ -15208,7 +15230,7 @@ section('Band finder: gate, pilot yes, words, picks, confirm, marker and the pla
   const erased = await api('POST', '/me/reset', {}, P2.token);
   const afterErase = await api('GET', '/band', undefined, P2.token);
   check('band: an erase of progress empties the band checks and stages, and the pilot place stays', erased.status === 200 && afterErase.json?.checks?.length === 0 && afterErase.json?.stage === null && afterErase.json?.pilot === 'yes' && afterErase.json?.nextBank === 'a', [erased.status, afterErase.json]);
-  const fresh = await pick(P2.token, `band-${stamp}-p2z`, 'a', priya);
+  const fresh = await pick(P2.token, `band-${stamp}-p2z`, 'a', priya2);
   const gone = await api('DELETE', '/me', { confirm: 'DELETE' }, P2.token);
   if (bandDb) {
     // Plain `?` three times (node:sqlite binds a positional argument to each `?`, and refuses one argument for a repeated `?1`).
@@ -15241,7 +15263,8 @@ section('Band finder session: screens keep the table’s words in the Worker');
   check('band session: the reveal carries the session’s care line, the starting point line and the caption', ['SOUNDS_CARE_LINE', 'REVEAL_YOURS', 'REVEAL_CAPTION', 'BandPicture'].every((w) => reveal.includes(w)), '');
   check('band session: no screen of it says frequency, the trademark, a Courage line or a number from the scale', srcs.every(([, t]) => !/frequency|Map of Consciousness|Courage|MapLadder|ConsciousnessMap/i.test(t)), '');
   const picks = web('components/band/BandPicks.tsx');
-  check('band session: the picks show no count and no duration, and a screen moves on only after a pick, never on an arrow key', !/ of \$\{steps|Question \$\{|\$\{at \+ 1\}|minutes?/i.test(picks) && picks.includes('pruneBandDraft(') && pick.includes('aria-pressed={on}') && !/const pickFeeling[^}]*setAt\(/.test(picks), '');
+  // Round 12 C (2026-12-01; the founder: "allow to go next only on button press"): a pick never moves the card on; only its button does.
+  check('band session: the picks show no count and no duration, and a screen moves on only by its button, never on a pick or an arrow key', !/ of \$\{steps|Question \$\{|\$\{at \+ 1\}|minutes?/i.test(picks) && picks.includes('pruneAnswersDraft(') && pick.includes('aria-pressed={on}') && !/const pickFeeling[^}]*setAt\(/.test(picks) && !/setTimeout/.test(picks), '');
   const app = web('App.tsx');
   const route = web('components/band/SessionRoute.tsx');
   check('band session: /session is SessionRoute, which keeps the short session for everyone the gate does not let in', app.includes("{ path: '/session', element: <SessionRoute /> }") && !app.includes("import('./screens/SessionChat')") && route.includes("import('../../screens/SessionChat')") && route.includes('b?.stage || (b?.may && !old)'), '');
@@ -15252,7 +15275,9 @@ section('Band finder session: screens keep the table’s words in the Worker');
   check('band session: the plan card fixes the focus to the band and Yourself, with Change the order in place, and signing waits while it is open', sign.includes('fixed?: { line: string; note: string; waiting?: string | null }') && plan.includes('bandFocus(band)') && plan.includes("waiting: orderOpen ? 'Save or close Change the order first.' : null") && plan.includes('Use the order from your band'), '');
   const panel = web('components/LifeMapPanel.tsx');
   const tower = web('screens/Tower.tsx');
-  check('band session: with a band, the life map draws the band card and leaves out the old checks, the map parts and the scale', panel.includes('{banded && <BandSummary band={banded} />}') && panel.includes('{!checkDue && !banded && (') && panel.includes('{!banded && (') && tower.includes('{!banded && (') && tower.includes('!banded && checkDue('), '');
+  // 2026-12-01, round 12, workflow C (c-pillars): a band user's monthly check is built, so the life map offers it to them too, and a band
+  // user's Pillars is its own branch (BandPillars), which draws no pillar cards, life map or scale at all.
+  check('band session: with a band, the life map draws the band card and leaves out the old map parts, and Pillars draws the band branch', panel.includes('{banded && <BandSummary band={banded} />}') && panel.includes('{!checkDue && (') && panel.includes('{!banded && (') && tower.includes('if (assessment?.band) {') && tower.includes('<BandPillars band={band}') && tower.indexOf('<BandPillars band={band}') < tower.indexOf('title="The scale"'), '');
   // fix-b2 (2026-12-01, round 12 workflow B's review): the screens say what is true for a band user, and the session's own machinery holds.
   const chatSrcB = web('screens/SessionChat.tsx');
   const bandChat = web('components/band/BandSession.tsx');
@@ -15263,11 +15288,877 @@ section('Band finder session: screens keep the table’s words in the Worker');
   check('band fixes: a visit that asked for the map walk keeps it after the short session takes the walk off the address', route.includes('const oldVisit = useRef<boolean | null>(null);') && route.includes('if (oldVisit.current === null || asksOld) oldVisit.current = asksOld;') && route.includes("else if (params.has('fresh')) oldVisit.current = false;") && route.includes('const old = oldVisit.current;') && !route.includes("const old = params.get('check')"), '');
   check('band fixes: Start over makes say again with the new kept refs, in both chats', bandChat.includes('[reduce, scope, round],') && chatSrcB.includes('[reduce, scope, round],'), '');
   check('band fixes: the way off the pilot is on the intro and the picks, and leaving with the gate shut forgets this chat', bandChat.includes("const pilotHere = chat.stage.part === 'intro' || chat.stage.part === 'picks';") && bandChat.includes('<PilotLine className="mt-sm" onLeft={leftPilot} />') && bandChat.includes('if (!brief.may && !brief.stage) forgetKept(scope);') && summary.includes('onLeft?.(brief);'), '');
-  check('band fixes: the resume words say a yes moves the focus and signing again starts the routine and its streak again', bandChat.includes('Change my deal signs your plan again, so your routine and its streak start fresh from your times.') && !bandChat.includes('Change my deal keeps your band and your routine as they are.'), '');
+  // Round 12 C (2026-12-01, workflow B's settled question): Change my deal now changes only the deal, so the resume says the routine stays.
+  check('band fixes: the resume words say a yes moves the focus and Change my deal keeps the routine and its streak', bandChat.includes('Change my deal changes only your deal, and your routine and its streak stay as they are.') && !bandChat.includes('Change my deal signs your plan again'), '');
   check('band fixes: links into the life map’s Where you are now and How you have moved land on the band card', summary.includes('data-land="life-map-now-heading life-map-moved"'), '');
   check('band fixes: an area app says a band state once, never shows a rank move across the switch, and Home never reads the plan for a band user', areaPanel.includes("{step.state !== 'band' && (") && areaPanel.includes('{view.checks >= 2 && !view.inputs.band && (') && areaPanel.includes('checks: q.data.checks.filter((c) => Boolean(c.band) === side)') && areaPanel.includes('useLifePlan(could, { band: false })') && planApi.includes("const skip = opts.band === false && Boolean(session.data?.assessment?.band);") && planApi.includes('enabled && has && !skip,'), '');
-  check('band fixes: Pillars says each card shows the map only when the cards draw one', tower.includes('{!banded && <span className={names.length ?') && tower.includes('banded={Boolean(assessment.band)}') && tower.includes("seen.assessment.band ? ':band'"), '');
-  check('band fixes: a coach of a student with no map reads no all-clear, no false moves and no monthly review', coachPlan.includes('const mapless = Boolean(plan.mapless);') && coachPlan.includes('{plan.checks > 1 && !mapless && (') && web('screens/CoachStudent.tsx').includes('monthly={!d.lifeMap?.plan?.mapless}'), '');
+  // 2026-12-01, round 12, workflow C (c-pillars): a band user's Pillars draws no pillar cards, so the map summary is only ever over cards with a
+  // map; the device hint keeps the band and the due check as two flags.
+  check('band fixes: Pillars says each card shows the map only when the cards draw one', !tower.includes('banded={Boolean(assessment.band)}') && tower.includes("seen.assessment.band ? ':band' : ''") && tower.includes("flags.includes('band')"), '');
+  // 2026-12-01, round 12, workflow C (c-pillars): a band student has a monthly band check now, so their routine names the monthly review again.
+  check('band fixes: a coach of a student with no map reads no all-clear and no false moves, and the band and side once they have one', coachPlan.includes('const mapless = Boolean(plan.mapless);') && coachPlan.includes('{plan.checks > 1 && !mapless && (') && coachPlan.includes('bandForCoach(plan.band)') && web('screens/CoachStudent.tsx').includes('<RoutinePart routine={d.routine} />'), '');
+}
+
+import { BAND_WORDS as WORDS_C_BANK, BAND_WORD_STEPS as WORDS_C_STEPS } from '../../apps/api/src/bandWords.ts';
+import { REFERENCE_SCALE_CREDIT as WORDS_C_CREDIT } from '../../apps/api/src/pillarReference.ts';
+import { bandWordKeys as wordsCKeys } from '../../packages/shared/src/band.ts';
+import { readdirSync as wordsCReadDir, statSync as wordsCStat } from 'node:fs';
+section('Band words: the new kinds stay in the Worker');
+{
+  // Round 12, workflow C (2026-12-01, c-words): the bank's six new kinds (this or that, the scale, the seven bands' lines, the two direct
+  // questions, what you carry and its journal questions; 83 items, 378 in all) live only in apps/api/src/bandWords.ts, and the 7RP card's
+  // scale says where the map's levels come from (to-do 26). bandWords.test.ts and scripts/reference/check.mjs hold the same at test time.
+  const NEW_KINDS = ['pr', 'sc', 'bl', 'd', 'in', 'ji'];
+  const fresh = WORDS_C_BANK.filter((w) => NEW_KINDS.includes(w.key.split('.')[0]));
+  const steps = ['pairs', 'scale', 'bands', 'direct', 'carry', 'carryQuestions'];
+  check('band words: the six new kinds hold 83 items, 378 in all, each under its own step on the words page', fresh.length === 83 && WORDS_C_BANK.length === 378 && steps.every((k) => WORDS_C_STEPS.some((s) => s.key === k)), [fresh.length, WORDS_C_BANK.length]);
+  const has = new Set(WORDS_C_BANK.map((w) => w.key));
+  const missing = ['a', 'b'].flatMap((bank) => wordsCKeys(bank).filter((k) => !has.has(k)));
+  check('band words: every key the finder, the reveal, the marker and Your questions ask for has words, in both banks', missing.length === 0, missing.slice(0, 5));
+  // Every sentence of 20 characters or more of the new kinds, looked for in every file a build can serve or bundle (tests aside).
+  const lines = [...new Set(fresh.map((w) => w.text).flatMap((t) => t.split(/(?<=[.!?…][’)]?)\s+/u)).filter((s) => s.length >= 20))];
+  const files = [];
+  const walk = (dir) => {
+    for (const name of wordsCReadDir(dir)) {
+      if (name === 'node_modules' || name === 'dist' || name === '.git') continue;
+      const p = `${dir}/${name}`;
+      if (wordsCStat(p).isDirectory()) walk(p);
+      else if (/\.(?:[cm]?[jt]sx?|json|md|html|css|txt|svg|xml|webmanifest)$/.test(name) && !name.endsWith('.test.ts')) files.push(p);
+    }
+  };
+  for (const d of ['apps/web/src', 'apps/web/public', 'packages/shared/src', 'scripts/seo']) walk(new URL(`../../${d}`, import.meta.url).pathname);
+  files.push(new URL('../../apps/web/index.html', import.meta.url).pathname);
+  const leaks = files.flatMap((f) => {
+    const body = siteReadFile(f, 'utf8');
+    return lines.filter((l) => body.includes(l)).map((l) => `${f.split('/kreators-life/').pop()}: ${l}`);
+  });
+  check('band words: no sentence of the new kinds sits in the web app, its public files, shared or the site’s build', lines.length >= 80 && files.length > 100 && leaks.length === 0, leaks.slice(0, 5));
+  // The card's scale says where the levels come from, to someone signed in who finished setup (the card's own door, to-do inline-894).
+  const CW = await signup(`words-c-${stamp}@smoke.test`, `Lantern-credit-${stamp}-ok`, 'Credit reader');
+  await api('POST', '/onboarding/setup', { identities: ['student'], goals: ['learn'], blockers: [] }, CW.token);
+  const card = await api('GET', '/pillars/parent_child/reference', undefined, CW.token);
+  const scale = (card.json?.groups ?? []).flatMap((g) => g.fields ?? []).find((f) => f.key === 'scale');
+  check('band words: the 7RP card’s scale names where the map’s levels come from, under its note', card.status === 200 && scale?.credit === WORDS_C_CREDIT && scale?.note === 'Where this relationship sits in the 7RP, not where you are.' && /Hawkins/.test(scale?.credit ?? '') && !/[–—]/.test(scale?.credit ?? ''), scale);
+}
+
+import { typedCents as todoTypedCents } from '../../packages/shared/src/index.ts';
+section('Round 12 to-dos, screens');
+{
+  // Workflow C's web half of the to-do lists (2026-12-01, the lead's list from the older waiting lists, c-loose-web). Most of it is drawn on
+  // the device, so these read the screens' own files; the visit counts are sent and read back through the real routes.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const rootFile = (f) => siteReadFile(new URL(`../../${f}`, import.meta.url), 'utf8');
+  // r6-07: How heavy does it feel? sits 8px under its field.
+  check('to-dos 40: WayForm’s weight row sits 8px under its field', web('components/session/WayForm.tsx').includes('<div className="mt-xs grid gap-xs md:grid-cols-2">'), 'WayForm.tsx');
+  // r45-11: the Brain dump and the day in your apps have a build map card with their checks.
+  const map = web('lib/buildMap.ts');
+  check('to-dos 39: the build map has a card for the Brain dump and the day in your apps, with its smoke checks', map.includes("title: 'Brain dump and the day in your apps'") && ['smoke: Day links: Journal and Daily', 'smoke: Brain dump: dump, tick, sort, plan my week, tables'].every((c) => map.includes(c)), 'buildMap.ts');
+  // inline-378: a sheet's scrim dims the page in both themes.
+  const css = web('app.css');
+  const sheet = web('components/Sheet.tsx');
+  check('to-dos 37: the scrim is a token, the slate at 50% in light and the dark base at 60% in both dark blocks', css.includes('--color-scrim: var(--scrim);') && css.includes('--scrim: rgba(37, 41, 58, 0.5);') && (css.match(/--scrim: rgba\(7, 9, 15, 0\.6\);/g) ?? []).length === 2, 'app.css');
+  check('to-dos 37: Sheet draws its scrim with the token and keeps the sheet-scrim class', sheet.includes('sheet-scrim fixed inset-0 z-40 bg-scrim') && !sheet.includes('bg-ink/50'), 'Sheet.tsx');
+  // r3-10: the share card's middle line.
+  const og = rootFile('scripts/icons/og.mjs');
+  check('to-dos 11: the share card says Five areas of life, never Seven areas', og.includes("'Five areas of life.'") && !og.includes("'Seven areas.'"), 'og.mjs');
+  // r3-23: an Agency fee flashes no error on a lone dot, comma or minus, and "-5" still flags.
+  const ui = web('lib/ui.ts');
+  const client = web('components/ClientSheet.tsx');
+  const piece = web('components/DeliverableSheet.tsx');
+  check('to-dos 10: the amount rules live in lib/ui.ts and Finance reads them from there', ['export const cannotRead', 'export const unreadable', 'export const feeUnreadable'].every((w) => ui.includes(w)) && web('screens/Finance.tsx').includes("import { cannotRead, FIELD, FIELD_LINE, unreadable } from '../lib/ui';"), 'ui.ts, Finance.tsx');
+  check('to-dos 10: Agency’s monthly fee and a piece’s fee flag with feeUnreadable and keep their save gates', client.includes('aria-invalid={feeUnreadable(retainer) || undefined}') && client.includes('|| badRetainer ||') && piece.includes('aria-invalid={feeUnreadable(fee) || undefined}') && piece.includes('|| badFee}'), 'ClientSheet.tsx, DeliverableSheet.tsx');
+  {
+    // The same rule run on the shared reader: a lone dot, comma or minus is the first key of a number; "5k" and "-5" are not a fee.
+    const firstKey = (v) => /^-?[.,]?$/.test(v.trim().replace(/[\s₹$€£]/g, ''));
+    const fee = (v) => { const c = todoTypedCents(v); return Number.isInteger(c) && c >= 0 ? c : Number.NaN; };
+    const flags = (v) => Number.isNaN(fee(v)) && !firstKey(v);
+    check('to-dos 10: the fee rule flags "5k" and "-5", never ".", "," or "-"', flags('5k') && flags('-5') && !flags('.') && !flags(',') && !flags('-') && !flags('₹') && !flags('4,000.50'), ['5k', '-5', '.', ',', '-'].map(flags));
+  }
+  // r11-35, r11-45: Home on a phone.
+  const home = web('screens/Home.tsx');
+  check('to-dos 32: on a phone Breathe and focus starts as one row that opens the panel, a live clock always shows it', home.includes('<FocusFold date={date} setSlot={setFocusSlot} height={focusHeight} />') && home.includes('const live = useFocusSession((s) => s.snap.active);') && home.includes('{shown && <div id={id} ref={setSlot}') && home.includes('label="Close Breathe and focus"') && home.includes('aria-expanded={open}'), 'Home.tsx');
+  check('to-dos 32: a laptop keeps the focus slot as it was', home.includes('<div ref={setFocusSlot} className="span-all mt-lg lg:mt-md" style={{ minHeight: focusHeight || undefined }} />'), 'Home.tsx');
+  check('to-dos 34: the Shop’s followers tile says N views, never N page views', home.includes('`${formatCount(d.shop.views)} views`') && !home.includes('page views`'), 'Home.tsx');
+  // r11-34: Life.
+  const life = web('screens/Life.tsx');
+  check('to-dos 31: Life puts Start here under the hero and the two weekly charts in one closed fold', life.indexOf('{d && <StartHereSlot />}') > 0 && life.indexOf('{d && <StartHereSlot />}') < life.indexOf('title="This week, as charts"') && life.includes('hint={d ? biggestMove(d.areas) : undefined}'), 'Life.tsx');
+  check('to-dos 31: Log movement is a fold that adds and keeps id move; untracked parts fold away', life.includes('<Fold id="move" className="mt-lg" title="Log movement" adds>') && life.includes('more, not tracked yet') && life.includes('p.score === null'), 'Life.tsx');
+  // r11-36: Daily.
+  const dayType = web('components/DayTypePicker.tsx');
+  const today = web('screens/Today.tsx');
+  check('to-dos 33: Daily’s kind-of-day note drops Edit kind of day and shows on a phone only when it says more', !dayType.includes('>\n            Edit kind of day') && !dayType.includes("import { Link } from 'react-router';") && dayType.includes("const saysMore = Boolean(ownSort) || contextual || Boolean(template?.why);") && dayType.includes("saysMore ? '' : 'hidden sm:block'"), 'DayTypePicker.tsx');
+  const waitingAt = today.indexOf('more waiting`}');
+  const yourDayAt = today.indexOf('<DayBlocks ');
+  const monthAt = today.indexOf('<Fold id="month-calendar"');
+  const addAt = today.indexOf('title="Add a task"');
+  check('to-dos 33: Your day and the month calendar sit under the list and its N more waiting, before Add a task, outside the tag filter', waitingAt > 0 && waitingAt < yourDayAt && yourDayAt < monthAt && monthAt < addAt && today.includes('<TagFilterContext.Provider value={null}>'), [waitingAt, yourDayAt, monthAt, addAt]);
+  check('to-dos 3.8: Daily’s By context reads the band from GET /today', today.includes('band: data?.band ?? null };'), 'Today.tsx');
+  // r10-02, r10-04: the Done tasks page.
+  const done = web('screens/DoneTasks.tsx');
+  check('to-dos 35: a 429 on the numbers reads the page again without them and says the numbers wait', done.includes("if (known || !(e instanceof ApiError) || e.status !== 429) throw e;") && done.includes('r = await api.doneList(`${askText}${counted}`);') && done.includes('The numbers wait for now:'), 'DoneTasks.tsx');
+  check('to-dos 36: with a bottleneck kind on, the six tag chips are two even lines of three under 42rem', done.includes("${kindChip ? '@max-[42rem]:grid @max-[42rem]:grid-cols-3' : ''}") && done.includes("<div className=\"@container mt-sm\">"), 'DoneTasks.tsx');
+  // 6.6: Daily's routine names a band's practice from the Worker, only by its label in storage.
+  const routine = web('components/RoutineSection.tsx');
+  check('to-dos 6.6: the routine reads the band’s practice from GET /band/path only while its morning holds a practice step', routine.includes("const path = useBandPath(holdsPractice && open);") && routine.includes('practice.label === step') && !routine.includes('localStorage') && !routine.includes('sessionStorage'), 'RoutineSection.tsx');
+  // r3-17, r3-18: the site.
+  const siteHome = web('site/Home.tsx');
+  const metaSrc = rootFile('packages/shared/src/siteMeta.ts');
+  check('to-dos 9: the site builds every Shop fee from SHOP_FEE_BPS', !/\b5%/.test(siteHome) && !/\b5%/.test(metaSrc) && !/\b5%/.test(rootFile('packages/shared/src/siteQuestions.ts')) && siteHome.includes('shopFeePercent()') && metaSrc.includes('const FEE = shopFeePercent();'), '');
+  check('to-dos 12: while joining is by invite, Start free carries its caption and the way to the waitlist', siteHome.includes('const inviteCaption = !token && join.data?.inviteOnly === true;') && (siteHome.match(/\{inviteCaption && <InviteCaption/g) ?? []).length === 2 && siteHome.includes('to="/start#waitlist"') && siteHome.includes('You’ll need an invite code first.'), 'site/Home.tsx');
+  // r3-21: the page speed note carries the visit's first view and the other site's host, and Dev Tools reads them back.
+  const vitalsSrc = web('lib/vitals.ts');
+  check('to-dos 14: the page speed note says whether it opened a visit and, then only, the other site’s host', vitalsSrc.includes("const VISIT_MARK = 'kreators.visit';") && vitalsSrc.includes('...visit,') && vitalsSrc.includes('host !== location.hostname.toLowerCase()'), 'lib/vitals.ts');
+  check('to-dos 14: Dev Tools draws the visits beside the funnel', web('components/GrowthFunnel.tsx').includes('{data.visits && <Visits data={data} />}'), 'GrowthFunnel.tsx');
+  {
+    const before = await api('GET', '/internal/funnel', undefined, A.token);
+    const host = `r12-${stamp}.example.org`;
+    const sent = await api('POST', '/public/vitals', { route: '/', lcp: 1200, inp: 40, cls: 0, ttfb: 300, device: 'phone', conn: '4g', first: true, ref: host });
+    const after = await api('GET', '/internal/funnel', undefined, A.token);
+    const t0 = before.json?.visits?.total ?? 0;
+    const t1 = after.json?.visits?.total ?? 0;
+    check('to-dos 14: a note sent the way lib/vitals.ts sends it counts as a first view in Dev Tools', sent.status === 204 && after.status === 200 && t1 >= t0 + 1 && Array.isArray(after.json?.visits?.referrers) && after.json.weeks.every((w) => typeof w.visits === 'number'), [sent.status, t0, t1]);
+  }
+}
+
+section('Journal reflections: morning and evening cards, Your questions, private like the journal');
+{
+  // GET /journal/reflection, PUT and DELETE /journal/reflection/:day and GET /journal/reflection/questions (2026-12-01, round 12, workflow C).
+  // The band is planted in this run's own database on 8788 (an open band stage and its confirmed check, with a carried line and one in the
+  // person's own words), with three evenings 24 to 26 days ago for the month line; elsewhere only the checks that need no band run.
+  const rfState = new URL('./state', import.meta.url).pathname;
+  const rfOwn = ORIGIN === 'http://127.0.0.1:8788' && emergeExists(rfState);
+  const rfSql = (sql, json = false) => emergeExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', rfState, ...(json ? ['--json'] : []), '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+  const rfAdd = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const RFAI = { 'X-Kreators-Via': 'assistant' };
+  const RF = await signup(`reflect-${stamp}@smoke.test`, `Reflect-${stamp}-Kept9`, 'Reflect One');
+  const rfGet = (day = today, headers, token = RF.token) => api('GET', `/journal/reflection?day=${day}&today=${today}`, undefined, token, headers);
+  const rfPut = (body, day = today, headers) => api('PUT', `/journal/reflection/${day}`, { today, ...body }, RF.token, headers);
+  const rfQs = (headers, token = RF.token) => api('GET', `/journal/reflection/questions?today=${today}`, undefined, token, headers);
+  const rfTables = async (token = RF.token) => ((await api('GET', '/tables', undefined, token)).json?.groups ?? []).flatMap((g) => g.tables.map((t) => t.key));
+  const rfBank = BAND_API_WORDS.filter((w) => /^(jm|je|jq|ji)\./.test(w.key) && w.text.length >= 20);
+  const rfHasBank = (v) => {
+    const s = JSON.stringify(v ?? '');
+    return rfBank.some((w) => s.includes(w.text) || (w.follow && s.includes(w.follow)) || (w.choices ?? []).some((ch) => ch.length >= 20 && s.includes(ch)));
+  };
+
+  check('reflection: its writes have the reflection limit, and its two reads none', [['PUT', '/journal/reflection/:day'], ['DELETE', '/journal/reflection/:day']].every(([m, p]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === 'reflection')) && !ROUTE_LIMITS.some((r) => r.method === 'GET' && r.path.startsWith('/journal/reflection')) && LIMITS.reflection?.max === 240, '');
+  check('reflection: needs a session', (await api('GET', `/journal/reflection?day=${today}&today=${today}`)).status === 401, '');
+  const rfNone = await rfGet();
+  const rfNoneQ = await rfQs();
+  check('reflection: without a band both reads answer 404 “No band yet.”', rfNone.status === 404 && rfNone.json?.error === 'No band yet.' && rfNoneQ.status === 404, [rfNone.status, rfNone.json, rfNoneQ.status]);
+  check('reflection: AI chat is refused the cards and the questions', (await rfGet(today, RFAI)).status === 403 && (await rfQs(RFAI)).status === 403 && (await rfPut({ part: 'morning', key: 'x', choice: 0 }, today, RFAI)).status === 403, '');
+  check('reflection: All tables lists no Reflections table without a band check or a reflection', !(await rfTables()).includes('reflections'), '');
+
+  if (!rfOwn) console.log('  (not the smoke server on 8788: the band is planted only there, so the rest of this section is skipped)');
+  else {
+    const uid = RF.user.id;
+    const [SL, FR, FA, LO, YO, TE, FT] = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+    const rfPicks = JSON.stringify({
+      sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: FA, least: FR }, { n: 3, most: FA, least: TE }, { n: 4, most: FT, least: YO }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+      words: { most: [FA, LO], least: [TE, SL] },
+      situation: { most: FA, least: FT },
+    });
+    const started = `${rfAdd(today, -30)}T03:00:00.000Z`;
+    rfSql(
+      `INSERT INTO band_checks (id, user_id, ref, kind, bank, words_hash, picks_json, scores_json, ranking_json, margin, clear, heavy, finding, alternative, confirmed, how, marker, stage_id, created_at, confirmed_at, marked_at) VALUES ('rfc-${stamp}', '${uid}', 'rf-${stamp}', 'onboard', 'a', 'smoke', '${rfPicks}', '{}', '[]', 4, 1, NULL, '${FA}', NULL, '${FA}', 'yes', 1, 'rfs-${stamp}', '${started}', '${started}', '${started}'); ` +
+        `INSERT INTO band_stages (id, user_id, relationship, how, check_id, marker, started_at) VALUES ('rfs-${stamp}', '${uid}', '${FA}', 'finder', 'rfc-${stamp}', 1, '${started}'); ` +
+        `INSERT INTO reflection_days (user_id, day, band, evening_key, evening_choice, created_at, updated_at) VALUES ('${uid}', '${rfAdd(today, -26)}', '${FA}', 'je.${FA}.2', 1, '${started}', '${started}'), ('${uid}', '${rfAdd(today, -25)}', '${FA}', 'je.${FA}.2', 1, '${started}', '${started}'), ('${uid}', '${rfAdd(today, -24)}', '${FA}', 'je.${FA}.2', 1, '${started}', '${started}'), ('${uid}', '${rfAdd(today, -2)}', '${FA}', 'je.${FA}.2', 0, '${started}', '${started}');`,
+    );
+    // What they carry (migration 0234): a line from the table by key and one in their own words.
+    let rfCarried = true;
+    try {
+      rfSql(`UPDATE band_checks SET carry_json = '["in.${FA}.1"]', carry_own_json = '["I keep it all to myself."]' WHERE id = 'rfc-${stamp}'`);
+    } catch {
+      rfCarried = false;
+    }
+
+    const day0 = await rfGet();
+    const v = day0.json ?? {};
+    const shadowWords = BAND_API_WORDS.find((w) => w.key === `je.${FA}.2`)?.choices?.[1];
+    check('reflection: a band user gets today’s two cards by key with their words, Family turning, no-store', day0.status === 200 && v.band === FA && v.side === 'turning' && /^jm\.parent_child\.[1-6]$/.test(v.morning?.key ?? '') && v.morning?.choices?.length === 3 && /^je\.(parent_child\.2|self\.[1-6])$/.test(v.evening?.key ?? '') && v.updatedAt === null && v.morning?.answer === null && /no-store/.test(day0.headers.get('cache-control') ?? ''), [day0.status, v.band, v.side, v.morning?.key, v.evening?.key]);
+    check('reflection: no column a line came from reaches the screen, and Family’s safety line rides only a prompt that carries it', !('from' in (v.morning ?? {})) && !('skip' in (v.morning ?? {})) && [v.morning, v.evening].every((card) => card?.safety === null || /^If someone is hurting you/.test(card?.safety ?? '')), [v.morning?.safety, v.evening?.safety]);
+    check('reflection: the month line counts the shadow choice of the band’s evening line, week by week', JSON.stringify(v.month?.weeks) === '[3,0,0,0]' && v.month?.choice === shadowWords, v.month);
+    check('reflection: yesterday opens too, and two days ago is refused in words', (await rfGet(rfAdd(today, -1))).status === 200 && (await rfGet(rfAdd(today, -2))).status === 400, '');
+
+    const mKey = v.morning?.key;
+    const mQ = v.morning?.q?.key;
+    const eKey = v.evening?.key;
+    const eQ = v.evening?.q?.key;
+    check('reflection: a wrong key is a 400', (await rfPut({ part: 'morning', key: 'jm.parent_child.9', choice: 0 })).status === 400, '');
+    const kept = await rfPut({ part: 'morning', key: mKey, choice: 0, q: null, ifUpdatedAt: null });
+    check('reflection: one tap keeps the morning’s pick, and answers the day with it', kept.status === 200 && kept.json?.view?.morning?.answer?.choice === 0 && typeof kept.json?.view?.updatedAt === 'string', [kept.status, kept.json]);
+    const stale = await rfPut({ part: 'morning', key: mKey, choice: 2, ifUpdatedAt: null });
+    check('reflection: a save on a stale version answers 409 with the day as it is now', stale.status === 409 && stale.json?.error === 'changed' && stale.json?.view?.morning?.answer?.choice === 0, [stale.status, stale.json?.view?.morning?.answer]);
+    const ver = kept.json?.view?.updatedAt;
+    const badQ = await rfPut({ part: 'morning', key: mKey, choice: 0, q: 'follow', ifUpdatedAt: ver });
+    const noQ = await rfPut({ part: 'morning', key: mKey, choice: 0, text: 'A line with no question', ifUpdatedAt: ver });
+    const tooLong = await rfPut({ part: 'morning', key: mKey, choice: 0, q: mQ, text: 'a'.repeat(281), ifUpdatedAt: ver });
+    check('reflection: the morning takes only its own question, a line only under one, and 280 letters at most', badQ.status === 400 && noQ.status === 400 && tooLong.status === 400, [badQ.status, noQ.status, tooLong.status]);
+    const line = await rfPut({ part: 'morning', key: mKey, choice: 0, q: mQ, text: 'Say no\nonce.', ifUpdatedAt: ver });
+    check('reflection: a line under the morning’s question is kept as one plain line', line.status === 200 && line.json?.view?.morning?.answer?.text === 'Say no once.' && line.json?.view?.morning?.answer?.q === mQ, [line.status, line.json?.view?.morning?.answer]);
+    const ver2 = line.json?.view?.updatedAt;
+    const followLight = await rfPut({ part: 'evening', key: eKey, choice: 0, q: 'follow', ifUpdatedAt: ver2 });
+    const ownOnShadow = await rfPut({ part: 'evening', key: eKey, choice: 1, q: eQ, ifUpdatedAt: ver2 });
+    check('reflection: the evening’s follow goes only with the shadow choice, and its own question only with the others', followLight.status === 400 && ownOnShadow.status === 400, [followLight.status, ownOnShadow.status]);
+    const eve = await rfPut({ part: 'evening', key: eKey, choice: 1, q: 'follow', text: 'At dinner.', ifUpdatedAt: ver2 });
+    const ev = eve.json?.view;
+    check('reflection: the evening keeps its pick and line, quotes the morning, and leaves the morning as it was', eve.status === 200 && ev?.evening?.answer?.choice === 1 && ev?.evening?.answer?.q === 'follow' && ev?.evening?.answer?.text === 'At dinner.' && ev?.evening?.quote?.text === 'Say no once.' && ev?.evening?.quote?.choice === v.morning?.choices?.[0] && ev?.morning?.answer?.text === 'Say no once.', [eve.status, ev?.evening?.answer, ev?.evening?.quote]);
+
+    const q1 = await rfQs();
+    const qList = q1.json?.questions ?? [];
+    check('reflection: Your questions are five to seven, by rules, never a question the bank leaves out, never twice', q1.status === 200 && qList.length >= 5 && qList.length <= 7 && !qList.some((x) => x.key === 'jq.m.3' || x.key === 'jq.n.4') && new Set(qList.map((x) => x.key)).size === qList.length && /no-store/.test(q1.headers.get('cache-control') ?? ''), [q1.status, qList.map((x) => x.key)]);
+    check('reflection: Family’s questions carry its safety line, and the band’s evening follow-ups are there', q1.json?.familySafety?.startsWith('If someone is hurting you') && qList.some((x) => x.key === `je.${FA}.2.f`) && qList.some((x) => x.key === `je.${FA}.1.f` && x.family === true), [q1.json?.familySafety, qList.map((x) => [x.key, x.family])]);
+    if (rfCarried) check('reflection: a line carried in the person’s own words gets the app’s own question round it, never the table’s', qList.some((x) => x.from === 'own' && /^own\./.test(x.key) && x.text.includes('I keep it all to myself')), qList.map((x) => [x.key, x.from]));
+
+    // An entry written from Your questions keeps the question's key; the owner reads the words back, AI chat never.
+    const asked = qList.find((x) => x.from !== 'own');
+    const ownQ = qList.find((x) => x.from === 'own');
+    const wrote = await api('POST', '/journal', { title: 'A question to sit with', body: 'Smoke reflection entry', questionKey: asked?.key, today }, RF.token);
+    const notMine = await api('POST', '/journal', { title: 'x', body: 'y', questionKey: 'jq.m.3', today }, RF.token);
+    const ownKey = ownQ ? await api('POST', '/journal', { title: 'x', body: 'y', questionKey: ownQ.key, today }, RF.token) : { status: 400 };
+    const listed = await api('GET', `/journal?date=${today}`, undefined, RF.token);
+    const mine = (listed.json?.entries ?? []).find((e) => e.id === wrote.json?.entry?.id);
+    check('reflection: an entry written from a question keeps its key and reads the question back for its owner', wrote.status === 201 && mine?.question === asked?.text && notMine.status === 400 && ownKey.status === 400, [wrote.status, wrote.json?.error, mine?.question, notMine.status, ownKey.status]);
+    await api('PATCH', '/me/ai-tables', { table: 'journal', on: true }, RF.token);
+    const aiList = await api('GET', `/journal?date=${today}&ai=private`, undefined, RF.token, RFAI);
+    await api('PATCH', '/me/ai-tables', { tables: [] }, RF.token);
+    check('reflection: AI chat reading the journal never gets a question’s words', aiList.status === 200 && (aiList.json?.entries ?? []).some((e) => e.id === wrote.json?.entry?.id) && !(aiList.json?.entries ?? []).some((e) => 'question' in e) && !rfHasBank(aiList.json), [aiList.status, aiList.json?.error]);
+
+    const ex = await api('GET', '/me/export', undefined, RF.token);
+    const exRows = ex.json?.reflections ?? [];
+    check('reflection: the export holds the keys and the person’s own lines, never a prompt’s words', ex.status === 200 && exRows.some((r) => r.day === today && r.morning_key === mKey && r.morning_text === 'Say no once.' && r.evening_text === 'At dinner.') && !rfHasBank(exRows), [ex.status, exRows.length]);
+    check('reflection: All tables lists Reflections once there is a band check', (await rfTables()).includes('reflections'), '');
+
+    // The team switches Journal off for the person: the module gate refuses the cards too (a person's own hide is the device's alone).
+    const shut = await admin('POST', '/admin/flags/journal/overrides', { subjectType: 'user', subjectId: uid, enabled: false, reason: 'smoke reflections' });
+    const whileShut = await rfGet();
+    if (shut.json?.override?.id) await admin('DELETE', `/admin/flags/overrides/${shut.json.override.id}`);
+    check('reflection: with Journal switched off by the team the cards answer 403', shut.status < 300 && whileShut.status === 403, [shut.status, whileShut.status]);
+
+    // An erase keeps reflections (journal data): All tables still lists and deletes them with no band.
+    const erased = await api('POST', '/me/reset', {}, RF.token);
+    const after = await api('GET', '/tables/reflections?size=25', undefined, RF.token);
+    const gone = await api('DELETE', `/journal/reflection/${today}`, undefined, RF.token);
+    const again = await api('DELETE', `/journal/reflection/${today}`, undefined, RF.token);
+    check('reflection: an erase keeps them, All tables still lists them, and the delete takes a day once', erased.status === 200 && after.status === 200 && (after.json?.rows ?? []).length >= 1 && gone.status === 200 && again.status === 404, [erased.status, after.status, after.json?.error, (after.json?.rows ?? []).length, gone.status, again.status]);
+    const deleted = await api('DELETE', '/me', { confirm: 'DELETE' }, RF.token);
+    const left = JSON.parse(rfSql(`SELECT COUNT(*) AS n FROM reflection_days WHERE user_id = '${uid}'`, true))?.[0]?.results?.[0]?.n;
+    check('reflection: deleting the account takes every reflection', deleted.status === 200 && left === 0, [deleted.status, left]);
+  }
+}
+
+section('Round 12 to-dos, server');
+{
+  // Workflow C's server half of the to-do lists (2026-12-01, the lead's list from the older waiting lists, c-loose-server). Each item has
+  // its own checks; the rules are in packages/shared/src/round12Server.test.ts and clearPillars.test.ts too.
+  const src = (f) => siteReadFile(new URL(`../../${f}`, import.meta.url), 'utf8');
+  const soonAt = (mins) => new Date(Date.now() + mins * 60_000).toISOString();
+  const DEVICE = { 'CF-Connecting-IP': `10.${(seed >> 16) & 255}.${(seed >> 8) & 255}.${(seed + 123) & 255}` };
+  const device = (await api('POST', '/auth/anon', {}, null, DEVICE)).json?.token;
+  check('to-dos server: a device session opens for these checks', typeof device === 'string', '');
+  // 1 (r3-04): typed words a creator or a reviewer reads need an email first; a plain purchase and booking stay open.
+  {
+    const handIn = await api('POST', `/school/assignments/r12-${stamp}/submit`, { cohortId: 'x', text: 'My work' }, device);
+    check('to-dos 1: a device session’s hand-in is refused for an email', handIn.status === 403 && handIn.json?.reason === 'email', [handIn.status, handIn.json]);
+    const asked = await api('POST', `/store/r12-${stamp}/checkout`, { question: 'Can you look at my reel?' }, device);
+    check('to-dos 1: a checkout carrying a Priority DM question is refused for an email', asked.status === 403 && asked.json?.reason === 'email', [asked.status, asked.json]);
+    const answered = await api('POST', `/store/r12-${stamp}/checkout`, { intake: ['', 'my goals'] }, device);
+    check('to-dos 1: a checkout carrying answers is refused for an email', answered.status === 403 && answered.json?.reason === 'email', [answered.status, answered.json]);
+    const booked = await api('POST', `/store/r12-${stamp}/book`, { startsAt: soonAt(60 * 24), note: 'About my channel' }, device);
+    check('to-dos 1: a booking carrying a note is refused for an email', booked.status === 403 && booked.json?.reason === 'email', [booked.status, booked.json]);
+    const plain = await api('POST', `/store/r12-${stamp}/checkout`, { intake: ['', '  '] }, device);
+    const plainBook = await api('POST', `/store/r12-${stamp}/book`, { startsAt: soonAt(60 * 24) }, device);
+    check('to-dos 1: a plain checkout and a plain booking pass the gate (the missing product answers for itself)', plain.json?.reason !== 'email' && plainBook.json?.reason !== 'email' && plain.status === 404 && plainBook.status === 404, [plain.status, plainBook.status]);
+  }
+  // 2 (r3-11): security.txt from the business's own email, a real 404 while it is unset, never the app shell.
+  {
+    const biz = await api('GET', '/public/business');
+    const email = biz.json?.business?.email ?? '';
+    const r = await fetch(`${ORIGIN}/.well-known/security.txt`, { headers: { 'CF-Connecting-IP': ADDRESS } });
+    const body = await r.text();
+    const type = r.headers.get('content-type') ?? '';
+    const fine = email
+      ? r.status === 200 && type.startsWith('text/plain') && body.includes(`Contact: mailto:${email}`) && /Expires: \d{4}-\d{2}-\d{2}T00:00:00\.000Z/.test(body) && body.includes('Canonical: ') && body.includes('/.well-known/security.txt') && !body.includes('Policy:')
+      : r.status === 404 && !type.includes('text/html') && !/<html|<!doctype/i.test(body);
+    check(`to-dos 2: /.well-known/security.txt ${email ? 'names the business email' : 'is a real 404 while BUSINESS_EMAIL is unset'}`, fine, [r.status, type]);
+    const head = await fetch(`${ORIGIN}/.well-known/security.txt`, { method: 'HEAD', headers: { 'CF-Connecting-IP': ADDRESS } });
+    check('to-dos 2: HEAD answers the same status', head.status === r.status, [head.status, r.status]);
+  }
+  // 3 (r3-16): an Auto-DM fires only for the verified owner of the account a comment came on; with no per-creator Meta linking, the webhook
+  // fires none (its signature needs META_APP_SECRET, so this reads the rule; the simulator only ever runs the person's own).
+  {
+    const growthSrc = src('apps/api/src/routes/growth.ts');
+    check('to-dos 3: the webhook path (no owner) fires no Auto-DM and never matches a post by its media alone', growthSrc.includes('if (!ownerId) return { matched: 0 };') && !growthSrc.includes('ci.external_id = ? OR ci.url = ?'), 'routes/growth.ts');
+  }
+  // 4 (inline-894): the 7RP reference asks for an email and setup done, before its limit and its words.
+  {
+    const noEmail = await api('GET', '/pillars/self/reference', undefined, device);
+    check('to-dos 4: a device session gets 403 for an email from the 7RP reference', noEmail.status === 403 && noEmail.json?.reason === 'email' && !JSON.stringify(noEmail.json).includes('Chakra'), [noEmail.status, noEmail.json]);
+    const MID = await signup(`r12-midsetup-${stamp}@smoke.test`, `Lantern-mid-${stamp}-ok`, 'Mid setup');
+    const mid = await api('GET', '/pillars/self/reference', undefined, MID.token);
+    check('to-dos 4: an account mid-setup is told to finish setting up first', mid.status === 403 && mid.json?.reason !== 'email' && /Finish setting up first/.test(mid.json?.error ?? ''), [mid.status, mid.json]);
+    await api('POST', '/onboarding/setup', { identities: ['student'], goals: ['learn'], blockers: [] }, MID.token);
+    const done = await api('GET', '/pillars/self/reference', undefined, MID.token);
+    check('to-dos 4: once set up, the card opens', done.status === 200 && done.json?.key === 'self', done.status);
+  }
+  // 5 (inline-100-2): a host's own code word used on another of their events in the last 90 days is refused, with a way to a random one.
+  {
+    const H = await signup(`r12-host-${stamp}@smoke.test`, `Lantern-host-${stamp}-ok`, 'Word host');
+    await api('PATCH', '/me/modules', { key: 'party', on: true }, H.token);
+    const word = `W${stamp.slice(-6)}`.toUpperCase();
+    const first = await api('POST', '/party/events', { title: `Word one ${stamp}`, startsAt: soonAt(60 * 24 * 3), minutes: 60, attendeeXp: 10, attendeeCode: word }, H.token);
+    check('to-dos 5: a host’s own word is taken the first time', first.status === 201 && first.json?.codeError === null, [first.status, first.json?.codeError]);
+    const second = await api('POST', '/party/events', { title: `Word two ${stamp}`, startsAt: soonAt(60 * 24 * 4), minutes: 60, attendeeXp: 10, attendeeCode: word.toLowerCase() }, H.token);
+    check('to-dos 5: the same word on the host’s next event is refused in words, the event kept', second.status === 201 && /You used this word on another of your events in the last 90 days/.test(second.json?.codeError ?? ''), [second.status, second.json?.codeError]);
+    const ev2 = second.json?.event?.id;
+    const again = await api('PUT', `/party/events/${ev2}/attendee-code`, { xp: 10, code: word }, H.token);
+    check('to-dos 5: setting it later is refused too', again.status === 400 && /last 90 days/.test(again.json?.error ?? ''), [again.status, again.json]);
+    const fresh = await api('PUT', `/party/events/${ev2}/attendee-code`, { xp: 10, fresh: true }, H.token);
+    const other = await api('PUT', `/party/events/${ev2}/attendee-code`, { code: `X${stamp.slice(-6)}`.toUpperCase() }, H.token);
+    check('to-dos 5: a random code or a new word is taken', fresh.status === 200 && other.status === 200, [fresh.status, other.status]);
+    const own = await api('PUT', `/party/events/${first.json?.event?.id}/attendee-code`, { code: word }, H.token);
+    check('to-dos 5: an event keeps its own word when it is sent again', own.status === 200, [own.status, own.json]);
+    const O = await signup(`r12-host2-${stamp}@smoke.test`, `Lantern-hosttwo-${stamp}-ok`, 'Other host');
+    await api('PATCH', '/me/modules', { key: 'party', on: true }, O.token);
+    const otherHost = await api('POST', '/party/events', { title: `Word else ${stamp}`, startsAt: soonAt(60 * 24 * 3), minutes: 60, attendeeXp: 10, attendeeCode: word }, O.token);
+    check('to-dos 5: another host may use the same word', otherHost.status === 201 && otherHost.json?.codeError === null, [otherHost.status, otherHost.json?.codeError]);
+  }
+  // 6 (inline-474): Studio refuses a points price over 10,00,000 out loud, on a create and a change.
+  {
+    const S = await signup(`r12-seller-${stamp}@smoke.test`, `Lantern-seller-${stamp}-ok`, 'Points seller');
+    const over = await api('POST', '/studio/products', { kind: 'digital', title: `Too dear ${stamp}`, pricePoints: 1_000_001 }, S.token);
+    check('to-dos 6: a points price over the cap is refused in words on a create', over.status === 400 && /The most is 10,00,000 points/.test(over.json?.error ?? ''), [over.status, over.json]);
+    const top = await api('POST', '/studio/products', { kind: 'digital', title: `At the cap ${stamp}`, pricePoints: 1_000_000 }, S.token);
+    check('to-dos 6: the cap itself is taken', top.status === 201 && top.json?.product?.pricePoints === 1_000_000, [top.status, top.json?.product?.pricePoints]);
+    const change = await api('PATCH', `/studio/products/${top.json?.product?.id}`, { pricePoints: 2_000_000 }, S.token);
+    check('to-dos 6: a change over the cap is refused too, and nothing is saved', change.status === 400 && /10,00,000 points/.test(change.json?.error ?? ''), [change.status, change.json]);
+  }
+  // 9 (r3-17): one Shop fee, read by the server's fallbacks.
+  {
+    const moneySrc = src('packages/shared/src/money.ts');
+    check('to-dos 9: one SHOP_FEE_BPS, and the server falls back to it, never a typed 500', moneySrc.includes('export const SHOP_FEE_BPS = 500;') && src('apps/api/src/routes/store.ts').includes('owner?.fee_bps ?? SHOP_FEE_BPS') && src('apps/api/src/routes/growth.ts').includes('user.fee_bps ?? SHOP_FEE_BPS'), '');
+  }
+  // 14 (r3-21): only a first view counts, and the site's own host is never listed as another site.
+  {
+    const before = await api('GET', '/internal/funnel', undefined, A.token);
+    const notFirst = await api('POST', '/public/vitals', { route: '/', lcp: 900, inp: 30, cls: 0, ttfb: 200, device: 'phone', conn: '4g', first: false, ref: `r12-no-${stamp}.example.org` });
+    const ownHost = await api('POST', '/public/vitals', { route: '/', lcp: 900, inp: 30, cls: 0, ttfb: 200, device: 'desktop', conn: '4g', first: true, ref: 'www.kreators.app' });
+    const after = await api('GET', '/internal/funnel', undefined, A.token);
+    const t0 = before.json?.visits?.total ?? 0;
+    const t1 = after.json?.visits?.total ?? 0;
+    const hosts = (after.json?.visits?.referrers ?? []).map((r) => r.host);
+    check('to-dos 14: a note that is no first view adds no visit, and the site’s own host is never a referrer', notFirst.status === 204 && ownHost.status === 204 && t1 === t0 + 1 && !hosts.includes('kreators.app') && !hosts.includes(`r12-no-${stamp}.example.org`), [t0, t1, hosts]);
+  }
+  // 21 (cm-02): a pillar's character keeps its grown form after Clear my pillars; an erase of progress starts it again.
+  {
+    const P = await signup(`r12-pillar-${stamp}@smoke.test`, `Lantern-pillar-${stamp}-ok`, 'Pillar keeper');
+    const answers = QUESTIONS.filter((q) => q.relationship === 'self').map((q) => ({ questionId: q.id, value: 1 }));
+    await api('POST', '/onboarding', { answers, displayName: 'Pillar keeper' }, P.token);
+    await api('POST', '/onboarding/build', { relationships: ['self'], date: today, picks: { self: {} } }, P.token);
+    const selfOf = async () => ((await api('GET', '/me', undefined, P.token)).json?.relationships ?? []).find((r) => r.key === 'self');
+    const built = await selfOf();
+    const cleared = await api('POST', '/pillars/clear', { session: false }, P.token);
+    const after = await selfOf();
+    check('to-dos 21: after Clear my pillars the pillar keeps its age and stage, with no pyramid left', built?.pillars >= 1 && built?.floorAgeDays === 0 && cleared.status === 200 && after?.pillars === 0 && after?.floorAgeDays === 0 && after?.stage === built?.stage, [built, after]);
+    const reset = await api('POST', '/me/reset', {}, P.token);
+    const erased = await selfOf();
+    check('to-dos 21: an erase of progress takes the kept day too', reset.status === 200 && erased?.floorAgeDays === null, [reset.status, erased]);
+  }
+  // 38 (inline-439): Emerging reads the hide with the open tasks, on the person's own Emerging and a coach's Patterns.
+  check('to-dos 38: Emerging and a coach’s Patterns mark a hidden task and never link to it', src('apps/api/src/routes/insights.ts').includes('hidden: taskHiddenOn(r.hidden_until, today)') && src('apps/api/src/coachReport.ts').includes('hidden: taskHiddenOn(r.hidden_until, today)') && src('packages/shared/src/insights.ts').includes('const onDaily = mates.find((o) => !o.hidden && o.openDay && o.openDay <= f.today);'), '');
+  // 41 (r9-08): the supplement notes' tidy-up reads the tick's clock.
+  check('to-dos 41: the supplement notes’ tidy-up reads the tick’s now', src('apps/api/src/cron.ts').includes("hourlyJob('suppNotes', (turn) => clearPastSupplementNotes(db, now, turn))"), 'cron.ts');
+  // Change my deal (workflow B's settled question): only the deal moves, never the routine, the signing or the streak.
+  {
+    const D = await signup(`r12-deal-${stamp}@smoke.test`, `Lantern-deal-${stamp}-ok`, 'Deal keeper');
+    const none = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:00', penalty: 'unlock', from: { minDays: 5, checkinTime: '21:30', penalty: 'streak' } }, D.token);
+    check('deal: with no plan signed, it says to sign first', none.status === 400 && none.json?.error === 'Sign your plan first.', [none.status, none.json]);
+    const LEVELS = { self: [400, 200], lover_partner: [350, 100], friendship: [310, 250], parent_child: [310, 310], servant_leader: [250, 200], guru: [350, 350], divine: [540, 400] };
+    const placements = Object.entries(LEVELS).map(([relationship, [core, floor]]) => ({ relationship, core, floor, evidence: relationship === 'divine' ? 'Sat every morning this week, twenty minutes, logged.' : '' }));
+    await api('POST', '/session/assessment', { placements, realDay: { wake: '07:00', sleep: '23:00', workStart: '10:00', workEnd: '18:00', evening: '', gym: '' } }, D.token);
+    const signed = await api('POST', '/session/plan', { focus: ['self'], contract: { minDays: 5, checkinTime: '21:30', penalty: 'streak', signedName: 'Deal keeper' }, date: today }, D.token);
+    const s0 = (await api('GET', `/session?date=${today}`, undefined, D.token)).json;
+    const from = { minDays: 5, checkinTime: '21:30', penalty: 'streak' };
+    const bad = await api('PUT', '/session/contract', { minDays: 9, checkinTime: '20:00', penalty: 'unlock', from }, D.token);
+    const badPenalty = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:00', penalty: 'jail', from }, D.token);
+    check('deal: a day count or a cost that is not a choice is refused in words', signed.status === 201 && bad.status === 400 && /1 to 7 days/.test(bad.json?.error ?? '') && badPenalty.status === 400 && /short week costs/.test(badPenalty.json?.error ?? ''), [signed.status, bad.json, badPenalty.json]);
+    const stale = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:00', penalty: 'unlock', from: { ...from, minDays: 6 } }, D.token);
+    check('deal: a deal changed somewhere else answers 409 with the deal as it stands', stale.status === 409 && stale.json?.error === 'changed' && stale.json?.contract?.minDays === 5, [stale.status, stale.json]);
+    const marked = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:00', penalty: 'unlock', from }, D.token, { 'X-Kreators-Via': 'assistant' });
+    check('deal: AI chat cannot change it', marked.status === 403, marked.status);
+    const moved = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:00', penalty: 'unlock', from, date: today }, D.token);
+    const s1 = (await api('GET', `/session?date=${today}`, undefined, D.token)).json;
+    const me = (await api('GET', '/me', undefined, D.token)).json;
+    check('deal: only the deal moves, and the check-in time is the reminder', moved.status === 200 && moved.json?.contract?.minDays === 4 && moved.json?.contract?.checkinTime === '20:00' && moved.json?.contract?.penalty === 'unlock' && s1?.contract?.minDays === 4 && me?.user?.reminderTime === '20:00', [moved.status, moved.json?.contract, me?.user?.reminderTime]);
+    check('deal: the routine, the signing, the reviews and the streak stay as they were', s1?.routine?.id === s0?.routine?.id && s1?.contract?.signedAt === s0?.contract?.signedAt && s1?.contract?.signedName === s0?.contract?.signedName && s1?.contract?.weeksKept === s0?.contract?.weeksKept && s1?.contract?.monthlyDue === s0?.contract?.monthlyDue && s1?.contract?.nextWeekly === s0?.contract?.nextWeekly, [s0?.contract, s1?.contract]);
+  }
+}
+
+section('Pillars for a band user: two screens, Your plan, the state line');
+{
+  // Round 12, workflow C (c-pillars, 2026-12-01; plan-final section 4): a band user's Pillars is its own branch (the bands, two cards, the
+  // circle, a link to Your plan), the life map moved to Your plan at /tower/plan with its ids, and a pillar page says its state in one line.
+  // These read the screens' own files (the screens themselves are the lead's browser agent's); the answers below read a planted band on 8788.
+  const web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const tower = web('screens/Tower.tsx');
+  const app = web('App.tsx');
+  check('band pillars: Your plan is its own page, the life map with Clear my pillars at its foot', app.includes("{ path: '/tower/plan', element: <YourPlan /> }") && web('screens/YourPlan.tsx').includes('<LifeMapPanel clear />'), '');
+  // Every id the life map draws must reach Your plan from a band user's Pillars, so no link lands on nothing.
+  const mapIds = ['components/LifeMapPanel.tsx', 'components/LifePlanMap.tsx'].flatMap((f) => [...web(f).matchAll(/\bid="([a-z-]+)"/g)].map((m) => m[1]));
+  const anchors = tower.match(/const PLAN_ANCHORS[^\n]*/)?.[0] ?? '';
+  const missing = mapIds.filter((id) => !anchors.includes(`'${id}'`));
+  check('band pillars: every life map id on Pillars sends a band user to Your plan with its hash, Not to do to Daily', mapIds.length >= 10 && missing.length === 0 && tower.includes("return '/today#ntd-heading'") && tower.includes('<Navigate to={to} replace />'), missing);
+  const branch = tower.slice(tower.indexOf('if (assessment?.band) {'), tower.indexOf('// While the session loads for someone this device saw with a band'));
+  check('band pillars: the band branch has the approved header and no pillar cards, Not to do, scale or life map', branch.includes('Your seven pillars') && branch.includes('Where you are, and the way up.') && branch.includes('<BandPillars') && !/<Floor|NotToDoBlock|<LifeMapPanel|ConsciousnessMap|<EmergenceSlot/.test(branch) && branch.includes('<CheckDueCard band />'), '');
+  const ladder = web('components/band/BandLadder.tsx');
+  const circle = web('components/band/BandCircle.tsx');
+  const cards = web('components/band/BandCards.tsx');
+  const offer = web('components/band/MoveOffer.tsx');
+  check('band pillars: each band says its state in words, the circle is one named picture, the cards build from the template', ladder.includes("now: 'You are here'") && ladder.includes("'Set aside'") && circle.includes('role="img"') && circle.includes('Off while Journal is hidden') && cards.includes('buildFromTemplate(') && !cards.includes('vibe-check'), '');
+  check('band pillars: the offer to move on uses the approved words and moves only on its yes', offer.includes('{MOVE_YES}') && offer.includes('{MOVE_STAY}') && offer.includes('.move({ stageId: offer.stageId, checkId: offer.checkId })'), '');
+  const realm = web('screens/Realm.tsx');
+  check('band pillars: a pillar page says its state in one line, See it sits above the 7RP reference, and the band and Yourself build from the template', realm.includes('<PillarStateLine band={band}') && realm.indexOf('<SeeItPick band={relationship} />') > 0 && realm.indexOf('<SeeItPick band={relationship} />') < realm.indexOf('<Fold id="pillar-reference"') && realm.includes("relationship === band || relationship === 'self'") && realm.includes('buildFromTemplate([relationship]'), '');
+  check('band pillars: the path rests like Emerging, marked stale by every write and read again by its own', web('lib/queries.ts').includes("q.queryKey[0] !== 'band-path'") && web('lib/queries.ts').includes("queryKey: ['band-path'], refetchType: 'none'") && web('lib/bandPathApi.ts').includes('staleTime: PATH_STALE_MS'), '');
+  // The lead's to-do list, items 22 to 28 (2026-12-01).
+  const setUp = (realm.match(/\{rel\.character\} has a pyramid ready[^<]*/)?.[0] ?? '').replace('{rel.character}', 'Sage');
+  check('to-do: the life map reads the plan on its rest, a fold with its own close name gives its bar those words, the pillar page is lighter', web('components/LifePlanMap.tsx').includes('staleTime: PLAN_STALE_MS, refetchOnMount: readAgain') && web('components/Fold.tsx').includes('title={closeLabel ? undefined :') && setUp.length > 0 && setUp.split(/\s+/).filter(Boolean).length < 30 && realm.includes('caption={false}'), setUp);
+  check('to-do: Not asked yet breaks on purpose on a phone, the Focus chip takes a light wash on orange and yellow, the scale names its credit', tower.includes('<span className="block sm:inline">Not asked yet.</span>') && tower.includes('bg-[rgba(255,255,255,0.32)]') && tower.includes('{SCALE_CREDIT}') && web('components/LifeMapPanel.tsx').includes('{SCALE_CREDIT}') && web('components/reference/Panels.tsx').includes('scaleCredit(scale)'), '');
+  check('to-do: Faith holds up the loop back to Love, and the one-pillar sheet says every pyramid on it goes', web('components/reference/Panels.tsx').includes("'The loop back to Love.'") && web('components/ClearPillars.tsx').includes('Every pyramid on ${rel.name} goes'), '');
+
+  // The answers a band user's screens read, for an account with a band planted in this run's own database on 8788 (a stage the band finder's
+  // confirm would write). Elsewhere the checks that need it are skipped and said so.
+  const PB = await signup(`band-pillars-${stamp}@smoke.test`, `Band-pillars-${stamp}-kept`, 'Band Pillars');
+  const noBand = await api('GET', `/band/path?day=${today}`, undefined, PB.token);
+  check('band pillars: without a band, GET /band/path answers 404 in words', noBand.status === 404 && typeof noBand.json?.error === 'string', [noBand.status, noBand.json]);
+  const pbState = new URL('./state', import.meta.url).pathname;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(pbState) && /^[\w-]+$/.test(PB.user?.id ?? '')) {
+    const pbSql = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', pbState, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const uid = PB.user.id;
+    const at = new Date().toISOString();
+    pbSql(`INSERT INTO assessments (id, user_id, kind, focus_json, created_at, band) VALUES ('${crypto.randomUUID()}', '${uid}', 'onboard', '["parent_child","self"]', '${at}', 'parent_child')`);
+    pbSql(`INSERT INTO band_stages (id, user_id, relationship, how, marker, started_at) VALUES ('${crypto.randomUUID()}', '${uid}', 'parent_child', 'picked', 1, '${at}')`);
+    const sess = await api('GET', `/session?date=${today}`, undefined, PB.token);
+    const meNow = await api('GET', '/me', undefined, PB.token);
+    check('band pillars: GET /session and GET /me say the band the screens key on', sess.status === 200 && sess.json?.assessment?.band === 'parent_child' && meNow.json?.user?.band?.stage?.relationship === 'parent_child', [sess.status, sess.json?.assessment?.band, meNow.json?.user?.band?.stage?.relationship]);
+    const path = await api('GET', `/band/path?day=${today}`, undefined, PB.token);
+    const p = path.json ?? {};
+    check('band pillars: GET /band/path answers what Pillars draws, no-store', path.status === 200 && p.stage?.relationship === 'parent_child' && (p.circle?.quarters ?? []).length === 4 && 'band' in (p.next ?? {}) && 'self' in (p.next ?? {}) && typeof p.built?.band === 'boolean' && typeof p.moving?.line === 'string' && Array.isArray(p.history) && (path.headers.get('cache-control') ?? '').includes('no-store'), [path.status, Object.keys(p)]);
+    const ai = await api('GET', `/band/path?day=${today}`, undefined, PB.token, { 'X-Kreators-Via': 'assistant' });
+    check('band pillars: AI chat never reads the path', ai.status === 403, ai.status);
+  } else console.log('  (skipped the planted band: it needs the smoke database on 8788)');
+}
+
+section('Band path: Pillars’ read, the circle, See it, moving on, Home, Reviews, coaches and AI chat');
+{
+  // 2026-12-01, round 12, workflow C (c-api): GET /band/path and the routes beside it, the routine's practice by its label, Home's band line
+  // and the monthly check's line, Daily's By context with the band first, Reviews' path, and what a coach and AI chat read of the band.
+  const [FR, FA, LO, YO] = ['friendship', 'parent_child', 'lover_partner', 'self'];
+  const [SL, TE, FT] = ['servant_leader', 'guru', 'divine'];
+  const BP2 = await import('../../packages/shared/src/band.ts');
+  const BPATH = await import('../../packages/shared/src/bandPath.ts');
+  const { lifePlanForAi: bpAiWords } = await import('../../packages/shared/src/lifePlanWords.ts');
+  const asAi = { 'X-Kreators-Via': 'assistant' };
+  const pathOf = (token, headers) => api('GET', `/band/path?day=${today}`, undefined, token, headers);
+  const quarter = (p, k) => p?.circle?.quarters?.find((q) => q.key === k);
+  check(
+    'band path: the routes have their limits, and GET /band/path has none',
+    [['GET', '/band/see', 'bandWords'], ['POST', '/band/see', 'prefs'], ['POST', '/band/move', 'setup'], ['PUT', '/band/stages/:id/stay', 'prefs'], ['PUT', '/band/stages/:id/marker', 'prefs']].every(([m, p, l]) => ROUTE_LIMITS.some((r) => r.method === m && r.path === p && r.limit === l)) && !ROUTE_LIMITS.some((r) => r.path === '/band/path'),
+    '',
+  );
+  check('band path: needs a session', (await pathOf(undefined)).status === 401, '');
+  const N0 = await signup(`bandpath-none-${stamp}@smoke.test`, `Bandpath-none-${stamp}-Kept9`, 'Band path none');
+  const none = await pathOf(N0.token);
+  const noneSee = await api('GET', '/band/see', undefined, N0.token);
+  const noneMove = await api('POST', '/band/move', { stageId: 'x', checkId: 'y' }, N0.token);
+  check('band path: someone with no band gets 404 "No band yet." from the path, See it and moving on', none.status === 404 && none.json?.error === 'No band yet.' && noneSee.status === 404 && noneMove.status === 404, [none.status, noneSee.status, noneMove.status]);
+
+  // A pilot person takes the finder (rule 2, the body built by the shared rules), says yes to Family and picks the middle step.
+  const pEmail = `bandpath-${stamp}@smoke.test`;
+  const P = await signup(pEmail, `Bandpath-${stamp}-Kept9`, 'Band path');
+  await api('POST', '/admin/band/pilot', { who: pEmail, read: FA }, A.token);
+  await api('PUT', '/band/pilot', { agree: true }, P.token);
+  const priya = {
+    sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: FA, least: FR }, { n: 3, most: FA, least: TE }, { n: 4, most: FT, least: YO }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+    words: { most: [FA, LO], least: [TE, SL] },
+    situation: { most: FA, least: FT },
+  };
+  const pairs = BP2.pairsShown(priya.sets, priya.words, 'a').map((x) => ({ n: x.n, a: x.a, b: x.b, pick: x.a === FA || x.b === FA ? FA : x.a }));
+  const scale = BP2.scaleBands({ ...priya, pairs }).map((band) => ({ band, v: band === FA ? 5 : 3 }));
+  const run = await api('POST', '/band/checks', { ref: `bandpath-${stamp}-1`, kind: 'onboard', bank: 'a', ...priya, pairs, scale, days: FA, stuck: FA, carry: [] }, P.token);
+  const checkId = run.json?.check?.id;
+  const conf = await api('PUT', `/band/checks/${checkId}/confirm`, { how: 'yes' }, P.token);
+  const mark = await api('PUT', `/band/checks/${checkId}/marker`, { step: 1 }, P.token);
+  const stageId = conf.json?.stage?.id;
+  check('band path: a pilot person takes the finder, says yes to Family and picks where they sit', run.status === 201 && run.json?.check?.finding === FA && conf.status === 200 && conf.json?.stage?.relationship === FA && mark.status === 200, [run.status, run.json?.error, conf.status, conf.json?.error, mark.status]);
+
+  // Signing: Family's practice in the morning by its label, never its words; the halfway day's nine is the next look for the monthly check.
+  const signed = await api('POST', '/session/plan', { focus: [FA, YO], contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Band path' }, date: today }, P.token);
+  const sess = await api('GET', `/session?date=${today}`, undefined, P.token);
+  const morning = sess.json?.routine?.general?.find((b) => b.key === 'morning')?.steps ?? [];
+  check('band path: signing puts Family’s practice in the general morning by its label', signed.status === 201 && morning.includes(BPATH.practiceLabel(FA)), [signed.status, signed.json?.error, morning]);
+
+  // The path: the stage, its step's name for the owner, the circle at See it 1 of 2, the practice in words, the most-like lines, no offer yet.
+  const path1 = await pathOf(P.token);
+  const p1 = path1.json;
+  check(
+    'band path: the path reads the band, its step’s name for the owner, See it at 1 of 2, the practice in words, the line picked, one check and no offer',
+    path1.status === 200 && p1?.stage?.relationship === FA && p1?.stage?.marker === 1 && typeof p1?.stage?.markerName === 'string' && p1.stage.markerName.length > 0 && quarter(p1, 'see')?.done === 1 && quarter(p1, 'see')?.of === 2 && p1?.practice?.label === BPATH.practiceLabel(FA) && (p1?.practice?.how ?? '').length > 0 && p1?.most?.band?.key === 't.a.2.parent_child' && p1?.offer === null && p1?.history?.length === 1 && p1.history[0].side === 'turning' && p1?.earlier?.count === 0 && /no-store/.test(path1.headers.get('cache-control') ?? ''),
+    [path1.status, p1?.stage, p1?.circle, p1?.practice?.label, p1?.most, p1?.history],
+  );
+  const aiPath = await pathOf(P.token, asAi);
+  const aiSee = await api('GET', '/band/see', undefined, P.token, asAi);
+  check('band path: AI chat is refused the path and See it', aiPath.status === 403 && aiSee.status === 403, [aiPath.status, aiSee.status]);
+
+  // See it: Family's three lines with its stem and safety line; another band's line is refused; a pick fills the quarter.
+  const see = await api('GET', '/band/see', undefined, P.token);
+  check('band path: See it offers Family’s three lines, its stem and Family’s safety line, none picked yet', see.status === 200 && see.json?.lines?.length === 3 && see.json.lines.every((l) => /^c\.parent_child\.[123]$/.test(l.key) && l.text.length > 0) && (see.json?.stem ?? '').length > 0 && typeof see.json?.familySafety === 'string' && see.json?.picked === null, see.json);
+  const badSee = await api('POST', '/band/see', { key: 'c.friendship.1' }, P.token);
+  const goodSee = await api('POST', '/band/see', { key: 'c.parent_child.2' }, P.token);
+  const path2 = (await pathOf(P.token)).json;
+  check('band path: a line of another band is refused; Family’s pick is kept and fills See it', badSee.status === 400 && goodSee.status === 200 && goodSee.json?.seeKey === 'c.parent_child.2' && path2?.stage?.seeKey === 'c.parent_child.2' && quarter(path2, 'see')?.done === 2, [badSee.status, goodSee.status, path2?.stage?.seeKey, quarter(path2, 'see')]);
+  // Practise it: a morning with the routine done.
+  const dayDone = await api('POST', '/session/day', { date: today, today, dayType: 'general', steps: morning }, P.token);
+  const path3 = (await pathOf(P.token)).json;
+  check('band path: a morning with the routine done fills Practise it', dayDone.status === 200 && quarter(path3, 'practise')?.done === 1, [dayDone.status, quarter(path3, 'practise')]);
+
+  // Daily's By context: the band first, then Yourself, then the rest, inside each priority; Priority's own order is unchanged.
+  const bpRels = [FA, YO, FR];
+  await api('POST', '/onboarding', { answers: QUESTIONS.filter((q) => bpRels.includes(q.relationship)).map((q) => ({ questionId: q.id, value: 1 })) }, P.token);
+  const bpBuilt = await api('POST', '/onboarding/build', { relationships: bpRels, date: today }, P.token);
+  const ctx = await api('GET', `/today?date=${today}&tab=today&sort=context`, undefined, P.token);
+  const firstOf = (r, k) => (r.json?.tasks ?? []).findIndex((t) => t.relationship === k);
+  check('band path: GET /today says the band, and By context puts Family first, then Yourself, then Friends', bpBuilt.status === 201 && ctx.json?.band === FA && firstOf(ctx, FA) === 0 && firstOf(ctx, YO) > firstOf(ctx, FA) && firstOf(ctx, FR) > firstOf(ctx, YO), [bpBuilt.status, ctx.json?.band, (ctx.json?.tasks ?? []).map((t) => t.relationship)]);
+  const byPri = await api('GET', `/today?date=${today}&tab=today&sort=priority`, undefined, P.token);
+  const byDay = await api('GET', `/today?date=${today}&tab=today&sort=day`, undefined, P.token);
+  check('band path: Priority’s order is unchanged for a band user (with no priorities set, the same as By day)', JSON.stringify((byPri.json?.tasks ?? []).map((t) => t.id)) === JSON.stringify((byDay.json?.tasks ?? []).map((t) => t.id)), [(byPri.json?.tasks ?? []).map((t) => t.relationship), (byDay.json?.tasks ?? []).map((t) => t.relationship)]);
+  const pathBuilt = (await pathOf(P.token)).json;
+  check('band path: with both pyramids built, the path says so and names each one’s next task on Daily', pathBuilt?.built?.band === true && pathBuilt?.built?.self === true && pathBuilt?.next?.band?.onDaily === true && pathBuilt?.next?.self !== null, [pathBuilt?.built, pathBuilt?.next]);
+
+  // Home's band line: the band and the circle's best, never words.
+  const brief1 = await api('GET', `/home/brief?date=${today}`, undefined, P.token);
+  check('band path: Home’s brief carries the band and the circle, and no plan-next step', brief1.status === 200 && brief1.json?.brief?.band?.band === FA && typeof brief1.json?.brief?.band?.circle?.share === 'number' && !JSON.stringify(brief1.json).includes('"plan-next"'), [brief1.status, brief1.json?.brief?.band]);
+
+  // A coach with Life map answers sees the band and its side, never the circle or a step's name.
+  const K = await signup(`bandpath-coach-${stamp}@smoke.test`, `Bandpath-coach-${stamp}-Kept9`, 'Band path coach');
+  await admin('POST', `/admin/users/${K.user.id}/permissions`, { permissions: ['coach'] });
+  await api('PATCH', '/me/modules', { key: 'coaching', on: true }, K.token);
+  const ask = await api('POST', '/coach/requests', { who: pEmail }, K.token);
+  await api('POST', `/me/coach/links/${ask.json?.link?.id}/answer`, { yes: true }, P.token);
+  await api('PATCH', `/me/coach/links/${ask.json?.link?.id}/share`, { lifeMap: true }, P.token);
+  const cv = await api('GET', `/coach/students/${P.user.id}`, undefined, K.token);
+  const cBand = cv.json?.lifeMap?.plan?.band;
+  const cJson = JSON.stringify(cv.json ?? {});
+  check('band path: a coach with Life map answers sees the band and its side, never the circle, a pick or a step’s name', cv.status === 200 && cBand?.band === FA && cBand?.side === 'turning' && typeof cBand?.since === 'string' && !cJson.includes(p1?.stage?.markerName ?? '\u0000') && !/"circle"|"seeKey"|"carry"/.test(cJson), [cv.status, cBand]);
+
+  // AI chat through Let AI chat read my life plan: the band and its side in words, never a step's name.
+  await api('PATCH', '/me/ai-tables', { lifePlan: true }, P.token);
+  const aiPlan = await api('GET', `/session?date=${today}&plan=1&ai=private`, undefined, P.token, asAi);
+  const aiWords = aiPlan.json?.plan ? bpAiWords(aiPlan.json.plan, aiPlan.json.assessment?.focus ?? [], today) : null;
+  check('band path: AI chat’s plan carries the band and its step, and its words say the band and side, never the step’s name', aiPlan.json?.plan?.bandStage?.band === FA && aiPlan.json.plan.bandStage.marker === 1 && /Family/.test(aiWords?.band ?? '') && /turning/.test(aiWords?.band ?? '') && !JSON.stringify(aiWords ?? {}).includes(p1?.stage?.markerName ?? '\u0000'), [aiPlan.json?.plan?.bandStage, aiWords?.band]);
+  await api('PATCH', '/me/ai-tables', { lifePlan: false }, P.token);
+
+  // What needs the database planted runs on 8788 only: the circle's other quarters and its best, the halfway reminder, the due line,
+  // moving on (two light checks 22 days apart), Stay here a while, a newer check hiding the offer, a set-aside Love, and the move itself.
+  const stBP = new URL('./state', import.meta.url).pathname;
+  const uid = P.user?.id ?? '';
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(stBP) && [uid, stageId, checkId].every((x) => /^[\w-]+$/.test(x ?? ''))) {
+    const sqlBP = (sql) => routineExec('npx', ['--no-install', 'wrangler', 'd1', 'execute', 'kreators-life', '--local', '--persist-to', stBP, '--command', sql], { cwd: new URL('../../apps/api', import.meta.url).pathname, stdio: 'pipe' }).toString();
+    const { DatabaseSync } = await import('node:sqlite');
+    const readBP = (q, ...args) => {
+      const dir = `${stBP}/v3/d1/miniflare-D1DatabaseObject`;
+      const file = privacyDirList(dir).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite')[0];
+      const db = new DatabaseSync(`${dir}/${file}`, { readOnly: true });
+      try {
+        return db.prepare(q).get(...args);
+      } finally {
+        db.close();
+      }
+    };
+    const { checkRemindAt: bpRemindAt } = await import('../../packages/shared/src/lifePlan.ts');
+    const zone = (await api('GET', '/me', undefined, P.token)).json?.user?.timezone || 'Asia/Kolkata';
+    const plus = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    check('band path: signing looks next at the halfway day’s nine (fifteen days before the monthly check)', readBP('SELECT check_remind_at AS at FROM users WHERE id = ?', uid)?.at === bpRemindAt(plus(today, 15), zone), [readBP('SELECT check_remind_at AS at FROM users WHERE id = ?', uid)?.at, bpRemindAt(plus(today, 15), zone)]);
+
+    // Live it and Notice it, then a drop that never lowers the circle.
+    const now = new Date().toISOString();
+    sqlBP(`INSERT INTO nodes (id, user_id, kind, relationship, title, status, created_at, updated_at, completed_at, xp) VALUES ('bp-${stamp}-done', '${uid}', 'task', 'parent_child', 'Band path done', 'done', '${now}', '${now}', '${now}', 0); INSERT OR IGNORE INTO reflection_days (user_id, day, band, morning_key, morning_choice, created_at, updated_at) VALUES ('${uid}', '${today}', 'parent_child', 'jm.parent_child.1', 0, '${now}', '${now}');`);
+    const rose = (await pathOf(P.token)).json;
+    sqlBP(`DELETE FROM nodes WHERE id = 'bp-${stamp}-done'`);
+    const kept = (await pathOf(P.token)).json;
+    check('band path: a ticked Family task fills Live it and a morning card Notice it, and the circle never drops after the tick goes', quarter(rose, 'live')?.done === 1 && quarter(rose, 'notice')?.done === 1 && quarter(kept, 'live')?.done === 1 && kept?.circle?.share >= rose?.circle?.share, [quarter(rose, 'live'), quarter(rose, 'notice'), quarter(kept, 'live')]);
+    check('band path: the circle’s best is kept on the stage', /"live":1/.test(readBP('SELECT circle_json AS c FROM band_stages WHERE id = ?', stageId)?.c ?? ''), readBP('SELECT circle_json AS c FROM band_stages WHERE id = ?', stageId)?.c);
+
+    // The monthly check's line on Home for a band user while it is due.
+    sqlBP(`UPDATE contracts SET next_monthly = '${plus(today, -1)}' WHERE user_id = '${uid}'`);
+    const briefDue = await api('GET', `/home/brief?date=${today}`, undefined, P.token);
+    const pathDue = (await pathOf(P.token)).json;
+    check('band path: while the monthly check is due, Home’s brief offers it to a band user and the path says so', JSON.stringify(briefDue.json ?? {}).includes('"plan-check"') && pathDue?.due?.due === true, [pathDue?.due]);
+
+    // Two light checks 22 days apart: the real one moved back and marked light, a second planted now.
+    const ago22 = new Date(Date.now() - 22 * 86_400_000).toISOString();
+    const c0 = `bp-${stamp}-c0`;
+    sqlBP(
+      `UPDATE band_checks SET created_at = '${ago22}', confirmed_at = '${ago22}', marker = 2 WHERE id = '${checkId}'; INSERT INTO band_checks (id, user_id, ref, kind, bank, words_hash, picks_json, scores_json, ranking_json, margin, clear, finding, confirmed, how, marker, stage_id, created_at, confirmed_at, marked_at) VALUES ('${c0}', '${uid}', '${c0}', 'monthly', 'b', 'x', '{}', '{}', '[]', 4, 1, 'parent_child', 'parent_child', 'yes', 2, '${stageId}', '${now}', '${now}', '${now}'); UPDATE band_stages SET marker = 2 WHERE id = '${stageId}';`,
+    );
+    const offered = (await pathOf(P.token)).json;
+    check('band path: two light checks 22 days apart offer the move on to Love, in the plan’s words', offered?.offer?.to === LO && offered?.offer?.checkId === c0 && offered?.offerLine === 'Family looks steady now. Move on to Love?', [offered?.offer, offered?.offerLine, offered?.leftLine]);
+    sqlBP(`UPDATE assessments SET away_json = '["lover_partner"]' WHERE id = (SELECT id FROM assessments WHERE user_id = '${uid}' ORDER BY created_at DESC, rowid DESC LIMIT 1)`);
+    const aside = (await pathOf(P.token)).json;
+    sqlBP(`UPDATE assessments SET away_json = '[]' WHERE id = (SELECT id FROM assessments WHERE user_id = '${uid}' ORDER BY created_at DESC, rowid DESC LIMIT 1)`);
+    check('band path: with Love set aside, the offer from Family goes to Yourself', aside?.offer?.to === YO, aside?.offer);
+    sqlBP(`INSERT INTO band_checks (id, user_id, ref, kind, bank, words_hash, picks_json, scores_json, ranking_json, margin, clear, finding, created_at) VALUES ('${c0}-x', '${uid}', '${c0}-x', 'monthly', 'a', 'x', '{}', '{}', '[]', 0, 0, 'parent_child', '${new Date(Date.now() + 1000).toISOString()}')`);
+    const hidden = (await pathOf(P.token)).json;
+    sqlBP(`DELETE FROM band_checks WHERE id = '${c0}-x'`);
+    check('band path: a newer check not yet confirmed hides the offer', hidden?.offer === null, hidden?.offer);
+    const stay = await api('PUT', `/band/stages/${stageId}/stay`, { checkId: c0 }, P.token);
+    const stayed = (await pathOf(P.token)).json;
+    sqlBP(`UPDATE band_stages SET offer_check = NULL WHERE id = '${stageId}'`);
+    check('band path: Stay here a while hides the offer made on that check', stay.status === 200 && stayed?.offer === null, [stay.status, stayed?.offer]);
+
+    // The move: the offer as read, once; the new stage, the session's row for Love, the morning's practice swapped, the note naming bands.
+    const wrongMove = await api('POST', '/band/move', { stageId, checkId: checkId }, P.token);
+    const moved = await api('POST', '/band/move', { stageId, checkId: c0 }, P.token);
+    const again = await api('POST', '/band/move', { stageId, checkId: c0 }, P.token);
+    const newStage = moved.json?.stage?.id;
+    const sess2 = await api('GET', `/session?date=${today}`, undefined, P.token);
+    const morning2 = sess2.json?.routine?.general?.find((b) => b.key === 'morning')?.steps ?? [];
+    check('band path: a move with a check that is not the offer’s is 409; the offer’s moves on to Love once', wrongMove.status === 409 && moved.status === 200 && moved.json?.from === FA && moved.json?.to === LO && moved.json?.stage?.how === 'moved' && again.status === 409, [wrongMove.status, moved.status, moved.json, again.status]);
+    check('band path: after the move the session’s row is Love’s, the focus Love and Yourself, and the morning holds Love’s practice instead', sess2.json?.assessment?.band === LO && JSON.stringify([...(sess2.json?.assessment?.focus ?? [])].sort()) === JSON.stringify([LO, YO].sort()) && morning2.includes(BPATH.practiceLabel(LO)) && !morning2.includes(BPATH.practiceLabel(FA)), [sess2.json?.assessment?.band, sess2.json?.assessment?.focus, morning2]);
+    const note = readBP('SELECT title, body, link FROM notifications WHERE id = ?', `band-moved-${newStage}`);
+    check('band path: one note says the move in the app’s words, naming bands only, to Pillars', note?.title === BPATH.moveDoneLines(FA, LO).title && note?.link === '/tower', note);
+    const badStep = await api('PUT', `/band/stages/${newStage}/marker`, { step: 7 }, P.token);
+    const oldStep = await api('PUT', `/band/stages/${stageId}/marker`, { step: 0 }, P.token);
+    const newStep = await api('PUT', `/band/stages/${newStage}/marker`, { step: 0 }, P.token);
+    check('band path: where they sit inside Love is one of three steps, only on the stage they moved to', badStep.status === 400 && oldStep.status === 409 && newStep.status === 200 && newStep.json?.marker === 0 && newStep.json?.relationship === LO, [badStep.status, oldStep.status, newStep.status, newStep.json]);
+    const afterMove = (await pathOf(P.token)).json;
+    check('band path: the path now reads Love, its circle started again at See it 1, and Family is history', afterMove?.stage?.relationship === LO && quarter(afterMove, 'see')?.done === 1 && quarter(afterMove, 'live')?.done === 0 && afterMove?.offer === null, [afterMove?.stage, afterMove?.circle]);
+
+    // Reviews: the month's path, the owner's only.
+    const rv = await api('GET', `/reviews?kind=month&date=${today}`, undefined, P.token);
+    const rvAi = await api('GET', `/reviews?kind=month&date=${today}`, undefined, P.token, asAi);
+    const rvPath = rv.json?.summary?.path;
+    check('band path: a review of the month carries the path (the move on to Love), and AI chat never gets it', rv.status === 200 && rvPath?.end?.band === LO && (rvPath?.moves ?? []).some((m) => m.kind === 'moved' && m.band === FA && m.to === LO) && !('path' in (rvAi.json?.summary ?? {})), [rv.status, rvPath, Object.keys(rvAi.json?.summary ?? {})]);
+    const cv2 = await api('GET', `/coach/students/${P.user.id}`, undefined, K.token);
+    check('band path: the coach now reads Love, on the shadow side, still never a step’s name', cv2.json?.lifeMap?.plan?.band?.band === LO && cv2.json.lifeMap.plan.band.side === 'shadow', cv2.json?.lifeMap?.plan?.band);
+  } else console.log('  (the circle’s other quarters, the halfway reminder, the due line, moving on and Reviews’ path plant days in the database on 8788 only; skipped)');
+}
+
+// Round 12, workflow C (2026-12-01; the founder's asks 4a to 4e: Next buttons, more kinds of question, the direct questions, what you carry,
+// the band list, and Addendum A1, own lines): rule 2 end to end on pilot accounts made here, added by the run's admin. The database is read,
+// and planted, only on the smoke server on 8788 (node:sqlite, as round 9's sections plant due days).
+section('Band finder, more kinds of question: pairs, scale, your own answer, what you carry, Next buttons');
+{
+  const [SL, FR, FA, LO, YO, TE, FT] = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+  const r2State = new URL('./state/v3/d1/miniflare-D1DatabaseObject', import.meta.url).pathname;
+  let r2Db = null;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(r2State)) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const file = privacyDirList(r2State).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite')[0];
+    if (file) r2Db = new DatabaseSync(`${r2State}/${file}`);
+  }
+  const r2Sql = (q, ...a) => (r2Db ? r2Db.prepare(q).get(...a) : undefined);
+  const r2Run = (q, ...a) => (r2Db ? r2Db.prepare(q).run(...a) : undefined);
+  const priya = {
+    sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: FA, least: FR }, { n: 3, most: FA, least: TE }, { n: 4, most: FT, least: YO }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+    words: { most: [FA, LO], least: [TE, SL] },
+    situation: { most: FA, least: FT },
+    feeling: null,
+  };
+  const join = async (tag, read) => {
+    const email = `band-r2-${tag}-${stamp}@smoke.test`;
+    const P = await signup(email, `Band-r2-${tag}-${stamp}-Kept9`, `Band rule two ${tag}`);
+    await api('POST', '/admin/band/pilot', { who: email, read }, A.token);
+    await api('PUT', '/band/pilot', { agree: true }, P.token);
+    return P;
+  };
+  const send = (P, ref, body, kind = 'onboard', bank = 'a') => api('POST', '/band/checks', { ref: `band-r2-${stamp}-${ref}`, kind, bank, ...body }, P.token);
+  const bankLines = BAND_API_WORDS.filter((w) => w.text.length >= 20).map((w) => w.text);
+  const plus30 = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
+
+  const R = await join('a', FA);
+  const w = await api('GET', '/band/words?for=picks', undefined, R.token);
+  const items = Object.entries(w.json?.items ?? {});
+  check('band r2: the picks’ words are 93 keys: the pairs, the scale, the direct questions, the band list and what you carry, never a column', w.status === 200 && items.length === 93 && ['pr', 'sc', 'd.days', 'd.stuck', 'in', 'in.again', 'bl.parent_child', 'in.parent_child.1', 'pr.a.parent_child.1', 'sc.a.parent_child'].every((k) => typeof w.json.items[k]?.text === 'string') && items.every(([, v]) => !('from' in v)) && !items.some(([k]) => /^(ji|jm|je|jq|c|p)\./.test(k)), [w.status, items.length]);
+
+  const agree = bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA);
+  const [rule1, notShown, four, longOwn, emptyOwn, monthlyEarly] = await Promise.all([
+    send(R, 'r1', priya),
+    send(R, 'ns', { ...agree, pairs: agree.pairs.map((p) => (p.n === 1 ? { ...p, a: SL, b: FA, pick: SL } : p)) }),
+    send(R, 'four', { ...agree, carry: ['in.parent_child.1', 'in.parent_child.2', 'in.lover_partner.1', 'in.lover_partner.2'] }),
+    send(R, 'long', { ...agree, own: ['x'.repeat(81)] }),
+    send(R, 'empty', { ...agree, own: ['   '] }),
+    send(R, 'mo', agree, 'monthly'),
+  ]);
+  check('band r2: a rule-1 body, a pair not shown, four carried lines, an own line empty or over 80 letters, and a monthly check with no band are refused in words', rule1.status === 400 && rule1.json?.error === 'Update the app to take the band finder.' && notShown.status === 400 && notShown.json?.error === 'Pick one line in each pair.' && four.status === 400 && four.json?.error === 'Pick up to three you carry, or None of these.' && longOwn.status === 400 && longOwn.json?.error === 'Keep it to 80 letters or fewer.' && emptyOwn.status === 400 && emptyOwn.json?.error === 'Write a few words first.' && monthlyEarly.status === 400 && monthlyEarly.json?.error === 'Take the band finder first.', [rule1.json, notShown.json, four.json, longOwn.json, emptyOwn.json, monthlyEarly.json]);
+
+  // Every kind scored: Family, both direct answers with the picks, a carried line and a line of the person's own.
+  const ownLine = `Smoke own line ${stamp}`;
+  const carried = r2CarryLines(agree)[0];
+  const made = await send(R, 'agree', { ...agree, carry: [carried], own: [ownLine] });
+  const c = made.json?.check;
+  check('band r2: every kind is scored: Family, both direct answers agree, rule 2, the carried line and the own line kept', made.status === 201 && c?.rule === 2 && c?.finding === FA && c?.agreeWith === 'both' && c?.fromOwn === false && c?.alternative === null && JSON.stringify(c?.carry) === JSON.stringify([carried]) && JSON.stringify(c?.carryOwn) === JSON.stringify([ownLine]), c);
+
+  // A second account: a contract whose monthly review has passed, then the finder; its direct answers say Love.
+  const D = await join('b', LO);
+  const shortCheck = await api('POST', '/session/assessment', { sounds: { weighing: ['home'], marks: { 'parent_child.1': 'often' } }, away: [] }, D.token);
+  await api('POST', '/session/plan', { focus: shortCheck.json?.suggestedFocus ?? [FA], practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Band rule two b' }, date: today }, D.token);
+  if (r2Db) r2Run("UPDATE contracts SET next_monthly = '2026-01-15' WHERE user_id = ?", D.user.id);
+  const differ = await send(D, 'differ', bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, LO, LO));
+  const dc = differ.json?.check;
+  check('band r2: a clear lead stands when both direct answers say another band, which is offered as Closer to', differ.status === 201 && dc?.finding === FA && dc?.alternative === LO && dc?.agreeWith === null && dc?.own === LO && dc?.fromOwn === false, dc);
+  const dConf = await api('PUT', `/band/checks/${dc?.id}/confirm`, { how: 'yes' }, D.token);
+  const dPlan = (await api('GET', `/session?plan=1&date=${today}`, undefined, D.token)).json?.plan;
+  check('band r2: a confirm moves a past monthly review to the check’s day plus thirty, so the plan’s next check is due then', dConf.status === 200 && dPlan?.dueOn === plus30 && (!r2Db || r2Sql('SELECT next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1', D.user.id)?.next_monthly === plus30), [dConf.status, dPlan?.dueOn, plus30]);
+
+  // The team's view: the picks alone and whether the own answer agreed; never a direct answer or an own line.
+  const pilot = await api('GET', '/admin/band/pilot', undefined, A.token);
+  const rowR = (pilot.json?.people ?? []).find((p) => p.userId === R.user.id);
+  const rowD = (pilot.json?.people ?? []).find((p) => p.userId === D.user.id);
+  check('band r2: Admin’s pilot table shows the finding from the picks alone and whether the own answer agreed, never a direct answer or an own line', pilot.status === 200 && rowR?.picksOnly === FA && rowR?.own === 'agreed' && rowD?.own === 'differed' && typeof pilot.json?.picksOnlyMatches === 'number' && !JSON.stringify(pilot.json).includes(ownLine), [rowR, rowD]);
+
+  // The own line (Addendum A1) is the person's alone.
+  const [aiBand, aiPlan, ownTable, adminTables] = await Promise.all([
+    api('GET', '/band', undefined, R.token, { 'X-Kreators-Via': 'assistant' }),
+    api('GET', `/session?plan=1&date=${today}`, undefined, R.token, { 'X-Kreators-Via': 'assistant' }),
+    api('GET', '/tables/bandChecks', undefined, R.token),
+    api('GET', `/tables/admin/${R.user.id}`, undefined, A.token),
+  ]);
+  const ownView = await api('GET', '/band', undefined, R.token);
+  check('band r2: the own line reads back for its owner, and never reaches AI chat, a table or the team', JSON.stringify(ownView.json?.checks?.[0]?.carryOwn) === JSON.stringify([ownLine]) && aiBand.status === 403 && ![aiPlan, ownTable, adminTables].some((r) => JSON.stringify(r.json ?? {}).includes(ownLine)), [aiBand.status, aiPlan.status, ownTable.status, adminTables.status]);
+
+  // The export: the rule, the answers by key, the carried key and the own line in the person's own words; never a line of the bank.
+  const out = (await api('GET', '/me/export', undefined, R.token)).json ?? {};
+  const row = (out.bandChecks ?? [])[0] ?? {};
+  check('band r2: the export’s check has its rule, its answers by key, the carried key and the own line, and no line of the bank', row.rule === 2 && typeof row.answers_json === 'string' && JSON.parse(row.carry_own_json ?? '[]')[0] === ownLine && JSON.parse(row.carry_json ?? '[]')[0] === carried && !bankLines.some((t) => JSON.stringify(out).includes(t)), Object.keys(row));
+
+  // Change my deal (workflow B's settled question): the deal alone; the routine, its streak and the signature stay.
+  await api('PUT', `/band/checks/${c?.id}/confirm`, { how: 'yes' }, R.token);
+  await api('PUT', `/band/checks/${c?.id}/marker`, { step: 1 }, R.token);
+  await api('POST', '/session/plan', { focus: [FA, YO], practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Band rule two a' }, date: today }, R.token);
+  if (r2Db) r2Run('UPDATE contracts SET weeks_kept = 3 WHERE user_id = ?', R.user.id);
+  const before = (await api('GET', `/session?date=${today}`, undefined, R.token)).json;
+  const deal = await api('PUT', '/session/contract', { minDays: 4, checkinTime: '20:30', penalty: 'unlock', from: { minDays: 5, checkinTime: '21:00', penalty: 'streak' } }, R.token);
+  const stale = await api('PUT', '/session/contract', { minDays: 6, checkinTime: '20:30', penalty: 'unlock', from: { minDays: 5, checkinTime: '21:00', penalty: 'streak' } }, R.token);
+  const after = (await api('GET', `/session?date=${today}`, undefined, R.token)).json;
+  check('band r2: Change my deal changes only the deal: the routine, its weeks kept and the signature stay, and a stale deal is 409', deal.status === 200 && stale.status === 409 && after?.contract?.minDays === 4 && after?.contract?.checkinTime === '20:30' && after?.contract?.penalty === 'unlock' && after?.contract?.weeksKept === before?.contract?.weeksKept && after?.contract?.signedAt === before?.contract?.signedAt && JSON.stringify(after?.routine) === JSON.stringify(before?.routine), [deal.status, deal.json?.error, stale.status, before?.contract?.weeksKept, after?.contract?.weeksKept]);
+
+  // The screens: no card moves on by itself, the band list on the intro, the reveal never held, what you carry on the plan card.
+  const r2Web = (f) => siteReadFile(new URL(`../../apps/web/src/${f}`, import.meta.url), 'utf8');
+  const picksSrc = r2Web('components/band/BandPicks.tsx');
+  const soundsSrc = r2Web('components/session/SoundsCard.tsx');
+  check('band r2 screens: no card moves on by itself: no beat in the picks, no Enter or tap rule on the lines, the area pick a radio group with Next', !/setTimeout/.test(picksSrc) && !/onKeyDown|onClickMark/.test(soundsSrc) && soundsSrc.includes("next={lastLine ? 'That’s all' : 'Next'}") && r2Web('screens/SessionChat.tsx').includes('<ChoicePick ') && r2Web('components/Chat.tsx').includes('export function ChoicePick('), '');
+  check('band r2 screens: the intro lists the seven bands, the four new kinds each have their screen, the reveal’s buttons are not held, the plan card says what you carry', picksSrc.includes('BAND_LIST_LEAD') && picksSrc.includes('bandLineKey(') && ['PairsScreen', 'ScaleScreen', 'DirectScreen', 'CarryScreen'].every((n) => picksSrc.includes(`<${n}`)) && !r2Web('components/band/BandReveal.tsx').includes('StickyAction label="Your band"') && r2Web('components/band/BandPlanCard.tsx').includes('What you carry'), '');
+
+  await Promise.all([R, D].map((P) => api('DELETE', `/admin/band/pilot/${P.user.id}`, undefined, A.token)));
+  r2Db?.close();
+}
+
+section('Monthly band check: the other bank, Last time, the same-bank comparison');
+{
+  const [SL, FR, FA, LO, YO, TE, FT] = ['servant_leader', 'friendship', 'parent_child', 'lover_partner', 'self', 'guru', 'divine'];
+  const moState = new URL('./state/v3/d1/miniflare-D1DatabaseObject', import.meta.url).pathname;
+  let moDb = null;
+  if (ORIGIN === 'http://127.0.0.1:8788' && routineStateExists(moState)) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const file = privacyDirList(moState).filter((x) => x.endsWith('.sqlite') && x !== 'metadata.sqlite')[0];
+    if (file) moDb = new DatabaseSync(`${moState}/${file}`);
+  }
+  const moSql = (q, ...a) => (moDb ? moDb.prepare(q).get(...a) : undefined);
+  const moRun = (q, ...a) => (moDb ? moDb.prepare(q).run(...a) : undefined);
+  const plus30 = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
+  const priya = {
+    sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: FA, least: FR }, { n: 3, most: FA, least: TE }, { n: 4, most: FT, least: YO }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+    words: { most: [FA, LO], least: [TE, SL] },
+    situation: { most: FA, least: FT },
+    feeling: null,
+  };
+  // Love leads clearly, and Family's set 2 line, most like you on the first check, is least like you now (a flip on the same bank).
+  const loveRun = {
+    sets: [{ n: 1, most: LO, least: SL }, { n: 2, most: YO, least: FA }, { n: 3, most: LO, least: TE }, { n: 4, most: LO, least: FT }, { n: 5, most: YO, least: SL }, { n: 6, most: FR, least: TE }, { n: 7, most: FA, least: SL }],
+    words: { most: [LO, YO], least: [TE, SL] },
+    situation: { most: LO, least: FA },
+    feeling: null,
+  };
+  const email = `band-month-${stamp}@smoke.test`;
+  const M = await signup(email, `Band-month-${stamp}-Kept9`, 'Band month');
+  await api('POST', '/admin/band/pilot', { who: email, read: FA }, A.token);
+  await api('PUT', '/band/pilot', { agree: true }, M.token);
+  const send = (ref, body, kind, bank) => api('POST', '/band/checks', { ref: `band-mo-${stamp}-${ref}`, kind, bank, ...body }, M.token);
+
+  const one = await send('one', bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA), 'onboard', 'a');
+  const first = one.json?.check;
+  const conf1 = await api('PUT', `/band/checks/${first?.id}/confirm`, { how: 'yes' }, M.token);
+  await api('PUT', `/band/checks/${first?.id}/marker`, { step: 1 }, M.token);
+  await api('POST', '/session/plan', { focus: [FA, YO], practices: { mantra: 'none', breathing: 'box', affirmation: '', reading: '' }, contract: { minDays: 5, checkinTime: '21:00', penalty: 'streak', signedName: 'Band month' }, date: today }, M.token);
+  const away = await api('PUT', '/session/away', { relationship: FT, away: true, date: today }, M.token);
+  const view = await api('GET', '/band', undefined, M.token);
+  const wrongBank = await send('wrong', bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA), 'monthly', 'a');
+  check('monthly band: the next check reads the other bank, and the first bank again is 409 with the right one', one.status === 201 && conf1.status === 200 && away.status === 200 && view.json?.nextBank === 'b' && wrongBank.status === 409 && wrongBank.json?.bank === 'b', [one.status, conf1.status, away.status, view.json?.nextBank, wrongBank.status]);
+
+  if (moDb) moRun("UPDATE contracts SET next_monthly = '2026-01-15' WHERE user_id = ?", M.user.id);
+  const two = await send('two', bandRule2(priya, [FA, LO, FT], { [FA]: 5 }, FA, FA), 'monthly', 'b');
+  const second = two.json?.check;
+  const conf2 = await api('PUT', `/band/checks/${second?.id}/confirm`, { how: 'yes' }, M.token);
+  const plan2 = (await api('GET', `/session?plan=1&date=${today}`, undefined, M.token)).json?.plan;
+  const monthlyRow = moSql("SELECT kind, band, away_json FROM assessments WHERE user_id = ? AND band_check_id = ?", M.user.id, second?.id);
+  check('monthly band: a check of the same band keeps the stage, writes a monthly row, moves the review and wakes the reminder', two.status === 201 && second?.kind === 'monthly' && second?.bank === 'b' && conf2.status === 200 && conf2.json?.stage?.id === conf1.json?.stage?.id && (!moDb || (monthlyRow?.kind === 'monthly' && monthlyRow?.band === FA && moSql('SELECT next_monthly FROM contracts WHERE user_id = ? ORDER BY signed_at DESC LIMIT 1', M.user.id)?.next_monthly === plus30 && typeof moSql('SELECT check_remind_at FROM users WHERE id = ?', M.user.id)?.check_remind_at === 'string')), [two.status, conf2.status, conf2.json?.stage?.id, conf1.json?.stage?.id, monthlyRow]);
+  check('monthly band: Faith set aside before the check is still set aside after it', (plan2?.inputs?.away ?? []).includes(FT) && (!moDb || JSON.parse(monthlyRow?.away_json ?? '[]').includes(FT)), plan2?.inputs?.away);
+  await api('PUT', `/band/checks/${second?.id}/marker`, { step: 2 }, M.token);
+
+  const three = await send('three', bandRule2(loveRun, [LO, YO, FR], { [LO]: 5 }, LO, LO), 'monthly', 'a');
+  const third = three.json?.check;
+  const up = await api('PUT', `/band/checks/${third?.id}/confirm`, { how: 'yes' }, M.token);
+  const stay = await api('PUT', `/band/checks/${third?.id}/confirm`, { how: 'picked', band: FA }, M.token);
+  check('monthly band: a finding above the band is never one tap, and staying with it is the person’s own say', three.status === 201 && third?.finding === LO && up.status === 400 && up.json?.error === 'Stay with Family, or pick it yourself.' && stay.status === 200 && stay.json?.stage?.id === conf1.json?.stage?.id && stay.json?.stage?.relationship === FA, [three.status, third?.finding, up.status, up.json?.error, stay.status]);
+  const cmp = await api('GET', `/band/words?for=compare&check=${third?.id}`, undefined, M.token);
+  const flip = (cmp.json?.flips ?? []).find((f) => f.key === 't.a.2.parent_child');
+  check('monthly band: the same bank two checks apart: Family’s line picked most then is least now, with its words', cmp.status === 200 && flip?.then === 'most' && flip?.now === 'least' && typeof cmp.json?.items?.['t.a.2.parent_child']?.text === 'string' && /no-store/.test(cmp.headers.get('cache-control') ?? ''), [cmp.status, cmp.json?.flips]);
+  const car = await api('GET', `/band/words?for=carry&check=${third?.id}`, undefined, M.token);
+  check('monthly band: what a check carried is read by key, with the lines carried before and not now', car.status === 200 && Array.isArray(car.json?.lighter), [car.status, car.json?.lighter]);
+  const bandChat = siteReadFile(new URL('../../apps/web/src/components/band/BandSession.tsx', import.meta.url), 'utf8');
+  check('monthly band screens: the hello says Last time, the chat says What moved and offers moving on, and Change my deal saves the deal alone', bandChat.includes('lastTimeLine(') && bandChat.includes("'Monthly check'") && bandChat.includes('MOVE_YES') && bandChat.includes('dealApi') && bandChat.includes('<SignCard dealOnly'), '');
+
+  await api('DELETE', `/admin/band/pilot/${M.user.id}`, undefined, A.token);
+  moDb?.close();
+}
+
+import { BAND_WORDS as LESSON_BAND_WORDS } from '../../apps/api/src/bandWords.ts';
+import { HOW_TO as LESSON_HOW_TO } from '../../packages/shared/src/help.ts';
+import { TERMS as LESSON_TERMS } from '../../packages/shared/src/terms.ts';
+import { readdirSync as lessonReadDir } from 'node:fs';
+section('Band words in lessons and Help: framing only');
+{
+  // Round 12, workflow C (2026-12-01, c-content): the lessons, Help, the glossary and the policies teach the band finder in the app's own
+  // words, never a line of the founder's table, which stays in the Worker (apps/api/src/bandWords.ts). Every sentence of 20 characters or more
+  // in the bank (as bandWords.test.ts and scripts/reference/check.mjs find them) is looked for in each lesson file, the two lesson migrations,
+  // help.ts, terms.ts, legal.ts and policyText.ts, a curly apostrophe read as a straight one.
+  const at = (p) => new URL(`../../${p}`, import.meta.url);
+  const norm = (t) => t.replace(/[’‘]/g, "'");
+  const lines = [...new Set(LESSON_BAND_WORDS.flatMap((w) => [w.text, ...(w.choices ?? []), ...(w.follow ? [w.follow] : [])]).flatMap((t) => t.split(/(?<=[.!?…][’)]?)\s+/u)).filter((s) => s.length >= 20))].map(norm);
+  const lessonFiles = ['scripts/onboarding-guide/lessons', 'scripts/admin-guide/lessons'].flatMap((d) => lessonReadDir(at(d)).filter((n) => n.endsWith('.md')).map((n) => `${d}/${n}`));
+  const files = [...lessonFiles, 'apps/api/migrations/0236_onboarding_band.sql', 'apps/api/migrations/0237_admin_guide_band.sql', 'packages/shared/src/help.ts', 'packages/shared/src/terms.ts', 'packages/shared/src/legal.ts', 'apps/web/src/site/policyText.ts'];
+  const text = Object.fromEntries(files.map((f) => [f, norm(siteReadFile(at(f), 'utf8'))]));
+  const leaks = files.flatMap((f) => lines.filter((l) => text[f].includes(l)).map((l) => `${f}: ${l}`));
+  check('band lessons: no lesson, lesson migration, Help, glossary or policy holds a line of the band finder’s words', lines.length > 300 && lessonFiles.length >= 46 && leaks.length === 0, leaks.slice(0, 5));
+  const fresh = ['scripts/onboarding-guide/lessons/03-strategy-session-and-life-map.md', 'scripts/onboarding-guide/lessons/21-your-plan-circle-and-monthly-check.md', 'apps/api/migrations/0236_onboarding_band.sql', 'apps/api/migrations/0237_admin_guide_band.sql'];
+  check('band lessons: the new lessons never say frequency or the trademark, and use no long dash', fresh.every((f) => !/frequency|Map of Consciousness|[–—]/i.test(text[f])), fresh.filter((f) => /frequency|Map of Consciousness|[–—]/i.test(text[f])));
+  const build = siteReadFile(at('scripts/onboarding-guide/build.mjs'), 'utf8');
+  check('band lessons: Your plan, your circle and your monthly check is read right after the strategy session (to-do r9-06)', /const AFTER = \{[^}]*\b21: 3\b/.test(build) && /sequence = 4 WHERE id = 'prog-onboarding-l21'|'prog-onboarding-l21', 'prog-onboarding', 'Your plan, your circle and your monthly check', 'lesson', NULL, '[\s\S]*?', 4, 1\)/.test(text['apps/api/migrations/0236_onboarding_band.sql']), '');
+  check('band lessons: the strategy session and Admin’s Pillars lesson name Clear my pillars, and Home’s lessons open with the line of the day (to-do r8-08)', /Clear my pillars/.test(text['scripts/onboarding-guide/lessons/03-strategy-session-and-life-map.md']) && /Clear my pillars/.test(text['scripts/admin-guide/lessons/02-pillars-and-session.md']) && /## The line of the day/.test(text['scripts/onboarding-guide/lessons/06-home.md']) && /## Step one: the line of the day/.test(text['scripts/admin-guide/lessons/04-home.md']) && !/opens with a dark card/.test(text['scripts/onboarding-guide/lessons/06-home.md'] + text['scripts/admin-guide/lessons/04-home.md']), '');
+  const tower = LESSON_HOW_TO.tower.steps.join(' ');
+  check('band help: Pillars’ How it works names the band, the circle, Your plan and Clear my pillars in 3 to 5 steps; Journal and Daily name the cards and the practice', LESSON_HOW_TO.tower.steps.length <= 5 && /You are here/.test(tower) && /circle/.test(tower) && /Your plan/.test(tower) && /Clear my pillars/.test(tower) && /monthly check asks a few lines/.test(tower) && /Your questions/.test(LESSON_HOW_TO.journal.steps.join(' ')) && LESSON_HOW_TO.journal.steps.length === 5 && /band’s practice/.test(LESSON_HOW_TO.today.steps.join(' ')) && LESSON_HOW_TO.today.steps.length === 5, '');
+  check('band help: the glossary explains band, marker, your circle, your base and your plan, and Pillars’ steps lean on them', ['band', 'marker', 'your circle', 'your base', 'your plan'].every((k) => LESSON_TERMS[k] && LESSON_HOW_TO.tower.terms.includes(k)), '');
+  const legal = text['packages/shared/src/legal.ts'];
+  const pol = text['apps/web/src/site/policyText.ts'];
+  check('band privacy: the legal version moved once, RETENTION names the band checks, the reflections, the pilot and the visit notes', LEGAL_VERSION >= '2026-12-01' && ['Band checks and band stages', 'Morning and evening reflections', 'A place on the band finder pilot', 'Page speed notes'].every((w) => legal.includes(w)), LEGAL_VERSION);
+  check('band privacy: the policy says who sees the band, a coach’s line for a clear, the live call in the terms and refunds, and the fee from one number', pol.includes("a line when you clear what that coach can see") && pol.includes("h('Live call')") && pol.includes('LIVE_CALL_CENTS, PLAN_CURRENCY)}${PAYMENTS_LIVE') && !/\b5% of each sale/.test(pol) && pol.includes('${shopFeePercent()} of each sale') && pol.includes('never your picks, your circle, what you carry or your reflections'), '');
+  // The lessons as the server serves them, when this server has the course (migration 0096 and 0236).
+  if ((await api('GET', '/school/cohorts/coh-onboarding', undefined, A.token)).status === 200) {
+    const taught = (await api('GET', '/school/cohorts/coh-onboarding', undefined, A.token)).json?.items ?? [];
+    const spot = (n) => taught.findIndex((i) => i.id === `prog-onboarding-l${n}`);
+    const served = taught.flatMap((i) => lines.filter((l) => norm(i.body ?? '').includes(l)).map((l) => `${i.id}: ${l}`));
+    check('band lessons: the course reads lesson 21 right after 03, and no lesson it serves holds a line of the band finder’s words', taught.length >= 21 && spot('21') === spot('03') + 1 && served.length === 0, [spot('03'), spot('21'), served.slice(0, 3)]);
+  }
 }
 
 // The run's own admin goes back to a user once every section that needs it is done (the Pages section makes a program as it, Dev Tools reads as it).

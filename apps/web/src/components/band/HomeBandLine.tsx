@@ -1,15 +1,9 @@
-import type { RelationshipKey } from '@kreators/shared';
-import { bandHomeLine, reflectionShows, type CircleView, type ReflectionWaiting } from '@kreators/shared/bandPath';
+import { bandHomeLine, reflectionShows, type BriefBand, type ReflectionWaiting } from '@kreators/shared/bandPath';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 /** The brief's band facts (GET /home/brief, 2026-12-01, round 12): the band, its circle as stored, and which reflection cards were answered today. */
-export interface HomeBand {
-  band: RelationshipKey;
-  circle: CircleView | null;
-  /** Null while Journal is off. */
-  reflected: { morning: boolean; evening: boolean } | null;
-}
+export type HomeBand = BriefBand;
 
 /** The device's clock as HH:MM, read again each minute, so a card that opens at noon or 5pm changes the line without a reload. */
 function useClock(): string {

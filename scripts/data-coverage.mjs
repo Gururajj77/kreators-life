@@ -234,6 +234,7 @@ const COVERAGE = [
   ['user_consents', 'privacyChoices', 'goes'],
   ['users', ['accountDetails'], 'wiped', 'The row stays, named "Deleted member", so the books have someone to point at. Everything about the person comes off. The export also carries toUser as `user`; never the password hash or salt.'],
   ['water_logs', 'waterLogs', 'goes'],
+  ['web_vitals', null, 'stays', 'A page speed note with no account, id, address or agent behind it: a route, the numbers and, for the first view of a visit, the host of the other site it came from (ref_host, a site, never a person; round 12, migration 0232). Gone after 90 days. It cannot be linked to a person.'],
   ['webhook_events', null, 'stays', 'A payment provider\'s raw message, with no account behind it; its text is cleared after a year. It cannot be linked to a person.'],
   ['week_patterns', 'weekPattern', 'goes'],
   ['wellbeing_logs', 'wellbeing', 'goes'],

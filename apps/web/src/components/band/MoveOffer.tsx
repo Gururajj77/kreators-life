@@ -13,10 +13,10 @@ import { ErrorLine } from '../ErrorLine';
 const CHANGED = 'Changed somewhere else. Reloaded.';
 
 /**
- * Moving on (2026-12-01, round 12, workflow C; plan-final section 6): once the band's light side held at two checks in a row, three weeks or
- * more apart, Pillars offers the next band: "Family looks steady now. Move on to Love?", what is still open in the circle (it never blocks),
- * "Yes, move me on" and "Stay here a while". Yes moves the stage on the server, celebrates and says the new plan; Stay hides the offer until
- * a newer check. Nothing moves without the yes.
+ * Moving on (2026-12-01, round 12, workflow C; plan-final section 6). The band’s light side held at two checks in a row, three weeks or more
+ * apart, so Pillars offers the next band: "Family looks steady now. Move on to Love?" It says what is still open in the circle, which never
+ * blocks. Yes moves the stage on the server, celebrates and says the new plan. Stay hides the offer until a newer check. Nothing moves
+ * without the yes.
  */
 export function MoveOffer({ path, onMoved, className = 'mt-md' }: { path: BandPathView; onMoved: (line: string) => void; className?: string }) {
   const offer = path.offer;
