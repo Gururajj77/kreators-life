@@ -148,9 +148,11 @@ describe('the band finder: keys and layout', () => {
 
   it('agrees with the words bank in the Worker, key for key (14)', () => {
     for (const bank of ['a', 'b'] as const) {
-      expect(bandPickKeys(bank)).toHaveLength(45);
-      expect(bandWordKeys(bank)).toHaveLength(115);
-      expect(new Set(bandWordKeys(bank)).size).toBe(115);
+      // Rule 2 (round 12 C, 2026-12-01): 93 pick keys (the pairs, the scale, the direct questions, the band list and what you carry joined
+      // the sets, the words, the situation and the feeling), and 177 in all with the Journal's questions for what you carry.
+      expect(bandPickKeys(bank)).toHaveLength(93);
+      expect(bandWordKeys(bank)).toHaveLength(177);
+      expect(new Set(bandWordKeys(bank)).size).toBe(177);
       for (const k of bandWordKeys(bank)) expect(BAND_WORD_BY_KEY[k], k).toBeDefined();
       for (const s of BAND_SETS) for (const b of s.bands) expect(BAND_WORD_BY_KEY[setKey(bank, s.n, b)]!.band).toBe(b);
     }
@@ -344,10 +346,10 @@ describe('the band finder: the plan a band gives (13)', () => {
     expect(bandPlanLine(planFromBand(YO))).toBe('Work on Yourself. Teachers come next.');
     expect(bandPlanLine(planFromBand(LO))).toBe('Work on Love, with Yourself alongside. Then Yourself becomes your main focus.');
     expect(bandPlanLine(planFromBand(FT))).toBe('Work on Faith, with Yourself alongside. Then the loop back to Love.');
-    expect(bandStartLine(planFromBand(FA))).toBe("So we'd start with Family, with Yourself alongside. Then Love.");
-    expect(bandStartLine(planFromBand(YO))).toBe("So we'd start with Yourself. Then Teachers.");
-    expect(bandStartLine(planFromBand(LO))).toBe("So we'd start with Love, with Yourself alongside. Then Yourself as your main focus.");
-    expect(bandStartLine(planFromBand(FT))).toBe("So we'd start with Faith, with Yourself alongside. Then the loop back to Love.");
+    expect(bandStartLine(planFromBand(FA))).toBe('So we’d start with Family, with Yourself alongside. Then Love.');
+    expect(bandStartLine(planFromBand(YO))).toBe('So we’d start with Yourself. Then Teachers.');
+    expect(bandStartLine(planFromBand(LO))).toBe('So we’d start with Love, with Yourself alongside. Then Yourself as your main focus.');
+    expect(bandStartLine(planFromBand(FT))).toBe('So we’d start with Faith, with Yourself alongside. Then the loop back to Love.');
     expect(bandLaterLine(planFromBand(FA))).toBe('Later: Yourself as your main focus, then Teachers and Faith, and back to Love.');
     expect(bandLaterLine(planFromBand(FT))).toBeNull();
     expect(bandLaterLine(planFromBand(TE))).toBe('Later: the loop back to Love.');
@@ -383,23 +385,27 @@ describe('the band finder: the plan a band gives (13)', () => {
 describe('the band finder: the reveal’s and the switch’s words', () => {
   it('names a band by its colour and its name', () => {
     expect(revealOpener(FA)).toBe('Your picks point to the yellow band: Family.');
-    expect(revealOpenerHeavy(LO, TE)).toBe("For now, let's start with the green band: Love. Your picks also leaned toward indigo, Teachers.");
+    expect(revealOpenerHeavy(LO, TE)).toBe('For now, let’s start with the green band: Love. Your picks also leaned toward indigo, Teachers.');
     expect(closeBehindLine(LO)).toBe('Green, Love, is close behind. Either could be you on another day.');
     expect(closerToLabel(LO)).toBe('Closer to green, Love');
   });
 
   it('opens the finder to everyone only on a rate, once the flow is built and every line is OK (17)', () => {
     const ready = (pilotWithFinding: number, pilotMatches: number, more: Partial<{ flowReady: boolean; wordsOk: number }> = {}) =>
-      bandOpenWhy({ flowReady: true, wordsOk: 295, wordsTotal: 295, pilotWithFinding, pilotMatches, ...more });
+      bandOpenWhy({ flowReady: true, wordsOk: 378, wordsTotal: 378, pilotWithFinding, pilotMatches, ...more });
     expect(ready(30, 8)).not.toBeNull();
     expect(ready(10, 8)).toBeNull();
     expect(ready(10, 7)).not.toBeNull();
     expect(ready(20, 16)).toBeNull();
     expect(ready(9, 9)).not.toBeNull();
-    expect(ready(10, 10, { flowReady: false })).toMatch(/^Not yet\. It opens once the monthly band check is built, a founder/);
-    expect(ready(10, 10, { wordsOk: 294 })).toBe(
-      'Not yet. It opens once a founder has read every line and said OK, and at least 10 pilot people have a finding with at least 8 in every 10 matching your read. Now: 294 of 295 lines OK, 10 people with a finding, 10 of them matching.',
-    );
+    // Light enough for a phone (round 12 C, 2026-12-01, workflow B's settled question): 21 words, 28 while the flow is not on yet.
+    const notYet = ready(10, 10, { wordsOk: 377 });
+    expect(notYet).toBe('Not yet: every line OK and 8 of 10 pilot people matching. Now 377 of 378 OK, 10 of 10 matching.');
+    const words = (t: string | null) => (t ?? '').split(/\s+/).filter(Boolean).length;
+    expect(words(notYet)).toBe(21);
+    const flowOff = ready(10, 10, { flowReady: false });
+    expect(flowOff).toBe('The monthly band check isn’t on yet. Not yet: every line OK and 8 of 10 pilot people matching. Now 378 of 378 OK, 10 of 10 matching.');
+    expect(words(flowOff)).toBe(28);
   });
 
   it('labels the marker as All tables does, never by a step’s name (18)', () => {

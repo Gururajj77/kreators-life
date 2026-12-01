@@ -18,8 +18,9 @@ import {
   type GratitudeSeen,
 } from '@kreators/shared/gratitude';
 import type { AppEnv } from '../env';
-import { aiTableShut } from '../aiOpen';
+import { aiTableShut, viaAssistant } from '../aiOpen';
 import { BEFORE_JOINED, beforeStart, DATE_RE, dateNearToday, dayInZone, newId, nowIso, pageOf, paged, shiftDate, startDay } from '../db';
+import { isYourQuestionKey, journalQuestionText } from './reflection';
 
 export const journal = new Hono<AppEnv>();
 
@@ -32,6 +33,8 @@ interface Row {
   stressors: string;
   created_at: string;
   updated_at: string;
+  /** Your questions (round 12, migration 0233): the key of the question an entry was written from, never its words. */
+  question_key?: string | null;
 }
 
 function toEntry(r: Row): JournalEntry {
@@ -422,7 +425,10 @@ journal.get('/', async (c) => {
     .bind(dayBounds(`${dayInZone(user.timezone).slice(0, 7)}-01`, user.timezone)[0], user.id)
     .first<{ total: number; this_month: number; positive: number; negative: number }>();
   // Each entry says the day it is filed on (the person's own, in their zone), so nothing reading this has to work it out from the UTC date.
-  return c.json({ page: pg.page, entries: pg.items.map((r) => ({ ...toEntry(r), day: dayInZone(user.timezone, new Date(r.created_at)) })), stats: { total: stats?.total ?? 0, thisMonth: stats?.this_month ?? 0, positive: stats?.positive ?? 0, negative: stats?.negative ?? 0 } });
+  // An entry written from Your questions shows its question over it: the words read from the bank in the Worker by the entry's key (no read),
+  // for the owner only. A call AI chat makes never gets them (the founder's table never reaches AI chat).
+  const asked = (r: Row) => (viaAssistant(c) ? {} : { question: journalQuestionText(r.question_key) });
+  return c.json({ page: pg.page, entries: pg.items.map((r) => ({ ...toEntry(r), ...asked(r), day: dayInZone(user.timezone, new Date(r.created_at)) })), stats: { total: stats?.total ?? 0, thisMonth: stats?.this_month ?? 0, positive: stats?.positive ?? 0, negative: stats?.negative ?? 0 } });
 });
 
 journal.post('/', async (c) => {
@@ -436,12 +442,21 @@ journal.post('/', async (c) => {
   // An entry added from a calendar day belongs to that day: noon in the person's own zone.
   if (body.date !== undefined && !pastDay(body.date)) return c.json({ error: 'pick a day that is not in the future' }, 400);
   const at = typeof body.date === 'string' ? zonedToUtc(body.date, 12 * 60, user.timezone || DEFAULT_ZONE).toISOString() : now;
+  // Written from Your questions (round 12): the entry keeps the question's key, never its words, and only a key that is one of the person's
+  // questions this week or last (the device's day, `today`, near the server's). An own line's question is the entry's title instead.
+  let questionKey: string | null = null;
+  if (body.questionKey !== undefined && body.questionKey !== null) {
+    if (viaAssistant(c)) return c.json({ error: 'AI chat cannot write from your questions.' }, 403);
+    const today = typeof body.today === 'string' && DATE_RE.test(body.today) && dateNearToday(body.today) ? body.today : dayInZone(user.timezone);
+    if (typeof body.questionKey !== 'string' || !(await isYourQuestionKey(db, user.id, body.questionKey, today))) return c.json({ error: 'That question isn’t one of yours this week.' }, 400);
+    questionKey = body.questionKey;
+  }
   await db
-    .prepare('INSERT INTO journal_entries (id, user_id, title, body, emotion, stress, stressors, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, user.id, p.title || 'Untitled', p.text, p.emotion, p.stress, JSON.stringify(p.stressors), at, now)
+    .prepare('INSERT INTO journal_entries (id, user_id, title, body, emotion, stress, stressors, question_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, user.id, p.title || 'Untitled', p.text, p.emotion, p.stress, JSON.stringify(p.stressors), questionKey, at, now)
     .run();
   const row = await db.prepare('SELECT * FROM journal_entries WHERE id = ?').bind(id).first<Row>();
-  return c.json({ entry: row ? toEntry(row) : null }, 201);
+  return c.json({ entry: row ? { ...toEntry(row), ...(questionKey ? { question: journalQuestionText(questionKey) } : {}) } : null }, 201);
 });
 
 journal.patch('/:id', async (c) => {

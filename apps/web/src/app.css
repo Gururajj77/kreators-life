@@ -58,6 +58,9 @@
   --color-on-yellow: #25293a;
   --color-paper: var(--paper);
   --color-card: var(--card);
+  /* A sheet's scrim (2026-12-01, round 12, the to-do list's inline-378): the dark slate at 50% in light, the dark page base at 60% in dark, so a
+     popup dims the page in both themes (bg-ink/50 turned to a pale wash in dark mode, since ink is light there). */
+  --color-scrim: var(--scrim);
   /* A card that must stay readable whatever is under it: on a coloured fill, in a menu, in a dialog. */
   --color-card-strong: var(--card-strong);
   --color-line: var(--line);
@@ -307,6 +310,7 @@
   /* The wash behind everything: three soft glows over a pale base. */
   --page-base-a: #eceffd;
   --page-base-b: #e2f2ee;
+  --scrim: rgba(37, 41, 58, 0.5);
   --glow-1: #c9d3ff; /* periwinkle */
   --glow-2: #bfe8dc; /* seafoam */
   --glow-3: #fbd3d2; /* blush */
@@ -391,6 +395,7 @@
     --shade-2: rgba(0, 0, 0, 0.5);
     --page-base-a: #07090f;
     --page-base-b: #080e14;
+    --scrim: rgba(7, 9, 15, 0.6);
     /* Dimmed from .42/.30/.24/.34 (to .26/.20/.16/.22) so the lightest place on the wash stays dark enough for the ink tokens to hold 4.5:1. */
     --glow-1: rgba(104, 116, 232, 0.14);
     --glow-2: rgba(58, 170, 170, 0.1);
@@ -454,6 +459,7 @@
   --shade-2: rgba(0, 0, 0, 0.5);
   --page-base-a: #07090f;
   --page-base-b: #080e14;
+  --scrim: rgba(7, 9, 15, 0.6);
   --glow-1: rgba(104, 116, 232, 0.14);
   --glow-2: rgba(58, 170, 170, 0.1);
   --glow-3: rgba(214, 110, 150, 0.08);

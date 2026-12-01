@@ -69,15 +69,54 @@ function nextCode(prev: { xp: number; code: string } | null, locked: boolean, ch
   return { xp, code };
 }
 
+/** How far back a host's own code word counts as used (2026-12-01, round 12, to-do inline-100-2): by the other event's start. */
+export const CODE_WORD_REUSE_DAYS = 90;
+export const CODE_WORD_REUSED = 'You used this word on another of your events in the last 90 days, so someone from then may know it. Pick a new word, or use a random code.';
+
+/**
+ * Whether a host's own code word is one they used on another of their Party events, circles or runs that starts on or after 90 days ago
+ * (2026-12-01, round 12, to-do inline-100-2). A guest who learned the word could otherwise sign up for the next event, or stay a club member,
+ * and claim from home whenever it comes back; for a run that pays points too. Only a typed word is asked (a random code never is), and only
+ * when it is not already this event's own. `hostId` is the event's host (an event's `host_user_id`, a circle's `created_by`, a run club's
+ * host), so a word an admin or events staff set on someone's event counts against that host. One statement, each part through the host's
+ * own index (idx_events_host_starts, idx_run_clubs_host then idx_runs_club; circles, made by the team, are few) and the codes' key.
+ */
+export async function codeWordReused(db: D1Database, hostId: string | null, code: string, skip: { app: EventApp | 'run'; id: string } | null): Promise<boolean> {
+  if (!hostId || !code) return false;
+  const since = new Date(Date.now() - CODE_WORD_REUSE_DAYS * 86_400_000).toISOString();
+  const row = await db
+    .prepare(
+      `SELECT EXISTS (SELECT 1 FROM events e JOIN attendee_codes ac ON ac.app = 'party' AND ac.thing_id = e.id
+           WHERE e.host_user_id = ?1 AND e.starts_at >= ?3 AND ac.code = ?2 AND NOT (?4 = 'party' AND e.id = ?5))
+         OR EXISTS (SELECT 1 FROM circle_events ce JOIN attendee_codes ac ON ac.app = 'circles' AND ac.thing_id = ce.id
+           WHERE ce.created_by = ?1 AND ce.starts_at >= ?3 AND ac.code = ?2 AND NOT (?4 = 'circles' AND ce.id = ?5))
+         OR EXISTS (SELECT 1 FROM run_clubs k JOIN runs r ON r.club_id = k.id
+           WHERE k.host_user_id = ?1 AND r.starts_at >= ?3 AND r.code = ?2 AND NOT (?4 = 'run' AND r.id = ?5)) AS used`,
+    )
+    .bind(hostId, code, since, skip?.app ?? '', skip?.id ?? '')
+    .first<{ used: number }>();
+  return Boolean(row?.used);
+}
+
+/** A typed word that changes the code, normalised, or null when the change types none or keeps the code it has. */
+const typedWord = (change: CodeChange, prevCode: string | null): string | null => {
+  if (typeof change.code !== 'string' || !change.code.trim()) return null;
+  const word = normalizeCode(change.code);
+  return word && word !== prevCode ? word : null;
+};
+
 /**
  * Set an event's or a circle's xp and code. The caller checks that the person hosts it. `creating` is the create
- * form: the xp is set with the event, so only a start that has already passed is refused.
+ * form: the xp is set with the event, so only a start that has already passed is refused. `hostId` is the event's
+ * host (the actor unless said), whose other events a typed word is checked against (codeWordReused).
  */
-export async function setEventCode(db: D1Database, app: EventApp, thingId: string, startsAt: string, actorId: string | null, change: CodeChange, creating = false): Promise<{ row: CodeRow } | Failed> {
+export async function setEventCode(db: D1Database, app: EventApp, thingId: string, startsAt: string, actorId: string | null, change: CodeChange, creating = false, hostId: string | null = actorId): Promise<{ row: CodeRow } | Failed> {
   if (creating && Date.now() >= Date.parse(startsAt)) return { error: 'An event that has already started cannot get xp.', status: 400 };
   const prev = await codeOf(db, app, thingId);
   const next = nextCode(prev, creating ? false : attendeeXpLocked(startsAt), change);
   if ('error' in next) return next;
+  const word = typedWord(change, prev?.code ?? null);
+  if (word && (await codeWordReused(db, hostId, word, { app, id: thingId }))) return { error: CODE_WORD_REUSED, status: 400 };
   const now = nowIso();
   await db
     .prepare(
@@ -89,10 +128,12 @@ export async function setEventCode(db: D1Database, app: EventApp, thingId: strin
   return { row: { app, thing_id: thingId, code: next.code, xp: next.xp, created_by: prev?.created_by ?? actorId, created_at: prev?.created_at ?? now, updated_at: now } };
 }
 
-/** Set a run's xp and start code, by the same rule. The caller checks that the person hosts the club. */
-export async function setRunCode(db: D1Database, run: { id: string; starts_at: string; xp: number; code: string }, change: CodeChange): Promise<{ xp: number; code: string } | Failed> {
+/** Set a run's xp and start code, by the same rule. The caller checks that the person hosts the club; `hostId` is the club's host. */
+export async function setRunCode(db: D1Database, run: { id: string; starts_at: string; xp: number; code: string }, change: CodeChange, hostId: string | null): Promise<{ xp: number; code: string } | Failed> {
   const next = nextCode({ xp: run.xp, code: run.code }, attendeeXpLocked(run.starts_at), change, RUN_CODE_LENGTH);
   if ('error' in next) return next;
+  const word = typedWord(change, run.code);
+  if (word && (await codeWordReused(db, hostId, word, { app: 'run', id: run.id }))) return { error: CODE_WORD_REUSED, status: 400 };
   await db.prepare('UPDATE runs SET xp = ?, code = ? WHERE id = ?').bind(next.xp, next.code, run.id).run();
   return next;
 }
@@ -101,11 +142,13 @@ export async function setRunCode(db: D1Database, run: { id: string; starts_at: s
  * A new run's xp and start code: the host's, or the defaults. A run added after its start (a host who forgot) still
  * gets its code, but its xp is the usual ATTENDEE_XP_DEFAULT: xp is promised before a run starts, never after.
  */
-export function newRunCode(change: CodeChange, startsAt: string): { xp: number; code: string; note: string | null } | Failed {
+export async function newRunCode(db: D1Database, change: CodeChange, startsAt: string, hostId: string | null): Promise<{ xp: number; code: string; note: string | null } | Failed> {
   const late = Date.now() >= Date.parse(startsAt);
   const asked = change.xp !== undefined && change.xp !== null && change.xp !== '' && Number(change.xp) !== ATTENDEE_XP_DEFAULT;
   const next = nextCode(null, false, late ? { code: change.code } : change, RUN_CODE_LENGTH);
   if ('error' in next) return next;
+  const word = typedWord(change, null);
+  if (word && (await codeWordReused(db, hostId, word, null))) return { error: CODE_WORD_REUSED, status: 400 };
   return { ...next, note: late && asked ? `This run has already started, so it pays the usual ${ATTENDEE_XP_DEFAULT} xp.` : null };
 }
 

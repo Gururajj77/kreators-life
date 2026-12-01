@@ -146,7 +146,8 @@ export function PlacePanel({ d, v, f }: PanelProps) {
         </ol>
         <div className="flex flex-col gap-sm">
           <Neighbours label="Stands on" list={below} empty="It is the base of the seven." />
-          <Neighbours label="Holds up" list={above} empty="It is the top of the seven." />
+          {/* Faith holds up the loop back to Love (2026-12-01, round 12, the founder's settled question: after Faith the path returns to Love). */}
+          <Neighbours label="Holds up" list={above} empty={d.key === 'divine' ? 'The loop back to Love.' : 'It is the top of the seven.'} />
         </div>
       </div>
       {/* Three rows of a subgrid, so the marks, the labels and the values line up across the chips however a label wraps. */}
@@ -425,6 +426,12 @@ export function StoryPanel({ d, v, f }: PanelProps) {
 
 // ---------------------------------------------------------------- 5. The way up
 
+/** The scale's credit line (2026-12-01, round 12), when the route sends it on the scale's field beside its note (`credit`). */
+const scaleCredit = (field: object): string | null => {
+  const c = (field as { credit?: unknown }).credit;
+  return typeof c === 'string' && c.trim() ? c : null;
+};
+
 export function WayPanel({ d, v, f }: PanelProps) {
   const me = relOf(d.key);
   const title = d.groups.find((g) => g.key === 'way')?.title;
@@ -453,6 +460,8 @@ export function WayPanel({ d, v, f }: PanelProps) {
             </span>
           </p>
           {scale.note && <p className="mt-xs m-0 text-footnote text-ink-soft">{scale.note}</p>}
+          {/* Where the map's levels come from (2026-12-01, round 12, the lead's to-do list), the route's own words beside the note. */}
+          {scaleCredit(scale) && <p className="mt-xs m-0 text-footnote text-ink-soft">{scaleCredit(scale)}</p>}
         </div>
       )}
       {recode && v.steps.length > 0 && (

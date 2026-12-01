@@ -1,7 +1,6 @@
 import { RELATIONSHIP_BY_KEY, mondayOf, templateColor, weekdayOf, type DayFrom, type DayPlan, type DayTemplate, type TimeBlock, type TimeBlocksResponse } from '@kreators/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId } from 'react';
-import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { useAuthed } from '../lib/queries';
 import { SELECT_SM } from '../lib/ui';
@@ -125,20 +124,17 @@ export function DayTypeNote({ template, contextual, failed, ownSort }: { templat
   const lead = template ? RELATIONSHIP_BY_KEY[template.lead] : null;
   const why = template?.why ? ` ${template.why}` : '';
   const text = !template || !lead ? '' : ownSort ? `Sorted by ${ownSort}, as you chose. Pick By context to put the ${lead.name} pillar first.` : contextual ? `${template.name}: sorted by context. P0 stays on top.${why}` : `${template.name}.${why}`;
+  // Under sm the line shows only when it says more than the template's name (a sort by context, the person's own sort, or a why): the
+  // dropdown above already names it (2026-12-01, round 12, the load audit's item 15, r11-36). "Edit kind of day" left the line then too:
+  // Time blocks is the one way there (its button sits beside the dropdown), and the month calendar's day sheet keeps its own link.
+  const saysMore = Boolean(ownSort) || contextual || Boolean(template?.why);
   return (
     <>
-      {/* The line on the left and "Edit kind of day" at its bottom right, level with the row's right edge (the founder, 2026-11-06); the
-          link's 44px tap area is its ::after, so it adds no height to the line. */}
       {text && (
-        <div className="mt-sm flex flex-wrap items-end justify-between gap-x-sm">
-          <p className="m-0 min-w-0 flex-[1_1_240px] text-caption text-ink-soft" aria-live="polite">
-            {text}
-            {template?.source ? <span className="text-ink-mute"> Source: {wholeRanges(template.source)}.</span> : null}
-          </p>
-          <Link to="/time-blocks" className="relative ml-auto whitespace-nowrap text-caption font-semibold text-ink underline underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-[44px] after:-translate-y-1/2 after:content-['']">
-            Edit kind of day
-          </Link>
-        </div>
+        <p className={`mt-sm m-0 text-caption text-ink-soft ${saysMore ? '' : 'hidden sm:block'}`} aria-live="polite">
+          {text}
+          {template?.source ? <span className="text-ink-mute"> Source: {wholeRanges(template.source)}.</span> : null}
+        </p>
       )}
       {failed && (
         <p className="mt-xs m-0 text-caption text-ink-soft" role="alert">

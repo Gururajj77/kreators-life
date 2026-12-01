@@ -44,7 +44,7 @@ export function Sheet({ open, onClose, title, children, rail }: Props) {
             type="button"
             aria-label="Close"
             tabIndex={-1}
-            className="sheet-scrim fixed inset-0 z-40 bg-ink/50"
+            className="sheet-scrim fixed inset-0 z-40 bg-scrim"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

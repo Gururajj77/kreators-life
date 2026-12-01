@@ -138,29 +138,108 @@ export const REVEAL_PARTS: readonly RevealPart[] = ['best', 'catch', 'way'];
 /** A reveal part’s key: `r.<band>.<part>`. */
 export const revealKey = (band: RelationshipKey, part: RevealPart): string => `r.${band}.${part}`;
 
-/** The 45 keys a run of picks reads for a bank: the seven sets, the word screen, the situation and the feeling tap, each with its question. */
+// Rule 2's keys (2026-12-01, round 12, workflow C; the founder: "mix and match more types of questions to be more decisive in recommending",
+// "questions that directly answer how or where a person operates most of the time and where they feel stuck", "insecurities", then "give
+// option to add own insecurities as well"). Each kind takes one of Discover's looks: this or that between two lines, a five-step scale, a
+// list of the seven bands, and what you carry as toggles. The questions' words are bank items (bandWords.ts), never constants here: only
+// their keys are.
+
+/** The rule a new check is scored by (rule 1, B's, stays readable for the checks made with it). */
+export const BAND_RULE = 2;
+/** The this-or-that question: `pr`. */
+export const PAIR_STEM = 'pr';
+export type PairNumber = 1 | 2 | 3;
+export type PairLine = 1 | 2;
+/** A band's line in a pair: `pr.<bank>.<band>.<1|2>`. */
+export const pairKey = (bank: BankKey, band: RelationshipKey, n: PairLine): string => `pr.${bank}.${band}.${n}`;
+/** The scale's question: `sc`. */
+export const SCALE_STEM = 'sc';
+/** A band's core line on the scale: `sc.<bank>.<band>`. */
+export const scaleKey = (bank: BankKey, band: RelationshipKey): string => `sc.${bank}.${band}`;
+/** The scale's five steps, its two ends shown on the screen (Discover's own scale, word for word; a test holds them equal). */
+export const BAND_SCALE = ['Not like me', 'A little like me', 'Somewhat like me', 'Quite like me', 'Very like me'] as const;
+export type ScaleValue = 1 | 2 | 3 | 4 | 5;
+/** The two direct questions' keys: where you spend most of your days, and where you feel most stuck. */
+export const DIRECT_STEM = { days: 'd.days', stuck: 'd.stuck' } as const;
+export type DirectKind = keyof typeof DIRECT_STEM;
+/** A band's one plain line, its theme (the band list on the intro and the direct questions): `bl.<band>`. */
+export const bandLineKey = (band: RelationshipKey): string => `bl.${band}`;
+/** What you carry: the question `in`, and at a monthly check, for each line carried last time, `in.again`. */
+export const CARRY_STEM = 'in';
+export const CARRY_AGAIN_STEM = 'in.again';
+/** A line a person may carry, written from a band's row: `in.<band>.<1|2>`. */
+export const carryKey = (band: RelationshipKey, n: PairLine): string => `in.${band}.${n}`;
+const CARRY_KEY_SET: Readonly<Record<string, true>> = Object.assign(
+  Object.create(null) as Record<string, true>,
+  Object.fromEntries(BAND_KEYS.flatMap((b) => [1, 2].map((n) => [`in.${b}.${n}`, true] as const))),
+);
+/** True for one of the fourteen carry keys, read through own keys only. */
+export function isCarryKey(v: unknown): v is string {
+  return typeof v === 'string' && Object.hasOwn(CARRY_KEY_SET, v);
+}
+/** The Journal's question for a carried line: `in.<band>.<n>` is `ji.<band>.<n>`; null for anything else. */
+export const carryQuestionKey = (carry: string): string | null => (isCarryKey(carry) ? `ji.${carry.slice(3)}` : null);
+/** Picked lines and the person's own together: at most three. */
+export const CARRY_MAX = 3;
+/** The two answers to "Still carrying this?" at a monthly check (the app's own words). */
+export const CARRY_AGAIN_CHOICES = ['Yes, still', 'Lighter now'] as const;
+/** The longest a line of the person's own may be (the founder's Addendum A1: "give option to add own insecurities as well"). */
+export const OWN_CARRY_MAX = 80;
+/** A line of the person's own made plain: control characters out, spaces run together, trimmed. '' for anything not a string. */
+export function cleanOwnInsecurity(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  return v
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+/** Why a line of the person's own cannot be kept, in words, or null: one line of 1 to 80 letters (the one check, on the screen and the server). */
+export function ownInsecurityProblem(v: unknown): string | null {
+  const t = cleanOwnInsecurity(v);
+  if (!t) return 'Write a few words first.';
+  if (Array.from(t).length > OWN_CARRY_MAX) return `Keep it to ${OWN_CARRY_MAX} letters or fewer.`;
+  return null;
+}
+
+/** The 93 keys a run of picks reads for a bank: every question of rule 2 with its lines, the band list and every line a person may carry. */
 export function bandPickKeys(bank: BankKey): string[] {
   return [
     ...BAND_SETS.flatMap((s) => s.bands.map((b) => setKey(bank, s.n, b))),
     WORD_STEM,
     ...WORD_ORDER.map(wordKey),
+    PAIR_STEM,
+    ...BAND_KEYS.flatMap((b) => ([1, 2] as const).map((n) => pairKey(bank, b, n))),
     situationStem(bank),
     ...BAND_KEYS.map((b) => situationKey(bank, b)),
+    SCALE_STEM,
+    ...BAND_KEYS.map((b) => scaleKey(bank, b)),
     FEELING_STEM,
     ...FEELINGS.map(feelingKey),
+    DIRECT_STEM.days,
+    DIRECT_STEM.stuck,
+    ...BAND_KEYS.map(bandLineKey),
+    CARRY_STEM,
+    CARRY_AGAIN_STEM,
+    ...BAND_KEYS.flatMap((b) => ([1, 2] as const).map((n) => carryKey(b, n))),
   ];
 }
+/** The Journal's questions for the lines a person may carry (`ji.<band>.<1|2>`): read by the Journal's own route, never by the finder. */
+export const carryQuestionKeys = (): string[] => BAND_KEYS.flatMap((b) => ([1, 2] as const).map((n) => `ji.${b}.${n}`));
 /** The three reveal parts of a band. */
 export const bandRevealKeys = (band: RelationshipKey): string[] => REVEAL_PARTS.map((p) => revealKey(band, p));
 /** The marker pick of a band for a bank: its question and its three lines. */
 export const bandMarkerKeys = (bank: BankKey, band: RelationshipKey): string[] => [markerStem(band), ...MARKER_STEPS.map((s) => markerLineKey(bank, band, s))];
-/** Every key this workflow’s flow can use for a bank (115), the marker steps' names included: for the tests. */
+/**
+ * Every key the finder's flow can use for a bank (177): the 93 pick keys, the reveal, the marker with its steps' names, and the Journal's
+ * questions for the lines a person may carry. For the tests.
+ */
 export function bandWordKeys(bank: BankKey): string[] {
   return [
     ...bandPickKeys(bank),
     ...BAND_KEYS.flatMap(bandRevealKeys),
     ...BAND_KEYS.flatMap((b) => bandMarkerKeys(bank, b)),
     ...BAND_KEYS.flatMap((b) => MARKER_STEPS.map((s) => markerNameKey(b, s))),
+    ...carryQuestionKeys(),
   ];
 }
 /**
@@ -414,6 +493,408 @@ export function mostKeys(picks: Pick<BandPicks, 'sets' | 'words'>, bank: BankKey
 }
 
 // ---------------------------------------------------------------------------
+// Rule 2: more kinds of question, scored on the server (2026-12-01, round 12, workflow C)
+// ---------------------------------------------------------------------------
+
+export interface PairPick {
+  n: PairNumber;
+  /** The two bands in the order they showed. */
+  a: RelationshipKey;
+  b: RelationshipKey;
+  pick: RelationshipKey;
+}
+export interface ScalePick {
+  band: RelationshipKey;
+  v: ScaleValue;
+}
+/** Every answer of a rule-2 run, by band key and number: never a word. `own` holds the person's own lines (their words). */
+export interface BandAnswers extends BandPicks {
+  pairs: PairPick[];
+  scale: ScalePick[];
+  /** Where you spend most of your days. */
+  days: RelationshipKey;
+  /** Where you feel most stuck. */
+  stuck: RelationshipKey;
+  /** The keys of the lines the person carries; [] for None of these. */
+  carry: string[];
+  /** Lines of the person's own (Addendum A1): never scored, never shown to anyone else. */
+  own: string[];
+}
+/** A rule-2 run as the screen sends it. */
+export interface BandAnswersBody extends Omit<BandPicksBody, 'kind'> {
+  kind: 'onboard' | 'monthly';
+  pairs: PairPick[];
+  scale: ScalePick[];
+  days: RelationshipKey;
+  stuck: RelationshipKey;
+  carry: string[];
+  own?: string[];
+}
+
+/**
+ * The three pairs (the lead's call, the founder may change it): among the three bands that lead after the sets and the words (`pairBands`),
+ * the first against the second, the first against the third, the second against the third. Each band shows in exactly two pairs, its line 1
+ * in its first and its line 2 in its second, and the lower band shows first in two of the three, so the order gives nothing away.
+ */
+export const PAIR_LAYOUT: readonly { n: PairNumber; ranks: readonly [0 | 1 | 2, 0 | 1 | 2]; lines: readonly [PairLine, PairLine]; lowerFirst: boolean }[] = [
+  { n: 1, ranks: [0, 1], lines: [1, 1], lowerFirst: true },
+  { n: 2, ranks: [0, 2], lines: [2, 1], lowerFirst: false },
+  { n: 3, ranks: [1, 2], lines: [2, 2], lowerFirst: true },
+];
+/** Rule 2's weights and thresholds (the lead's call, set from the seeded simulation in band.test.ts): whole numbers, so the margin stays whole. */
+export const RULE2_WEIGHTS = { set: 2, situation: 2, pair: 2, scale: 1, days: 1, stuck: 1 } as const;
+/** A lead this far ahead, with the situation agreeing, is clear. */
+export const RULE2_CLEAR = 4;
+/** An alternative this close to the finding is "close behind". */
+export const RULE2_CLOSE = 2;
+
+const wordScoresOf = (words: { most: readonly RelationshipKey[]; least: readonly RelationshipKey[] }): Record<RelationshipKey, number> => {
+  const w = zeros();
+  for (const b of words.most) if (isBandKey(b)) w[b] += 1;
+  for (const b of words.least) if (isBandKey(b)) w[b] -= 1;
+  return w;
+};
+const ranked = (s: Record<RelationshipKey, number>, w: Record<RelationshipKey, number>): RelationshipKey[] =>
+  [...BAND_KEYS].sort((a, b) => s[b] - s[a] || w[b] - w[a] || bandIndex(a) - bandIndex(b));
+/** The three bands the pairs are between: the sets' scores first, then the words', then the lower band. */
+export function pairBands(sets: readonly SetPick[], words: { most: readonly RelationshipKey[]; least: readonly RelationshipKey[] }): RelationshipKey[] {
+  return ranked(setScores(sets), wordScoresOf(words)).slice(0, 3);
+}
+/** The three pairs as they show: each pair's two bands in display order, with the key of the line each shows. */
+export function pairsShown(sets: readonly SetPick[], words: { most: readonly RelationshipKey[]; least: readonly RelationshipKey[] }, bank: BankKey): { n: PairNumber; a: RelationshipKey; b: RelationshipKey; aKey: string; bKey: string }[] {
+  const top = pairBands(sets, words);
+  return PAIR_LAYOUT.map((l) => {
+    const x = { band: top[l.ranks[0]]!, line: l.lines[0] };
+    const y = { band: top[l.ranks[1]]!, line: l.lines[1] };
+    const xLower = bandIndex(x.band) < bandIndex(y.band);
+    const [first, second] = xLower === l.lowerFirst ? [x, y] : [y, x];
+    return { n: l.n, a: first.band, b: second.band, aKey: pairKey(bank, first.band, first.line), bKey: pairKey(bank, second.band, second.line) };
+  });
+}
+/** The running score before the scale and the direct questions: the sets, the situation and the pairs, at rule 2's weights. */
+function runningScores(p: { sets: readonly SetPick[]; situation?: Partial<MostLeast> | null; pairs?: readonly PairPick[]; scale?: readonly ScalePick[] }): Record<RelationshipKey, number> {
+  const s = zeros();
+  for (const x of p.sets) {
+    if (isBandKey(x.most)) s[x.most] += RULE2_WEIGHTS.set;
+    if (isBandKey(x.least)) s[x.least] -= RULE2_WEIGHTS.set;
+  }
+  if (p.situation?.most && isBandKey(p.situation.most)) s[p.situation.most] += RULE2_WEIGHTS.situation;
+  if (p.situation?.least && isBandKey(p.situation.least)) s[p.situation.least] -= RULE2_WEIGHTS.situation;
+  for (const x of p.pairs ?? []) if (isBandKey(x.pick)) s[x.pick] += RULE2_WEIGHTS.pair;
+  for (const x of p.scale ?? []) if (isBandKey(x.band)) s[x.band] += (x.v - 3) * RULE2_WEIGHTS.scale;
+  return s;
+}
+/** The two bands whose core line the scale asks about: the running score's top two (then the words, then the lower band), drawn lower first. */
+export function scaleBands(p: Pick<BandAnswers, 'sets' | 'words' | 'situation' | 'pairs'>): RelationshipKey[] {
+  return ranked(runningScores(p), wordScoresOf(p.words))
+    .slice(0, 2)
+    .sort((a, b) => bandIndex(a) - bandIndex(b));
+}
+
+/** Rule 2's score: B's shape, plus the person's own answer (the lower of where they spend their days and where they feel stuck). */
+export interface AnswersScore extends BandScore {
+  rule: 2;
+  own: RelationshipKey;
+  days: RelationshipKey;
+  stuck: RelationshipKey;
+}
+/**
+ * Rule 2's score (the lead's call, the founder may change it; set from the simulation): each set and the situation add 2 for a most and take
+ * 2 for a least, each pair adds 2 to the line picked, the scale adds its step less 3, and where you spend your days and where you feel stuck
+ * add 1 each. The ranking breaks a tie by the words, then the lower band. A lead of 4 or more that the situation agrees with is clear. The
+ * person's own answer is the lower of the two direct answers (close calls go lower first), and the feeling is asked whenever a top band could
+ * be named: a clear Teachers or Faith lead, or an own answer of Teachers or Faith. With `direct: false` the direct answers weigh nothing (the
+ * pilot's "picks alone").
+ */
+export function scoreAnswers(a: Omit<BandAnswers, 'carry' | 'feeling' | 'own'>, opts: { direct?: boolean } = {}): AnswersScore {
+  const direct = opts.direct !== false;
+  const scores = runningScores(a);
+  if (direct) {
+    if (isBandKey(a.days)) scores[a.days] += RULE2_WEIGHTS.days;
+    if (isBandKey(a.stuck)) scores[a.stuck] += RULE2_WEIGHTS.stuck;
+  }
+  const wordScores = wordScoresOf(a.words);
+  const ranking = ranked(scores, wordScores);
+  const margin = scores[ranking[0]!] - scores[ranking[1]!];
+  const clear = margin >= RULE2_CLEAR && a.situation.most === ranking[0];
+  const own = bandIndex(a.days) <= bandIndex(a.stuck) ? a.days : a.stuck;
+  const needsFeeling = (clear && isTop(ranking[0]!)) || (direct && isTop(own));
+  return { scores, wordScores, ranking, margin, clear, needsFeeling, rule: 2, own, days: a.days, stuck: a.stuck };
+}
+
+/** What rule 2 found, with how the person's own answer was weighed against the picks. */
+export interface AnswersFinding extends BandFinding {
+  /** The person's own answer (the lower of the two direct answers). */
+  own: RelationshipKey;
+  /** The finding matched both direct answers, one of them, or neither; null when the finding came from the own answer. */
+  agreeWith: 'both' | 'days' | 'stuck' | null;
+  /** The finding is the person's own answer, lower than the picks' (a close call goes lower first). */
+  fromOwn: boolean;
+  /** An own answer only said on the reveal, never offered as Closer to: a top band, or any band beside a heavy feeling. */
+  ownNamed: RelationshipKey | null;
+}
+/**
+ * What the answers point to (the founder's answer 2: the strongest pull, close calls to the lower band first, Teachers or Faith only with a
+ * clear lead, a heavy feeling pulling lower; then his ask of 2026-12-01, the person's own answer reconciled with the picks by one rule):
+ * - from the picks as B's rule does, at rule 2's thresholds (a clear lead, the held lead, else the lower of the first two below the top);
+ * - then the own answer, when it differs: a top band is only named (and not even named beside a heavy feeling); beside a heavy feeling it is
+ *   named; against a clear or held lead it is offered as Closer to; on a close call the lower of the two is the finding and the other the
+ *   alternative.
+ * With `reconcile: false` the own answer is left out (the pilot's "picks alone").
+ */
+export function answerFinding(sc: AnswersScore, feeling: FeelingKey | null, opts: { reconcile?: boolean } = {}): AnswersFinding {
+  const first = sc.ranking[0]!;
+  const lower = sc.ranking.filter((b) => !isTop(b));
+  const heavyFelt = feeling !== null && isFeeling(feeling) && isHeavy(feeling);
+  let finding: RelationshipKey;
+  let alternative: RelationshipKey | null = null;
+  let heavy = false;
+  let lead = false;
+  if (sc.clear) {
+    if (isTop(first) && heavyFelt) {
+      finding = lower[0]!;
+      alternative = first;
+      heavy = true;
+    } else {
+      finding = first;
+      lead = true;
+    }
+  } else if (sc.margin >= RULE2_CLEAR && !isTop(first)) {
+    finding = first;
+    lead = true;
+  } else {
+    const [x, y] = [lower[0]!, lower[1]!];
+    finding = bandIndex(x) <= bandIndex(y) ? x : y;
+    alternative = finding === x ? y : x;
+  }
+  const own = sc.own;
+  let ownNamed: RelationshipKey | null = null;
+  let fromOwn = false;
+  if (opts.reconcile !== false && own !== finding) {
+    if (isTop(own)) ownNamed = heavyFelt ? null : own;
+    else if (heavy) ownNamed = own;
+    else if (lead) alternative = own;
+    else {
+      const lo = bandIndex(own) < bandIndex(finding) ? own : finding;
+      const hi = lo === own ? finding : own;
+      finding = lo;
+      alternative = hi;
+      fromOwn = finding === own;
+    }
+  }
+  const agreeWith = fromOwn || opts.reconcile === false ? null : finding === sc.days && finding === sc.stuck ? 'both' : finding === sc.days ? 'days' : finding === sc.stuck ? 'stuck' : null;
+  const closeBehind = alternative !== null && Math.abs(sc.scores[finding] - sc.scores[alternative]) <= RULE2_CLOSE;
+  return { finding, alternative, clear: sc.clear, heavy, closeBehind, own, agreeWith, fromOwn, ownNamed };
+}
+/** The six lines offered under "Which of these do you carry?": two for each of the three bands rule 2 ranks first, in rank order. */
+export function carryLines(p: Omit<BandAnswers, 'carry' | 'feeling' | 'own'>): string[] {
+  return scoreAnswers(p)
+    .ranking.slice(0, 3)
+    .flatMap((b) => [carryKey(b, 1), carryKey(b, 2)]);
+}
+
+const PAIRS_PROBLEM = 'Pick one line in each pair.';
+const SCALE_PROBLEM = 'Say how much each line sounds like you.';
+const DIRECT_PROBLEM = 'Pick where you spend most of your days, and where you feel most stuck.';
+const CARRY_PROBLEM = 'Pick up to three you carry, or None of these.';
+
+/** The three pair picks, each pair the one shown for its number, each pick one of its two; null otherwise. */
+function readPairs(raw: unknown, sets: readonly SetPick[], words: WordPicks): PairPick[] | null {
+  if (!Array.isArray(raw) || raw.length !== PAIR_LAYOUT.length) return null;
+  const shown = pairsShown(sets, words, 'a');
+  const out: PairPick[] = [];
+  const seen = new Set<number>();
+  for (const x of raw) {
+    if (!isObject(x)) return null;
+    const n = x.n;
+    if (n !== 1 && n !== 2 && n !== 3) return null;
+    if (seen.has(n)) return null;
+    const want = shown.find((s) => s.n === n)!;
+    if (!isBandKey(x.a) || !isBandKey(x.b) || !isBandKey(x.pick)) return null;
+    const same = (x.a === want.a && x.b === want.b) || (x.a === want.b && x.b === want.a);
+    if (!same || (x.pick !== want.a && x.pick !== want.b)) return null;
+    seen.add(n);
+    out.push({ n, a: want.a, b: want.b, pick: x.pick });
+  }
+  return out.sort((p, q) => p.n - q.n);
+}
+/** The two scale answers, on the two bands the scale asks about, each a whole step 1 to 5; null otherwise. */
+function readScale(raw: unknown, p: Pick<BandAnswers, 'sets' | 'words' | 'situation' | 'pairs'>): ScalePick[] | null {
+  if (!Array.isArray(raw) || raw.length !== 2) return null;
+  const want = scaleBands(p);
+  const out: ScalePick[] = [];
+  for (const x of raw) {
+    if (!isObject(x) || !isBandKey(x.band) || !want.includes(x.band) || out.some((o) => o.band === x.band)) return null;
+    const v = x.v;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 5) return null;
+    out.push({ band: x.band, v: v as ScaleValue });
+  }
+  return out.sort((a, b) => bandIndex(a.band) - bandIndex(b.band));
+}
+/** The carried keys: a list of 0 to 3 distinct keys, each offered now or carried last time; null otherwise. */
+function readCarry(raw: unknown, offered: readonly string[]): string[] | null {
+  if (!Array.isArray(raw) || raw.length > CARRY_MAX) return null;
+  const out: string[] = [];
+  for (const k of raw) {
+    if (!isCarryKey(k) || !offered.includes(k) || out.includes(k)) return null;
+    out.push(k);
+  }
+  return out;
+}
+/** The person's own lines, each cleaned and checked: the list, or the words of what is wrong. Not sent reads as none. */
+function readOwn(raw: unknown): string[] | string {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > CARRY_MAX) return CARRY_PROBLEM;
+  const out: string[] = [];
+  for (const x of raw) {
+    const problem = ownInsecurityProblem(x);
+    if (problem) return problem;
+    const t = cleanOwnInsecurity(x);
+    if (out.some((o) => o.toLowerCase() === t.toLowerCase())) return 'Write each of your own lines once.';
+    out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Why a rule-2 run cannot be kept, in words, or null. The one check, in this order: B's four (an object, the seven sets, the words, the
+ * situation) word for word; the three pairs as they were shown; the scale on its two bands; both direct answers; a feeling, when sent, one
+ * of the seven, and the feeling when the answers need it; then what you carry (offered now, or carried last time: `lastCarry`) and the
+ * person's own lines, at most three in all. Every lookup reads own keys only, and a list or a number where a key belongs is refused.
+ */
+export function bandAnswersProblem(raw: unknown, opts: { lastCarry?: readonly string[] } = {}): string | null {
+  if (!isObject(raw)) return 'Send your picks.';
+  const sets = readSets(raw.sets);
+  if (!sets) return SETS_PROBLEM;
+  const words = readWords(raw.words);
+  if (!words) return WORDS_PROBLEM;
+  const four = situationBands(sets);
+  const sit = raw.situation;
+  if (!isObject(sit) || !isBandKey(sit.most) || !isBandKey(sit.least) || sit.most === sit.least || !four.includes(sit.most) || !four.includes(sit.least)) return SITUATION_PROBLEM;
+  const situation: MostLeast = { most: sit.most, least: sit.least };
+  const pairs = readPairs(raw.pairs, sets, words);
+  if (!pairs) return PAIRS_PROBLEM;
+  const scale = readScale(raw.scale, { sets, words, situation, pairs });
+  if (!scale) return SCALE_PROBLEM;
+  if (!isBandKey(raw.days) || !isBandKey(raw.stuck)) return DIRECT_PROBLEM;
+  if (raw.feeling !== undefined && raw.feeling !== null && !isFeeling(raw.feeling)) return 'Pick one of the feelings.';
+  const base = { sets, words, situation, pairs, scale, days: raw.days, stuck: raw.stuck };
+  if (scoreAnswers(base).needsFeeling && !isFeeling(raw.feeling)) return 'Pick the feeling that comes up most.';
+  const offered = [...carryLines(base), ...(opts.lastCarry ?? []).filter(isCarryKey)];
+  const carry = readCarry(raw.carry, offered);
+  if (!carry) return CARRY_PROBLEM;
+  const own = readOwn(raw.own);
+  if (typeof own === 'string') return own;
+  if (carry.length + own.length > CARRY_MAX) return CARRY_PROBLEM;
+  return null;
+}
+/** The one reader of a rule-2 run: null when `bandAnswersProblem` says anything. A feeling the answers do not need is dropped. */
+export function parseBandAnswers(raw: unknown, opts: { lastCarry?: readonly string[] } = {}): BandAnswers | null {
+  if (bandAnswersProblem(raw, opts)) return null;
+  const v = raw as Record<string, unknown>;
+  const sets = readSets(v.sets)!;
+  const words = readWords(v.words)!;
+  const sit = v.situation as Record<string, unknown>;
+  const situation: MostLeast = { most: sit.most as RelationshipKey, least: sit.least as RelationshipKey };
+  const pairs = readPairs(v.pairs, sets, words)!;
+  const scale = readScale(v.scale, { sets, words, situation, pairs })!;
+  const base = { sets, words, situation, pairs, scale, days: v.days as RelationshipKey, stuck: v.stuck as RelationshipKey };
+  const needs = scoreAnswers(base).needsFeeling;
+  const offered = [...carryLines(base), ...(opts.lastCarry ?? []).filter(isCarryKey)];
+  return { ...base, feeling: needs && isFeeling(v.feeling) ? v.feeling : null, carry: readCarry(v.carry, offered)!, own: readOwn(v.own) as string[] };
+}
+
+/** What a screen holds while a rule-2 run is being answered: anything may still be missing. */
+export interface AnswersDraft extends BandDraft {
+  /** Each pair's pick with the two bands it was between, so a pick is kept only while that same pair still shows. */
+  pairs: Partial<Record<PairNumber, { a: RelationshipKey; b: RelationshipKey; pick: RelationshipKey }>>;
+  scale: Partial<Record<RelationshipKey, ScaleValue>>;
+  days: RelationshipKey | null;
+  stuck: RelationshipKey | null;
+  carry: string[];
+  carryNone: boolean;
+  /** Lines of the person's own (Addendum A1), as written. */
+  own: string[];
+  /** At a monthly check, each line carried last time: 0 still carrying it, 1 lighter now. A picked line by its key, an own line as `own:<words>`. */
+  again: Record<string, 0 | 1>;
+}
+/** A kept pair pick, only while it was made on the same two bands as the pair now shown. */
+function samePair(kept: { a: RelationshipKey; b: RelationshipKey; pick: RelationshipKey } | undefined, now: { a: RelationshipKey; b: RelationshipKey }): RelationshipKey | null {
+  if (!kept) return null;
+  const same = (kept.a === now.a && kept.b === now.b) || (kept.a === now.b && kept.b === now.a);
+  return same && (kept.pick === now.a || kept.pick === now.b) ? kept.pick : null;
+}
+export const EMPTY_ANSWERS: AnswersDraft = { sets: {}, words: { most: [], least: [] }, situation: {}, feeling: null, pairs: {}, scale: {}, days: null, stuck: null, carry: [], carryNone: false, own: [], again: {} };
+/** A draft's answers read the way the server reads them, each part null until it and what it rests on are complete. */
+export function readAnswersDraft(d: AnswersDraft): {
+  sets: SetPick[] | null;
+  words: WordPicks | null;
+  situation: MostLeast | null;
+  pairs: PairPick[] | null;
+  scale: ScalePick[] | null;
+  base: Omit<BandAnswers, 'carry' | 'feeling' | 'own'> | null;
+} {
+  const sets = draftSets(d);
+  const words = readWords({ most: d.words?.most ?? [], least: d.words?.least ?? [] });
+  const four = sets ? situationBands(sets) : [];
+  const situation: MostLeast | null = sets && d.situation?.most && d.situation.least && four.includes(d.situation.most) && four.includes(d.situation.least) && d.situation.most !== d.situation.least ? { most: d.situation.most, least: d.situation.least } : null;
+  let pairs: PairPick[] | null = null;
+  if (sets && words) {
+    const shown = pairsShown(sets, words, 'a');
+    const got = shown.map((s) => ({ n: s.n, a: s.a, b: s.b, pick: samePair(d.pairs?.[s.n], s) })).filter((p): p is PairPick => p.pick === p.a || p.pick === p.b);
+    pairs = got.length === shown.length ? got : null;
+  }
+  let scale: ScalePick[] | null = null;
+  if (sets && words && situation && pairs) {
+    const bands = scaleBands({ sets, words, situation, pairs });
+    const got = bands.map((b) => ({ band: b, v: d.scale?.[b] })).filter((x): x is ScalePick => x.v === 1 || x.v === 2 || x.v === 3 || x.v === 4 || x.v === 5);
+    scale = got.length === bands.length ? got : null;
+  }
+  const base = sets && words && situation && pairs && scale && isBandKey(d.days) && isBandKey(d.stuck) ? { sets, words, situation, pairs, scale, days: d.days, stuck: d.stuck } : null;
+  return { sets, words, situation, pairs, scale, base };
+}
+/**
+ * The draft after a pick, with nothing left that the server would refuse (the screen calls it after every pick, so going Back never keeps a
+ * stale answer): B's pruning of the situation, then a pair pick only while its pair still shows, a scale step only for a band the scale still
+ * asks about, the feeling only while the answers need it, and a carried key only while it is offered (or was carried last time). The
+ * person's own lines stay, cleaned, and the picked and own lines together never pass three.
+ */
+export function pruneAnswersDraft(d: AnswersDraft, opts: { lastCarry?: readonly string[] } = {}): AnswersDraft {
+  const b = pruneBandDraft({ sets: d.sets ?? {}, words: d.words ?? { most: [], least: [] }, situation: d.situation ?? {}, feeling: null });
+  const sets = draftSets(b);
+  const words = readWords(b.words);
+  const pairs: AnswersDraft['pairs'] = {};
+  if (sets && words) {
+    for (const s of pairsShown(sets, words, 'a')) {
+      const pick = samePair(d.pairs?.[s.n], s);
+      if (pick) pairs[s.n] = { a: s.a, b: s.b, pick };
+    }
+  }
+  const step: AnswersDraft = { ...b, pairs, scale: {}, days: isBandKey(d.days) ? d.days : null, stuck: isBandKey(d.stuck) ? d.stuck : null, carry: [], carryNone: false, own: [], again: { ...(d.again ?? {}) }, feeling: null };
+  const read = readAnswersDraft(step);
+  if (read.sets && read.words && read.situation && read.pairs) {
+    for (const band of scaleBands({ sets: read.sets, words: read.words, situation: read.situation, pairs: read.pairs })) {
+      const v = d.scale?.[band];
+      if (v === 1 || v === 2 || v === 3 || v === 4 || v === 5) step.scale[band] = v;
+    }
+  }
+  const own: string[] = [];
+  for (const line of d.own ?? []) {
+    const t = cleanOwnInsecurity(line);
+    if (t && !ownInsecurityProblem(t) && !own.some((o) => o.toLowerCase() === t.toLowerCase()) && own.length < CARRY_MAX) own.push(t);
+  }
+  step.own = own;
+  const full = readAnswersDraft(step).base;
+  if (full) {
+    if (d.feeling && isFeeling(d.feeling) && scoreAnswers(full).needsFeeling) step.feeling = d.feeling;
+    const offered = [...carryLines(full), ...(opts.lastCarry ?? []).filter(isCarryKey)];
+    for (const k of d.carry ?? []) if (offered.includes(k) && !step.carry.includes(k) && step.carry.length + own.length < CARRY_MAX) step.carry.push(k);
+  }
+  step.carryNone = Boolean(d.carryNone) && step.carry.length === 0 && own.length === 0;
+  return step;
+}
+
+// ---------------------------------------------------------------------------
 // The plan a band gives
 // ---------------------------------------------------------------------------
 
@@ -491,8 +972,8 @@ export function bandPlanLine(p: BandPlan): string {
 /** The reveal’s line on where to start: "So we’d start with Family, with Yourself alongside. Then Love." */
 export function bandStartLine(p: BandPlan): string {
   const name = nameOf(p.band);
-  if (p.band === SELF) return `So we'd start with Yourself. Then ${nameOf(p.next)}.`;
-  const head = `So we'd start with ${name}, with Yourself alongside.`;
+  if (p.band === SELF) return `So we’d start with Yourself. Then ${nameOf(p.next)}.`;
+  const head = `So we’d start with ${name}, with Yourself alongside.`;
   if (p.band === LOVE) return `${head} Then Yourself as your main focus.`;
   if (p.band === 'divine') return `${head} Then the loop back to Love.`;
   return `${head} Then ${nameOf(p.next)}.`;
@@ -561,7 +1042,42 @@ const capWord = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 export const revealOpener = (band: RelationshipKey): string => `Your picks point to the ${colourName(band)}.`;
 /** When a heavy feeling moved a top band down: "For now, let’s start with the green band: Love. Your picks also leaned toward indigo, Teachers." */
 export const revealOpenerHeavy = (band: RelationshipKey, top: RelationshipKey): string =>
-  `For now, let's start with the ${colourName(band)}. Your picks also leaned toward ${BAND_COLOUR[top]}, ${nameOf(top)}.`;
+  `For now, let’s start with the ${colourName(band)}. Your picks also leaned toward ${BAND_COLOUR[top]}, ${nameOf(top)}.`;
+/**
+ * The intro's lead over the seven bands, each with its one plain line, before any pick (the founder, 2026-12-01: "why is the band list not
+ * shown?"; the lead's words, the founder may change them). Drawn top down with Servitude at the base, in plain ink, nothing saying which pick
+ * belongs to which band.
+ */
+export const BAND_LIST_LEAD = 'Here are the seven bands, with Servitude at the base. Each one holds up the one above it.';
+/** The reveal when the picks and both direct answers agree (the founder's words, 2026-12-01): "Your picks and your own answer both point to the yellow band: Family." */
+export const revealAgreeOpener = (band: RelationshipKey): string => `Your picks and your own answer both point to the ${colourName(band)}.`;
+/** The reveal when the picks and one direct answer agree (the lead's words). */
+export const revealAgreeOneOpener = (band: RelationshipKey, which: DirectKind): string =>
+  `Your picks and where you ${which === 'days' ? 'spend most of your days' : 'feel most stuck'} both point to the ${colourName(band)}.`;
+/** The reveal when the finding is the person's own answer, lower than the picks' band (the lead's words): "Your own answer points to the red band: Servitude. Your picks lean to green, Love." */
+export const revealOwnOpener = (own: RelationshipKey, picks: RelationshipKey): string => `Your own answer points to the ${colourName(own)}. Your picks lean to ${BAND_COLOUR[picks]}, ${nameOf(picks)}.`;
+/** The own answer said after the opener (the lead's words): "Your own answer was green, Love." */
+export const ownAnswerLine = (band: RelationshipKey): string => `Your own answer was ${BAND_COLOUR[band]}, ${nameOf(band)}.`;
+/** The other direct answer, when the reveal said one agreed (the lead's words): "Where you feel most stuck was red, Servitude." */
+export const directAnswerLine = (which: DirectKind, band: RelationshipKey): string =>
+  `${which === 'days' ? 'Where you spend most of your days' : 'Where you feel most stuck'} was ${BAND_COLOUR[band]}, ${nameOf(band)}.`;
+/**
+ * The reveal's first line and the line on the own answer under it (the contract's 6.2, first match wins): a heavy feeling's opener (the care
+ * line comes before the card), the own answer's, both direct answers agreeing, one of them agreeing, else B's opener; then the own answer
+ * when it is named or offered as Closer to. A rule-1 check reads B's opener alone.
+ */
+export function revealWords(c: Pick<BandCheckView, 'finding' | 'alternative' | 'heavy' | 'own' | 'agreeWith' | 'fromOwn' | 'ownNamed'> & { days?: RelationshipKey | null; stuck?: RelationshipKey | null }): { opener: string; own: string | null } {
+  if (c.heavy && c.alternative) return { opener: revealOpenerHeavy(c.finding, c.alternative), own: c.ownNamed ? ownAnswerLine(c.ownNamed) : null };
+  if (c.fromOwn && c.alternative) return { opener: revealOwnOpener(c.finding, c.alternative), own: null };
+  if (c.agreeWith === 'both') return { opener: revealAgreeOpener(c.finding), own: null };
+  if (c.agreeWith === 'days' || c.agreeWith === 'stuck') {
+    const other: DirectKind = c.agreeWith === 'days' ? 'stuck' : 'days';
+    const band = other === 'days' ? c.days : c.stuck;
+    return { opener: revealAgreeOneOpener(c.finding, c.agreeWith), own: band && band !== c.finding ? directAnswerLine(other, band) : null };
+  }
+  const named = c.ownNamed ?? (c.own && c.own !== c.finding && c.own === c.alternative ? c.own : null);
+  return { opener: revealOpener(c.finding), own: named ? ownAnswerLine(named) : null };
+}
 export const REVEAL_LIVE = 'This is where you mostly live right now, and where you most often get stuck.';
 export const REVEAL_PICKED = 'You picked these as most like you:';
 /** "Green, Love, is close behind. Either could be you on another day." */
@@ -573,10 +1089,10 @@ export const REVEAL_MEANS = 'What this band means';
 export const REVEAL_PART_LABEL: Readonly<Record<RevealPart, string>> = { best: 'At its best', catch: 'Where it catches you', way: 'The way up' };
 export const REVEAL_YOURS = 'Your picks are a starting point. You know yourself best.';
 export const REVEAL_CAPTION = 'This compares your picks with each other, not with other people. A band is a way to reflect, not a label or a score.';
-export const BAND_AREAS_LEAD = "Here's the order I suggest for your five areas, from your band.";
+export const BAND_AREAS_LEAD = 'Here’s the order I suggest for your five areas, from your band.';
 /** What a pilot person is asked first, before anything of theirs reaches the team. */
 export const PILOT_ASK = [
-  "You're helping test a new way to find where you are.",
+  'You’re helping test a new way to find where you are.',
   'The team will see which band your picks point to, how they ranked the seven, and which band you say yes to. Never the lines you pick.',
   'You can leave the pilot any time, under the band reveal or on your life map.',
 ] as const;
@@ -615,6 +1131,22 @@ export interface BandCheckView {
   how: BandHow | null;
   marker: MarkerStep | null;
   stageId: string | null;
+  /** The rule it was scored by: 1 (workflow B's picks) or 2 (round 12 C's, with the pairs, the scale, the direct questions and what you carry). */
+  rule: 1 | 2;
+  /** Rule 2: the two direct answers, and the person's own answer (the lower of them); null on rule 1. */
+  days: RelationshipKey | null;
+  stuck: RelationshipKey | null;
+  own: RelationshipKey | null;
+  /** Rule 2: the finding matched both direct answers, one of them, or neither. */
+  agreeWith: 'both' | 'days' | 'stuck' | null;
+  /** Rule 2: the finding is the own answer, lower than the picks'. */
+  fromOwn: boolean;
+  /** Rule 2: an own answer only said, never offered as Closer to. */
+  ownNamed: RelationshipKey | null;
+  /** Rule 2: the keys of the lines carried ([] for None of these); null on rule 1. */
+  carry: string[] | null;
+  /** Rule 2: the person's own lines (their words, the owner's only); null on rule 1. */
+  carryOwn: string[] | null;
 }
 /** On GET /me: whether the finder is open to the person, their open band stage, and where they stand on the pilot. */
 export interface BandBrief {
@@ -632,13 +1164,26 @@ export interface BandWordItem {
   choices?: readonly [string, string, string];
   safety?: 'family';
 }
-export type BandWordsFor = 'picks' | 'reveal' | 'marker';
+export type BandWordsFor = 'picks' | 'reveal' | 'marker' | 'carry' | 'compare';
+/** A set line picked most like you on one check and least on another of the same bank (`compare`). */
+export interface BandFlip {
+  key: string;
+  then: 'most' | 'least';
+  now: 'most' | 'least';
+  thenAt: string;
+}
 export interface BandWordsAnswer {
   for: BandWordsFor;
   bank: BankKey;
   checkId: string | null;
   items: Record<string, BandWordItem>;
   familySafety: string | null;
+  /** `carry`: the keys the check before carried and this one did not ("Lighter now"). */
+  lighter?: string[];
+  /** `compare`: the set lines that flipped against the check two before, of the same bank (at most two). */
+  flips?: BandFlip[];
+  /** `marker` with `stage=`: the moved stage it is for. */
+  stageId?: string | null;
 }
 export interface BandPicksBody {
   ref: string;
@@ -767,11 +1312,8 @@ export const BAND_OPEN_MATCH_PER_TEN = 8;
 export function bandOpenWhy(r: BandReady): string | null {
   const enough = r.pilotWithFinding >= BAND_OPEN_MIN_PILOT && r.pilotMatches * 10 >= r.pilotWithFinding * BAND_OPEN_MATCH_PER_TEN;
   if (r.flowReady && r.wordsOk === r.wordsTotal && enough) return null;
-  const needs = [
-    ...(r.flowReady ? [] : ['the monthly band check is built']),
-    'a founder has read every line and said OK',
-    `at least ${BAND_OPEN_MIN_PILOT} pilot people have a finding with at least ${BAND_OPEN_MATCH_PER_TEN} in every 10 matching your read`,
-  ];
-  const once = `${needs.slice(0, -1).join(', ')}, and ${needs[needs.length - 1]}`;
-  return `Not yet. It opens once ${once}. Now: ${formatCount(r.wordsOk)} of ${formatCount(r.wordsTotal)} lines OK, ${formatCount(r.pilotWithFinding)} people with a finding, ${formatCount(r.pilotMatches)} of them matching.`;
+  // Light enough for a phone (2026-12-01, workflow B's settled question; the lead's words): 21 words, 28 with the first sentence, which shows
+  // only while the rest of the flow is not on yet. band.test.ts pins both and their word counts.
+  const flow = r.flowReady ? '' : 'The monthly band check isn’t on yet. ';
+  return `${flow}Not yet: every line OK and ${BAND_OPEN_MATCH_PER_TEN} of 10 pilot people matching. Now ${formatCount(r.wordsOk)} of ${formatCount(r.wordsTotal)} OK, ${formatCount(r.pilotMatches)} of ${formatCount(r.pilotWithFinding)} matching.`;
 }

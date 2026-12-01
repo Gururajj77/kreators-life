@@ -42,7 +42,7 @@ export function Fold({
   onOpenChange?: (open: boolean) => void;
   adds?: boolean;
   tone?: 'paper' | 'plain';
-  /** The sticky close's name, when "Close" and the title's words do not say it ("Close Add a task" by default). */
+  /** The sticky close's name, when "Close" and the title's words do not say it ("Close Add a task" by default). Its bar then reads this name less "Close the". */
   closeLabel?: string;
   /** Keep what it holds in the page while folded (drawn hidden): only for static words a search engine should read, never a form or a query. */
   keep?: boolean;
@@ -115,7 +115,9 @@ export function Fold({
           <ToggleChevron open={open} size={tone === 'plain' ? 14 : 16} className="text-ink-soft sticky-close-mark" />
         )}
       </button>
-      {railOn && <StickyClose onClose={() => setOpen(() => false)} label={closeLabel ?? `Close ${shownTitle}`.trim()} title={shownTitle.trim() || undefined} opener={() => button.current} />}
+      {/* A fold with its own close name gives its bar the words from that name (the rail's `titleFrom`: "Close the earlier moves" reads
+          "Earlier moves"), since its title may say what a tap does ("Show fewer") rather than what it holds (2026-12-01, round 12). */}
+      {railOn && <StickyClose onClose={() => setOpen(() => false)} label={closeLabel ?? `Close ${shownTitle}`.trim()} title={closeLabel ? undefined : shownTitle.trim() || undefined} opener={() => button.current} />}
       {(open || keep) && (
         <div id={id} hidden={!open} className="mt-xs">
           {children}

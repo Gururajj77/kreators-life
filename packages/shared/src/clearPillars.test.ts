@@ -43,10 +43,10 @@ function setUp() {
   sqlite.exec('PRAGMA foreign_keys = ON');
   sqlite.exec(`
     CREATE TABLE users (id TEXT PRIMARY KEY, stats_at TEXT, check_remind_at TEXT, reminder_time TEXT, xp INTEGER);
-    CREATE TABLE nodes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, parent_id TEXT REFERENCES nodes(id) ON DELETE CASCADE, relationship TEXT NOT NULL, title TEXT, status TEXT NOT NULL DEFAULT 'active', xp INTEGER NOT NULL DEFAULT 0, updated_at TEXT);
+    CREATE TABLE nodes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, parent_id TEXT REFERENCES nodes(id) ON DELETE CASCADE, relationship TEXT NOT NULL, title TEXT, status TEXT NOT NULL DEFAULT 'active', xp INTEGER NOT NULL DEFAULT 0, updated_at TEXT, created_at TEXT);
     CREATE TABLE subtasks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, task_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE, title TEXT);
     CREATE TABLE onboarding_answers (user_id TEXT NOT NULL, question_id TEXT, relationship TEXT NOT NULL, value INTEGER);
-    CREATE TABLE relationship_scores (user_id TEXT NOT NULL, relationship TEXT NOT NULL, score INTEGER NOT NULL, xp INTEGER NOT NULL, PRIMARY KEY (user_id, relationship));
+    CREATE TABLE relationship_scores (user_id TEXT NOT NULL, relationship TEXT NOT NULL, score INTEGER NOT NULL, xp INTEGER NOT NULL, first_pillar_at TEXT, PRIMARY KEY (user_id, relationship));
     CREATE TABLE placements (id TEXT PRIMARY KEY, user_id TEXT NOT NULL);
     CREATE TABLE assessments (id TEXT PRIMARY KEY, user_id TEXT NOT NULL);
     CREATE TABLE routines (id TEXT PRIMARY KEY, user_id TEXT NOT NULL);
@@ -66,7 +66,7 @@ function setUp() {
     // A pyramid on two pillars each: foundation down to project, an open task, a let-go task, a ticked task, each with a subtask.
     for (const rel of ['self', 'guru']) {
       const p = `${u}-${rel}`;
-      run("INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title) VALUES (?, ?, 'pillar', NULL, ?, 'F')", `${p}-pillar`, u, rel);
+      run("INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, created_at) VALUES (?, ?, 'pillar', NULL, ?, 'F', '2026-10-01T00:00:00.000Z')", `${p}-pillar`, u, rel);
       run("INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title) VALUES (?, ?, 'principle', ?, ?, 'P')", `${p}-principle`, u, `${p}-pillar`, rel);
       run("INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title) VALUES (?, ?, 'value_goal', ?, ?, 'V')", `${p}-vg`, u, `${p}-principle`, rel);
       run("INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title) VALUES (?, ?, 'outcome', ?, ?, 'O')", `${p}-outcome`, u, `${p}-vg`, rel);
@@ -187,6 +187,29 @@ describe('Clear my pillars over a real batch', () => {
     sqlite.exec(`INSERT INTO band_stages (id, user_id) VALUES ('u1-s2', 'u1'); DELETE FROM coach_log; INSERT INTO coach_links (id, coach_id, student_id, status, share_json) VALUES ('l4', 'k4', 'u1', 'active', '{"pillars":false,"routine":true,"lifeMap":false}')`);
     expect((await clearPillars(db, person, { relationship: null, session: true })).session).toBe(true);
     expect(sqlite.prepare("SELECT label FROM coach_log WHERE link_id = 'l4'").get()).toEqual({ label: 'Asha cleared their strategy session' });
+  });
+
+  // 2026-12-01, round 12, to-do cm-02 (migration 0231): the first pillar's day stays on the score row, so the character keeps its grown form.
+  it('keeps the first pillar day: stamped before the pyramids go, never moved later, one pillar alone, archived pillars never counted', async () => {
+    const { sqlite, db, n } = setUp();
+    const at = (u: string, rel: string) => (sqlite.prepare('SELECT first_pillar_at AS d FROM relationship_scores WHERE user_id = ? AND relationship = ?').get(u, rel) as { d: string | null }).d;
+    // An archived pillar made earlier never counts; a second live pillar made later does not move the day.
+    sqlite.exec(`INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, status, created_at) VALUES
+      ('u1-self-old', 'u1', 'pillar', NULL, 'self', 'Old', 'archived', '2026-01-01T00:00:00.000Z'),
+      ('u1-self-two', 'u1', 'pillar', NULL, 'self', 'Two', 'active', '2026-11-01T00:00:00.000Z')`);
+    await clearPillars(db, person, { relationship: 'self', session: false });
+    expect(at('u1', 'self')).toBe('2026-10-01T00:00:00.000Z');
+    expect(at('u1', 'guru')).toBe(null);
+    expect(at('u2', 'self')).toBe(null);
+    // A pyramid built again later and cleared again: the first day stays the first.
+    sqlite.exec(`INSERT INTO nodes (id, user_id, kind, parent_id, relationship, title, created_at) VALUES ('u1-self-new', 'u1', 'pillar', NULL, 'self', 'New', '2026-11-20T00:00:00.000Z')`);
+    await clearPillars(db, person, { relationship: null, session: false });
+    expect(at('u1', 'self')).toBe('2026-10-01T00:00:00.000Z');
+    expect(at('u1', 'guru')).toBe('2026-10-01T00:00:00.000Z');
+    expect(n("SELECT COUNT(*) AS n FROM nodes WHERE user_id = 'u1' AND kind = 'pillar'")).toBe(0);
+    // With nothing left to stamp, a second send keeps it.
+    await clearPillars(db, person, { relationship: null, session: false });
+    expect(at('u1', 'self')).toBe('2026-10-01T00:00:00.000Z');
   });
 
   it('one pillar: only its pyramid, tasks and answers go; the other pillar and the session stay', async () => {

@@ -34,12 +34,13 @@ import {
 } from '@kreators/shared/lifePlanMap';
 import { levelLineFor } from '@kreators/shared/levelLines';
 import { soundsHint, SOUND_LINE_BY_KEY, SOUND_LINE_KEYS, SOUND_MARKS, type SessionWords, type Sounds } from '@kreators/shared/sessionSounds';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Star } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../lib/api';
-import { lifePlanApi, useSessionWords } from '../lib/lifePlanApi';
+import { lifePlanApi, lifePlanKey, PLAN_STALE_MS, readAgain, useSessionWords } from '../lib/lifePlanApi';
+import { useSession } from '../lib/store';
 import { evenGrid, evenTile } from '../lib/bento';
 import { lazyNamed } from '../lib/lazy';
 import { clockOf, longDate } from '../lib/date';
@@ -91,8 +92,15 @@ function useNear<T extends Element>(): [(el: T | null) => void, boolean] {
   }, [el, near]);
   return [setEl, near];
 }
-/** The plan and the way up each pillar, one read for the life map's parts (react-query shares it). */
-const usePlan = (date: string, near: boolean) => useAuthed(['session', date, 'plan', 'ways'], () => lifePlanApi.planWays(date), near);
+/**
+ * The plan and the way up each pillar, one read for the life map's parts (react-query shares it). On the plan's five-minute rest like every
+ * other reader of its key (2026-12-01, round 12, the lead's to-do list: before, the client's 30-second default read Life's twelve reads again
+ * on a mount here sooner than `useLifePlan` would), still switched on only once the part is near the window and there is a session.
+ */
+function usePlan(date: string, near: boolean) {
+  const token = useSession((s) => s.token);
+  return useQuery({ queryKey: lifePlanKey(date), queryFn: () => lifePlanApi.planWays(date), enabled: Boolean(token) && near, staleTime: PLAN_STALE_MS, refetchOnMount: readAgain, refetchOnWindowFocus: readAgain, refetchOnReconnect: readAgain });
+}
 
 // ---------------------------------------------------------------------------
 // Where you are now, and the next step up

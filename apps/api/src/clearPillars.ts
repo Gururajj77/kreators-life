@@ -23,6 +23,8 @@ const SESSION_CLEARS = ['placements', 'assessments', 'routines', 'routine_days',
  *   contract, the band finder's runs and stages (round 12, workflow B), and the monthly check's reminder (`users.check_remind_at`). Never a
  *   live call ask (a paid service), never the check-in time (`users.reminder_time`, Inbox's own setting too), never a place on the band
  *   finder's pilot (the team asked it, and the person leaves it under the reveal or on the life map).
+ * - Keeps each relationship's first pillar day (`relationship_scores.first_pillar_at`, migration 0231, stamped first in the batch), so a
+ *   pillar's character keeps its grown form (2026-12-01, round 12, to-do cm-02).
  * - Never touches xp, points, the streak, badges (earned ones stay in `badge_awards`; the counts are read again, `stats_at` NULL, so a count
  *   such as projects cleared starts again from what is left), the journal, reviews, coach links and notes, Not to do, the Brain dump (a
  *   sorted dump's task may go: its second Sort already answers with none), focus rounds (they keep the task's title) or the inbox.
@@ -59,6 +61,15 @@ export async function clearPillars(db: D1Database, user: Pick<UserRow, 'id' | 'd
   const who = nameOf(user);
   const pillarsLabel = one ? `${who} cleared their ${RELATIONSHIP_BY_KEY[one].name} pyramid` : `${who} cleared their pillars`;
   const stmts: D1PreparedStatement[] = [
+    // The first day each relationship had a pillar, kept on its score row before the pillars go (2026-12-01, round 12, to-do cm-02; migration
+    // 0231), so a character keeps its grown form after a clear: GET /me reads its age from the earlier of this and a live pillar. A stamp
+    // already there stays; archived pillars never count, as GET /me's age reads none. First in the batch, while every pillar is still there.
+    db
+      .prepare(
+        `UPDATE relationship_scores SET first_pillar_at = COALESCE(first_pillar_at, (SELECT MIN(n.created_at) FROM nodes n WHERE n.user_id = ?1
+           AND n.relationship = relationship_scores.relationship AND n.kind = 'pillar' AND n.status != 'archived')) WHERE user_id = ?1${rel}`,
+      )
+      .bind(...binds()),
     // The coach's line, read before anything goes (a second send finds nothing and writes none), naming only what that coach sees.
     db
       .prepare(
@@ -82,11 +93,12 @@ export async function clearPillars(db: D1Database, user: Pick<UserRow, 'id' | 'd
     ...(session ? SESSION_CLEARS.map((t) => db.prepare(`DELETE FROM ${t} WHERE user_id = ?1`).bind(user.id)) : []),
   ];
   const out = await db.batch(stmts);
-  const gone = (out[2]?.results?.[0] ?? {}) as { pyramids?: number | null; tasks?: number | null };
+  // out[0] the age stamp, out[1] the coach's line, out[2] the ticks moved, out[3] the count, out[6] the answers, out[9] on the session's.
+  const gone = (out[3]?.results?.[0] ?? {}) as { pyramids?: number | null; tasks?: number | null };
   return {
     pyramids: Number(gone.pyramids ?? 0),
     tasks: Number(gone.tasks ?? 0),
-    answers: out[5]?.meta.changes ?? 0,
-    session: session && out.slice(8).some((r) => (r.meta.changes ?? 0) > 0),
+    answers: out[6]?.meta.changes ?? 0,
+    session: session && out.slice(9).some((r) => (r.meta.changes ?? 0) > 0),
   };
 }

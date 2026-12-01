@@ -1,7 +1,7 @@
 import { formatCount, RELATIONSHIP_BY_KEY } from '@kreators/shared';
 import { FUNNEL_SCAN_MAX, FUNNEL_STEP_META, FUNNEL_STEPS, FUNNEL_WEEKS, type GrowthFunnelResponse } from '@kreators/shared/changeLog';
 import { useQuery } from '@tanstack/react-query';
-import { MultiLine, StatTile } from './Charts';
+import { MultiLine, PillBars, StatTile } from './Charts';
 import { ErrorLine } from './ErrorLine';
 import { Section } from './Section';
 import { Skeleton } from './Skeleton';
@@ -75,8 +75,62 @@ export function GrowthFunnel() {
           <p className="mt-sm m-0 text-caption text-ink-soft">
             {data.capped ? `Counted from the newest ${formatCount(FUNNEL_SCAN_MAX)} accounts, so the oldest weeks are short. ` : ''}Weeks run Monday to Sunday, India time. Deleted accounts are left out.
           </p>
+          {/* An older Worker during a deploy sends no visits; the block waits for one that does. */}
+          {data.visits && <Visits data={data} />}
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * Visits beside the funnel (2026-12-01, round 12, the to-do list's r3-21): the first views of a visit in the eight weeks, set beside the
+ * accounts made and set up, the first views a week, and the other sites that sent the most. From the page speed note the browser already
+ * sends (lib/vitals.ts), so there is no new beacon; nothing names a person, and a browser with Do Not Track or Global Privacy Control sends
+ * nothing, so the counts are a floor.
+ */
+function Visits({ data }: { data: GrowthFunnelResponse }) {
+  const v = data.visits;
+  const tiles = [
+    { label: 'Visits', value: formatCount(v.total), hint: 'first views, a floor' },
+    { label: FUNNEL_STEP_META.made.name, value: formatCount(data.totals.made), hint: v.total ? hintOf(pct(data.totals.made, v.total), 'of visits') : 'no visits counted yet' },
+    { label: FUNNEL_STEP_META.setup.name, value: formatCount(data.totals.setup), hint: v.total ? hintOf(pct(data.totals.setup, v.total), 'of visits') : 'no visits counted yet' },
+  ];
+  return (
+    <section className="mt-md" aria-labelledby="obs-visits">
+      <h3 id="obs-visits" className="m-0 text-headline">
+        Visits
+      </h3>
+      <p className="mt-xs m-0 text-caption text-ink-soft">The first view of each visit, from the page speed note. Browsers that ask not to be tracked send none.</p>
+      <div className={`mt-sm grid gap-xs ${evenGrid(tiles.length, COLS)}`}>
+        {tiles.map((t, i) => (
+          <StatTile key={t.label} label={t.label} value={t.value} hint={t.hint} className={evenTile(i, tiles.length, COLS)} />
+        ))}
+      </div>
+      <div className="mt-sm rounded-card bg-card p-md shadow-toy-soft">
+        <PillBars
+          values={data.weeks.map((w) => w.visits)}
+          max={Math.max(1, ...data.weeks.map((w) => w.visits))}
+          labels={data.weeks.map((w) => shortDate(w.start))}
+          color={RELATIONSHIP_BY_KEY.guru.color}
+          height={96}
+          label={`First views by week, from ${shortDate(data.weeks[0]?.start ?? '')}: ${data.weeks.map((w) => formatCount(w.visits)).join(', ')}`}
+        />
+      </div>
+      <h4 className="mt-sm m-0 text-subhead font-semibold">Other sites that sent them</h4>
+      {v.referrers.length ? (
+        <ul className="mt-xs flex list-none flex-col gap-xs p-0 m-0">
+          {v.referrers.map((r) => (
+            <li key={r.host} className="flex items-baseline justify-between gap-sm text-subhead">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{r.host}</span>
+              <span className="shrink-0 text-ink-soft type-figure">{formatCount(r.n)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-xs m-0 text-subhead text-ink-soft">None yet. A visit from a link elsewhere names its site here.</p>
+      )}
+      {v.capped && <p className="mt-xs m-0 text-caption text-ink-soft">Counted from the newest notes only, so the oldest weeks are short.</p>}
+    </section>
   );
 }

@@ -28,12 +28,28 @@ export function tablesChange(before: readonly string[], after: readonly string[]
 export async function tableSwitchesOn(db: D1Database, userId: string): Promise<string[]> {
   // Since 2026-12-01 (round 12) also whether the person has taken the band finder: its two tables list only then. Still one read, the band's
   // EXISTS through band_checks_user (user_id, created_at).
+  // And (round 12, workflow C) the Journal's morning and evening cards: their table lists for someone with a reflection or a band check, so a
+  // reflection kept through an erase or Clear my pillars still lists, opens and deletes. Both EXISTS through a primary key or band_checks_user.
   // GET /me reads this on every screen, so a Worker deployed a moment before migration 0227 falls back to Business metrics alone rather than
   // failing the account's read (one more trip, only then).
   const r = await db
-    .prepare('SELECT (SELECT enabled FROM kpi_prefs WHERE user_id = ?1) AS kpis, EXISTS (SELECT 1 FROM band_checks WHERE user_id = ?1) AS band')
+    .prepare(
+      'SELECT (SELECT enabled FROM kpi_prefs WHERE user_id = ?1) AS kpis, EXISTS (SELECT 1 FROM band_checks WHERE user_id = ?1) AS band, ' +
+        '(EXISTS (SELECT 1 FROM reflection_days WHERE user_id = ?1) OR EXISTS (SELECT 1 FROM band_checks WHERE user_id = ?1)) AS reflections',
+    )
     .bind(userId)
-    .first<{ kpis: number | null; band: number }>()
-    .catch(() => db.prepare('SELECT enabled AS kpis, 0 AS band FROM kpi_prefs WHERE user_id = ?').bind(userId).first<{ kpis: number | null; band: number }>());
-  return [...(r?.kpis === 1 ? [tableSwitchKey('businessMetrics')] : []), ...(r?.band === 1 ? [tableSwitchKey('band')] : [])];
+    .first<{ kpis: number | null; band: number; reflections: number }>()
+    // A Worker a moment ahead of migration 0233 reads the band without the reflections, and one ahead of 0227 Business metrics alone.
+    .catch(() =>
+      db
+        .prepare('SELECT (SELECT enabled FROM kpi_prefs WHERE user_id = ?1) AS kpis, EXISTS (SELECT 1 FROM band_checks WHERE user_id = ?1) AS band, 0 AS reflections')
+        .bind(userId)
+        .first<{ kpis: number | null; band: number; reflections: number }>()
+        .catch(() => db.prepare('SELECT enabled AS kpis, 0 AS band, 0 AS reflections FROM kpi_prefs WHERE user_id = ?').bind(userId).first<{ kpis: number | null; band: number; reflections: number }>()),
+    );
+  return [
+    ...(r?.kpis === 1 ? [tableSwitchKey('businessMetrics')] : []),
+    ...(r?.band === 1 ? [tableSwitchKey('band')] : []),
+    ...(r?.reflections === 1 ? [tableSwitchKey('reflections')] : []),
+  ];
 }

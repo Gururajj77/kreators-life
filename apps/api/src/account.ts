@@ -208,6 +208,8 @@ export async function deleteAccount(db: D1Database, userId: string, env: { CLICK
     db.prepare('DELETE FROM gratitude_offers WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM gratitude_seen WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM gratitude_prefs WHERE user_id = ?').bind(userId),
+    // The Journal's morning and evening cards (migration 0233, round 12): journal data, gone with the account.
+    db.prepare('DELETE FROM reflection_days WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM chat_messages WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM notifications WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM portfolio_items WHERE user_id = ?').bind(userId),

@@ -132,7 +132,9 @@ export function Pyramid({ relationship, words = {}, autoplay = false, compact = 
                   </svg>
                 </span>
               )}
-              <span className="relative px-sm text-subhead font-semibold text-balance">
+              {/* The two narrow layers at the point keep 8px a side, not 12, so a first task's two lines get room to stay even (2026-12-01,
+                  round 12, the lead's to-do list: "In bed by a fixed time tonight" ragged at 390 in the task layer's 52%). */}
+              <span className={`relative ${i >= 4 ? 'px-xs' : 'px-sm'} text-subhead font-semibold text-balance`}>
                 {meta.label}
                 {/* Full strength, not faded: a faded white on the paler fills dropped under 4.5:1 at this size. */}
                 <span className="block text-footnote text-balance">{text(k)}</span>

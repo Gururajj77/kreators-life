@@ -38,6 +38,9 @@ const sentOut = (b: Body) => b.status === 'sent';
 const invoiceOut = (b: Body) => b.status === 'sent' || b.status === 'paid' || b.status === 'void';
 /** A client's link (/a/, /t/) opened or renewed: anything but switching it off. */
 const linkOn = (b: Body) => b.on !== false;
+/** Typed words a creator reads (2026-12-01, round 12, to-do r3-04): a Priority DM's question, a checkout's or a booking's answers, a booking's note. */
+const hasWords = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== '';
+const typedForSeller = (b: Body) => hasWords(b.question) || hasWords(b.note) || (Array.isArray(b.intake) && b.intake.some(hasWords));
 
 export const EMAIL_FIRST: readonly EmailFirstDoor[] = [
   // Community: posts, replies, reactions, follows and a post's words changed.
@@ -75,6 +78,10 @@ export const EMAIL_FIRST: readonly EmailFirstDoor[] = [
   { method: 'POST', path: '/store/follow/:handle' },
   { method: 'POST', path: '/store/:productId/review' },
   { method: 'PATCH', path: '/store/reviews/:id' },
+  // A buy or a booking that carries typed words the creator reads (2026-12-01, round 12, to-do r3-04): a Priority DM's question, the
+  // answers to a product's questions, a booking's note. A plain purchase and a plain booking stay open ("buying stays open").
+  { method: 'POST', path: '/store/:productId/checkout', when: typedForSeller },
+  { method: 'POST', path: '/store/:productId/book', when: typedForSeller },
   // The Shop: a product made public (or a private course, whose invites reach people), its invites, a broadcast.
   { method: 'POST', path: '/studio/products', when: goesOut },
   { method: 'PATCH', path: '/studio/products/:id', when: goesOut },
@@ -104,6 +111,8 @@ export const EMAIL_FIRST: readonly EmailFirstDoor[] = [
   { method: 'PATCH', path: '/school/programs/:id', when: programOut },
   { method: 'POST', path: '/school/programs/:id/invites' },
   { method: 'POST', path: '/school/cohorts/:id/talk' },
+  // A hand-in: its words and link go to the cohort's manager and mentors for feedback (2026-12-01, round 12, to-do r3-04).
+  { method: 'POST', path: '/school/assignments/:id/submit' },
   // Work, Win and Army: a listing and an application, a reward and an entry, a brand and an ask onto its team.
   { method: 'POST', path: '/work/opportunities' },
   { method: 'POST', path: '/work/opportunities/:id/apply' },

@@ -62,7 +62,7 @@ export function ClearPillars({ relationship, has, onCleared, className = 'mt-lg'
         body={
           // Every thing that goes is named before the yes (the round-12 review): the answers and the score they gave go too.
           rel
-            ? `Every ${rel.name} pyramid goes, with its tasks you have not ticked yet. Your answers to its three questions and its score go too. Your xp and the tasks you ticked stay, and so does your strategy session.`
+            ? `Every pyramid on ${rel.name} goes, with its tasks you have not ticked yet. Your answers to its three questions and its score go too. Your xp and the tasks you ticked stay, and so does your strategy session.`
             : 'Every pyramid on all seven pillars goes, with the tasks you have not ticked yet. Your vibe check answers and the scores they gave go too. Your xp, badges and the tasks you ticked stay.'
         }
         yes={clear.isPending ? 'Clearing' : rel ? 'Yes, clear this pyramid' : 'Yes, clear my pillars'}

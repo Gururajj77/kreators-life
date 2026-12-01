@@ -5,8 +5,9 @@ import { cleanPath } from '../logs';
 /**
  * Real-user page speed (Core Web Vitals), from the browser, with nothing that points at a person.
  *
- * `POST /api/public/vitals` takes one note a page view: `{ route, lcp, inp, cls, ttfb, device, conn }`. We keep the route pattern (ids
- * removed), the kind of screen, a short connection label and the numbers. We never keep a user id, an address, a user agent or a
+ * `POST /api/public/vitals` takes one note a page view: `{ route, lcp, inp, cls, ttfb, device, conn, first?, ref? }`. We keep the route
+ * pattern (ids removed), the kind of screen, a short connection label and the numbers, and (since 2026-12-01, round 12, migration 0232)
+ * whether it was the first view of a visit and, for a visit from another site, that site's host (`cleanRefHost`). We never keep a user id, an address, a user agent or a
  * cookie: the table has no column for them. Rows go after VITALS_KEEP_DAYS (`tidyOld` in cron.ts). `vitalsSummary` gives
  * Observability the 75th percentile per route and device, which is the number Google judges a page by.
  */
@@ -56,6 +57,29 @@ export function cleanVitalsRoute(raw: unknown): string | null {
   return `/${segments.join('/')}`.slice(0, MAX_ROUTE_CHARS);
 }
 
+/** The longest referring host kept (0232's comment). */
+const MAX_REF_HOST = 64;
+
+/**
+ * A referring site's host for the visit counts (2026-12-01, round 12, to-do r3-21): lower case, letters, digits, dots and dashes in at
+ * least two parts, at most 64 letters, a leading `www.` taken off so one site counts once. Null for anything else, an address written as
+ * numbers (it could point at one machine) and the site's own host (`PUBLIC_URL`, else kreators.app): a visit from the site itself is not
+ * from another site. The browser sends only a host (lib/vitals.ts), never a path or a query, and this keeps nothing more.
+ */
+export function cleanRefHost(raw: unknown, publicUrl?: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const host = raw.trim().toLowerCase().replace(/^www\./, '');
+  if (!host || host.length > MAX_REF_HOST || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+  if (/^[0-9.]+$/.test(host)) return null;
+  let own = 'kreators.app';
+  try {
+    if (publicUrl) own = new URL(publicUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    /* a bad PUBLIC_URL keeps the default */
+  }
+  return host === own || host.endsWith(`.${own}`) ? null : host;
+}
+
 /** A whole number of milliseconds from 1 to MAX_MS, or null (the browser sends 0 for "did not happen"). */
 const ms = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.round(v), MAX_MS) : null);
 /** Layout shift in thousandths (0.1 is 100). Zero is a real answer here: a page that did not shift. */
@@ -81,8 +105,12 @@ vitalsPublic.post('/vitals', async (c) => {
   // A note with no timing at all (a background tab) says nothing.
   if (lcp === null && ttfb === null && inp === null) return c.body(null, 204);
   const conn = typeof body.conn === 'string' ? (body.conn.toLowerCase().match(/^[a-z0-9-]{1,12}$/)?.[0] ?? '') : '';
-  await c.env.DB.prepare('INSERT INTO web_vitals (route, device, conn, lcp_ms, inp_ms, cls_milli, ttfb_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(route, device, conn, lcp, inp, clsMilli(body.cls), ttfb, new Date().toISOString())
+  // Visits (2026-12-01, round 12, to-do r3-21; migration 0232): whether this is the first view of a tab's visit and, for a visit from
+  // another site, that site's host. Only `true` counts as a first view; a host is kept only on a first view and never the site's own.
+  const first = body.first === true ? 1 : 0;
+  const refHost = first ? cleanRefHost(body.ref, c.env.PUBLIC_URL) : null;
+  await c.env.DB.prepare('INSERT INTO web_vitals (route, device, conn, lcp_ms, inp_ms, cls_milli, ttfb_ms, first, ref_host, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(route, device, conn, lcp, inp, clsMilli(body.cls), ttfb, first, refHost, new Date().toISOString())
     .run();
   return c.body(null, 204);
 });

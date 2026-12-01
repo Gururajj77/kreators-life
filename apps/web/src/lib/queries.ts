@@ -90,8 +90,11 @@ export function useRefreshAll(opts: { insights?: boolean; plan?: boolean } = {})
   const insights = opts.insights === true;
   return () =>
     Promise.all([
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' && !isLifePlanKey(q.queryKey) }),
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'insights' && q.queryKey[0] !== 'band-path' && !isLifePlanKey(q.queryKey) }),
       qc.invalidateQueries({ queryKey: ['insights'], refetchType: insights ? 'active' : 'none' }),
+      // A band's path (2026-12-01, round 12, workflow C; lib/bandPathApi.ts) rests the same way: two read trips and the circle's counts, so an
+      // ordinary write only marks it stale, and Pillars or Your plan read it again the next time they open. Its own writes read it at once.
+      qc.invalidateQueries({ queryKey: ['band-path'], refetchType: 'none' }),
       // The life plan rests like Emerging (2026-11-29, the step-4 review): it runs Life's summary again and reads the pyramids' ways, so an
       // ordinary write only marks it stale, and `useLifePlan` reads it again once its rest is over (lib/lifePlanApi.ts). A write that makes a
       // new plan (a check saved, pillars built) passes `{ plan: true }`, which forgets the kept one, so the next screen reads it at once.

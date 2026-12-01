@@ -47,7 +47,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   school: {
     pitch: 'Tutorials only get you so far. In School, a mentor reads the work you hand in, and you finish once they’ve approved it.',
     more: ['Your first course, Onboarding into kreators.app, is free and always open.', 'Three more come from Shubham Aggarwal’s books, The Relationship Method and the two Dictionaries of Mistakes.', 'Each lesson marks what comes from the book and gives you one thing to try.', 'Every cohort has its own discussion, just for the people in it. You stay private there unless you choose to show your @username.'],
-    steps: ['Pick a program and the cohort that fits your dates.', 'Do the lessons and hand in your work for a mentor to read.', 'Once it’s approved you’ve finished, and you can head straight into Work.'],
+    steps: ['Pick a program, then the cohort that fits your dates.', 'Do the lessons and hand in your work for a mentor to read.', 'Once it’s approved you’ve finished, and you can head straight into Work.'],
     relationships: ['guru', 'servant_leader', 'self'],
     listing: 'program',
   },
@@ -60,7 +60,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   army: {
     pitch: 'Brand feedback gets lost in DMs. Army keeps every version and every note on a campaign in one thread, from brief to approved work.',
     more: ['Usage rights and exclusivity are written down before anyone shoots.', 'On a campaign, you can bring its deliverables into Agency, send the brand a version from there and see their answer come back.'],
-    steps: ['Accept a campaign you’re offered, once you’ve read its brief and terms.', 'Send each version to the brand on the campaign.', 'Their notes and the approval come back to the same place.'],
+    steps: ['Accept a campaign once you’ve read its brief and terms.', 'Send each version to the brand on the campaign.', 'Their notes and the approval come back to the same place.'],
     relationships: ['servant_leader'],
     listing: 'campaign',
   },
@@ -72,13 +72,13 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   },
   win: {
     pitch: 'Your follower count doesn’t matter here. A brand funds a pool and sets a rate for every thousand views we check.',
-    steps: ['Pick a reward and read the brand’s brief first.', 'Post your video, then paste its public link here.', 'Once the views are checked and a reviewer confirms, points land in your balance.'],
+    steps: ['Pick a reward and read the brand’s brief first.', 'Post your video, then paste its public link here.', 'Once the views are checked and a reviewer confirms, you get your points.'],
     relationships: ['servant_leader'],
     listing: 'reward',
   },
   party: {
     pitch: 'Find a meetup near you or host your own, and RSVP to save a seat. The team runs workshops and parties too.',
-    steps: ['Find something near you, or one you can join online.', 'RSVP, and if it’s full you’ll go on the waitlist for the next open seat.', 'Check in at the door, meet people, and say yes to introductions if you’d like.'],
+    steps: ['Find something near you, or one you can join online.', 'RSVP, and if it’s full you’ll go on the waitlist for the next open seat.', 'Check in at the door, then meet people and say yes to introductions.'],
     relationships: ['friendship', 'parent_child', 'lover_partner', 'guru', 'divine'],
     listing: 'event',
   },
@@ -103,7 +103,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   bond: {
     pitch: 'Met someone at an event? Ask for an introduction, and contact details move only after the other person says yes.',
     more: ['Block anyone, any time.'],
-    steps: ['Switch introductions on in Bond.', 'Ask to meet someone you crossed paths with at an event.', 'You’re introduced the moment they agree, and can reach each other.'],
+    steps: ['Switch on introductions in Bond.', 'Ask to meet someone you crossed paths with at an event.', 'You’re introduced the moment they agree, and can reach each other.'],
     relationships: ['friendship', 'lover_partner'],
   },
   circles: {
@@ -165,7 +165,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   },
   companion: {
     pitch: 'Talk through your week, and the Companion reflects it back and asks you a question or two. It is not a therapist and never pretends to be one.',
-    steps: ['Say what’s on your mind, in your own words.', 'Read the question it asks back, and take your time.', 'You decide what to do with it, and when.'],
+    steps: ['Type what’s on your mind, in your own words.', 'Read the question it asks back, and take your time.', 'You decide what to do with it, and when.'],
     relationships: ['self', 'parent_child', 'lover_partner', 'guru', 'divine'],
   },
   profile: {
@@ -182,7 +182,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   store: {
     pitch: 'Buy new gear through the team’s partner links. Or make an offer on someone’s used mic, and settle it in the chat.',
     more: ['Kits tell you what to buy at your stage, within your budget.', 'A featured listing sits at the top for a week.'],
-    steps: ['Pick a category, your stage and what you can spend.', 'Tap Get it on new gear, or make an offer on a pre-owned piece.', 'Agree a price in the chat, then settle the money and the handover between you.'],
+    steps: ['Pick a category, your stage and how much you can spend.', 'Tap Get it on new gear, or make an offer on a pre-owned piece.', 'Agree a price in the chat, then settle the money and the handover between you.'],
     relationships: ['servant_leader'],
   },
   audience: {
@@ -198,7 +198,7 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   automations: {
     pitch: 'Ask people to comment a word, like “guide”, and Auto-DM sends each of them your tracked link.',
     more: ['Funnels show where people drop off on the way from your post to a sale.'],
-    steps: ['Pick a post and the word people should comment.', 'Write the message they’ll get, with your link in it.', 'Then count how many of those comments turned into sales.'],
+    steps: ['Pick a post and the word people should comment.', 'Write the message they get, with your link in it.', 'Then count how many comments turned into sales.'],
     relationships: ['servant_leader'],
   },
   finance: {
@@ -214,12 +214,12 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   },
   knowledge: {
     pitch: 'Read the team’s guides on the seven relationships and on making things. Every one names where its ideas come from.',
-    steps: ['Browse by tag, or search for a title.', 'Read one for ten minutes, wherever you are.', 'Then try the exercise, and see how it fits your own life.'],
+    steps: ['Browse by tag, or search for a title.', 'Read one for ten minutes, wherever you are.', 'Then try the exercise, and see how it fits your life.'],
     relationships: ['guru', 'divine'],
   },
   tools: {
     pitch: 'From video editors to scheduling apps, the team checks every tool before everyone sees it. If you get one through a partner link, we may earn a share.',
-    steps: ['Pick a category, like editing or audio.', 'Open the tool, or get it through its partner link.', 'Suggest one we missed, and you’ll see it on your list straight away.'],
+    steps: ['Pick a category, like editing or audio.', 'Open the tool, or get it through its partner link.', 'Suggest one we missed, and it shows on your list straight away.'],
     relationships: ['self', 'servant_leader', 'guru'],
     listing: 'tool',
   },
@@ -252,13 +252,13 @@ export const FEATURE_BODY: Record<string, Omit<FeatureCopy, 'tagline'>> = {
   discover: {
     pitch: 'Take a quiz about how you think, feel and act, and see your top three strengths across the seven relationships. Then try the one small thing it suggests.',
     more: ['You’ll pick what’s most and least like you, solve puzzles that adjust as you go and judge a few real situations.', 'You also get a read on five personality traits and on your reasoning. It is not an IQ test.', 'How your mind works shows signs, never a diagnosis.', 'Human design and numerology are there for reflection, not science.', 'Only you see it, and you choose what the assistant and your next steps may learn.'],
-    steps: ['Answer in short parts, and it saves as you go.', 'Add more if you like, such as love languages or 16 personality types (MBTI-style).', 'See your strengths, and watch your next steps on Home start to fit you.'],
+    steps: ['Answer in short parts, and it saves as you go.', 'If you like, add love languages or 16 personality types (MBTI-style).', 'See your strengths, and watch your next steps on Home start to fit you.'],
     relationships: ['self', 'guru', 'divine', 'lover_partner', 'servant_leader', 'friendship', 'parent_child'],
   },
   cards: {
     pitch: 'Friends over and the talk’s gone quiet? Pick a card game for a date, your family or your friends, and play it right on your phone.',
     more: ['No cards come in the post. You play them on screen.'],
-    steps: ['Unlock a game in Rewards with your points.', 'Pick a deck, shuffle it and tap the pile to draw a card.', 'Pass the phone round, and turn on focus mode so the table fills your screen.'],
+    steps: ['Unlock a game with your points in Rewards.', 'Pick a deck, shuffle it and tap the pile to draw a card.', 'Pass the phone round, and turn on focus mode so the table fills your screen.'],
     relationships: ['friendship', 'lover_partner', 'parent_child', 'self', 'servant_leader'],
   },
   coaching: {

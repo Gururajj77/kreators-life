@@ -2,7 +2,7 @@ import { QuoteOfTheDay } from '../components/QuoteOfTheDay';
 import { RemindersSection } from '../components/Reminders';
 import { badgeRoleOf, greetingFor, knowledgeKindIcon, LIFE_AREAS, MODULE_BY_KEY, MODULE_GROUP_ACCENT, MODULE_GROUPS, money, MOODS, orderInGroup, RELATIONSHIP_BY_KEY, STRESS_LEVELS, type HomeResponse, type ModuleGroup, type RelationshipKey, formatCount } from '@kreators/shared';
 import type { CSSProperties, ReactNode } from 'react';
-import { Suspense, useCallback, useId, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import type { LucideIcon } from 'lucide-react';
@@ -49,6 +49,7 @@ import { Reveal } from '../components/fx/Reveal';
 import { ToggleChevron, ToggleIcon } from '../components/ToggleMark';
 import { lazyNamed } from '../lib/lazy';
 import { useFocusPortal } from '../lib/focusPortal';
+import { useFocusSession } from '../lib/focusSession';
 
 /** Go to's hidden-apps panel, downloaded only when its button is first opened (Home is in the first download). */
 const HiddenAppsPanel = lazyNamed(() => import('../components/AppGroups'), 'HiddenAppsPanel');
@@ -96,6 +97,47 @@ function MoreOnHome({ phone, children }: { phone: boolean; children: ReactNode }
     </div>
   );
 }
+/**
+ * Breathe and focus on a phone's Home (2026-12-01, round 12, the load audit's item 13, r11-35): one row first (its title, today's focus
+ * minutes and a chevron, `aria-expanded`) that opens the whole panel in place, so the phone's Home is shorter. While it is closed the slot is
+ * not drawn, so FocusRoundsHost parks the one living panel (its clock keeps going) and reads nothing; the row reads today's sessions under
+ * the same key the panel reads (`focus-today`), so opening it asks for nothing new. A clock that runs or waits paused always shows the
+ * whole panel, with no row (it cannot be folded away from under its own Pause), and leaves it open after it stops. Open and taller than the
+ * window, the panel keeps a sticky close (StickyClose), as every inline toggle does. Its own heading stays for a screen reader and On this
+ * page, drawn only by the row while the row shows. A laptop and a tablet keep the panel as it was, with no row.
+ */
+function FocusFold({ date, setSlot, height }: { date: string; setSlot: (el: HTMLDivElement | null) => void; height: number }) {
+  const live = useFocusSession((s) => s.snap.active);
+  const [open, setOpen] = useState(false);
+  // A clock started from the open panel, or found running, leaves the panel open once it stops, so it never folds away under a tap.
+  useEffect(() => {
+    if (live) setOpen(true);
+  }, [live]);
+  const root = useRef<HTMLDivElement>(null);
+  const folding = !live;
+  const shown = live || open;
+  const railOn = useTallOpen(root, open && folding);
+  const id = useId();
+  const today = useAuthed(['focus-today', date], () => api.focusToday(date), folding);
+  const minutes = today.data ? today.data.rounds.reduce((n, r) => n + r.minutes, 0) : null;
+  return (
+    <div ref={root} data-sticky-close-root="" className="span-all mt-lg">
+      {folding && (
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className="toy toy-flat flex min-h-[44px] w-full items-center justify-between gap-sm rounded-tile bg-paper px-sm text-left text-headline aria-expanded:bg-line">
+          <span className="min-w-0">Breathe and focus</span>
+          <span className="flex shrink-0 items-center gap-xs">
+            {minutes !== null && <span className="whitespace-nowrap text-subhead font-normal text-ink-soft">{minutes} min today</span>}
+            <ToggleChevron open={open} className="text-ink-soft sticky-close-mark" />
+          </span>
+        </button>
+      )}
+      {railOn && <StickyClose onClose={() => setOpen(false)} label="Close Breathe and focus" />}
+      {/* The panel's own h2 stays for a screen reader while the row above says it (never in full screen, where the row is under the cover). */}
+      {shown && <div id={id} ref={setSlot} className={folding ? '[&_section:not(.mf-cover)_#focus-heading]:sr-only' : undefined} style={{ minHeight: height || undefined }} />}
+    </div>
+  );
+}
+
 const SOURCE_META = {
   checkin: { label: 'Check-ins', color: 'var(--color-r3)' },
   spark: { label: 'Small acts', color: 'var(--color-r6)' },
@@ -334,7 +376,7 @@ export function Home() {
           brief (the founder, 2026-11-06). */}
       {/* A section's own 32px from Water and reminders, like every titled section on Home: on a phone the panel's 16px top margin
           folds into this one, and in the laptop grid (an item keeps its child's margin) the two add up to the same 32. */}
-      {mindfulOn && <div ref={setFocusSlot} className="span-all mt-lg lg:mt-md" style={{ minHeight: focusHeight || undefined }} />}
+      {mindfulOn && (phone ? <FocusFold date={date} setSlot={setFocusSlot} height={focusHeight} /> : <div ref={setFocusSlot} className="span-all mt-lg lg:mt-md" style={{ minHeight: focusHeight || undefined }} />)}
       <DailyBrief date={date} hour={hour} />
 
 
@@ -846,7 +888,8 @@ export function Home() {
                   {/* Every tile carries a line under its label, so the three end level (2026-11-05); "and ₹0" when nothing sold for money,
                       which stays on one line in a narrow tile where "no money sales" broke short. */}
                   <KitTile tone="bg-paper" plain icon={Coins} value={formatCount(d.shop.pointsMonth)} label="points" hint={`and ${money(d.shop.centsMonth, d.shop.currency)}`} />
-                  <KitTile tone="bg-paper" plain icon={Users} value={formatCount(d.shop.followers)} label="followers" hint={`${formatCount(d.shop.views)} page views`} />
+                  {/* "N views", not "N page views", which broke as "12 page" over "views" in a 69px tile at 360 (2026-12-01, round 12, r11-45). */}
+                  <KitTile tone="bg-paper" plain icon={Users} value={formatCount(d.shop.followers)} label="followers" hint={`${formatCount(d.shop.views)} views`} />
                 </div>
                 <div className="mt-md">
                   <AreaLine values={d.shop.days.map((x) => x.orders)} max={Math.max(3, ...d.shop.days.map((x) => x.orders))} labels={d.shop.days.map((x) => weekday(x.date))} color="var(--color-r6)" height={140} empty="No orders in the last two weeks" label="Orders per day for the last fourteen days" />

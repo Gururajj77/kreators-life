@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const API = join(ROOT, 'apps/api/src');
-const PRIVATE_FILES = ['journal', 'wellbeing', 'fitness', 'supplements', 'companion', 'discover', 'feelings', 'assistant', 'tables', 'band'];
+// bandPath (the band's path: the circle, See it, moving on) and reflection (the Journal's morning and evening cards), 2026-12-01, round 12.
+const PRIVATE_FILES = ['journal', 'wellbeing', 'fitness', 'supplements', 'companion', 'discover', 'feelings', 'assistant', 'tables', 'band', 'bandPath', 'reflection'];
 
 const logsSrc = readFileSync(join(API, 'logs.ts'), 'utf8');
 const privateAreas = new Set([...(/PRIVATE_AREAS = new Set\(\[([^\]]*)\]/.exec(logsSrc)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]));

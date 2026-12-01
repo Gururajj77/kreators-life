@@ -3399,8 +3399,8 @@ const BUSINESS_METRIC_VALUES: DataTable = {
 
 const PRODUCT_PATH = '/studio/products/:id';
 /**
- * The most a product's points price can be in Shop: Studio reads it through its own `int()`, which holds a number to 0..1,000,000, so a larger
- * one would be saved quietly as 1,000,000 points. The table refuses it out loud instead (a test holds the two together). A money price has no
+ * The most a product's points price can be in Shop. Studio's own create and change refuse a larger one out loud since 2026-12-01 (round 12,
+ * to-do inline-474; its `int()` once saved it quietly as 1,000,000 points), and so does the table (a test holds the two together). A money price has no
  * such quiet cap since 2026-11-14: its most is `PRODUCT_MONEY_MAX` in money.ts, ₹10,00,000, which Studio and the table refuse past in words.
  */
 export const PRODUCT_POINTS_MAX = 1_000_000;

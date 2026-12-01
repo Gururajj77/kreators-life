@@ -73,7 +73,9 @@ import {
   type ScaleAnswers,
 } from '@kreators/shared/lifePlan';
 import { pillarWays, type PillarWay, type WayLayerRow, type WayTaskRow } from '@kreators/shared/lifePlanMap';
-import { areasFromBand, bandFocus, focusIsBand, isBandKey } from '@kreators/shared/band';
+import { areasFromBand, bandFocus, focusIsBand, isBandKey, type MarkerStep } from '@kreators/shared/band';
+import { practiceLabel } from '@kreators/shared/bandPath';
+import { halfwayDay } from '../lifeChecks';
 import { parseSounds, placementsFromSounds, readBack, soundsPlaceNothing, soundsProblem, WEIGHING_KEYS, type Sounds } from '@kreators/shared/sessionSounds';
 import { HOLDS_UP, RELATIONSHIP_ABOUT, SOUND_LINE_TEXT, WEIGHING_LABELS, type SessionWords } from '../sessionWords';
 import type { AppEnv, UserRow } from '../env';
@@ -333,12 +335,15 @@ async function newestCheckRead(db: D1Database, userId: string, zone: string): Pr
  * Life's summary of the five areas (`lifeSummary`, GET /life's own reading, never a second formula).
  */
 async function planReads(db: D1Database, user: UserRow, date: string, n: number, opts: { journal?: boolean } = {}) {
-  const [rows, ps, inputs, count, summary] = await Promise.all([
+  const [rows, ps, inputs, count, summary, stage] = await Promise.all([
     db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(user.id, n).all<CheckRow>(),
     db.prepare(PLACEMENTS_OF_CHECKS).bind(user.id, n).all<CheckPRow>(),
     db.prepare('SELECT id, created_at, areas_json FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(user.id).first<{ id: string; created_at: string; areas_json: string }>(),
     db.prepare('SELECT COUNT(*) AS n FROM assessments WHERE user_id = ?').bind(user.id).first<{ n: number }>(),
     lifeSummary(db, user.id, date, currencyOf(user), opts),
+    // The open band stage (2026-12-01, round 12, workflow C): the band and where the person sits inside it, a step only (never a step's name),
+    // through band_stages_open, in the same turn, so the plan costs no trip more.
+    db.prepare(OPEN_BAND_STAGE).bind(user.id).first<StageRow>(),
   ]);
   const areas = inputs ? parseAreaInputs(inputs.areas_json) : null;
   return {
@@ -346,8 +351,18 @@ async function planReads(db: D1Database, user: UserRow, date: string, n: number,
     areas: inputs && areas ? { checkId: inputs.id, at: inputs.created_at, inputs: areas } : null,
     count: Number(count?.n) || 0,
     summary,
+    stage: stageOf(stage),
   };
 }
+/** The open band stage's band, its marker (a step, never a name) and when it began, owner only, through band_stages_open. */
+const OPEN_BAND_STAGE = 'SELECT relationship, marker, started_at FROM band_stages WHERE user_id = ? AND ended_at IS NULL';
+interface StageRow {
+  relationship: string;
+  marker: number | null;
+  started_at: string;
+}
+const stageOf = (r: StageRow | null | undefined): { band: RelationshipKey; marker: MarkerStep | null; since: string } | null =>
+  r && isBandKey(r.relationship) ? { band: r.relationship, marker: r.marker === 0 || r.marker === 1 || r.marker === 2 ? r.marker : null, since: r.started_at } : null;
 /**
  * The plan view: the live ranking, the problem relationships and the latest movement, with the onboard assessment as the fallback for what a
  * monthly check did not ask (its ideal day is the one in force). A check's day is the person's own (`dayInZone`), and the next check is the
@@ -355,7 +370,7 @@ async function planReads(db: D1Database, user: UserRow, date: string, n: number,
  */
 function planOf(read: Awaited<ReturnType<typeof planReads>>, res: SessionResponse, zone: string, storedMonthly: string | null): LifePlanView {
   const assessment = res.assessment;
-  return lifePlanView({
+  const view = lifePlanView({
     checks: read.checks,
     areas: read.areas,
     summary: read.summary,
@@ -365,6 +380,9 @@ function planOf(read: Awaited<ReturnType<typeof planReads>>, res: SessionRespons
     monthly: res.contract?.nextMonthly ?? null,
     dueMonthly: storedMonthly,
   });
+  // The open band stage rides the view (2026-12-01, round 12, workflow C): its band and marker step, for the owner and for AI chat's
+  // read_life_plan alike, which says the band and its side in words, never a step's name.
+  return { ...view, bandStage: read.stage ? { band: read.stage.band, marker: read.stage.marker } : null };
 }
 
 /**
@@ -459,17 +477,21 @@ export async function progressRead(db: D1Database, userId: string) {
  */
 export async function coachPlanReads(db: D1Database, studentId: string) {
   const n = PROGRESS_CHECKS + 1;
-  const [rows, ps, inputs, count] = await Promise.all([
+  const [rows, ps, inputs, count, stage] = await Promise.all([
     db.prepare(`SELECT ${CHECK_COLUMNS} FROM assessments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(studentId, n).all<CheckRow>(),
     db.prepare(PLACEMENTS_OF_CHECKS).bind(studentId, n).all<CheckPRow>(),
     db.prepare('SELECT id, created_at, areas_json FROM assessments WHERE user_id = ? AND areas_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1').bind(studentId).first<{ id: string; created_at: string; areas_json: string }>(),
     db.prepare('SELECT COUNT(*) AS n FROM assessments WHERE user_id = ?').bind(studentId).first<{ n: number }>(),
+    // The student's open band stage (2026-12-01, round 12, workflow C): the band, the marker as a step and when it began; the coach gets the
+    // band and the side only (`lifePlanForCoach`), never the circle, a pick, a carried line or a step's name. Same turn.
+    db.prepare(OPEN_BAND_STAGE).bind(studentId).first<StageRow>(),
   ]);
   const areas = inputs ? parseAreaInputs(inputs.areas_json) : null;
   return {
     checks: checksOf(rows.results, ps.results),
     areas: inputs && areas ? { checkId: inputs.id, at: inputs.created_at, inputs: areas } : null,
     count: Number(count?.n) || 0,
+    stage: stageOf(stage),
   };
 }
 
@@ -1133,8 +1155,9 @@ session.post('/plan', async (c) => {
   if (focus.length === 0) return c.json({ error: 'pick at least one pillar to focus on' }, 400);
   const realDay = json<RealDay>(a.real_day_json, DEFAULT_REAL_DAY);
   // Built from the last day as it went; the weekly check later moves it toward the person's own ideal day when they gave one.
-  // A band row's notes never name the map, which a band user does not have (fix-b1).
-  const routine: Routine = routineFor(realDay, 0, focus, bandOfRow ? [] : placements, parseIdealDay(a.ideal_day_json ?? null), { band: bandOfRow !== null });
+  // A band row's notes never name the map, which a band user does not have (fix-b1). Its general morning carries the band's practice by its
+  // label after the breathing rounds (2026-12-01, round 12, workflow C: "Family’s practice", never the practice's words; Daily reads them).
+  const routine: Routine = routineFor(realDay, 0, focus, bandOfRow ? [] : placements, parseIdealDay(a.ideal_day_json ?? null), { band: bandOfRow !== null, practice: bandOfRow ? practiceLabel(bandOfRow) : null });
   const practices = readPractices(body.practices, focus);
   const ct = (body.contract && typeof body.contract === 'object' ? body.contract : {}) as Record<string, unknown>;
   const signedName = str(ct.signedName, 80);
@@ -1153,10 +1176,66 @@ session.post('/plan', async (c) => {
     db.prepare('INSERT INTO contracts (id, user_id, assessment_id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at, ramp_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(newId(), user.id, a.id, num(ct.minDays, CONTRACT_MIN_DAYS_DEFAULT, 1, 7) ?? CONTRACT_MIN_DAYS_DEFAULT, checkinTime, oneOf(ct.penalty, PENALTIES.map((p) => p.key) as unknown as readonly Contract['penalty'][], 'streak'), nextWeekly, nextMonthly, signedName, now, rampAtFor(nextWeekly, user.timezone)),
     // The contract's check-in time is the daily reminder: one time, one place. Its monthly review is when the monthly check's reminder
     // wakes, at nine that day in the person's zone (2026-11-30, step 5).
-    // No monthly reminder for a band user until workflow C builds the monthly band check (the lead's call).
-    db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, bandOfRow ? null : checkRemindAt(nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
+    // A band user (2026-12-01, round 12, workflow C) is reminded as anyone is, and first looked at on the halfway day's nine, so the halfway
+    // note can go (lifeChecks.ts; the lead's call 15), then the due day's.
+    db.prepare('UPDATE users SET reminder_time = ?, check_remind_at = ? WHERE id = ?').bind(checkinTime, checkRemindAt(bandOfRow ? halfwayDay(nextMonthly) : nextMonthly, user.timezone || DEFAULT_ZONE), user.id),
   ]);
   return c.json(await ownLatest(db, user, today, !viaAssistant(c)), 201);
+});
+
+/**
+ * Change my deal (2026-12-01, round 12, workflow B's settled question; C-CONTRACT 4.5): the days a week, the check-in time and what a short
+ * week costs, on the latest contract, and nothing else. It never signs the plan again, never makes a new routine and never touches the
+ * routine streak (`weeks_kept`), the signing, the next weekly or monthly review or the weekly check's `ramp_at`; a change applies from the
+ * next weekly check. Each value is checked out loud (a 400 in words, never a quiet default). `from` is the deal the screen read: a deal
+ * changed somewhere else since answers 409 `changed` with the deal as it stands, and the two writes ride one batch, the reminder's guarded on
+ * the new deal being there, so a lost race moves neither. Two round trips; owner only; never AI chat; limit `prefs`.
+ */
+const DEAL_DAYS_PROBLEM = 'Pick from 1 to 7 days a week.';
+const DEAL_TIME_PROBLEM = 'Pick a check-in time.';
+const DEAL_PENALTY_PROBLEM = 'Pick what a short week costs.';
+function dealOf(v: unknown): { minDays: number; checkinTime: string; penalty: Contract['penalty'] } | string {
+  const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const minDays = o.minDays;
+  if (typeof minDays !== 'number' || !Number.isInteger(minDays) || minDays < 1 || minDays > 7) return DEAL_DAYS_PROBLEM;
+  if (typeof o.checkinTime !== 'string' || !TIME_RE.test(o.checkinTime)) return DEAL_TIME_PROBLEM;
+  const penalty = typeof o.penalty === 'string' ? PENALTIES.find((p) => p.key === o.penalty)?.key : undefined;
+  if (!penalty) return DEAL_PENALTY_PROBLEM;
+  return { minDays, checkinTime: o.checkinTime, penalty };
+}
+session.put('/contract', async (c) => {
+  if (viaAssistant(c)) return c.json({ error: 'AI chat cannot change your deal.' }, 403);
+  const db = c.env.DB;
+  const user = c.get('user');
+  const body = await objectBody<Record<string, unknown>>(c);
+  const next = dealOf(body);
+  if (typeof next === 'string') return c.json({ error: next }, 400);
+  const from = dealOf(body.from);
+  if (typeof from === 'string') return c.json({ error: 'Send the deal you read as from.' }, 400);
+  const date = dateOf(typeof body.date === 'string' ? body.date : undefined, user.timezone);
+  const LATEST = 'SELECT id, min_days, checkin_time, penalty, next_weekly, next_monthly, signed_name, signed_at, weeks_kept, last_week_json FROM contracts WHERE user_id = ? ORDER BY signed_at DESC, rowid DESC LIMIT 1';
+  const shown = (k: CRow & { id: string }): Contract => {
+    const reviews = nextReviews(k.next_weekly, k.next_monthly, date);
+    return { minDays: k.min_days, checkinTime: k.checkin_time, penalty: k.penalty, nextWeekly: reviews.weekly, nextMonthly: reviews.monthly, monthlyDue: k.next_monthly, signedName: k.signed_name, signedAt: k.signed_at, weeksKept: k.weeks_kept ?? 0, lastWeek: parseRoutineWeek(k.last_week_json ?? null) };
+  };
+  const k = await db.prepare(LATEST).bind(user.id).first<CRow & { id: string }>();
+  if (!k) return c.json({ error: 'Sign your plan first.' }, 400);
+  if (k.min_days !== from.minDays || k.checkin_time !== from.checkinTime || k.penalty !== from.penalty) return c.json({ error: 'changed', contract: shown(k) }, 409);
+  const out = await db.batch([
+    db
+      .prepare('UPDATE contracts SET min_days = ?, checkin_time = ?, penalty = ? WHERE id = ? AND user_id = ? AND min_days = ? AND checkin_time = ? AND penalty = ?')
+      .bind(next.minDays, next.checkinTime, next.penalty, k.id, user.id, from.minDays, from.checkinTime, from.penalty),
+    // The check-in time is the daily reminder (one time, one place, as at signing), moved only while the new deal is the one stored.
+    db
+      .prepare('UPDATE users SET reminder_time = ? WHERE id = ? AND EXISTS (SELECT 1 FROM contracts WHERE id = ? AND user_id = ? AND min_days = ? AND checkin_time = ? AND penalty = ?)')
+      .bind(next.checkinTime, user.id, k.id, user.id, next.minDays, next.checkinTime, next.penalty),
+  ]);
+  if (!out[0]?.meta.changes) {
+    // Changed between the read and the write: answer with the deal as it stands now.
+    const now = await db.prepare(LATEST).bind(user.id).first<CRow & { id: string }>();
+    return c.json({ error: 'changed', contract: now ? shown(now) : null }, 409);
+  }
+  return c.json({ contract: shown({ ...k, min_days: next.minDays, checkin_time: next.checkinTime, penalty: next.penalty }) });
 });
 
 /** A day of the routine: which morning steps were done. Done only when every step of that day type is ticked. */

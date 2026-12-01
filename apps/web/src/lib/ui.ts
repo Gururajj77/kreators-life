@@ -47,3 +47,18 @@ export const feeCents = (v: string): number => {
   const c = typedCents(v);
   return Number.isInteger(c) && c >= 0 ? c : Number.NaN;
 };
+
+/** Words `typedCents` cannot read ("5k", "1,2oo", a lone "." or "-"); an empty field is not one of them. */
+export const cannotRead = (v: string): boolean => v.trim() !== '' && Number.isNaN(typedCents(v));
+/** The first key of "-5", ".5" or ",5" (with the currency sign or spaces `typedCents` skips): a number still being typed. */
+const firstKey = (v: string): boolean => /^-?[.,]?$/.test(v.trim().replace(/[\s₹$€£]/g, ''));
+/**
+ * What a money field flags as it is typed: what `cannotRead` finds, except a lone minus, dot or comma, so no error flashes for one key.
+ * Its Save stays off on it anyway (Finance reads it as 0). Moved here from Finance (2026-12-01, round 12, the to-do list's r3-23).
+ */
+export const unreadable = (v: string): boolean => cannotRead(v) && !firstKey(v);
+/**
+ * The same for a fee (`feeCents`, which refuses a minus too): "5k" and "-5" flag, a lone ".", "," or "-" does not. Agency's monthly fee and a
+ * piece's fee flag with it, while `Number.isNaN(feeCents(v))` stays their Save gate, so a lone dot still cannot be saved.
+ */
+export const feeUnreadable = (v: string): boolean => Number.isNaN(feeCents(v)) && !firstKey(v);

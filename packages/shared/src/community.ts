@@ -18,6 +18,11 @@ export interface JournalEntry {
   updatedAt: string;
   /** The day it is filed on, in the person's own zone (the list sends it). */
   day?: string;
+  /**
+   * Written from the Journal's Your questions (2026-12-01, round 12): the question's words, read in the Worker from the key the entry keeps,
+   * for its owner only (never to AI chat). Null or absent for every other entry.
+   */
+  question?: string | null;
 }
 
 export const POST_CATEGORIES = ['Self care', 'Mindfulness', 'Stories', 'Support', 'Creative', 'Learning', 'Stress', 'Affirmation', 'Awareness'] as const;

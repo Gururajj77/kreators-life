@@ -77,19 +77,18 @@ export const lifePlanKey = (date: string) => ['session', date, 'plan', 'ways'] a
  * the step-4 review, after Emerging's own rest; `readAgain` below): the plan runs Life's summary again and reads up to a thousand open tasks
  * for the ways, and Home and Life already read the summary.
  */
-const PLAN_STALE_MS = 5 * 60 * 1000;
+export const PLAN_STALE_MS = 5 * 60 * 1000;
 const rested = (q: { state: { dataUpdatedAt: number } }) => Date.now() - q.state.dataUpdatedAt > PLAN_STALE_MS;
 /**
- * When a `useLifePlan` reader's mount, the tab's focus or a reconnect reads the plan again: once its rest is over, or at once while its last
- * read failed. (The life map's own parts on Pillars read the same key through `usePlan` in LifePlanMap.tsx with the client's defaults, and
- * query-core reads a query when any of its readers asks, so there a plan marked stale is read on the next mount, focus or reconnect.)
- * A read after a write that fails keeps the old answer, marked failed and with its old time, and the areas' parts draw nothing while it is,
+ * When a reader's mount, the tab's focus or a reconnect reads the plan again: once its rest is over, or at once while its last read failed.
+ * Every reader of the plan's key takes it, `useLifePlan` below and the life map's own parts (`usePlan` in LifePlanMap.tsx, since 2026-12-01,
+ * round 12), so no reader of the key reads it sooner than another. A read after a write that fails keeps the old answer, marked failed and with its old time, and the areas' parts draw nothing while it is,
  * so the rest alone left them blank for up to five minutes (the round-11 review). Never on `isInvalidated` alone, which every write's
  * `useRefreshAll` sets; a failed read sets it too, so the query counts as stale and the `true` here reads it. The reconnect takes it too,
  * since its default (`true` for a query of the online network mode) read a plan merely marked stale on every reconnect; query-core reads
  * all three through the same `shouldFetchOn`, so each needs the query stale as well as this rule's yes.
  */
-const readAgain = (q: { state: { status: string; dataUpdatedAt: number } }) => q.state.status === 'error' || rested(q);
+export const readAgain = (q: { state: { status: string; dataUpdatedAt: number } }) => q.state.status === 'error' || rested(q);
 
 /**
  * The life plan for the areas' parts (2026-11-29, step 4): every area's app, Life's Start here and rank tags and Home's line share this one

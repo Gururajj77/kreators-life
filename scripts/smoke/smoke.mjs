@@ -14517,6 +14517,9 @@ section('Pillar reference: signed in only, no claims');
   const CARE = 'This is a tradition, not medical advice. If something hurts or keeps coming back, see a doctor.';
   const NEVER = /(?<![\p{L}\p{N}])(?:heal|heals|healed|healing|cure|cures|curable|treat|treatment|therapy|remedy|prevent|detox|boost|immunity|unlock|unlocks|fix|proven|scientific|miracle|magic|calibrated|symptom|symptoms|energy|healthy|thyroid|migraine|palpitations|insomnia|anxiety|depression|trauma|cortisol|vagus|amygdala|nervous system|dota|carry|gameplay|heaven|kingdom|worship|satan|earthing|map of consciousness)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])God(?![\p{L}\p{N}])|[–—]/iu;
   const RP = await signup(`ref-reader-${stamp}@smoke.test`, `Lantern-pillars-${stamp}-ok`, 'Reference reader');
+  // The card asks for an email and setup done (2026-12-01, round 12, to-do inline-894; "Round 12 to-dos, server" checks the refusals), so
+  // the reader finishes setup first.
+  await api('POST', '/onboarding/setup', { identities: ['student'], goals: ['learn'], blockers: [] }, RP.token);
   const visitor = await api('GET', '/pillars/self/reference');
   check('reference: a visitor with no session gets 401 and no words', visitor.status === 401 && !JSON.stringify(visitor.json).includes('Chakra'), visitor.status);
   for (const key of SEVEN) {

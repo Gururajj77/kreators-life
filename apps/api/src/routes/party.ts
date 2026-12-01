@@ -376,7 +376,8 @@ party.put('/events/:id/attendee-code', async (c) => {
   if (row.status === 'cancelled') return c.json({ error: 'This event was cancelled.' }, 400);
   const body = await c.req.json<{ xp?: unknown; code?: unknown; fresh?: unknown }>().catch(() => ({}) as Record<string, never>);
   const prev = await codeOf(db, 'party', row.id);
-  const set = await setEventCode(db, 'party', row.id, row.starts_at, user.id, body);
+  // The host's own words are checked against the host's other events (attendee.ts, round 12), whoever sets it.
+  const set = await setEventCode(db, 'party', row.id, row.starts_at, user.id, body, false, row.host_user_id);
   if ('error' in set) return c.json({ error: set.error }, set.status);
   await audit(db, user.id, 'attendee_code.set', 'event', row.id, prev ? { xp: prev.xp } : '', { xp: set.row.xp, newCode: set.row.code !== prev?.code });
   const n = await db.prepare(`SELECT ${seatsTaken('?1')} AS n`).bind(row.id).first<{ n: number }>();

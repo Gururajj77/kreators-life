@@ -304,7 +304,7 @@ circles.put('/events/:id/attendee-code', async (c) => {
   if (row.status === 'cancelled') return c.json({ error: 'This circle was cancelled.' }, 400);
   const body = await c.req.json<{ xp?: unknown; code?: unknown; fresh?: unknown }>().catch(() => ({}) as Record<string, never>);
   const prev = await codeOf(db, 'circles', row.id);
-  const set = await setEventCode(db, 'circles', row.id, row.starts_at, user.id, body);
+  const set = await setEventCode(db, 'circles', row.id, row.starts_at, user.id, body, false, row.created_by ?? user.id);
   if ('error' in set) return c.json({ error: set.error }, set.status);
   await audit(db, user.id, 'attendee_code.set', 'circle', row.id, prev ? { xp: prev.xp } : '', { xp: set.row.xp, newCode: set.row.code !== prev?.code });
   const seated = await db.prepare('SELECT COUNT(*) AS n FROM circle_members m JOIN circle_groups g ON g.id = m.group_id WHERE g.event_id = ?').bind(row.id).first<{ n: number }>();

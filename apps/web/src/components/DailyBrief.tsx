@@ -6,6 +6,17 @@ import { Check } from 'lucide-react';
 import { api } from '../lib/api';
 import { setBriefFolded, useBriefFolded } from '../lib/briefFold';
 import { HomeStartHereSlot } from './AreaPanelSlot';
+import { lazyNamed } from '../lib/lazy';
+import { Suspense } from 'react';
+import type { HomeBand } from './band/HomeBandLine';
+
+// Home's band line (2026-12-01, round 12, workflow C): its own small chunk with the band's words, fetched only for a band user.
+const HomeBandLine = lazyNamed(() => import('./band/HomeBandLine'), 'HomeBandLine');
+/** The brief's band facts, read from the answer wherever the server puts them (on the brief, or beside it). */
+const bandOf = (d: unknown): HomeBand | null => {
+  const o = d as { brief?: { band?: HomeBand | null }; band?: HomeBand | null } | null;
+  return o?.brief?.band ?? o?.band ?? null;
+};
 import { Icon } from './Icon';
 import { Skeleton } from './Skeleton';
 import { useAuthed, useMe } from '../lib/queries';
@@ -123,6 +134,13 @@ export function DailyBrief({ date, hour }: { date: string; hour: number }) {
             {/* Start here (2026-11-29, the life plan's step 4): the area ranked first today and its next step, from the plan's own read (lazy, its
                 own chunk), never from the brief's, so the brief's reads are as they were. Only while Life or that area's app is on. */}
             <HomeStartHereSlot />
+            {/* A band user's one line (2026-12-01, round 12; plan-final section 4), where Start here sits for everyone else: tonight's or this
+                morning's reflection waiting, and the circle in words. Only while the brief carries a band. */}
+            {bandOf(d) && (
+              <Suspense fallback={null}>
+                <HomeBandLine band={bandOf(d)!} />
+              </Suspense>
+            )}
             {d.brief.coach && <Lines title="Your students" lines={d.brief.coach} label="Your students" />}
             {d.brief.team && <Lines title="For the team" lines={d.brief.team} label="For the team" />}
           </div>

@@ -8,7 +8,7 @@ import { useAuthed } from '../lib/queries';
 import { Button } from './Button';
 import { Fold } from './Fold';
 import { Sheet } from './Sheet';
-import { feeCents, FIELD, RED_YES } from '../lib/ui';
+import { feeCents, feeUnreadable, FIELD, RED_YES } from '../lib/ui';
 import { FieldLabel } from './Field';
 import { useCopy } from '../lib/clipboard';
 import { PasswordField, ShownOnce } from './ClientPassword';
@@ -281,8 +281,8 @@ function ClientForm({ client, onClose }: { client: AgencyClient | null; onClose:
 
       <div className="grid gap-sm md:grid-cols-2">
         <FieldLabel className="mt-sm" label={`Retainer a month, in ${currency}`} hint={COPY.money}>
-          <input inputMode="decimal" value={retainer} onChange={(e) => setRetainer(e.target.value)} aria-invalid={badRetainer || undefined} className={FIELD} />
-          <ErrorLine e={badRetainer ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
+          <input inputMode="decimal" value={retainer} onChange={(e) => setRetainer(e.target.value)} aria-invalid={feeUnreadable(retainer) || undefined} className={FIELD} />
+          <ErrorLine e={feeUnreadable(retainer) ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
         </FieldLabel>
         <FieldLabel className="mt-sm" label="Deliverables a month">
           <input inputMode="numeric" value={pieces} onChange={(e) => setPieces(e.target.value)} className={FIELD} />

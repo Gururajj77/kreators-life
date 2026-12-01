@@ -1,7 +1,31 @@
 import { DEFAULT_ZONE } from '@kreators/shared';
 import { CHECK_NOTE, checkDueOn, checkReminderStep } from '@kreators/shared/lifePlan';
-import { dayInZone, noteStmt } from './db';
+import { BAND_HALF_TITLE, circleFrom, circleWords, parseCircle } from '@kreators/shared/bandPath';
+import { dayInZone, noteStmt, shiftDate } from './db';
 import type { Turn } from './cronTick';
+
+/**
+ * A band user's monthly check (2026-12-01, round 12, workflow C): the same note on the due day, in words for the band finder's quick picks
+ * (the lead's call), and a halfway note fifteen days before it (plan-final 6; the lead's call 15), its body the circle's best so far in the
+ * app's own words (`circleWords`), never a word of the founder's table. `check_remind_at` points at the halfway day's nine first, then the due
+ * day's (`checkReminderStep`'s `half`).
+ */
+export const CHECK_NOTE_BAND = { ...CHECK_NOTE, body: 'A few quick picks, then see what changed.' } as const;
+/** Days before the due day the halfway note goes. */
+export const BAND_HALF_DAYS = 15;
+/** The halfway day of a check due on `due` (YYYY-MM-DD). */
+export const halfwayDay = (due: string): string => shiftDate(due, -BAND_HALF_DAYS);
+/** The halfway note's body: the circle's best so far, from the stored counts alone (every quarter counted, since the cron reads no app access). */
+export function halfNoteBody(circleJson: string | null | undefined): string {
+  let best: unknown = null;
+  try {
+    best = circleJson ? JSON.parse(circleJson) : null;
+  } catch {
+    best = null;
+  }
+  const { view } = circleFrom({ see: 0, notice: 0, practise: 0, live: 0 }, parseCircle(best), { notice: false, practise: false });
+  return circleWords(view.share);
+}
 
 /**
  * The life plan's monthly check reminder (2026-11-30, its step 5), a job in the cron's list. Owner only: each person's own checks and
@@ -30,6 +54,8 @@ interface Row {
   check_remind_at: string;
   last_at: string | null;
   next_monthly: string | null;
+  /** The open band stage as `<id>|<circle_json>`, or null for someone the band finder has not placed. */
+  band_stage: string | null;
 }
 
 export async function remindLifeChecks(db: D1Database, now: Date, windowMin: number, turn: Turn): Promise<number> {
@@ -37,7 +63,8 @@ export async function remindLifeChecks(db: D1Database, now: Date, windowMin: num
     .prepare(
       `SELECT u.id AS user_id, u.timezone, u.check_remind_at,
               (SELECT a.created_at FROM assessments a WHERE a.user_id = u.id ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS last_at,
-              (SELECT k.next_monthly FROM contracts k WHERE k.user_id = u.id ORDER BY k.signed_at DESC, k.rowid DESC LIMIT 1) AS next_monthly
+              (SELECT k.next_monthly FROM contracts k WHERE k.user_id = u.id ORDER BY k.signed_at DESC, k.rowid DESC LIMIT 1) AS next_monthly,
+              (SELECT s.id || '|' || COALESCE(s.circle_json, '') FROM band_stages s WHERE s.user_id = u.id AND s.ended_at IS NULL) AS band_stage
        FROM users u WHERE u.check_remind_at IS NOT NULL AND u.check_remind_at <= ? ORDER BY u.check_remind_at LIMIT ?`,
     )
     .bind(now.toISOString(), A_TICK)
@@ -47,9 +74,10 @@ export async function remindLifeChecks(db: D1Database, now: Date, windowMin: num
     const zone = r.timezone || DEFAULT_ZONE;
     const today = dayInZone(zone, now);
     // No check any more (an erase took them): nothing to remind, so the row is left alone from now on.
-    if (!r.last_at) return { r, send: null, remindAt: null };
+    if (!r.last_at) return { r, send: null, sendHalf: null, remindAt: null };
     const day = checkDueOn({ lastCheckDay: dayInZone(zone, new Date(r.last_at)), nextMonthly: r.next_monthly, today });
-    return { r, ...checkReminderStep({ due: day, today, now, zone, windowMin, contract: Boolean(r.next_monthly) }) };
+    const step = checkReminderStep({ due: day, today, now, zone, windowMin, contract: Boolean(r.next_monthly), half: r.band_stage !== null });
+    return { r, send: step.send, sendHalf: step.sendHalf ?? null, remindAt: step.remindAt };
   });
   const share = await turn();
   // A full read may have left people behind it: say so, so the reminders' window reaches back to when the ticks fell behind (cron.ts) and
@@ -59,15 +87,22 @@ export async function remindLifeChecks(db: D1Database, now: Date, windowMin: num
   // Each person's claim and note are one group, and a group never splits across two batches.
   const groups: D1PreparedStatement[][] = [];
   const isNote = new Set<D1PreparedStatement>();
-  for (const { r, send, remindAt } of rows) {
+  for (const { r, send, sendHalf, remindAt } of rows) {
     // The claim: only from the value read, so a check kept in between (which sets its own time) is never written over.
     const group = [db.prepare('UPDATE users SET check_remind_at = ? WHERE id = ? AND check_remind_at = ?').bind(remindAt, r.user_id, r.check_remind_at)];
+    // Each note lands only with the claim and only while no newer check was kept, under its fixed id, so a day is sent once.
+    const guard = { sql: 'changes() = 1 AND NOT EXISTS (SELECT 1 FROM assessments a WHERE a.user_id = ? AND a.created_at > ?)', bind: [r.user_id, r.last_at] };
     if (send) {
+      const words = r.band_stage !== null ? CHECK_NOTE_BAND : CHECK_NOTE;
       // note-link: /session?check=monthly
-      const note = noteStmt(db, { id: `life-check-${r.user_id}-${send}`, userId: r.user_id, kind: 'reminder', title: CHECK_NOTE.title, body: CHECK_NOTE.body, link: CHECK_NOTE.link }, 'once', {
-        sql: 'changes() = 1 AND NOT EXISTS (SELECT 1 FROM assessments a WHERE a.user_id = ? AND a.created_at > ?)',
-        bind: [r.user_id, r.last_at],
-      });
+      const note = noteStmt(db, { id: `life-check-${r.user_id}-${send}`, userId: r.user_id, kind: 'reminder', title: words.title, body: words.body, link: words.link }, 'once', guard);
+      isNote.add(note);
+      group.push(note);
+    } else if (sendHalf && r.band_stage !== null) {
+      // A band user's halfway note (2026-12-01, round 12, workflow C): the circle's best so far in the app's words, linking to Pillars.
+      const circle = r.band_stage.slice(r.band_stage.indexOf('|') + 1);
+      // note-link: /tower
+      const note = noteStmt(db, { id: `band-half-${r.user_id}-${sendHalf}`, userId: r.user_id, kind: 'reminder', title: BAND_HALF_TITLE, body: halfNoteBody(circle || null), link: '/tower' }, 'once', guard);
       isNote.add(note);
       group.push(note);
     }

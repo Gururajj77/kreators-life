@@ -322,7 +322,9 @@ export function Today() {
   const blocks = dayPlan?.blocks ?? [];
   const lead = tpl.template?.lead ?? 'servant_leader';
   // The life plan's focus pillars (2026-11-30, its step 6) come right after the lead pillar and its second under By context, as on the server.
-  const context = { lead, second: tpl.template?.second ?? null, slots, blocks, focus: data?.focus ?? [] };
+  // With a band (2026-12-01, round 12, workflow C 3.8): By context puts the band first and Yourself next, ahead of the day's lead pillar,
+  // inside each priority, as the server's six do (GET /today's `band`, the open stage's relationship; null without one, and nothing moves).
+  const context = { lead, second: tpl.template?.second ?? null, slots, blocks, focus: data?.focus ?? [], band: data?.band ?? null };
   const grouped = isGrouped(sort) ? sort : null;
   const sorts = TASK_SORTS;
   const byArea = inArea(area);
@@ -672,33 +674,6 @@ export function Today() {
             {filtersOn && <TagChips chips={chips} onRemove={removeChip} onClear={() => { clearFilters(); sayStatus('Filters cleared. Showing every task.'); }} heading="tasks-heading" />}
             {/* The Unfinished view is a filter, not a sort (its boxes go by priority), so the note says only the kind of day while it is on. */}
             <DayTypeNote template={tpl.template} contextual={!openView && tab === 'today' && tpl.contextual} failed={tpl.failed} ownSort={!openView && tab === 'today' && ownSort && ownSort !== 'context' ? (TASK_SORTS.find((s) => s.key === ownSort)?.name.replace(/^By /, '').toLowerCase() ?? null) : null} />
-            {/* The controls above (kind of day, sort, the note) end here: a wider gap before the day's own content. */}
-            {view.shows('month') && (
-              <Fold id="month-calendar" className="mt-md" title="Month calendar">
-                <Suspense fallback={<Skeleton className="h-[320px]" />}>
-                  <TaskMonth today={date} />
-                </Suspense>
-              </Fold>
-            )}
-            {/* Your day (the time plan and the blocks) belongs to the Today tab; View can hide it. */}
-            {(tab === 'today' || openView) && view.shows('yourDay') && (
-              <div>
-                {data.timePlan.plannedMin + data.timePlan.doneMin > 0 && (
-                  <div className="mt-xs rounded-tile bg-card p-sm shadow-toy-soft" role="group" aria-label="Time plan">
-                    <div className="flex items-baseline justify-between gap-sm">
-                      <p className="m-0 text-subhead font-semibold">
-                        {data.timePlan.doneMin > 0 ? `${data.timePlan.doneMin} of ${data.timePlan.doneMin + data.timePlan.plannedMin} min done` : `${data.timePlan.plannedMin} min planned`}
-                      </p>
-                      <p className="m-0 text-caption text-ink-soft">{data.timePlan.timed > 0 ? `${data.timePlan.timed} with a set time` : 'no set times yet'}</p>
-                    </div>
-                    <div className="mt-xs h-[8px] overflow-hidden rounded-pill bg-line" aria-hidden="true">
-                      <div className="h-full rounded-pill bg-r4" style={{ width: `${Math.round((data.timePlan.doneMin / Math.max(1, data.timePlan.doneMin + data.timePlan.plannedMin)) * 100)}%` }} />
-                    </div>
-                  </div>
-                )}
-                <DayBlocks tasks={tasks.filter((t) => openDay(t) === date)} day={dayPlan} loose={data?.looseTasks} looseTotal={data?.looseTotal} />
-              </div>
-            )}
             {/* Every task row from here to Done today filters by its tags when one is tapped (lib/taskTagFilter.ts); Hidden tasks below stays whole. */}
             <TagFilterContext.Provider value={tagFilter}>
             <TagFilterHint />
@@ -763,6 +738,41 @@ export function Today() {
               <Fold className="mt-xs" title={`${restWaiting} more waiting`} defaultOpen={Boolean(focusTask) && !tasks.some((t) => t.id === focusTask)}>
                 <MoreWaiting date={date} area={area} tags={tagsKey} open={openPick} tab={openView ? '' : 'today'} group={grouped !== null || openView} ask={grouped !== null || openView ? '' : (ownSort ?? '')} sort={openView ? 'priority' : sort} context={context} queue={queue} onToggle={tick} focusTask={focusTask} />
               </Fold>
+            )}
+            {/* Under the list and its "N more waiting" (2026-12-01, round 12, the load audit's item 15, r11-36): Your day (the time plan and the
+                blocks) and the month calendar, so the day's own tasks come right after the controls. Their anchors still land (#your-day,
+                #month-calendar) and View still hides each. Outside the tag filter: their rows stay plain marks, as before. */}
+            {(((tab === 'today' || openView) && view.shows('yourDay')) || view.shows('month')) && (
+            <TagFilterContext.Provider value={null}>
+              <div className="mt-md">
+                {/* Your day (the time plan and the blocks) belongs to the Today tab; View can hide it. */}
+                {(tab === 'today' || openView) && view.shows('yourDay') && (
+                  <div>
+                    {data.timePlan.plannedMin + data.timePlan.doneMin > 0 && (
+                      <div className="mt-xs rounded-tile bg-card p-sm shadow-toy-soft" role="group" aria-label="Time plan">
+                        <div className="flex items-baseline justify-between gap-sm">
+                          <p className="m-0 text-subhead font-semibold">
+                            {data.timePlan.doneMin > 0 ? `${data.timePlan.doneMin} of ${data.timePlan.doneMin + data.timePlan.plannedMin} min done` : `${data.timePlan.plannedMin} min planned`}
+                          </p>
+                          <p className="m-0 text-caption text-ink-soft">{data.timePlan.timed > 0 ? `${data.timePlan.timed} with a set time` : 'no set times yet'}</p>
+                        </div>
+                        <div className="mt-xs h-[8px] overflow-hidden rounded-pill bg-line" aria-hidden="true">
+                          <div className="h-full rounded-pill bg-r4" style={{ width: `${Math.round((data.timePlan.doneMin / Math.max(1, data.timePlan.doneMin + data.timePlan.plannedMin)) * 100)}%` }} />
+                        </div>
+                      </div>
+                    )}
+                    <DayBlocks tasks={tasks.filter((t) => openDay(t) === date)} day={dayPlan} loose={data?.looseTasks} looseTotal={data?.looseTotal} />
+                  </div>
+                )}
+                {view.shows('month') && (
+                  <Fold id="month-calendar" className="mt-xs" title="Month calendar">
+                    <Suspense fallback={<Skeleton className="h-[320px]" />}>
+                      <TaskMonth today={date} />
+                    </Suspense>
+                  </Fold>
+                )}
+              </div>
+            </TagFilterContext.Provider>
             )}
             {/* The task just ticked, offered back; always in the tree so a reader hears it. */}
             <div role="status" className={lastTick ? 'mt-xs flex flex-wrap items-center gap-xs text-subhead text-ink-soft' : 'sr-only'}>

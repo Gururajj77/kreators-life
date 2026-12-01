@@ -977,19 +977,20 @@ admin.put('/attendee-codes/:app/:id', async (c) => {
   let before: unknown = '';
   let after: unknown = '';
   if (app === 'run') {
-    const run = await db.prepare('SELECT id, starts_at, xp, code, status FROM runs WHERE id = ?').bind(id).first<{ id: string; starts_at: string; xp: number; code: string; status: string }>();
+    const run = await db.prepare('SELECT r.id, r.starts_at, r.xp, r.code, r.status, k.host_user_id AS host FROM runs r LEFT JOIN run_clubs k ON k.id = r.club_id WHERE r.id = ?').bind(id).first<{ id: string; starts_at: string; xp: number; code: string; status: string; host: string | null }>();
     if (!run) return c.json({ error: 'not found' }, 404);
     if (run.status === 'cancelled') return c.json({ error: 'This run was cancelled.' }, 400);
-    const set = await setRunCode(db, run, body);
+    // A typed word is checked against the club host's other events, as the host's own change is (attendee.ts, round 12).
+    const set = await setRunCode(db, run, body, run.host);
     if ('error' in set) return c.json({ error: set.error }, set.status);
     before = { xp: run.xp };
     after = { xp: set.xp, newCode: set.code !== run.code };
   } else if (app === 'party' || app === 'circles') {
-    const row = await db.prepare(app === 'party' ? 'SELECT id, starts_at, status FROM events WHERE id = ?' : 'SELECT id, starts_at, status FROM circle_events WHERE id = ?').bind(id).first<{ id: string; starts_at: string; status: string }>();
+    const row = await db.prepare(app === 'party' ? 'SELECT id, starts_at, status, host_user_id AS host FROM events WHERE id = ?' : 'SELECT id, starts_at, status, created_by AS host FROM circle_events WHERE id = ?').bind(id).first<{ id: string; starts_at: string; status: string; host: string | null }>();
     if (!row) return c.json({ error: 'not found' }, 404);
     if (row.status === 'cancelled') return c.json({ error: 'This event was cancelled.' }, 400);
     const prev = await db.prepare('SELECT xp, code FROM attendee_codes WHERE app = ? AND thing_id = ?').bind(app, id).first<{ xp: number; code: string }>();
-    const set = await setEventCode(db, app, id, row.starts_at, actorOf(c), body);
+    const set = await setEventCode(db, app, id, row.starts_at, actorOf(c), body, false, row.host);
     if ('error' in set) return c.json({ error: set.error }, set.status);
     before = prev ? { xp: prev.xp } : '';
     after = { xp: set.row.xp, newCode: set.row.code !== prev?.code };

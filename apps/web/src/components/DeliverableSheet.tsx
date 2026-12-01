@@ -31,7 +31,7 @@ import { StatusTag } from './StatusTag';
 import { CardHead } from './CardHead';
 import { useAgencyCan } from '../lib/agencyWorkspace';
 import { Toggle } from './Toggle';
-import { feeCents, FIELD } from '../lib/ui';
+import { feeCents, feeUnreadable, FIELD } from '../lib/ui';
 import { FieldLabel } from './Field';
 import { StickyAction } from './StickyAction';
 import { ErrorLine } from './ErrorLine';
@@ -199,8 +199,8 @@ function Form({ item, clientId, clients, onClose }: { item: AgencyDeliverable | 
         </FieldLabel>
         {showFee && (
           <FieldLabel className="mt-sm" label="Fee" hint={COPY.feeHint}>
-            <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} aria-invalid={badFee || undefined} className={FIELD} />
-            <ErrorLine e={badFee ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
+            <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} aria-invalid={feeUnreadable(fee) || undefined} className={FIELD} />
+            <ErrorLine e={feeUnreadable(fee) ? 'Type the amount as a number, like 4000 or 4,000.50.' : null} className="mt-xs" />
           </FieldLabel>
         )}
         {!member && (

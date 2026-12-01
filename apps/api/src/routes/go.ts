@@ -731,6 +731,8 @@ webhooks.post('/meta', async (c) => {
       for (const entry of payload.entry ?? []) {
         for (const ch of entry.changes ?? []) {
           if (ch.field !== 'comments' || !ch.value?.id || !ch.value.text) continue;
+          // No owner: an Auto-DM fires only for the verified owner of the Instagram account the comment came on (`entry.id`), and with no
+          // per-creator Meta linking yet that is nobody, so this fires nothing (growth.ts, 2026-12-01, round 12, to-do r3-16).
           await handleComment(db, c.env, null, { id: ch.value.id, text: ch.value.text, mediaExternalId: ch.value.media?.id ?? null, fromId: ch.value.from?.id ?? 'unknown', fromHandle: ch.value.from?.username ?? '' });
         }
       }

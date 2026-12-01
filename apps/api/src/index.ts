@@ -21,6 +21,7 @@ import { admin } from './routes/admin';
 import { wellbeing } from './routes/wellbeing';
 import { fitness } from './routes/fitness';
 import { journal } from './routes/journal';
+import { reflection } from './routes/reflection';
 import { inbox } from './routes/inbox';
 import { manageResources, resources } from './routes/resources';
 import { community, moderate } from './routes/community';
@@ -68,6 +69,7 @@ import { run } from './routes/run';
 import { strategist } from './routes/strategist';
 import { session } from './routes/session';
 import { band } from './routes/band';
+import { bandPath } from './routes/bandPath';
 import { assistantRoutes } from './routes/assistant';
 import { feelings } from './routes/feelings';
 import { credits } from './routes/credits';
@@ -97,7 +99,7 @@ import { logger, writeClientError, writeLog } from './logs';
 import { blockedPath, originAllowed, PAGE_HEADERS, TOKEN_PAGE } from './headers';
 import { countingD1, guardedFetch, newTally, noteTick } from './d1Guard';
 import { batchedReads } from './d1Batch';
-import { EMAIL_FIRST, emailFirst } from './emailFirst';
+import { EMAIL_FIRST, EMAIL_FIRST_ERROR, emailFirst } from './emailFirst';
 import { afterAnswer, bearerOf, evictedWhy, refusedSession, sessionKey, sessionRow, touchDue, touchSession, userOf } from './sessions';
 
 const app = new Hono<AppEnv>().basePath('/api');
@@ -281,6 +283,14 @@ app.use('*', async (c, next) => {
 // An account with no email (a device session) makes nothing other people can see (emailFirst.ts, 2026-11-29): one list, refused here before
 // the per-person limits, so a refusal spends none of them. Its own apps never reach this.
 for (const r of EMAIL_FIRST) app.on(r.method, r.path, emailFirst(r.when));
+// A pillar's 7RP reference asks for an email and setup done (2026-12-01, round 12, to-do inline-894; before Invite only is switched off): a
+// device session or an account mid-setup is refused here, before its limit and before the card's words are loaded, so nothing of it is built.
+app.get('/pillars/:key/reference', async (c, next) => {
+  const user = c.get('user');
+  if (!user.email) return c.json({ error: EMAIL_FIRST_ERROR, reason: 'email' }, 403);
+  if (!user.onboarded_at) return c.json({ error: 'Finish setting up first. The 7RP reference opens once your setup is done.' }, 403);
+  return next();
+});
 // The rest of the limits, per person. Same file.
 for (const r of ROUTE_LIMITS) if (!isOpenDoor(r.path)) app.on(r.method, r.path, rateLimit(r.limit, r.by, r.when));
 app.use('*', objectBodyOnly);
@@ -307,6 +317,8 @@ app.route('/onboarding', onboarding);
 app.route('/session', session);
 // The band finder (2026-12-01, round 12): core, behind its own gate (a super admin, the pilot, or everyone once Admin opens it), routes/band.ts.
 app.route('/band', band);
+// The band's path (2026-12-01, round 12, workflow C): Pillars' and Your plan's read, See it, moving on; core, keyed on an open band stage, routes/bandPath.ts.
+app.route('/band', bandPath);
 app.route('/nodes', nodes);
 // A pillar page's 7RP reference (2026-11-30): the founder's table, read only by someone signed in, core (pillarReference.ts).
 app.route('/pillars', pillars);
@@ -326,6 +338,9 @@ app.route('/cards', cards);
 app.route('/discover', discover);
 app.route('/wellbeing', wellbeing);
 app.route('/fitness', fitness);
+// The Journal's morning and evening cards and Your questions (2026-12-01, round 12), before the rest of the Journal so its paths are never read
+// as an entry's id. Under /journal, so Journal's switch gates them and their log lines stay private (routes/reflection.ts).
+app.route('/journal/reflection', reflection);
 app.route('/journal', journal);
 app.route('/inbox', inbox);
 app.route('/resources', resources);
@@ -465,7 +480,12 @@ const WELL_KNOWN_TYPES: Readonly<Record<string, string>> = Object.assign(Object.
  */
 async function wellKnown(req: Request, env: Env, pathname: string): Promise<Response> {
   const missing = () => withPageHeaders(new Response('not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } }));
-  if (!env.ASSETS || (req.method !== 'GET' && req.method !== 'HEAD')) return missing();
+  if (req.method !== 'GET' && req.method !== 'HEAD') return missing();
+  if (pathname === '/.well-known/security.txt') {
+    const text = securityTxt(env);
+    return text ? withPageHeaders(new Response(req.method === 'HEAD' ? null : text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } })) : missing();
+  }
+  if (!env.ASSETS) return missing();
   const headers = new Headers(req.headers);
   headers.delete('If-None-Match');
   headers.delete('If-Modified-Since');
@@ -475,6 +495,22 @@ async function wellKnown(req: Request, env: Env, pathname: string): Promise<Resp
   const type = WELL_KNOWN_TYPES[pathname];
   if (type) out.headers.set('Content-Type', type);
   return out;
+}
+
+/** How far ahead security.txt says it expires (RFC 9116 advises under a year): about six months, worked out on each answer. */
+const SECURITY_TXT_DAYS = 180;
+/**
+ * /.well-known/security.txt (2026-12-01, round 12, to-do r3-11): where to report a security problem, built from the business's own email
+ * (`BUSINESS_EMAIL`, a Worker variable, never written in code), with `Expires` about six months ahead, `Canonical` from PUBLIC_URL (else
+ * https://kreators.app) and `Preferred-Languages: en`. No `Policy:` line until a real disclosure policy exists. Null while the email is unset
+ * or not an email, so the address answers a real 404 and never an invented contact.
+ */
+function securityTxt(env: Env, now = new Date()): string | null {
+  const email = (env.BUSINESS_EMAIL ?? '').trim();
+  if (!/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) return null;
+  const base = (env.PUBLIC_URL || 'https://kreators.app').replace(/[\r\n]/g, '').replace(/\/+$/, '');
+  const expires = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + SECURITY_TXT_DAYS)).toISOString();
+  return [`Contact: mailto:${email}`, `Expires: ${expires}`, 'Preferred-Languages: en', `Canonical: ${base}/.well-known/security.txt`, ''].join('\n');
 }
 
 /** One request: the binding gathers independent reads into one round trip (d1Batch.ts). */

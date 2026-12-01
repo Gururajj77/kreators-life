@@ -682,6 +682,18 @@ export const BUILD_SECTIONS: readonly BuildSection[] = [
         checks: ['smoke: All tables', 'smoke: All tables: edit and delete for the owner', 'packages/shared/src/dataTables.actions.test.ts', 'packages/shared/src/dataTables.essentials.test.ts', 'packages/shared/src/dataTables.reflection.test.ts', 'packages/shared/src/dataTables.creation.test.ts', 'packages/shared/src/dataTables.contribution.test.ts', 'packages/shared/src/dataTables.connectionActions.test.ts', 'packages/shared/src/dataTables.test.ts', 'packages/shared/src/dataTables.store.test.ts', 'packages/shared/src/dataTables.work.test.ts', 'packages/shared/src/dataTables.events.test.ts', 'packages/shared/src/dataTables.connection.test.ts', 'packages/shared/src/dataTables.you.test.ts'],
       },
       {
+        // 2026-12-01, round 12 (the to-do list's r45-11): the Brain dump and the day in your apps, built on 2026-11-29, had no card.
+        title: 'Brain dump and the day in your apps',
+        route: '/today, /journal',
+        visual: 'blocks',
+        items: [
+          ['Brain dump: dump a task, tick it off with no xp, sort it into a project, From your brain dump in Plan my week', 'ok'],
+          ['Today in your apps on Daily and Journal, This day in your apps on a past day', 'ok'],
+        ],
+        files: ['apps/web/src/components/BrainDump.tsx', 'apps/api/src/routes/brainDump.ts', 'packages/shared/src/brainDump.ts', 'apps/web/src/components/DayLinks.tsx', 'apps/api/src/routes/dayLinks.ts', 'packages/shared/src/dayLinks.ts'],
+        checks: ['smoke: Day links: Journal and Daily', 'smoke: Brain dump: dump, tick, sort, plan my week, tables', 'smoke: Brain dump: a sort keeps no words, the counts read what they show'],
+      },
+      {
         title: 'Fitness',
         route: '/fitness, /run',
         visual: 'blocks',

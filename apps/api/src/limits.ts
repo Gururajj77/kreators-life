@@ -94,6 +94,8 @@ export const LIMITS = {
   prefs: { max: 240, windowSec: 3600 },
   /** Gratitude for the day on Journal, saved as the person types (one save 800 ms after the last change), so a few dozen saves a day. */
   gratitude: { max: 240, windowSec: 3600 },
+  /** The Journal's morning and evening cards (round 12): a pick and a line a card, kept one tap at a time, so a few saves a day. */
+  reflection: { max: 240, windowSec: 3600 },
   /**
    * Reading Emerging (GET /insights and /insights/dashboard), per person. Every screen shares one cached answer per device day (2026-11-05),
    * so a person asks a few times an hour; stepping through periods on the page (2026-11-07) asks twice a step, so someone looking back over a
@@ -436,6 +438,9 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/journal/gratitude/:day/another', limit: 'gratitude' },
   { method: 'POST', path: '/journal/gratitude/:day/pick', limit: 'gratitude' },
   { method: 'PUT', path: '/journal/gratitude-settings', limit: 'gratitude' },
+  // The Journal's morning and evening cards (round 12). Its two GETs have none: one person's few lines a day, read again after every write.
+  { method: 'PUT', path: '/journal/reflection/:day', limit: 'reflection' },
+  { method: 'DELETE', path: '/journal/reflection/:day', limit: 'reflection' },
   { method: 'PATCH', path: '/wellbeing/focus/:id', limit: 'prefs' },
   { method: 'POST', path: '/wellbeing/focus', limit: 'prefs' },
   { method: 'DELETE', path: '/wellbeing/focus/:id', limit: 'prefs' },
@@ -475,6 +480,8 @@ export const ROUTE_LIMITS: readonly {
   { method: 'PUT', path: '/session/way', limit: 'prefs' },
   // Change the order of the five areas from the life map, a signed plan included (2026-12-01): one guarded write of the area inputs.
   { method: 'PUT', path: '/session/areas', limit: 'prefs' },
+  // Change my deal (2026-12-01, round 12): the days a week, the check-in time and what a short week costs, an everyday settings save.
+  { method: 'PUT', path: '/session/contract', limit: 'prefs' },
   { method: 'GET', path: '/session/progress', limit: 'insights' },
   // A yes to the live call: a paid service, so it shares the checkout budget (a provider order is made only while payments are live).
   { method: 'POST', path: '/session/call', limit: 'checkout' },
@@ -514,6 +521,13 @@ export const ROUTE_LIMITS: readonly {
   { method: 'POST', path: '/band/checks', limit: 'setup' },
   { method: 'PUT', path: '/band/checks/:id/confirm', limit: 'setup' },
   { method: 'PUT', path: '/band/checks/:id/marker', limit: 'prefs' },
+  // The band's path (2026-12-01, round 12, workflow C): the See it lines as the finder's words, its pick, the offer's answer and a moved
+  // stage's marker as preferences, and moving on as a step of the session (`setup`). GET /band/path has none, like GET /session.
+  { method: 'GET', path: '/band/see', limit: 'bandWords' },
+  { method: 'POST', path: '/band/see', limit: 'prefs' },
+  { method: 'POST', path: '/band/move', limit: 'setup' },
+  { method: 'PUT', path: '/band/stages/:id/stay', limit: 'prefs' },
+  { method: 'PUT', path: '/band/stages/:id/marker', limit: 'prefs' },
   // All tables (2026-11-13): reads per person, a download its own count (by the hour, then by the day: each row is its own check, the hourly
   // first, so a download it refuses never spends a day's place), and a change or an archive action as a preference (the route it is sent to
   // keeps its own limit too).

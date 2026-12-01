@@ -82,7 +82,14 @@ export interface BandWord {
 export const BAND_WORD_STEPS = [
   { key: 'sets', prefix: 't', title: 'Sets of three, most and least like you' },
   { key: 'words', prefix: 'w', title: 'How a good friend would describe you' },
+  // Workflow C (2026-12-01, the founder: "mix and match more types of questions", "questions that directly answer how or where a person
+  // operates most of the time and where they feel stuck", "what about insecurities and probable questions list generated for journals").
+  { key: 'pairs', prefix: 'pr', title: 'This or that' },
   { key: 'situation', prefix: 's', title: 'A real situation' },
+  { key: 'scale', prefix: 'sc', title: 'How much a line sounds like you' },
+  { key: 'bands', prefix: 'bl', title: 'The seven bands, one plain line each' },
+  { key: 'direct', prefix: 'd', title: 'Where you spend your days, and where you feel stuck' },
+  { key: 'carry', prefix: 'in', title: 'What you carry' },
   { key: 'feelings', prefix: 'f', title: 'The feeling that comes up most' },
   { key: 'marker', prefix: 'm', title: 'Where you sit inside your band' },
   { key: 'reveal', prefix: 'r', title: 'The reveal' },
@@ -91,6 +98,7 @@ export const BAND_WORD_STEPS = [
   { key: 'morning', prefix: 'jm', title: 'The Journal’s morning card' },
   { key: 'evening', prefix: 'je', title: 'The Journal’s evening card' },
   { key: 'questions', prefix: 'jq', title: 'His ten questions, shortened' },
+  { key: 'carryQuestions', prefix: 'ji', title: 'Your questions, from what you carry' },
 ] as const;
 export type BandWordStep = (typeof BAND_WORD_STEPS)[number]['key'];
 
@@ -125,6 +133,8 @@ const INCLUSION = 'Inclusion Pattern';
 const PURPOSE = 'Core Purpose (Why This Matters)';
 const AFFIRMATION = 'Affirmation';
 const PRACTICE = 'Healing Practice';
+const INNER_CHILD = 'Inner Child Pattern';
+const KEY_ENERGY = 'Key Energy';
 const OURS = 'Our own words';
 
 /** The evening card's choices: the light side, the shadow side, then Neither. */

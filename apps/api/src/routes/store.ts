@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { rewardSocial, trustFor } from '../rewards';
-import { DEFAULT_ZONE, money, normalizeCode, percentOff, productPayWays, trustScore, unlockFor } from '@kreators/shared';
+import { DEFAULT_ZONE, money, normalizeCode, percentOff, productPayWays, SHOP_FEE_BPS, trustScore, unlockFor } from '@kreators/shared';
 import { haveFor } from '../unlocks';
 import { pageOf, paged, streakNow } from '../db';
 import { AFFILIATE_SHARE, levelFromXp, type Lesson, type PublicPage } from '@kreators/shared';
@@ -348,7 +348,7 @@ store.post('/:productId/checkout', async (c) => {
     else affiliate = null;
   }
   const owner = await db.prepare('SELECT fee_bps FROM users WHERE id = ?').bind(product.owner_id).first<{ fee_bps: number }>();
-  const feeBps = owner?.fee_bps ?? 500;
+  const feeBps = owner?.fee_bps ?? SHOP_FEE_BPS;
   const paidPoints = owe;
   // The seller's side is worked out on the list price, so a code the platform pays for never costs the seller anything.
   const settledPoints = wantsMoney ? 0 : listPoints;

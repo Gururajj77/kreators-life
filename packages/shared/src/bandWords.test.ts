@@ -323,5 +323,7 @@ describe('the band words bank stays in the Worker', () => {
       expect(body, f).not.toMatch(/(?:from\s*|import\s*\(\s*|require\s*\(\s*)['"](?:[^'"]*\/)?api\/src\/[^'"]*['"]|['"]@kreators\/api(?:\/[^'"]*)?['"]/);
       for (const l of lines) expect(body.includes(l), `"${l}" in ${f}`).toBe(false);
     }
-  });
+    // It reads every file of apps/web and packages/shared, so a busy machine needs more than vitest's 5 seconds (2026-12-01: it timed out
+    // at 5 s while three workflows ran beside it).
+  }, 60_000);
 });

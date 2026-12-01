@@ -138,7 +138,7 @@ export function WayForm({
           <li key={i} className="rounded-tile bg-card p-sm shadow-toy-soft">
             <input value={it.text} onChange={(e) => setIns(ins.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} maxLength={120} placeholder="In a few words" aria-label={`Insecurity ${i + 1}, in a few words`} className="w-full rounded-tile border-2 border-line bg-paper px-sm py-sm text-body" />
             {it.text.trim() && (
-              <div className="grid gap-xs md:grid-cols-2">
+              <div className="mt-xs grid gap-xs md:grid-cols-2">
                 <div className="block text-caption text-ink-soft">
                   How heavy does it feel?
                   <span className="mt-xs fill-row-all flex flex-wrap gap-xs" role="group" aria-label="How heavy it feels">

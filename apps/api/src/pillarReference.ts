@@ -26,6 +26,12 @@ export const REFERENCE_CREDIT = '7RP table copyright FyndFlow by BrandingBum.';
 export const REFERENCE_CARE = 'This is a tradition, not medical advice. If something hurts or keeps coming back, see a doctor.';
 /** Beside "Its part of the scale", so it is never read as the person's own placement, which the same page shows. */
 export const REFERENCE_SCALE_NOTE = 'Where this relationship sits in the 7RP, not where you are.';
+/**
+ * Under REFERENCE_SCALE_NOTE, where the map's levels come from (2026-12-01, round 12, the lead's to-do 26, r11-31; the founder's standing
+ * rule "basically apply your suggestions"). The app's own words, not the table's, so the screens that draw the scale without this card
+ * (Pillars' The scale, the life map's The whole map) may say it too; the lawyer's answer on the founder's list may change its words.
+ */
+export const REFERENCE_SCALE_CREDIT = 'The map’s levels build on David R. Hawkins’ writing on consciousness. We use them to reflect, not to measure.';
 /** Under How to make it: teachers render the six sounds differently, and the practice is slow and soft. */
 export const REFERENCE_SOUND_NOTE = 'Teachers differ. Go gently.';
 /** Under Family's What they show you, since it names harm. */
@@ -68,7 +74,7 @@ export const REFERENCE_FIELDS = [
   { key: 'illusion', group: 'story', label: 'Core illusion' },
   { key: 'illusionExplained', group: 'story', label: 'The illusion explained' },
   { key: 'theyShow', group: 'story', label: 'What they show you' },
-  { key: 'scale', group: 'way', label: 'Its part of the scale', note: REFERENCE_SCALE_NOTE },
+  { key: 'scale', group: 'way', label: 'Its part of the scale', note: REFERENCE_SCALE_NOTE, credit: REFERENCE_SCALE_CREDIT },
   { key: 'reverse', group: 'way', label: 'Reverse logic' },
   { key: 'recode', group: 'way', label: 'Recode' },
   { key: 'transformed', group: 'way', label: 'Emotion transformed' },
@@ -76,7 +82,7 @@ export const REFERENCE_FIELDS = [
   { key: 'builds', group: 'way', label: 'How it builds' },
   { key: 'match', group: 'way', label: 'Why this match works' },
   { key: 'oneLine', group: 'way', label: 'In one line' },
-] as const satisfies readonly { key: string; group: ReferenceGroupKey; label: string; note?: string; care?: string }[];
+] as const satisfies readonly { key: string; group: ReferenceGroupKey; label: string; note?: string; credit?: string; care?: string }[];
 export type ReferenceFieldKey = (typeof REFERENCE_FIELDS)[number]['key'];
 
 /** The labels where a quoted belief may say "must" or "should": the card names it as the belief or the illusion, never tells the reader. */
@@ -357,6 +363,8 @@ export interface ReferenceField {
   value: string;
   /** A plain line under the value (the scale's, the sounds'). */
   note?: string;
+  /** A plain line under the note saying where the words come from: the scale's credit line (2026-12-01, round 12, to-do 26). */
+  credit?: string;
   /** A line drawn in the pillar's colour under the value: the care line under Body clues, Family's safety line. */
   care?: string;
 }
@@ -528,7 +536,7 @@ export function pillarReference(key: RelationshipKey): PillarReferenceCard {
       title: g.title,
       fields: REFERENCE_FIELDS.filter((f) => f.group === g.key).map((f): ReferenceField => {
         const care = ('care' in f ? f.care : undefined) ?? extra[f.key];
-        return { key: f.key, label: f.label, value: card[f.key], ...('note' in f ? { note: f.note } : {}), ...(care ? { care } : {}) };
+        return { key: f.key, label: f.label, value: card[f.key], ...('note' in f ? { note: f.note } : {}), ...('credit' in f ? { credit: f.credit } : {}), ...(care ? { care } : {}) };
       }),
     })),
     visual: referenceVisual(key),

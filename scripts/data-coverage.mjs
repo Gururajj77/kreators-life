@@ -184,6 +184,7 @@ const COVERAGE = [
   ['quiz_attempts', 'quizAttempts', 'goes'],
   ['rate_limits', null, 'goes', 'A count by id, or by a salted hash of an address or a typed email. Cleared after two days anyway, and at once for this account.'],
   ['redemptions', 'rewardReservations', 'wiped', 'For the books, with the points spent. A reservation is closed so no gear ships, and the note comes off.'],
+  ['reflection_days', 'reflections', 'goes', 'Journal data: an erase of progress and Clear my pillars keep it, like the journal.'],
   ['relationship_scores', 'pillarScores', 'goes'],
   ['reminder_prefs', 'reminderPrefs', 'goes'],
   ['research_runs', 'researchRuns', 'goes'],

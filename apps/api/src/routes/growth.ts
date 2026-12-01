@@ -1,6 +1,6 @@
 import { openTurn, type Turn } from '../cronTick';
 import { Hono } from 'hono';
-import { AFFILIATE_SHARE, CONTENT_KINDS, LINK_SOURCES, detectPlatform, formatCount, type ContentItem, type Customer, type DmAutomation, type DmRequest, type DmSend, type Funnel, type FunnelStep, type Page, type PayoutSummary, type Sequence, type TrackedLink } from '@kreators/shared';
+import { AFFILIATE_SHARE, CONTENT_KINDS, LINK_SOURCES, SHOP_FEE_BPS, detectPlatform, formatCount, type ContentItem, type Customer, type DmAutomation, type DmRequest, type DmSend, type Funnel, type FunnelStep, type Page, type PayoutSummary, type Sequence, type TrackedLink } from '@kreators/shared';
 import type { AppEnv, Env } from '../env';
 import { csvCell, GONE_NOW, inBatches, nameOf, newId, noteStmt, notify, nowIso, num, objectBody, oneOf, parseList, randomCode, str, pageOf, paged, TEN_A_PAGE } from '../db';
 import { fetchMetrics } from '../social';
@@ -247,16 +247,23 @@ growth.delete('/automations/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-/** Run an incoming comment against a creator's automations. Used by the Meta webhook and by the simulator. */
+/**
+ * Run an incoming comment against a creator's automations. Used by the Meta webhook and by the simulator.
+ *
+ * Only the automations of the account the comment came on ever fire (2026-12-01, round 12, to-do r3-16). The simulator names its owner (the
+ * person signed in). The webhook names none (`ownerId` null): it may fire only the automations of an owner who connected and verified the
+ * Instagram account the comment arrived on (the payload's `entry.id`), and kreators.app has no per-creator Meta linking yet (only the
+ * server-wide `META_ACCESS_TOKEN`), so until it does the webhook fires nothing. Matching a post by its media id or address alone would let
+ * anyone fire another creator's Auto-DM, or claim their post first, so neither is ever done; `content_items.external_id` stays unfilled.
+ */
 export async function handleComment(db: D1Database, env: Env, ownerId: string | null, comment: { id: string; text: string; mediaUrl?: string | null; mediaExternalId?: string | null; fromId: string; fromHandle: string }): Promise<{ matched: number }> {
+  if (!ownerId) return { matched: 0 };
   const text = comment.text.toLowerCase();
-  const rows = ownerId
-    ? await db.prepare(`${AUTO_SELECT} WHERE a.owner_id = ? AND a.active = 1`).bind(ownerId).all<AutoRow>()
-    : await db.prepare(`${AUTO_SELECT} WHERE a.active = 1 AND (ci.external_id = ? OR ci.url = ?)`).bind(comment.mediaExternalId ?? '', comment.mediaUrl ?? '').all<AutoRow>();
+  const rows = await db.prepare(`${AUTO_SELECT} WHERE a.owner_id = ? AND a.active = 1`).bind(ownerId).all<AutoRow>();
   let matched = 0;
   for (const a of rows.results) {
     // The post the automation watches came with the row (AUTO_SELECT's join), so there is no read per automation.
-    if (a.content_item_id && comment.mediaUrl && ownerId && a.content_url !== null && a.content_url !== comment.mediaUrl && a.content_external_id !== comment.mediaExternalId) continue;
+    if (a.content_item_id && comment.mediaUrl && a.content_url !== null && a.content_url !== comment.mediaUrl && a.content_external_id !== comment.mediaExternalId) continue;
     const words = parseList(a.keywords_json);
     if (!words.some((w) => text.includes(w))) continue;
     matched += 1;
@@ -641,7 +648,7 @@ growth.get('/payouts', async (c) => {
   const gross = sums?.gross ?? 0;
   const fee = sums?.fee ?? 0;
   const affiliate = sums?.affiliate ?? 0;
-  const summary: PayoutSummary & { page: Page } = { feeBps: user.fee_bps ?? 500, grossPoints: gross, feePoints: fee, affiliatePoints: affiliate, netPoints: gross - affiliate - fee, refundedPoints: sums?.refunded ?? 0, testCents: sums?.cents ?? 0, rows: [], page: pg.page };
+  const summary: PayoutSummary & { page: Page } = { feeBps: user.fee_bps ?? SHOP_FEE_BPS, grossPoints: gross, feePoints: fee, affiliatePoints: affiliate, netPoints: gross - affiliate - fee, refundedPoints: sums?.refunded ?? 0, testCents: sums?.cents ?? 0, rows: [], page: pg.page };
   for (const r of pg.items) {
     const settled = (r.list_points ?? 0) > 0 ? (r.list_points ?? 0) : r.points;
     const aff = r.affiliate_code ? Math.round(settled * AFFILIATE_SHARE) : 0;

@@ -263,7 +263,7 @@ run.post('/clubs/:id/runs', async (c) => {
     collabId = body.collabId;
   }
   // The xp the run pays, set now by the host (shared caps it), and the start code: their own word or six random letters.
-  const set = newRunCode({ xp: body.xp, code: body.code }, start.toISOString());
+  const set = await newRunCode(db, { xp: body.xp, code: body.code }, start.toISOString(), club.host_user_id);
   if ('error' in set) return c.json({ error: set.error }, set.status);
   const id = newId();
   await db
@@ -295,7 +295,7 @@ run.post('/runs/:id/recode', async (c) => {
   if (!hostOf(found.club, user)) return c.json({ error: 'the host changes the code' }, 403);
   const body = await c.req.json<{ xp?: unknown; code?: unknown; fresh?: unknown }>().catch(() => ({}) as Record<string, never>);
   const asked = body.xp !== undefined || (typeof body.code === 'string' && body.code.trim() !== '');
-  const set = await setRunCode(db, found.r, asked ? body : { fresh: true });
+  const set = await setRunCode(db, found.r, asked ? body : { fresh: true }, found.club.host_user_id);
   if ('error' in set) return c.json({ error: set.error }, set.status);
   await audit(db, user.id, 'attendee_code.set', 'run', found.r.id, { xp: found.r.xp }, { xp: set.xp, newCode: set.code !== found.r.code });
   return c.json({ code: set.code, xp: set.xp });

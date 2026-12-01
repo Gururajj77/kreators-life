@@ -46,7 +46,7 @@ import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { ErrorLine } from '../components/ErrorLine';
 import { Busy, Skeleton } from '../components/Skeleton';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { clockTime, dayLabel, longDate, stamp, todayLocal, weekday } from '../lib/date';
 import { useAuthed, useRefreshAll } from '../lib/queries';
 import { useModules } from '../lib/modules';
@@ -74,6 +74,9 @@ const PART_REST_MS = 5 * 60_000;
  * a write marked it stale (`useRefreshAll` reaches every `doneList` key), it was forgotten, or it rested past PART_REST_MS. Undefined says
  * ask the server for it (the round-10 review, 2026-11-30: a page turn, a sort or a view read the whole period again).
  */
+/** A read of the page: the server's answer, and the 429's words when its numbers were refused and the page was read without them. */
+type DoneRead = DoneListResponse & { numbersWait: string | null };
+
 function knownPart<T>(qc: QueryClient, key: readonly unknown[]): T | undefined {
   const st = qc.getQueryState<T>(key);
   if (!st || st.data === undefined || st.isInvalidated || Date.now() - st.dataUpdatedAt > PART_REST_MS) return undefined;
@@ -164,18 +167,32 @@ export function DoneTasks() {
   const countKey = ['doneList', 'count', periodAsk, tagsRaw ? taskTagsKey(cut) : '', area, project, qUrl];
   const q = useAuthed(
     ['doneList', askText],
-    async (): Promise<DoneListResponse> => {
+    async (): Promise<DoneRead> => {
       const known = knownPart<Pick<DoneListResponse, 'summary' | 'projects' | 'noProject'>>(qc, numbersKey);
       const knownTotal = knownPart<number>(qc, countKey);
-      const r = await api.doneList(`${askText}${known ? '' : '&numbers=1'}${knownTotal === undefined ? '&count=1' : ''}`);
+      const counted = knownTotal === undefined ? '&count=1' : '';
+      // The period's numbers have a limit of their own (`doneListNumbers`): when it is spent, the same page is read again without them, so
+      // the list still shows, and the hero and How it went say in the 429's words that the numbers wait (2026-12-01, round 12, the to-do
+      // list's r10-02). Nothing is kept for them, so the next read asks again. Any other failure, or a second one, shows as before.
+      let numbersWait: string | null = null;
+      let r: DoneListResponse;
+      try {
+        r = await api.doneList(`${askText}${known ? '' : '&numbers=1'}${counted}`);
+      } catch (e) {
+        if (known || !(e instanceof ApiError) || e.status !== 429) throw e;
+        numbersWait = e.message;
+        r = await api.doneList(`${askText}${counted}`);
+      }
       if (r.summary && r.projects) qc.setQueryData(numbersKey, { summary: r.summary, projects: r.projects, noProject: r.noProject ?? null });
       if (r.total !== null) qc.setQueryData(countKey, r.total);
-      return { ...r, summary: r.summary ?? known?.summary ?? null, projects: r.projects ?? known?.projects ?? null, noProject: r.noProject ?? known?.noProject ?? null, total: r.total ?? knownTotal ?? null };
+      return { ...r, summary: r.summary ?? known?.summary ?? null, projects: r.projects ?? known?.projects ?? null, noProject: r.noProject ?? known?.noProject ?? null, total: r.total ?? knownTotal ?? null, numbersWait };
     },
     true,
     true,
   );
-  const data: DoneListResponse | undefined = q.data;
+  const data: DoneRead | undefined = q.data;
+  // The words for numbers that wait: the 429's own line, after a lead that says what waits.
+  const waitLine = data?.numbersWait ? `The numbers wait for now: ${data.numbersWait.replace(/\.$/, '')}. Your ticks are below.` : null;
   const total = data?.total ?? 0;
   // A block tag that is not the person's (a block since deleted) is dropped by the server; the address follows.
   useEffect(() => {
@@ -267,6 +284,14 @@ export function DoneTasks() {
       {/* A read that failed says so; what was on screen stays under it. */}
       {q.isError && <ErrorLine e={q.error} className="mt-md" />}
 
+      {/* The numbers refused (their own limit) and the list read without them: one card where the hero sits says so (round 12). */}
+      {data && !s && waitLine && (
+        <div className="mt-md rounded-card bg-card p-md shadow-toy-soft" role="status">
+          <p className="m-0 text-headline">How it went</p>
+          <p className="mt-xs m-0 text-subhead text-ink-soft">{waitLine}</p>
+        </div>
+      )}
+
       {s && data && (
         <>
           <Hero color={fillVar(lead)} deep={`var(--deep-${lead.key})`} yellow={lead.key === 'parent_child'} className="mt-md" character={lead.key} characterSize={64} mood={s.done === 0 ? 'sleepy' : s.before !== null && s.done > s.before ? 'excited' : 'happy'}>
@@ -351,6 +376,11 @@ export function DoneTasks() {
             </div>
           </Section>
 
+        </>
+      )}
+
+      {data && (s || waitLine) && (
+        <>
           <Section
             id="done-list-heading"
             title="Tasks you ticked"
@@ -362,7 +392,7 @@ export function DoneTasks() {
                 </Button>
               ) : undefined
             }
-            lede={cutOn ? `${formatCount(total)} of ${formatCount(s.done)} match.` : `${formatCount(total)} ${total === 1 ? 'task' : 'tasks'} ${phrase}.`}>
+            lede={cutOn ? (s ? `${formatCount(total)} of ${formatCount(s.done)} match.` : `${formatCount(total)} match.`) : `${formatCount(total)} ${total === 1 ? 'task' : 'tasks'} ${phrase}.`}>
             <div className="@container mt-sm">
               <div className="flex flex-col gap-xs @min-[34rem]:flex-row @min-[34rem]:flex-wrap @min-[34rem]:items-center @min-[34rem]:gap-x-md @min-[34rem]:gap-y-sm">
                 <Segmented<DoneView>
@@ -396,18 +426,23 @@ export function DoneTasks() {
               </FilterBar>
             </div>
             {/* Under 42rem of row (a phone, a tablet's column) at most three to a line, so the five go three over two and never four
-                over one; wider they share one line (round 10's browser pass, 2026-11-30). Clear filters sits at the section's top right. */}
-            <div role="group" aria-label="Tags" className="@container mt-sm flex flex-wrap gap-xs fill-row-all">
-              {TASK_TAG_FLAGS.map((f) => (
-                <button key={f} type="button" aria-pressed={cut[f]} onClick={() => toggleTag(f)} className={`${chip(cut[f])} @max-[42rem]:basis-[28%]`}>
-                  {TASK_TAG_FLAG_WORDS[f]}
-                </button>
-              ))}
-              {kindChip && (
-                <button type="button" aria-pressed onClick={() => toggleTag(kindChip.token)} className={`${chip(true)} @max-[42rem]:basis-[28%]`}>
-                  {kindChip.words}
-                </button>
-              )}
+                over one; wider they share one line (round 10's browser pass, 2026-11-30). With a bottleneck's kind on, the six are two even
+                lines of three under 42rem, three equal columns, a long label (From your coach) wrapping inside its own chip, never three,
+                two and one (2026-12-01, round 12, the to-do list's r10-04). The wrapper is the container, so the row can query its own width.
+                Clear filters sits at the section's top right. */}
+            <div className="@container mt-sm">
+              <div role="group" aria-label="Tags" className={`flex flex-wrap gap-xs fill-row-all ${kindChip ? '@max-[42rem]:grid @max-[42rem]:grid-cols-3' : ''}`}>
+                {TASK_TAG_FLAGS.map((f) => (
+                  <button key={f} type="button" aria-pressed={cut[f]} onClick={() => toggleTag(f)} className={`${chip(cut[f])} ${kindChip ? '@max-[42rem]:text-center' : '@max-[42rem]:basis-[28%]'}`}>
+                    {TASK_TAG_FLAG_WORDS[f]}
+                  </button>
+                ))}
+                {kindChip && (
+                  <button type="button" aria-pressed onClick={() => toggleTag(kindChip.token)} className={`${chip(true)} @max-[42rem]:text-center`}>
+                    {kindChip.words}
+                  </button>
+                )}
+              </div>
             </div>
 
             {data.tasks.length > 0 ? (
@@ -462,7 +497,7 @@ export function DoneTasks() {
                   })}
                 </div>
               </TagFilterContext.Provider>
-            ) : data.page.empty ? null : s.done === 0 || !cutOn ? (
+            ) : data.page.empty ? null : (s ? s.done === 0 : false) || !cutOn ? (
               <div className="mt-sm flex flex-wrap-reverse items-center justify-between gap-sm rounded-card border-2 border-dashed border-line p-md">
                 <p className="m-0 min-w-0 flex-[1_1_14rem] text-subhead text-ink-soft">{data.period ? `Nothing was ticked ${phrase}.` : 'Nothing ticked yet. Tick a task on Daily and it shows here.'}</p>
                 <SeeAll to="/today">Daily</SeeAll>

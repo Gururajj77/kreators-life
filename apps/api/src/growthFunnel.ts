@@ -1,5 +1,5 @@
 import { DEFAULT_ZONE, periodFor, periodShift, zonedToUtc } from '@kreators/shared';
-import { FUNNEL_SCAN_MAX, FUNNEL_STEPS, FUNNEL_WEEKS, type FunnelStep, type GrowthFunnelResponse, type GrowthFunnelWeek } from '@kreators/shared/changeLog';
+import { FUNNEL_SCAN_MAX, FUNNEL_STEPS, FUNNEL_WEEKS, VISIT_REFERRERS_MAX, VISITS_SCAN_MAX, type FunnelStep, type GrowthFunnelResponse, type GrowthFunnelWeek } from '@kreators/shared/changeLog';
 import { dayInZone, liveUser } from './db';
 
 /**
@@ -18,6 +18,11 @@ import { dayInZone, liveUser } from './db';
  * idx_xp_user_source and idx_nodes_user_done, contracts_user), and the three-days count stops at the third day it finds.
  * (Until 0191 it read the newest 5,000 accounts by rowid, whatever their age; round 3's review asked for the range.)
  * Weeks run Monday to Sunday in DEFAULT_ZONE, the one fallback zone, so a week is the same for everyone who reads it.
+ *
+ * Visits (2026-12-01, round 12, to-do r3-21; migration 0232): beside the accounts, the first views of a visit a week and the five other
+ * sites that sent the most, from the page speed note the browser already sends (routes/vitals.ts), so no new beacon or write. Nameless
+ * like the rest; skipped under Do Not Track and Global Privacy Control, so a floor. Start free taps are not counted (the lead's call: the
+ * note names the route a visit opened on, not a tap). Two more reads in the same round trip, at most VISITS_SCAN_MAX notes each.
  */
 export async function growthFunnel(db: D1Database, now = new Date()): Promise<GrowthFunnelResponse> {
   const thisWeek = periodFor('week', dayInZone(DEFAULT_ZONE, now));
@@ -33,7 +38,12 @@ export async function growthFunnel(db: D1Database, now = new Date()): Promise<Gr
   const newestFirst = [...starts].reverse();
   const weekCase = `CASE ${newestFirst.map((_, j) => `WHEN created_at >= ?${2 + j} THEN ${FUNNEL_WEEKS - 1 - j}`).join(' ')} ELSE -1 END`;
   const fromParam = `?${1 + newestFirst.length}`;
-  const [counts, edge] = await Promise.all([
+  // Visits (2026-12-01, round 12, to-do r3-21; migration 0232): the page speed notes since the first week's Monday, newest first through
+  // idx_web_vitals_created, at most VISITS_SCAN_MAX of them, counted by the same weeks; a note that is no first view counts for nothing.
+  // Its own week CASE, numbered from ?1 (the week starts, newest first, are its only binds).
+  const noteWeek = `CASE ${newestFirst.map((_, j) => `WHEN created_at >= ?${1 + j} THEN ${FUNNEL_WEEKS - 1 - j}`).join(' ')} ELSE -1 END`;
+  const notes = `SELECT first, ref_host, ${noteWeek} AS wk FROM web_vitals WHERE created_at >= ?${newestFirst.length} ORDER BY created_at DESC LIMIT ${VISITS_SCAN_MAX}`;
+  const [counts, edge, visitWeeks, referrers, visitEdge] = await Promise.all([
     db
       .prepare(
         `SELECT wk, COUNT(*) AS made,
@@ -57,9 +67,26 @@ export async function growthFunnel(db: D1Database, now = new Date()): Promise<Gr
     // Whether more accounts were made in the window than the scan reads: one more than its allowance, counted from the index alone. Then
     // the oldest weeks are short, and the screen says so.
     db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM users WHERE created_at >= ?1 LIMIT ${FUNNEL_SCAN_MAX + 1})`).bind(first).first<{ n: number }>(),
+    // The first views a week, and the other sites they came from (the five with the most), from the same notes.
+    db
+      .prepare(`SELECT wk, COUNT(*) AS n FROM (${notes}) WHERE first = 1 AND wk >= 0 GROUP BY wk`)
+      .bind(...newestFirst)
+      .all<{ wk: number; n: number }>(),
+    db
+      .prepare(`SELECT ref_host AS host, COUNT(*) AS n FROM (${notes}) WHERE first = 1 AND wk >= 0 AND ref_host IS NOT NULL GROUP BY ref_host ORDER BY n DESC, host LIMIT ${VISIT_REFERRERS_MAX}`)
+      .bind(...newestFirst)
+      .all<{ host: string; n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM web_vitals WHERE created_at >= ?1 LIMIT ${VISITS_SCAN_MAX + 1})`).bind(first).first<{ n: number }>(),
   ]);
   const zero = () => Object.fromEntries(FUNNEL_STEPS.map((s) => [s, 0])) as Record<FunnelStep, number>;
-  const out: GrowthFunnelWeek[] = weeks.map((w) => ({ start: w.start, end: w.end, counts: zero() }));
+  const out: GrowthFunnelWeek[] = weeks.map((w) => ({ start: w.start, end: w.end, counts: zero(), visits: 0 }));
+  let visitTotal = 0;
+  for (const r of visitWeeks.results) {
+    const week = out[r.wk];
+    if (!week) continue;
+    week.visits = Number(r.n) || 0;
+    visitTotal += week.visits;
+  }
   const totals = zero();
   for (const r of counts.results) {
     const week = out[r.wk];
@@ -70,5 +97,10 @@ export async function growthFunnel(db: D1Database, now = new Date()): Promise<Gr
       totals[s] += week.counts[s];
     }
   }
-  return { weeks: out, totals, capped: (edge?.n ?? 0) > FUNNEL_SCAN_MAX };
+  return {
+    weeks: out,
+    totals,
+    capped: (edge?.n ?? 0) > FUNNEL_SCAN_MAX,
+    visits: { total: visitTotal, referrers: referrers.results.map((r) => ({ host: r.host, n: Number(r.n) || 0 })), capped: (visitEdge?.n ?? 0) > VISITS_SCAN_MAX },
+  };
 }

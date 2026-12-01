@@ -44,8 +44,10 @@ const dataUrl = (file, type) => `data:${type};base64,${fs.readFileSync(file).toS
 const FONT = dataUrl(path.join(root, 'apps/web/public/fonts/google-sans-flex-latin.woff2'), 'font/woff2');
 const ICON = dataUrl(path.join(root, 'apps/web/public/icon-512.png'), 'image/png');
 
-// The card's words, kept from the card before (2026-11-29).
-const LINES = ['Seven relationships.', 'Seven areas.', 'A whole creator life.'];
+// The card's words, kept from the card before (2026-11-29), but for the middle line (2026-12-01, round 12, the to-do list's r3-10): "Seven
+// areas." broke the rename's word rule (the seven are pillars, and areas are the five areas of life), and "Seven pillars." would repeat the
+// first line, so it says the five areas of life, which round 12 keeps.
+const LINES = ['Seven relationships.', 'Five areas of life.', 'A whole creator life.'];
 
 const HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face { font-family: 'Google Sans Flex'; font-style: normal; font-weight: 300 800; font-display: block; src: url(${FONT}) format('woff2'); }

@@ -14,7 +14,7 @@ import { Busy, Skeleton } from '../components/Skeleton';
 import { Toggle } from '../components/Toggle';
 import { api } from '../lib/api';
 import { shortDate, todayLocal, inZone, monthYear } from '../lib/date';
-import { FIELD, FIELD_LINE } from '../lib/ui';
+import { cannotRead, FIELD, FIELD_LINE, unreadable } from '../lib/ui';
 import { useParamState } from '../lib/useParamState';
 import { Fold } from '../components/Fold';
 
@@ -34,14 +34,7 @@ const toCents = (v: string): number => {
   const c = typedCents(v);
   return Number.isInteger(c) ? c : 0;
 };
-/** Words `typedCents` cannot read ("5k", "1,2oo", a lone "." or "-"); an empty field is not one of them. */
-const cannotRead = (v: string) => v.trim() !== '' && Number.isNaN(typedCents(v));
-/**
- * What the forms flag as it is typed: what `cannotRead` finds, except a lone minus, dot or comma (with the currency sign or spaces
- * `typedCents` skips), the first key of "-5" or ".5". That number is still being typed, so no error flashes for one key. Their Save stays
- * off on it anyway, since it reads as 0.
- */
-const unreadable = (v: string) => cannotRead(v) && !/^-?[.,]?$/.test(v.trim().replace(/[\s₹$€£]/g, ''));
+// What the forms flag as it is typed (`unreadable`) and what stops a save (`cannotRead`) live in lib/ui.ts, shared with Agency's fees.
 const AMOUNT_HELP = 'Type the amount as a number, like 4000 or 4,000.50.';
 
 type SheetKind = 'income' | 'expense' | 'budgets' | 'due' | 'recurring' | 'goal' | null;

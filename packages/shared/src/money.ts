@@ -192,6 +192,15 @@ export function money(cents: number, currency = 'INR'): string {
   return `${cents < 0 ? '-' : ''}${symbol}${whole}${rest === 0 ? '' : `.${String(rest).padStart(2, '0')}`}`;
 }
 
+/**
+ * The Shop's fee on a sale, in basis points: 500 is 5% (2026-12-01, round 12, to-do r3-17). The one number: `users.fee_bps` defaults to it
+ * (migration 0008), the server falls back to it when a seller's row has none, and every page that names the fee (the site, the fair
+ * questions, the terms and the pricing page) builds its words from it, so they never disagree.
+ */
+export const SHOP_FEE_BPS = 500;
+/** The Shop's fee as a person reads it, "5%", from SHOP_FEE_BPS (a whole percent, or one with its decimals when it is not one). */
+export const shopFeePercent = (bps: number = SHOP_FEE_BPS): string => `${bps % 100 === 0 ? bps / 100 : (bps / 100).toFixed(2).replace(/0+$/, '')}%`;
+
 /** A fee in basis points with integer maths. */
 export function feeBps(amount: number, bps: number): number {
   return Math.round((amount * bps) / 10_000);

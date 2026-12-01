@@ -266,8 +266,10 @@ export function Home() {
           {/* The knot stands over the end of the hook, partly in front of the words, the way an object stands in front of a title. */}
           <SevenKnot className="hero-knot-place z-10 mt-md w-[65%] max-w-[270px] self-center md:mt-0 md:w-auto md:max-w-none" />
           <div className="hero-side relative z-10 mt-lg md:mt-0">
+            {/* Two parts kept whole, so a laptop's narrow column breaks on purpose before the last sentence (the rag probe, round 12). */}
             <p className="type-context m-0 text-callout text-ink-soft">
-              Your work is one of seven relationships. Starve the rest and it suffers too. kreators.app keeps them all moving.
+              <span className="inline-block">Your work is one of seven relationships. Starve the rest and it suffers too.</span>{' '}
+              <span className="inline-block">kreators.app keeps them all moving.</span>
             </p>
             {/* The page's one main action. The header already says Go to app, so someone signed in is offered Daily instead. */}
             <div className="mt-md">

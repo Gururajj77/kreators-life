@@ -46,9 +46,9 @@ me.get('/', async (c) => {
   const statsP = keptStats(db, user);
   const [scores, counts, stats, honors, resolved, unread, orgs, answeredRows, switches, held, band] = await Promise.all([
     db
-      .prepare('SELECT relationship, score, xp FROM relationship_scores WHERE user_id = ?')
+      .prepare('SELECT relationship, score, xp, first_pillar_at FROM relationship_scores WHERE user_id = ?')
       .bind(user.id)
-      .all<{ relationship: RelationshipKey; score: number; xp: number }>(),
+      .all<{ relationship: RelationshipKey; score: number; xp: number; first_pillar_at: string | null }>(),
     // Only the foundations here: the tasks under each pillar are read by Pillars, the one screen that shows them (GET /me/pillar-tasks), since this answer is read after every write.
     db
       .prepare("SELECT relationship, COUNT(*) AS pillars, MIN(created_at) AS first_pillar FROM nodes INDEXED BY idx_nodes_user_done WHERE user_id = ? AND kind = 'pillar' AND status != 'archived' GROUP BY relationship")
@@ -76,7 +76,10 @@ me.get('/', async (c) => {
     const s = scoreBy.get(r.key);
     const n = countBy.get(r.key);
     const xp = s?.xp ?? 0;
-    const floorAgeDays = n?.first_pillar ? daysSince(n.first_pillar) : null;
+    // The pillar's age is from its first day, kept apart from the nodes (0231), so a character keeps its grown form after Clear my pillars
+    // (2026-12-01, round 12, to-do cm-02): the earlier of that stamp and a live pillar.
+    const firstDay = [s?.first_pillar_at, n?.first_pillar].filter((d): d is string => !!d).sort()[0];
+    const floorAgeDays = firstDay ? daysSince(firstDay) : null;
     return {
       key: r.key,
       score: s?.score ?? 0,
@@ -475,6 +478,9 @@ async function exportAll(c: Context<AppEnv>) {
     ['gratitudeOffers', 'SELECT day, prompts_json, created_at, updated_at FROM gratitude_offers WHERE user_id = ?'],
     ['gratitudeSeen', 'SELECT grp, prompt, round, how, day, seen_at FROM gratitude_seen WHERE user_id = ?'],
     ['gratitudePrefs', 'SELECT usual_json, updated_at FROM gratitude_prefs WHERE user_id = ?'],
+    // The Journal's morning and evening cards (migration 0233, round 12): each card's key and choice and the person's own lines, never a
+    // prompt's words (those are the founder's table and stay in the Worker).
+    ['reflections', 'SELECT day, band, morning_key, morning_choice, morning_q, morning_text, evening_key, evening_choice, evening_q, evening_text, created_at, updated_at FROM reflection_days WHERE user_id = ?'],
     ['orders', 'SELECT * FROM orders WHERE buyer_id = ? OR owner_id = ?'],
     // Private courses: the ones you were invited to, and the people you invited to yours.
     ['productInvites', 'SELECT i.product_id, i.user_id, i.created_at FROM product_invites i JOIN products p ON p.id = i.product_id WHERE i.user_id = ? OR p.owner_id = ?'],
@@ -832,7 +838,8 @@ me.post('/reset', async (c) => {
     // The public home's points paid is carried forward from the kept answer by ledger id (routes/explore.ts), so rows deleted here must drop it to be summed in full again.
     db.prepare("DELETE FROM board_cache WHERE key = 'explore-stats'").bind(),
     db.prepare("DELETE FROM redemptions WHERE user_id = ? AND status = 'reserved'").bind(user.id),
-    db.prepare('UPDATE relationship_scores SET score = 0, xp = 0 WHERE user_id = ?').bind(user.id),
+    // The first pillar's day goes with the scores (0231), so a character grows again from the pyramids built after the erase.
+    db.prepare('UPDATE relationship_scores SET score = 0, xp = 0, first_pillar_at = NULL WHERE user_id = ?').bind(user.id),
     db
       .prepare("UPDATE users SET xp = 0, points = 0, streak = 0, best_streak = 0, last_checkin = NULL, onboarded_at = NULL, attendee_event = NULL, reminder_time = NULL, check_remind_at = NULL, identities = '[]', intake_json = '{}', stats_json = NULL, stats_at = NULL WHERE id = ?")
       .bind(user.id),

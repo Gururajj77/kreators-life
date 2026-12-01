@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { isBandKey } from '@kreators/shared/band';
 import { DAILY_GROUPED_MAX, dayTypeOf, slotIndexOfTask, slotOrder, PLAN_DEFAULT_MINUTES, startingTemplateFor, weekDates, type DayPlan, type DayTypeResponse, MONTH_RE, MONTH_TASKS_MAX, monthShift, repeatLabel, taskIsHabit, type MonthProject, type MonthTask, type TodayMonthResponse, PLAN_DAY_MINUTES, planWeek, type PlanTask, MAX_NOT_TO_DO, NOT_TO_DO_TITLE_MAX, notToDoStreak, notToDoWeek, POINTS, RELATIONSHIPS, sparkFor, XP, zonedToUtc, type CheckinResponse, type NotToDo, type NotToDoStatus, type RelationshipKey, TODAY_AGENCY_MAX, type TodayAgency, type TodayEvent, type TodayResponse, type TodayWaitingResponse, parseLifeArea, isTaskSort, isOpenFilter, DONE_PAGE_SIZE, DONE_PAGE_SIZES, OPEN_KINDS, type DoneTasksResponse, isTaskTab, TASK_TAB_CMP, TASK_TAB_PAGE_SIZES, TASK_TAB_PAGE_SIZE, taskTabSort, type TaskTab, type TodayTabResponse, HIDDEN_PAGE_PREFIX, taskHiddenOn, type HiddenTasksResponse } from '@kreators/shared';
 import { breakdownOfOrigin } from '@kreators/shared/contentDays';
 import type { AppEnv } from '../env';
@@ -204,6 +205,8 @@ const openFilterExpr = (open: string | null, col: string): string => (open === '
 const FOCUS_PILLARS_SQL = `SELECT j.value FROM json_each(COALESCE((SELECT CASE WHEN json_valid(a.focus_json) THEN a.focus_json END FROM assessments a WHERE a.user_id = ?1 AND a.kind = 'onboard' ORDER BY a.created_at DESC LIMIT 1), '[]')) j`;
 /** The same focus read as one value, for GET /today's answer (`focus`), so Daily's own sort uses the very list the server sorted by. */
 const FOCUS_JSON_SQL = "SELECT focus_json FROM assessments WHERE user_id = ? AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1";
+/** The focus and the open band stage's band (2026-12-01, round 12, workflow C) as GET /today answers them, in one read, for Daily's own sort. */
+const FOCUS_AND_BAND_SQL = `SELECT (SELECT focus_json FROM assessments WHERE user_id = ?1 AND kind = 'onboard' ORDER BY created_at DESC LIMIT 1) AS focus_json, (SELECT relationship FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS band`;
 const focusOf = (raw: string | null | undefined): RelationshipKey[] => {
   try {
     const v: unknown = JSON.parse(raw ?? '[]');
@@ -212,10 +215,20 @@ const focusOf = (raw: string | null | undefined): RelationshipKey[] => {
     return [];
   }
 };
+/**
+ * A band user's By context (2026-12-01, round 12, workflow C; the lead's call 12): inside each priority the band's relationship first, then
+ * Yourself (when the band is not Yourself), then the day's lead pillar, its second, the focus and the rest, as `sortTasks` orders them with
+ * `TaskContext.band`. Each is guarded on ?4 != '' like the focus branch, so Priority, Due date, the grouped views and Past due keep their order.
+ * The open stage is read inside the statement through band_stages_open (worked out once), so the six cost no bind and no trip more.
+ */
+const BAND_REL_SQL = '(SELECT relationship FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL)';
 const OPEN_TASKS_ORDER = `ORDER BY CASE WHEN ?3 = 1 AND ?4 != '' THEN ${OPEN_RANK_SQL} ELSE 0 END ASC,
          CASE WHEN ?3 = 2 THEN COALESCE(n.due_date, '9999-99-99') ELSE '' END ASC,
          CASE WHEN ?3 = 0 THEN 0 ELSE COALESCE(n.priority, 4) END ASC,
-         CASE WHEN ?3 = 0 THEN 0 WHEN n.relationship = ?4 THEN 0 WHEN n.relationship = ?5 THEN 1 WHEN ?4 != '' AND n.relationship IN (${FOCUS_PILLARS_SQL}) THEN 2 ELSE 3 END ASC,
+         CASE WHEN ?3 = 0 THEN 0
+           WHEN ?4 != '' AND n.relationship = ${BAND_REL_SQL} THEN 0
+           WHEN ?4 != '' AND n.relationship = 'self' AND EXISTS (SELECT 1 FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL AND relationship != 'self') THEN 1
+           WHEN n.relationship = ?4 THEN 2 WHEN n.relationship = ?5 THEN 3 WHEN ?4 != '' AND n.relationship IN (${FOCUS_PILLARS_SQL}) THEN 4 ELSE 5 END ASC,
          COALESCE(n.do_date, n.due_date) ASC, CASE WHEN n.due_time IS NULL THEN 1 ELSE 0 END, n.due_time ASC, n.created_at ASC`;
 
 /**
@@ -384,8 +397,9 @@ today.get('/', async (c) => {
       )
       .bind(user.id, date, dayBounds(shiftDate(date, -1), user.timezone)[0])
       .all<{ id: string; origin: string }>(),
-    // The life plan's focus pillars (2026-11-30, step 6), the list By context sorted the six by, for Daily's own sort.
-    db.prepare(FOCUS_JSON_SQL).bind(user.id).first<{ focus_json: string }>(),
+    // The life plan's focus pillars (2026-11-30, step 6), the list By context sorted the six by, for Daily's own sort, and the open band
+    // stage's band (2026-12-01, round 12, workflow C), which By context puts first for a band user.
+    db.prepare(FOCUS_AND_BAND_SQL).bind(user.id).first<{ focus_json: string | null; band: string | null }>(),
   ]);
   const tasksMore = due.results.length > shownMax;
   const tasks = due.results.slice(0, shownMax);
@@ -438,6 +452,7 @@ today.get('/', async (c) => {
       return from ? [{ ...from, nodeId: r.id }] : [];
     }),
     focus: focusOf(focusRow?.focus_json),
+    band: focusRow && isBandKey(focusRow.band) ? focusRow.band : null,
   };
   if (grouped) res.tasksMore = tasksMore;
   // Agency's work for the day is read only while Agency is on for the person; with it off the field is absent.

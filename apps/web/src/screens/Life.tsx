@@ -22,6 +22,7 @@ import { AreaRankTagSlot, StartHereSlot } from '../components/AreaPanelSlot';
 import { todayLocal, weekday } from '../lib/date';
 import { sayStatus } from '../lib/sayStatus';
 import { ErrorLine } from '../components/ErrorLine';
+import { Fold } from '../components/Fold';
 import { barWords } from '../lib/chartWords';
 
 /** Five areas of a life on one screen, each part opening the place where you act on it. */
@@ -47,8 +48,8 @@ export function Life() {
         <p className="mt-xs m-0 text-subhead text-ink-soft">
           Physical, financial, mental, emotional and spiritual, scored from what you already log.<span className="hidden sm:inline"> Tap any part to go where you act on it.</span> Only you see this.
         </p>
-        {/* While the score loads, blocks of the hero's and the five areas card's heights hold their places, so nothing under them jumps
-            when it lands (the hero is 301px stacked on a phone and 184px side by side from sm). */}
+        {/* While the score loads, a block of the hero's height holds its place (and one of the charts' fold row under it), so nothing under
+            them jumps when it lands (the hero is 301px stacked on a phone and 184px side by side from sm). */}
         {q.isPending && (
           <Busy label="Loading your life score" className="mt-md">
             <Skeleton className="h-[301px] w-full rounded-card sm:h-[184px]" />
@@ -71,61 +72,70 @@ export function Life() {
         )}
       </header>
 
-      {q.isPending && <Skeleton className="mt-md h-[256px] w-full rounded-card sm:h-[235px]" />}
-      {d && (
-        <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-label="The five areas this week">
-          <div className="flex items-baseline justify-between gap-sm">
-            {/* Kept whole up to the comma, so a narrow phone breaks it there (the rectangle rule). */}
-            <p className="m-0 text-headline">
-              <span className="inline-block">The five areas,</span> <span className="inline-block">this week</span>
-            </p>
-            <p className="m-0 text-caption text-ink-soft">
-              <span className="inline-block size-[10px] rounded-pill bg-r2" aria-hidden="true" /> down on last week
-            </p>
+      {/* Start here (2026-11-29, the life plan's step 4), right under the hero since 2026-12-01 (round 12, the load audit's item 11, r11-34):
+          the area ranked first today, its reason and its next step. Nothing until the plan has answered, nothing with no plan, and nothing
+          for someone with a band (StartHere draws nothing for them: the five areas never reorder their work; their area cards keep
+          LIFE_AREA_ORDER, each rank tag carrying the order their band set, the lead's call). */}
+      {d && <StartHereSlot />}
+
+      {/* The two weekly charts in one closed fold (round 12, item 11), its hint the week's biggest move, so the page opens on the score,
+          where to start and the five areas. While the score loads, a row of the fold's height holds its place. */}
+      {q.isPending && <Skeleton className="mt-md h-[44px] w-full rounded-tile" />}
+      {(d || wb.data) && (
+        <Fold className="mt-md" title="This week, as charts" hint={d ? biggestMove(d.areas) : undefined}>
+          <div className="flex flex-col gap-md">
+            {d && (
+              <section className="rounded-card bg-card p-md shadow-toy-soft" aria-label="The five areas this week">
+                <div className="flex items-baseline justify-between gap-sm">
+                  {/* Kept whole up to the comma, so a narrow phone breaks it there (the rectangle rule). */}
+                  <p className="m-0 text-headline">
+                    <span className="inline-block">The five areas,</span> <span className="inline-block">this week</span>
+                  </p>
+                  <p className="m-0 text-caption text-ink-soft">
+                    <span className="inline-block size-[10px] rounded-pill bg-r2" aria-hidden="true" /> down on last week
+                  </p>
+                </div>
+                <div className="mt-sm">
+                  <PillBars allLabels values={d.areas.map((a) => a.score)} max={100} labels={d.areas.map((a) => LIFE_AREAS[a.key].name)} colors={d.areas.map((a) => (Math.round(a.trend) < 0 ? 'var(--color-r2)' : RELATIONSHIP_BY_KEY[LIFE_AREAS[a.key].relationship].color))} color="var(--color-r4)" label={`Score per area: ${barWords(d.areas.map((a) => LIFE_AREAS[a.key].name), d.areas.map((a) => a.score))}`} height={120} />
+                </div>
+                <p className="mt-sm m-0 text-caption text-ink-soft">
+                  {d.areas.filter((a) => Math.round(a.trend) !== 0).map((a) => `${LIFE_AREAS[a.key].name} ${Math.round(a.trend) > 0 ? 'up' : 'down'} ${Math.abs(Math.round(a.trend))}`).join(', ') || 'Same as last week so far.'}
+                </p>
+              </section>
+            )}
+            {wb.data && (
+              <section className="rounded-card bg-card p-md shadow-toy-soft" aria-label="Sleep, calm and mood this week">
+                <p className="m-0 text-headline">This week, day by day</p>
+                <p className="mt-xs m-0 text-caption text-ink-soft">
+                  Sleep, calm and mood as scores out of a hundred.<span className="hidden sm:inline"> The physical, mental and emotional areas are built from these.</span>
+                </p>
+                <div className="mt-sm">
+                  <MultiLine
+                    series={[
+                      { values: wb.data.week.map((w) => (w.sleep === null ? null : (Math.max(4, Math.min(8, w.sleep)) - 4) * 25)), color: 'var(--color-r6)', label: 'Sleep' },
+                      { values: wb.data.week.map((w) => (w.stress === null ? null : ((5 - w.stress) / 4) * 100)), color: 'var(--color-r2)', label: 'Calm' },
+                      { values: wb.data.week.map((w) => (w.mood === null ? null : ((w.mood - 1) / 4) * 100)), color: 'var(--color-r3)', label: 'Mood' },
+                    ]}
+                    max={100}
+                    labels={wb.data.week.map((w) => weekday(w.date))}
+                    allLabels
+                    height={160}
+                    label="Sleep, calm and mood as scores out of a hundred for the last seven days"
+                    empty="Log a night, a stress level or a mood and the lines appear."
+                  />
+                </div>
+              </section>
+            )}
           </div>
-          <div className="mt-sm">
-            <PillBars allLabels values={d.areas.map((a) => a.score)} max={100} labels={d.areas.map((a) => LIFE_AREAS[a.key].name)} colors={d.areas.map((a) => (Math.round(a.trend) < 0 ? 'var(--color-r2)' : RELATIONSHIP_BY_KEY[LIFE_AREAS[a.key].relationship].color))} color="var(--color-r4)" label={`Score per area: ${barWords(d.areas.map((a) => LIFE_AREAS[a.key].name), d.areas.map((a) => a.score))}`} height={120} />
-          </div>
-          <p className="mt-sm m-0 text-caption text-ink-soft">
-            {d.areas.filter((a) => Math.round(a.trend) !== 0).map((a) => `${LIFE_AREAS[a.key].name} ${Math.round(a.trend) > 0 ? 'up' : 'down'} ${Math.abs(Math.round(a.trend))}`).join(', ') || 'Same as last week so far.'}
-          </p>
-        </section>
+        </Fold>
       )}
 
       {q.isError && (
         <ErrorLine e="Could not load your dashboard. Try again in a moment." className="span-all mt-md" />
       )}
 
-      {wb.data && (
-        <section className="mt-md rounded-card bg-card p-md shadow-toy-soft" aria-label="Sleep, calm and mood this week">
-          <p className="m-0 text-headline">This week, day by day</p>
-          <p className="mt-xs m-0 text-caption text-ink-soft">
-            Sleep, calm and mood as scores out of a hundred.<span className="hidden sm:inline"> The physical, mental and emotional areas are built from these.</span>
-          </p>
-          <div className="mt-sm">
-            <MultiLine
-              series={[
-                { values: wb.data.week.map((w) => (w.sleep === null ? null : (Math.max(4, Math.min(8, w.sleep)) - 4) * 25)), color: 'var(--color-r6)', label: 'Sleep' },
-                { values: wb.data.week.map((w) => (w.stress === null ? null : ((5 - w.stress) / 4) * 100)), color: 'var(--color-r2)', label: 'Calm' },
-                { values: wb.data.week.map((w) => (w.mood === null ? null : ((w.mood - 1) / 4) * 100)), color: 'var(--color-r3)', label: 'Mood' },
-              ]}
-              max={100}
-              labels={wb.data.week.map((w) => weekday(w.date))}
-              allLabels
-              height={160}
-              label="Sleep, calm and mood as scores out of a hundred for the last seven days"
-              empty="Log a night, a stress level or a mood and the lines appear."
-            />
-          </div>
-        </section>
-      )}
-
-      {/* Each area's own numbers come with the score and the week (the spacing pass, 2026-11-07: they had sat under Emerging, as if they
-          were its cards); then By period, and Emerging after the numbers, as on every screen. */}
-      {/* Start here (2026-11-29, the life plan's step 4): the area ranked first today, its reason and its next step, at the top of the five
-          areas, which keep their one order below it, each with its rank as a small tag. Nothing until the plan has answered, and nothing
-          with no plan. */}
-      {d && <StartHereSlot />}
+      {/* Each area's own numbers come with the score (the spacing pass, 2026-11-07: they had sat under Emerging, as if they were its cards);
+          then By period, and Emerging after the numbers, as on every screen. */}
       {d?.areas.map((a) => (
         <AreaCard key={a.key} area={a} />
       ))}
@@ -133,11 +143,10 @@ export function Life() {
       {/* Always shown here, as on Home (the founder, 2026-11-06: "previously there was emergence in life app, add it back"). */}
       <EmergenceSlot app="life" max={2} always />
 
-      <section className="mt-lg" id="move" aria-labelledby="move-heading">
-        <h2 id="move-heading" className="text-title2">
-          Log movement
-        </h2>
-        <p className="mt-xs m-0 text-subhead text-ink-soft">
+      {/* Log movement, a fold that adds (2026-12-01, round 12, item 11): it keeps the id "move", so a part's link (/life#move, the
+          Movement part) lands on it and opens it. */}
+      <Fold id="move" className="mt-lg" title="Log movement" adds>
+        <p className="m-0 text-subhead text-ink-soft">
           A walk, a run, a class.<span className="hidden sm:inline"> Minutes count toward the physical area, a hundred and fifty a week for full marks.</span>
         </p>
         <form
@@ -157,7 +166,7 @@ export function Life() {
           </Button>
         </form>
         <ErrorLine e={move.error} className="mt-xs" />
-      </section>
+      </Fold>
     </Screen>
   );
 }
@@ -166,6 +175,8 @@ function AreaCard({ area }: { area: LifeArea }) {
   const meta = LIFE_AREAS[area.key];
   const rel = RELATIONSHIP_BY_KEY[meta.relationship];
   const trend = Math.round(area.trend);
+  const tracked = area.parts.filter((p) => p.score !== null);
+  const untracked = area.parts.filter((p) => p.score === null);
   return (
     <section className="mt-lg" aria-labelledby={`area-${area.key}`}>
       <div data-pillar={rel.key} className="rounded-card p-md" style={{ background: `var(--soft-${rel.key})` }}>
@@ -207,25 +218,14 @@ function AreaCard({ area }: { area: LifeArea }) {
           </div>
           <Avatar relationship={rel.key} size={40} decorative still />
         </div>
-        <ul className="mt-sm flex list-none flex-col gap-xs p-0 m-0">
-          {area.parts.map((p) => (
-            <li key={p.label}>
-              <Link to={p.path} className="group toy toy-soft flex items-center gap-sm rounded-tile bg-card p-sm" title={p.hint}>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-card-title">{p.label}</span>
-                  <span className="block text-card-note text-ink-soft">{p.value}</span>
-                </span>
-                <span className="w-[96px] shrink-0">
-                  <span className="block text-right text-caption text-ink-soft">{p.score === null ? 'no data' : p.score}</span>
-                  <span className="mt-xs block h-[6px] overflow-hidden rounded-pill bg-line" aria-hidden="true">
-                    <span className="block h-full rounded-pill" style={{ width: `${p.score ?? 0}%`, background: rel.color }} />
-                  </span>
-                </span>
-                <Icon icon={ArrowUpRight} size={18} strokeWidth={3} className="transition-transform motion-safe:group-hover:translate-x-xs motion-safe:group-hover:-translate-y-xs shrink-0 text-ink-mute" />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {/* The parts with a score, then the parts with nothing logged yet in one quiet fold (2026-12-01, round 12, item 11), so a card is as
+            long as what it holds. */}
+        {tracked.length > 0 && <PartList parts={tracked} color={rel.color} />}
+        {untracked.length > 0 && (
+          <Fold className={tracked.length > 0 ? 'mt-xs' : 'mt-sm'} title={`${untracked.length} more, not tracked yet`} closeLabel={`Close ${meta.name}'s parts not tracked yet`}>
+            <PartList parts={untracked} color={rel.color} flush />
+          </Fold>
+        )}
         {/* It wraps, so on a 360px phone a long tag ("Second to work on") beside "Open emotional tools" drops the link whole to its own
             line at the right, never breaking it after its second word (2026-11-29, the step-4 review). */}
         <div className="mt-xs flex flex-wrap items-center justify-end gap-sm lg:hidden">
@@ -235,6 +235,39 @@ function AreaCard({ area }: { area: LifeArea }) {
       </div>
     </section>
   );
+}
+
+/** An area's parts, each a link to where you act on it, with its score and a bar. */
+function PartList({ parts, color, flush = false }: { parts: LifeArea['parts']; color: string; flush?: boolean }) {
+  return (
+    <ul className={`${flush ? '' : 'mt-sm '}flex list-none flex-col gap-xs p-0 m-0`}>
+      {parts.map((p) => (
+        <li key={p.label}>
+          <Link to={p.path} className="group toy toy-soft flex items-center gap-sm rounded-tile bg-card p-sm" title={p.hint}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-card-title">{p.label}</span>
+              <span className="block text-card-note text-ink-soft">{p.value}</span>
+            </span>
+            <span className="w-[96px] shrink-0">
+              <span className="block text-right text-caption text-ink-soft">{p.score === null ? 'no data' : p.score}</span>
+              <span className="mt-xs block h-[6px] overflow-hidden rounded-pill bg-line" aria-hidden="true">
+                <span className="block h-full rounded-pill" style={{ width: `${p.score ?? 0}%`, background: color }} />
+              </span>
+            </span>
+            <Icon icon={ArrowUpRight} size={18} strokeWidth={3} className="transition-transform motion-safe:group-hover:translate-x-xs motion-safe:group-hover:-translate-y-xs shrink-0 text-ink-mute" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The fold's hint (round 12, item 11): the area that moved most since last week, or that nothing moved. */
+function biggestMove(areas: readonly LifeArea[]): string {
+  const top = areas.reduce<LifeArea | null>((best, a) => (Math.abs(Math.round(a.trend)) > Math.abs(Math.round(best?.trend ?? 0)) ? a : best), null);
+  if (!top) return 'Same as last week so far';
+  const n = Math.round(top.trend);
+  return `${LIFE_AREAS[top.key].name} ${n > 0 ? 'up' : 'down'} ${Math.abs(n)}`;
 }
 
 function AreaLink({ area }: { area: LifeArea }) {

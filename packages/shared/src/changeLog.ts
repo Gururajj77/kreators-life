@@ -223,10 +223,27 @@ export interface GrowthFunnelWeek {
   start: string;
   end: string;
   counts: Record<FunnelStep, number>;
+  /**
+   * Visits that week: the first view of a tab's visit, from the page speed note (2026-12-01, round 12, to-do r3-21; migration 0232). No
+   * new beacon and no id, address, agent or cookie; skipped under Do Not Track and Global Privacy Control, so it is a floor, not a count of
+   * people.
+   */
+  visits: number;
 }
+/** The most page speed notes one read of the visits looks at, newest first; past it the visit counts say they are short. */
+export const VISITS_SCAN_MAX = 20000;
+/** How many referring sites the funnel names, the most visits first. */
+export const VISIT_REFERRERS_MAX = 5;
 export interface GrowthFunnelResponse {
   weeks: GrowthFunnelWeek[];
   totals: Record<FunnelStep, number>;
   /** True when more accounts were made in the eight weeks than one read looks at, so the oldest weeks are short. */
   capped: boolean;
+  /**
+   * The visits over the eight weeks (round 12, to-do r3-21): the first views in all, the other sites they came from (a host such as
+   * `news.ycombinator.com`, at most VISIT_REFERRERS_MAX, the most first; the site's own pages never), and whether more notes were sent
+   * than one read looks at (VISITS_SCAN_MAX), so the oldest weeks are short. The browser sends a note's two facts as `first: true` and
+   * `ref: '<host>'` beside the page speed numbers (apps/web/src/lib/vitals.ts; apps/api/src/routes/vitals.ts reads them).
+   */
+  visits: { total: number; referrers: { host: string; n: number }[]; capped: boolean };
 }

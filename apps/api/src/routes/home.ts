@@ -11,6 +11,8 @@ import { dumpCountStmt } from '../brainDumpRead';
 import { nextReviews, planForBrief } from './session';
 import { AREA_HOME, checkIsDue, nextCheckFrom } from '@kreators/shared/lifePlan';
 import { startHere, startHereOnHome } from '@kreators/shared/lifePlanAreas';
+import { isBandKey } from '@kreators/shared/band';
+import { circleFrom, parseCircle, type BriefBand } from '@kreators/shared/bandPath';
 
 /**
  * One screen that answers "how am I doing" before "what do I do": the numbers and their trend,
@@ -238,6 +240,15 @@ home.get('/', async (c) => {
   return c.json(res);
 });
 
+/** A stored JSON value read kindly: anything that does not parse reads as none. */
+const parsedJson = (s: string | null | undefined): unknown => {
+  try {
+    return s ? JSON.parse(s) : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The average of one tracker over a span of days, or null when nothing was logged. */
 const avgOf = (rows: { kind: string; date: string; value: number }[], kind: string, from: string, to: string) => {
   const v = rows.filter((r) => r.kind === kind && r.date >= from && r.date <= to).map((r) => r.value);
@@ -275,10 +286,12 @@ home.get('/brief', async (c) => {
           (SELECT COUNT(*) FROM coach_notes WHERE student_id = ?1 AND created_at >= ?7) AS notes,
           (SELECT COUNT(*) FROM coach_links WHERE student_id = ?1 AND status = 'pending' AND asked_by != 'student') AS asks,
           (SELECT COUNT(*) FROM reviews WHERE user_id = ?1 AND kind = 'week' AND period_start = ?8) AS reviewed,
-          EXISTS (SELECT 1 FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS banded`,
+          EXISTS (SELECT 1 FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS banded,
+          (SELECT relationship FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS band_rel,
+          (SELECT circle_json FROM band_stages WHERE user_id = ?1 AND ended_at IS NULL) AS band_circle`,
       )
       .bind(user.id, date, `${week}T00:00:00`, `${weekBefore}T00:00:00`, shiftDate(date, -1), week, new Date(Date.now() - 2 * 86_400_000).toISOString(), lastWeek.start)
-      .first<{ due: number; overdue: number; done_week: number; done_before: number; act: number; slipped: number; routine: number; notes: number; asks: number; reviewed: number; banded: number }>(),
+      .first<{ due: number; overdue: number; done_week: number; done_before: number; act: number; slipped: number; routine: number; notes: number; asks: number; reviewed: number; banded: number; band_rel: string | null; band_circle: string | null }>(),
     db.prepare("SELECT kind, date, value FROM wellbeing_logs WHERE user_id = ? AND kind IN ('sleep','mood','stress') AND date >= ? AND date <= ?").bind(user.id, weekBefore, date).all<{ kind: string; date: string; value: number }>(),
     db
       .prepare(
@@ -317,6 +330,8 @@ home.get('/brief', async (c) => {
   // Fitness, Kreators Run and Journal (2026-11-07): one statement holding only the parts whose app is on, counts only (never a note, an
   // extra or a line of gratitude), the person's own rows by the session's id.
   const moveOn = apps.includes('fitness') || apps.includes('run');
+  // The open band stage (2026-12-01, round 12, workflow C), from the first batch: its band and the circle's best so far.
+  const bandRel = counts && isBandKey(counts.band_rel) ? counts.band_rel : null;
   const bodyParts = [
     ...(moveOn
       ? [
@@ -326,6 +341,9 @@ home.get('/brief', async (c) => {
       : []),
     ...(apps.includes('fitness') ? ["(SELECT COUNT(*) FROM wellbeing_logs WHERE user_id = ?1 AND kind = 'eat' AND date = ?2) AS ate"] : []),
     ...(apps.includes('journal') ? ['(SELECT COUNT(*) FROM gratitude_days WHERE user_id = ?1 AND day = ?2) AS grat'] : []),
+    // A band user's morning and evening cards on Journal today (2026-12-01, round 12, workflow C): 1 the morning, 2 the evening, 3 both, by
+    // reflection_days' primary key; only whether they were answered, never which line or what was written.
+    ...(apps.includes('journal') && bandRel ? ['(SELECT (morning_key IS NOT NULL) + 2 * (evening_key IS NOT NULL) FROM reflection_days WHERE user_id = ?1 AND day = ?2) AS reflected'] : []),
   ];
   // The life plan (2026-11-30, step 6): its next check from what this batch already read (the contract's monthly review, else a month after
   // the last check), and, only while Life is off, the plan itself, so the brief can give the first area's next step where Home's Start here
@@ -335,8 +353,8 @@ home.get('/brief', async (c) => {
   const lastCheck = firsts?.last_check ? dayInZone(user.timezone, new Date(firsts.last_check)) : null;
   // Not when every area's own app is on: Start here then shows on Home whatever area leads, so the brief's line could never show and its
   // reads (Life's summary and up to 1,500 pyramid rows) would be paid for nothing on every Home open.
-  // Someone the band finder placed (2026-12-01, round 12) gets neither the monthly check's line nor the first area's step: the five areas
-  // leave Home for them (BAND-SPEC 3), and the monthly band check is workflow C's. So their plan is never read here.
+  // Someone the band finder placed (2026-12-01, round 12) never gets the first area's step: the five areas leave Home for them (BAND-SPEC 3),
+  // so their plan is never read here. The monthly band check's line shows while it is due, as for anyone (workflow C, the contract's 5.4).
   const banded = counts?.banded === 1;
   const planHere = !banded && checks > 0 && !apps.includes('life') && !Object.values(AREA_HOME).every((h) => apps.includes(h.app));
   const [changes, monthMade, unread, waitingAgency, bodyDay, planRead] = await Promise.all([
@@ -385,7 +403,7 @@ home.get('/brief', async (c) => {
           .prepare(`SELECT ${bodyParts.join(', ')}`)
           // ?3 (the week's first day) only when the movement parts are in, so the count of bindings matches the statement.
           .bind(...(moveOn ? [user.id, date, week] : [user.id, date]))
-          .first<{ moved?: number; move_week?: number; ate?: number; grat?: number }>()
+          .first<{ moved?: number; move_week?: number; ate?: number; grat?: number; reflected?: number | null }>()
       : Promise.resolve(null),
     planHere ? planForBrief(db, user, date, monthly, contract?.next_monthly ?? null) : Promise.resolve(null),
   ]);
@@ -394,7 +412,18 @@ home.get('/brief', async (c) => {
   // Only a step Start here cannot show, and only one that opens where it is done (a task, a pillar page).
   const planNext = !banded && shownHere && !startHereOnHome(shownHere.area, isOn) && shownHere.next.to ? { text: shownHere.line, to: shownHere.next.to } : null;
   // Due by the one rule (checkIsDue): the contract's monthly review as stored, which a missed check leaves in the past, else a month after the last check.
-  const lifePlan = checks > 0 ? { checkDue: banded ? false : checkIsDue({ checks, dueOn: nextCheckFrom(contract?.next_monthly ?? null, lastCheck) }, date), next: planNext } : undefined;
+  const lifePlan = checks > 0 ? { checkDue: checkIsDue({ checks, dueOn: nextCheckFrom(contract?.next_monthly ?? null, lastCheck) }, date), next: planNext } : undefined;
+  // Home's one band line (2026-12-01, round 12, workflow C): the band, the circle from its stored best alone (the live counts are Pillars'
+  // own read), and whether today's morning and evening cards were answered while Journal is on. The screen words it with the device's clock
+  // (`bandHomeLine`), so this answer holds no words.
+  const reflected = bodyDay?.reflected;
+  const bandLine: BriefBand | null = bandRel
+    ? {
+        band: bandRel,
+        circle: circleFrom({ see: 0, notice: 0, practise: 0, live: 0 }, parseCircle(parsedJson(counts?.band_circle)), { notice: !apps.includes('journal'), practise: false }).view,
+        reflected: apps.includes('journal') ? { morning: ((reflected ?? 0) & 1) === 1, evening: ((reflected ?? 0) & 2) === 2 } : null,
+      }
+    : null;
   const lp = levelProgress(user.xp);
   const when = next ? new Date(next.starts_at) : null;
   const hoursAway = when ? Math.round((when.getTime() - Date.now()) / 3600_000) : 0;
@@ -509,7 +538,7 @@ home.get('/brief', async (c) => {
 
   // The coach's and the team's lines follow the brief's rule too: no link into an app that is off for this person.
   const linked = (xs: BriefLine[] | null) => xs?.map((x) => ({ ...x, to: briefPath(x.to, apps) })) ?? null;
-  const brief: DailyBrief = { ...base, coach: linked(coach), team: linked(team) };
+  const brief: DailyBrief = { ...base, coach: linked(coach), team: linked(team), band: bandLine };
   const ageDays = Math.floor((Date.now() - Date.parse(user.created_at)) / 86_400_000);
   const started = gettingStarted(
     {
